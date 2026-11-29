@@ -304,6 +304,7 @@ void main() {
         socketPathOverride: sockPath,
         spawnProcess: false,
         heartbeatTimeout: const Duration(seconds: 5),
+        restartDelay: const Duration(milliseconds: 10),
       );
       addTearDown(backend.dispose);
 
@@ -317,6 +318,88 @@ void main() {
       expect(backend.versionMismatchMessage, contains('99'));
       expect(server.connectionCount, 1);
       expect(events, isEmpty);
+    });
+
+    test(
+        'non-Hello first frame followed by immediate close fails without restarting',
+        () async {
+      final sockPath = p.join(tempDir.path, 'bad_handshake.sock');
+      final server = _FakeUnixEngineServer(sockPath, (client, _) async {
+        _FakeUnixEngineServer.send(
+          client,
+          pb.FromEngine(heartbeat: pb.Heartbeat(voices: 1)),
+        );
+        await client.flush();
+        await client.close();
+      });
+      await server.start();
+      addTearDown(server.close);
+
+      final backend = EngineBackend(
+        audioBackend: 'null',
+        socketPathOverride: sockPath,
+        spawnProcess: false,
+        heartbeatTimeout: const Duration(seconds: 5),
+        restartDelay: const Duration(milliseconds: 10),
+      );
+      addTearDown(backend.dispose);
+
+      await backend.start();
+      await Future<void>.delayed(const Duration(milliseconds: 40));
+      expect(backend.status, BackendStatus.error);
+      expect(backend.errorMessage, contains('Expected Hello'));
+      expect(server.connectionCount, 1);
+    });
+
+    test('sync listener disposing on restarting does not spawn replacement',
+        () async {
+      final sockPath = p.join(tempDir.path, 'sync_dispose.sock');
+      final clients = <Socket>[];
+      final server = _FakeUnixEngineServer(sockPath, (client, incoming) async {
+        clients.add(client);
+        _FakeUnixEngineServer.send(
+          client,
+          pb.FromEngine(
+            hello: pb.Hello(
+              protocolVersion:
+                  pb.ProtocolVersion.PROTOCOL_VERSION_CURRENT.value,
+              engineVersion: 'test-1.0',
+            ),
+          ),
+        );
+        await incoming.drain<void>();
+      });
+      await server.start();
+      addTearDown(server.close);
+
+      final backend = EngineBackend(
+        audioBackend: 'null',
+        socketPathOverride: sockPath,
+        spawnProcess: false,
+        heartbeatTimeout: const Duration(seconds: 10),
+        // Long enough that a leaked restart timer is still pending below.
+        restartDelay: const Duration(seconds: 10),
+      );
+      addTearDown(backend.dispose);
+
+      final sub = backend.lifecycle.listen((event) {
+        if (event.status == BackendStatus.restarting) {
+          backend.dispose();
+        }
+      });
+      addTearDown(sub.cancel);
+
+      await backend.start();
+      expect(server.connectionCount, 1);
+
+      _FakeUnixEngineServer.send(
+        clients.last,
+        pb.FromEngine(freeze_9: pb.Freeze(code: 'E380', message: 'boom')),
+      );
+      await Future<void>.delayed(const Duration(milliseconds: 50));
+      expect(backend.status, isNot(BackendStatus.running));
+      expect(backend.hasPendingRestart, isFalse);
+      expect(server.connectionCount, 1);
     });
 
     test('restarts on Freeze and stops after 3 freezes within a minute',
@@ -498,7 +581,7 @@ void main() {
       final backend = EngineBackend(
         executablePath: script.path,
         audioBackend: 'null',
-        connectTimeout: const Duration(milliseconds: 400),
+        connectTimeout: const Duration(milliseconds: 1500),
         killTermTimeout: const Duration(milliseconds: 100),
       );
       addTearDown(backend.dispose);
@@ -525,6 +608,7 @@ void main() {
           .map((l) => int.tryParse(l.trim()))
           .whereType<int>()
           .toList();
+      expect(spawnedPids, hasLength(2));
       expect(spawnedPids, contains(firstPid));
       for (final pId in spawnedPids) {
         final alive = Process.runSync('kill', ['-0', '$pId']).exitCode == 0;
@@ -536,6 +620,7 @@ void main() {
         () async {
       final sockPath = p.join(tempDir.path, 'restart_during_shutdown.sock');
       final pidsLog = File(p.join(tempDir.path, 'shutdown_pids.log'));
+      final prevAliveLog = File(p.join(tempDir.path, 'prev_alive.log'));
       final helloFrame = encodeFrame(
         pb.FromEngine(
           hello: pb.Hello(
@@ -554,6 +639,18 @@ void main() {
       script.writeAsStringSync('''#!/usr/bin/env python3
 import os, signal, socket, sys, time
 signal.signal(signal.SIGTERM, signal.SIG_IGN)
+prev_pids = []
+if os.path.exists("${pidsLog.path}"):
+    with open("${pidsLog.path}", "r") as f:
+        prev_pids = [int(l.strip()) for l in f if l.strip()]
+for pid in prev_pids:
+    alive = True
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        alive = False
+    with open("${prevAliveLog.path}", "a") as f:
+        f.write(f"{pid}:{alive}\\n")
 with open("${pidsLog.path}", "a") as f:
     f.write(f"{os.getpid()}\\n")
 sock_path = sys.argv[sys.argv.index("--socket") + 1]
@@ -597,18 +694,24 @@ while True:
       expect(secondPid, isNotNull);
       expect(secondPid, isNot(firstPid));
 
-      // First hung process is dead before the replacement was started.
+      // Exactly two children spawned, and first PID was already dead before
+      // the replacement spawned.
+      final spawnedPids = pidsLog
+          .readAsLinesSync()
+          .map((l) => int.tryParse(l.trim()))
+          .whereType<int>()
+          .toList();
+      expect(spawnedPids, hasLength(2));
+      expect(prevAliveLog.readAsStringSync().trim(), '$firstPid:False');
+
       final firstAlive =
           Process.runSync('kill', ['-0', '$firstPid']).exitCode == 0;
       expect(firstAlive, isFalse);
 
       await backend.dispose();
-      for (final line in pidsLog.readAsLinesSync()) {
-        final pId = int.tryParse(line.trim());
-        if (pId != null) {
-          final alive = Process.runSync('kill', ['-0', '$pId']).exitCode == 0;
-          expect(alive, isFalse, reason: 'PID $pId survived dispose');
-        }
+      for (final pId in spawnedPids) {
+        final alive = Process.runSync('kill', ['-0', '$pId']).exitCode == 0;
+        expect(alive, isFalse, reason: 'PID $pId survived dispose');
       }
     });
 
