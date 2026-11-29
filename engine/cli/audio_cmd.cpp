@@ -208,7 +208,19 @@ int cmdTone(int argc, char** argv) {
 	}
 	std::fprintf(stderr, "tone: %.0f Hz for %.2f s on %s\n", freq, seconds, output->description().c_str());
 	const uint64_t wanted = static_cast<uint64_t>(std::ceil(seconds * kSampleRate));
+	// A device that stops calling back would hold us here forever: give up 5 s after the tone should have ended.
+	const auto giveUp = std::chrono::steady_clock::now()
+	                    + std::chrono::duration_cast<std::chrono::steady_clock::duration>(
+	                        std::chrono::duration<double>(seconds + 5.0));
+	bool timedOut = false;
 	while (mixer.framesPulled() < wanted && !failed.load()) {
+		if (std::chrono::steady_clock::now() >= giveUp) {
+			std::fprintf(stderr, "tone: %s stopped taking frames (%llu of %llu)\n", output->description().c_str(),
+			             static_cast<unsigned long long>(mixer.framesPulled()),
+			             static_cast<unsigned long long>(wanted));
+			timedOut = true;
+			break;
+		}
 		std::this_thread::sleep_for(std::chrono::milliseconds(5));
 	}
 	output->stop();
@@ -220,7 +232,7 @@ int cmdTone(int argc, char** argv) {
 	std::fprintf(stderr, "tone: done frames=%llu underruns=%llu\n",
 	             static_cast<unsigned long long>(mixer.framesPulled()),
 	             static_cast<unsigned long long>(fifoSource.underruns()));
-	return failed.load() ? 1 : 0;
+	return (failed.load() || timedOut) ? 1 : 0;
 }
 
 int cmdOutputs(int argc, char** argv) {

@@ -76,14 +76,17 @@ bool WavCapture::append(const int32_t* interleavedStereo, size_t frames, std::st
 	if ((frames_ + frames) * kBlockAlign > kMaxDataBytes) {
 		return fail(err, path_ + ": capture passed the WAV's 4 GiB limit");
 	}
-	std::vector<uint8_t> bytes(frames * kBlockAlign);
+	if (bytes_.size() < frames * kBlockAlign) {
+		bytes_.resize(frames * kBlockAlign);
+	}
+	uint8_t* bytes = bytes_.data();
 	for (size_t i = 0; i < frames * kWavChannels; ++i) {
 		const uint32_t word = static_cast<uint32_t>(interleavedStereo[i]) >> 8;
 		bytes[i * 3 + 0] = static_cast<uint8_t>(word);
 		bytes[i * 3 + 1] = static_cast<uint8_t>(word >> 8);
 		bytes[i * 3 + 2] = static_cast<uint8_t>(word >> 16);
 	}
-	if (std::fwrite(bytes.data(), 1, bytes.size(), file_) != bytes.size()) {
+	if (std::fwrite(bytes, 1, frames * kBlockAlign, file_) != frames * kBlockAlign) {
 		return fail(err, "can't write " + path_ + ": " + std::strerror(errno));
 	}
 	frames_ += frames;

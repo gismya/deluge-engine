@@ -276,7 +276,8 @@ add_library(engine_pump STATIC
   engine/pump/frame_fifo.cpp
   engine/pump/wav_capture.cpp
   engine/pump/audio_output.cpp
-  engine/pump/coreaudio_output.cpp)
+  engine/pump/coreaudio_output.cpp
+  engine/pump/pump.cpp)
 set_target_properties(engine_pump PROPERTIES CXX_STANDARD 23)
 target_include_directories(engine_pump PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/engine")
 target_compile_options(engine_pump PRIVATE ${ENGINE_WARNINGS} ${SAN_FLAGS})
@@ -289,13 +290,21 @@ target_compile_options(test_pump PRIVATE ${ENGINE_WARNINGS} ${SAN_FLAGS})
 target_link_libraries(test_pump PRIVATE engine_pump)
 target_link_options(test_pump PRIVATE ${SAN_FLAGS})
 
+# ---- The live Engine behind the pump (E8): core::Engine as a PumpEngine. Kept apart so engine_pump and test_pump
+# never link the firmware.
+add_library(engine_live STATIC engine/pump/live_engine.cpp)
+set_target_properties(engine_live PROPERTIES CXX_STANDARD 23)
+target_compile_options(engine_live PRIVATE ${ENGINE_WARNINGS} ${SAN_FLAGS})
+target_link_libraries(engine_live PUBLIC engine_pump engine_core)
+
 add_executable(deluge-engine
   engine/cli/main.cpp
   engine/cli/render_cmd.cpp
-  engine/cli/audio_cmd.cpp)
+  engine/cli/audio_cmd.cpp
+  engine/cli/play_cmd.cpp)
 set_target_properties(deluge-engine PROPERTIES CXX_STANDARD 23)
 target_compile_options(deluge-engine PRIVATE ${ENGINE_WARNINGS} ${SAN_FLAGS})
-target_link_libraries(deluge-engine PRIVATE engine_server engine_core engine_pump)
+target_link_libraries(deluge-engine PRIVATE engine_server engine_live) # engine_live brings engine_core and engine_pump
 target_link_options(deluge-engine PRIVATE -Wl,-dead_strip ${SAN_FLAGS})
 
 add_executable(test_protocol_unit tests/protocol/test_protocol_unit.cpp)

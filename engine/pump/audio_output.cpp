@@ -4,6 +4,7 @@
 #include "pump/coreaudio_output.h"
 #include "pump/wav_capture.h"
 
+#include <atomic>
 #include <chrono>
 #include <condition_variable>
 #include <mutex>
@@ -57,6 +58,8 @@ public:
 		}
 	}
 
+	uint64_t lateWakes() const override { return resyncs_.load(std::memory_order_relaxed); }
+
 	std::string description() const override {
 		return options_.capturePath.empty() ? "null" : "null (capture " + options_.capturePath + ")";
 	}
@@ -71,8 +74,10 @@ private:
 	void run() {
 		using Clock = std::chrono::steady_clock;
 		const size_t period = options_.periodFrames;
+		// Like a device's IO thread. If the OS refuses, the late-wake resync below still keeps the rate.
+		(void)makeThreadRealtime(period);
 		std::vector<int32_t> buf(period * kChannels);
-		const Clock::time_point t0 = Clock::now();
+		Clock::time_point t0 = Clock::now();
 		uint64_t pulled = 0;
 		bool capturing = !options_.capturePath.empty();
 		std::unique_lock<std::mutex> lock(mutex_);
@@ -88,9 +93,19 @@ private:
 					report(err);
 				}
 			}
-			const auto deadline =
-			    t0 + std::chrono::duration_cast<Clock::duration>(std::chrono::duration<double>(
-			             static_cast<double>(pulled) / static_cast<double>(kSampleRate)));
+			auto deadline = t0 + std::chrono::duration_cast<Clock::duration>(std::chrono::duration<double>(
+			                         static_cast<double>(pulled) / static_cast<double>(kSampleRate)));
+			// Woken more than a period late (a loaded machine, a VM): a device would have played on, so start the
+			// schedule again from now. Catching up instead would pull the missed periods back to back, a burst
+			// faster than any device, and drain the FIFO behind it in no time.
+			const auto periodTime = std::chrono::duration_cast<Clock::duration>(
+			    std::chrono::duration<double>(static_cast<double>(period) / static_cast<double>(kSampleRate)));
+			const Clock::time_point now = Clock::now();
+			if (now > deadline + periodTime) {
+				t0 += now - deadline;
+				deadline = now;
+				resyncs_.fetch_add(1, std::memory_order_relaxed);
+			}
 			lock.lock();
 			wake_.wait_until(lock, deadline, [this] { return stopping_; });
 		}
@@ -103,6 +118,7 @@ private:
 	std::mutex mutex_;
 	std::condition_variable wake_;
 	bool stopping_ = false;
+	std::atomic<uint64_t> resyncs_{0};
 };
 
 } // namespace

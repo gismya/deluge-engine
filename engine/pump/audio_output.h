@@ -2,7 +2,8 @@
 // Portable header: no firmware, protobuf or Apple headers. The Apple code is all in coreaudio_output.cpp (spec §3.5).
 //
 // A backend pulls the Mixer (mixer.h) on its own thread: the null backend from a timer, CoreAudio from its render
-// callback. The front ends open one output for the process's life:
+// callback. One backend pulls a Mixer at a time: to change outputs (E16's SetDevices), stop() the old one before
+// start() on the new. Two backends pulling one Mixer at once share its scratch buffers and break removeSource().
 //
 //   AudioSpec spec;  parseAudioSpec(arg, &spec, &err);
 //   Mixer mixer;     mixer.addSource(&fifoSource);           // E8;  E16 adds its player the same way
@@ -48,6 +49,9 @@ public:
 	virtual void stop() = 0;
 	// What is playing, for logs: "null", "null (capture PATH)", or the device's name.
 	virtual std::string description() const = 0;
+	// The null backend: how often its timer woke more than a period late, so it started its schedule again from then
+	// rather than pull the missed periods in a burst. Devices: 0.
+	virtual uint64_t lateWakes() const { return 0; }
 };
 
 // Makes the backend for `spec`. A Named spec that matches no output fails here, before any device is opened, with
@@ -68,7 +72,9 @@ struct OutputDevice {
 std::vector<OutputDevice> listOutputs(std::string* err = nullptr);
 
 // Calls `onChange` with the new list, on a backend thread, whenever an output comes or goes or the system default
-// changes. Stops when the handle is destroyed; when the destructor returns, `onChange` is no longer running.
+// changes, including a change between the first list and the watch starting. Stops when the handle is destroyed;
+// when the destructor returns, `onChange` is no longer running. Never destroy the handle from inside `onChange`:
+// the destructor waits for the watch's own queue, so it aborts with a message rather than deadlock.
 class OutputWatch {
 public:
 	virtual ~OutputWatch() = default;
@@ -86,6 +92,13 @@ private:
 	bool seen_ = false;
 	std::vector<OutputDevice> last_;
 };
+
+// Puts the calling thread in the OS's real-time class, as an audio device's own IO thread is: woken every
+// `periodFrames` (at 44.1 kHz) with up to half of that to compute. For the threads that feed a backend (the pump's
+// engine thread, the null backend's timer): at the default priority a busy machine can wake them tens of ms late,
+// longer than the FIFO lasts. False with `err` when the OS refuses; the thread runs on at its old priority.
+// (Apple code: implemented in coreaudio_output.cpp, spec §3.5.)
+bool makeThreadRealtime(size_t periodFrames, std::string* err = nullptr);
 
 // The null backend directly, for tests and for front ends that never want a device.
 std::unique_ptr<AudioOutput> makeNullOutput(Mixer& mixer, const OutputOptions& options);

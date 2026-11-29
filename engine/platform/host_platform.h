@@ -65,6 +65,7 @@ size_t gmaLiveBlocks();
 constexpr int kFreezeExitCode = 70;
 using FreezeCallbackFn = void (*)(const char* code, const char* loaded, const char* backtrace);
 
+// Engine thread. handleFreeze may read it from another thread (the pump's watchdog): it reads a published snapshot.
 void setFreezeLoadedContext(const char* loaded);
 const char* freezeLoadedContext();
 void setFreezeCallback(FreezeCallbackFn cb);

@@ -1,5 +1,5 @@
 // The CoreAudio backend (E21, spec §3.8): an output AudioUnit whose render callback only pulls the Mixer, the list
-// of outputs and its change notifications. This is the only Engine file that includes Apple audio headers
+// of outputs and its change notifications, and the real-time scheduling class for the threads that feed audio (E8). This is the only Engine file that includes Apple audio headers
 // (spec §3.5; tests/tools/test_apple_code_guard.py enforces it).
 //
 // No test opens a device from here (AGENTS.md: no speakers). CI reads the list and installs the watch only.
@@ -10,9 +10,14 @@
 #include <CoreAudio/CoreAudio.h>
 #include <CoreFoundation/CoreFoundation.h>
 #include <dispatch/dispatch.h>
+#include <mach/mach.h>
+#include <mach/mach_time.h>
+#include <mach/thread_policy.h>
+#include <pthread.h>
 
 #include <algorithm>
 #include <cstdio>
+#include <cstdlib>
 #include <vector>
 
 namespace deluge::engine::pump {
@@ -255,6 +260,7 @@ public:
 	explicit CoreAudioWatch(std::function<void(const std::vector<OutputDevice>&)> onChange)
 	    : onChange_(std::move(onChange)) {
 		queue_ = dispatch_queue_create("deluge-engine.audio-outputs", DISPATCH_QUEUE_SERIAL);
+		dispatch_queue_set_specific(queue_, &kQueueKey, this, nullptr);
 		tracker_.update(listOutputs());
 		CoreAudioWatch* self = this;
 		block_ = Block_copy(^(UInt32, const AudioObjectPropertyAddress*) {
@@ -273,10 +279,20 @@ public:
 			}
 			++installed_;
 		}
+		// An output that came or went between the constructor's list and the listeners would never be reported:
+		// list again on the queue, after the listeners are in, and report a difference.
+		dispatch_async(queue_, ^{
+		  block_(1, &addresses_[0]);
+		});
 		return true;
 	}
 
 	~CoreAudioWatch() override {
+		// From inside onChange (on queue_), the dispatch_sync below would wait for itself forever.
+		if (dispatch_get_specific(&kQueueKey) == this) {
+			std::fprintf(stderr, "deluge-engine: an OutputWatch was destroyed from inside its own onChange\n");
+			std::abort();
+		}
 		for (size_t i = 0; i < installed_; ++i) {
 			AudioObjectRemovePropertyListenerBlock(kAudioObjectSystemObject, &addresses_[i], queue_, block_);
 		}
@@ -288,6 +304,7 @@ public:
 	}
 
 private:
+	static inline char kQueueKey = 0; // its address marks queue_ (dispatch_queue_set_specific)
 	const AudioObjectPropertyAddress addresses_[2] = {globalAddress(kAudioHardwarePropertyDevices),
 	                                                  globalAddress(kAudioHardwarePropertyDefaultOutputDevice)};
 	std::function<void(const std::vector<OutputDevice>&)> onChange_;
@@ -298,6 +315,37 @@ private:
 };
 
 } // namespace
+
+bool makeThreadRealtime(size_t periodFrames, std::string* err) {
+	mach_timebase_info_data_t timebase;
+	if (mach_timebase_info(&timebase) != KERN_SUCCESS || timebase.numer == 0) {
+		if (err != nullptr) {
+			*err = "mach_timebase_info failed";
+		}
+		return false;
+	}
+	const double periodNs = static_cast<double>(periodFrames) * 1e9 / static_cast<double>(kSampleRate);
+	auto toAbs = [&](double ns) {
+		return static_cast<uint32_t>(ns * static_cast<double>(timebase.denom) / static_cast<double>(timebase.numer));
+	};
+	// The pattern CoreAudio's own IO threads use: wake each period, a share of it to compute, done by its end. A
+	// thread that computes much longer (a preset load on the engine thread) is demoted by the kernel for a while.
+	thread_time_constraint_policy_data_t policy;
+	policy.period = toAbs(periodNs);
+	policy.computation = toAbs(periodNs * 0.5);
+	policy.constraint = toAbs(periodNs);
+	policy.preemptible = 1;
+	const kern_return_t kr =
+	    thread_policy_set(pthread_mach_thread_np(pthread_self()), THREAD_TIME_CONSTRAINT_POLICY,
+	                      reinterpret_cast<thread_policy_t>(&policy), THREAD_TIME_CONSTRAINT_POLICY_COUNT);
+	if (kr != KERN_SUCCESS) {
+		if (err != nullptr) {
+			*err = "thread_policy_set(THREAD_TIME_CONSTRAINT_POLICY) failed: " + std::to_string(kr);
+		}
+		return false;
+	}
+	return true;
+}
 
 std::vector<OutputDevice> listOutputs(std::string* err) {
 	std::vector<FoundDevice> found;
