@@ -10,8 +10,12 @@ stored References) and compared later (`compare`). Per render:
   (ONSET_SEARCH_MS) to the first 2 ms window that rises RISE_DB above the 5 ms before: each side processes a note-on
   at its next render window, up to 128 samples later. Every feature is taken from the note's own onset, so two
   renders are compared onset to onset whatever their start.
-- **Level:** the segment's RMS, both channels. **RMS envelope:** 10 ms windows over the segment. **Stereo balance:**
-  left energy over right, in dB. All in dB of full scale.
+- **Level:** the segment's RMS, both channels. **Stereo balance:** left energy over right, in dB. **RMS envelope:**
+  one value per 10 ms window of the segment, each the RMS under a 20 ms Hann centred on its window. A plain 10 ms
+  RMS of a steady C2 sine moves ±0.5 dB with the oscillator's phase (the window holds 1.3 periods), and phase is
+  what free-running oscillators don't share; the Hann takes that ripple down about tenfold. The Hann is clipped to
+  the segment, so a neighbour's onset never leaks in. All in dB of full scale. (Beating between the notes of a
+  chord, or between coinciding partials, is real and moves with phase too: the calibration shows it.)
 - **Third-octave spectrum** of the held part: Hann frames of FFT_SIZE (half overlap; a shorter hold is one frame
   zero-padded), summed power of both channels per band, 25 Hz to 20 kHz. A band narrower than two of the frame's
   frequency steps is not judged.
@@ -21,8 +25,8 @@ stored References) and compared later (`compare`). Per render:
   then measure the same partial, so a preset whose loudest partial is not the fundamental is still judged on pitch.
   A note whose dominant peak is not F0_PROMINENCE_DB above the spectrum's median (noise, most drums) has no pitch to
   judge.
-- **Release time:** from the note-off until the 10 ms level first falls RELEASE_DROP_DB below its level at the
-  note-off. A note that had already decayed by its note-off has none to judge; one that hasn't fallen by the end of
+- **Release time:** from the note-off until the envelope (as above, every 0.25 ms) first falls RELEASE_DROP_DB below
+  the level of the 50 ms before the note-off. A note that had already decayed by its note-off has none to judge; one that hasn't fallen by the end of
   its segment is "beyond", with the segment's end as a lower bound.
 
 Windows and bands are judged only where either side is within DYNAMIC_RANGE_DB of the note's loudest (on either
@@ -58,11 +62,14 @@ LABELS = {
 
 RATE = dsp.RATE
 ENV_WINDOW = RATE // 100  # 10 ms
+ENV_SPAN = 2 * ENV_WINDOW  # the Hann under each 10 ms window spans 20 ms
+OFF_LEVEL_MS = 50  # the level at a note-off: the RMS of the 50 ms before it
 ONSET_WINDOW = RATE // 1000  # 1 ms
 ONSET_DB = -80.0  # the first note's onset: the first 1 ms window at or above this
 ONSET_SEARCH_MS = (-5, 15)  # a later note's onset, around where the script puts it
 RISE_WINDOW = RATE // 500  # 2 ms
 RISE_DB = 6.0
+TAIL_MS = 20  # longer than a period of the lowest note played (C1, 15 ms)
 FFT_SIZE = 16384
 BANDS = tuple(1000.0 * 2.0 ** (k / 3.0) for k in range(-16, 14))  # 25 Hz .. 20 kHz
 PEAKS = 8
@@ -118,12 +125,21 @@ def samples_of(wav):
 
 
 class Signal:
-    """A stereo render with prefix sums of power, for O(1) window energies."""
+    """A stereo render with prefix sums of power, for O(1) window energies, plain or under a Hann of ENV_SPAN."""
 
     def __init__(self, left, right):
         self.left, self.right = left, right
         self.n = len(left)
         self.pl, self.pr = dsp.prefix_power(left, right)
+        self.hann_prefix = dsp.prefix_rotated(left, right, ENV_SPAN)
+
+    def hann_db(self, centre, lo=0, hi=None):
+        """dB of the mean square of both channels under a Hann of ENV_SPAN centred on sample `centre`, only over
+        [lo, hi) (a note's segment: its neighbours' onsets stay out) and the render."""
+        hi = self.n if hi is None else min(hi, self.n)
+        energy, weight = dsp.hann_energy(self.pl, self.pr, self.hann_prefix, centre - ENV_SPAN // 2, ENV_SPAN,
+                                         max(0, lo), hi)
+        return dsp.db_power(energy / weight) if weight > 0 else dsp.FLOOR_DB
 
     def energy(self, a, b):
         """(left, right) energy over samples [a, b), clamped to the render."""
@@ -153,10 +169,11 @@ def first_onset(sig, near):
 
 
 def refine_onset(sig, nominal):
-    """A later note's onset: the first 2 ms window in ONSET_SEARCH_MS around `nominal` that rises RISE_DB above the
-    5 ms before the search, and reaches ONSET_DB. `nominal` if none does (a slow attack, or a loud tail)."""
+    """A later note's onset: the first 2 ms window in ONSET_SEARCH_MS around `nominal` that rises RISE_DB above every
+    2 ms window of the TAIL_MS before the search (the last note's tail, whose waveform ripples), and reaches
+    ONSET_DB. `nominal` if none does (a slow attack, or a loud tail)."""
     lo, hi = nominal + ms(ONSET_SEARCH_MS[0]), nominal + ms(ONSET_SEARCH_MS[1])
-    before = sig.db(lo - ms(5), lo)
+    before = max(sig.db(s, s + RISE_WINDOW) for s in range(lo - ms(TAIL_MS), lo - RISE_WINDOW + 1, RISE_WINDOW // 4))
     for s in range(max(0, lo), min(hi, sig.n - RISE_WINDOW)):
         level = sig.db(s, s + RISE_WINDOW)
         if level >= ONSET_DB and level >= before + RISE_DB:
@@ -261,19 +278,20 @@ def release(sig, off, end, peak_db):
     """{"state": "ok", "s": seconds} from the note-off until the 10 ms level falls RELEASE_DROP_DB below its level at
     the note-off; "beyond" (s: the segment's end, a lower bound) if it doesn't by `end`; "n/a" if the note had
     already decayed (DYNAMIC_RANGE_DB under its loudest, or under ONSET_DB) by its note-off."""
-    at_off = sig.db(off - ENV_WINDOW, off)
+    at_off = sig.db(off - ms(OFF_LEVEL_MS), off)
     if at_off < peak_db - DYNAMIC_RANGE_DB or at_off < ONSET_DB:
         return {"state": "n/a", "s": None}
     target = at_off - RELEASE_DROP_DB
     prev_t, prev_db = off, at_off
-    for t in range(off, min(end, sig.n) - ENV_WINDOW + 1, RELEASE_HOP):
-        level = sig.db(t, t + ENV_WINDOW)
+    last = min(end, sig.n) - ENV_SPAN // 2
+    for t in range(off, last + 1, RELEASE_HOP):
+        level = sig.hann_db(t, off - ENV_SPAN // 2, end)
         if level <= target:
             frac = (prev_db - target) / (prev_db - level) if prev_db > level else 0.0
             cross = prev_t + frac * (t - prev_t)
-            return {"state": "ok", "s": round((cross + ENV_WINDOW / 2 - off) / RATE, 5)}
+            return {"state": "ok", "s": round((cross - off) / RATE, 5)}
         prev_t, prev_db = t, level
-    return {"state": "beyond", "s": round((min(end, sig.n) - off) / RATE, 5)}
+    return {"state": "beyond", "s": round((max(last, off) - off) / RATE, 5)}
 
 
 def analyse(wav, lines):
@@ -285,8 +303,8 @@ def analyse(wav, lines):
     for note, onset in zip(notes, onsets(sig, notes)):
         end = onset + ms(note.end_ms - note.on_ms)
         off = onset + ms(note.off_ms - note.on_ms)
-        env = [round(sig.db(s, s + ENV_WINDOW), 3) for s in range(onset, min(end, sig.n) - ENV_WINDOW + 1,
-                                                                    ENV_WINDOW)]
+        env = [round(sig.hann_db(s + ENV_WINDOW // 2, onset, end), 3)
+               for s in range(onset, min(end, sig.n) - ENV_WINDOW + 1, ENV_WINDOW)]
         el, er = sig.energy(onset, end)
         balance = 0.0 if el + er <= 0 else max(-60.0, min(60.0, dsp.db_power(el) - dsp.db_power(er)))
         power, frame, frames = spectrum(sig, onset, off)

@@ -71,3 +71,32 @@ def stereo_fft_powers(z):
         power.append((abs(a) ** 2 + abs(b) ** 2) / 2.0)
         left.append((a + b) / 2.0)
     return power, left
+
+
+def prefix_rotated(left, right, span):
+    """Prefix sums of each sample's summed power l² + r² times exp(2πi·m/span): with prefix_power's, they give the
+    energy under a Hann of length `span` at any start in O(1) (hann_energy)."""
+    rot = [cmath.exp(2j * math.pi * m / span) for m in range(span)]
+    out = [0j] * (len(left) + 1)
+    acc = 0j
+    for m, (l, r) in enumerate(zip(left, right)):
+        acc += (l * l + r * r) * rot[m % span]
+        out[m + 1] = acc
+    return out
+
+
+def hann_energy(pl, pr, rotated, a, span, lo, hi):
+    """(Σ w(k)·(l² + r²)(a + k) / 2, Σ w(k)) over the k with a + k in [lo, hi), for the Hann w(k) = 0.5 − 0.5·cos(2πk/
+    span), k = 0 .. span−1: the weighted energy and the weight it had, so a window clipped at a segment's edge (or the
+    render's) is still a mean."""
+    lo, hi = max(a, lo), min(a + span, hi)
+    if hi <= lo:
+        return 0.0, 0.0
+    turn = cmath.exp(-2j * math.pi * (a % span) / span)
+    plain = (pl[hi] - pl[lo]) + (pr[hi] - pr[lo])
+    turned = ((rotated[hi] - rotated[lo]) * turn).real
+    if hi - lo == span:
+        weight = span / 2.0
+    else:
+        weight = sum(0.5 - 0.5 * math.cos(2.0 * math.pi * (m - a) / span) for m in range(lo, hi))
+    return (0.5 * plain - 0.5 * turned) / 2.0, weight
