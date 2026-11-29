@@ -28,3 +28,33 @@ class PlatformFolderPicker implements FolderPicker {
     return chosen.isEmpty ? null : chosen;
   }
 }
+
+/// Abstraction for choosing where to save a file (injectable in tests).
+abstract class SaveFilePicker {
+  Future<String?> pickSavePath({String? prompt, String? defaultName});
+}
+
+/// Native save panel through `osascript` (`choose file name`), as
+/// [PlatformFolderPicker] does for folders.
+class PlatformSaveFilePicker implements SaveFilePicker {
+  const PlatformSaveFilePicker();
+
+  static String _quote(String s) =>
+      s.replaceAll('\\', '\\\\').replaceAll('"', '\\"');
+
+  @override
+  Future<String?> pickSavePath({String? prompt, String? defaultName}) async {
+    if (!Platform.isMacOS) return null;
+    final message = _quote(prompt ?? 'Export WAV');
+    final name = defaultName == null
+        ? ''
+        : ' default name "${_quote(defaultName)}"';
+    final result = await Process.run('osascript', [
+      '-e',
+      'POSIX path of (choose file name with prompt "$message"$name)',
+    ]);
+    if (result.exitCode != 0) return null;
+    final chosen = (result.stdout as String).trim();
+    return chosen.isEmpty ? null : chosen;
+  }
+}
