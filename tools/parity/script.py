@@ -16,7 +16,8 @@ from pathlib import Path
 
 # Bump when the script or the way either side captures it changes: it is part of the Reference cache key.
 # 2: cpu_direness sampled every 100 ms of the capture, not every second (a Reference judged at 1 s may hide one).
-SCRIPT_VERSION = 2
+# 3: sampled on a fixed 50 ms grid, with the longest request-to-reply span recorded and held to 125 ms.
+SCRIPT_VERSION = 3
 
 FOLLOW_ON, FOLLOW_OFF = 0x9F, 0x8F  # MIDI follow's channel A under "hold midi_setup": channel 16
 VELOCITY = 100

@@ -170,9 +170,11 @@ def run_references(presets, *, cache_root, commit, card_id, elf, fw, sd_image, d
         path.write_text(json.dumps(job, indent=1))
         jobs.append((path, job_dir / "worker.log", deadline))
 
+    pool = slot_pool(fw)
+
     def work(item):
         path, log_path, deadline = item
-        return path, log_path, run_worker(path, log_path, deadline)
+        return path, log_path, run_held(path, log_path, deadline, take=pool.take, log=log)
 
     codes = []
     with concurrent.futures.ThreadPoolExecutor(len(jobs)) as pool:
@@ -192,15 +194,42 @@ def run_references(presets, *, cache_root, commit, card_id, elf, fw, sd_image, d
     return metas, boots, len(batches)
 
 
+def slot_pool(fw):
+    """The firmware's emu_slots module (an flock pool), which run_held() uses on the parity pool's own folder."""
+    folder = str(firmware.scripts_dir(fw))
+    if folder not in sys.path:
+        sys.path.insert(0, folder)
+    import emu_slots  # noqa: E402 - on the path just set
+
+    return emu_slots
+
+
+def slot_message(text):
+    """emu_slots' lines in the parity pool's words: its "real-time emulator slot" and DELUGE_EMU_SLOTS are the
+    firmware's own pool, which doesn't size this one."""
+    if text.startswith("waiting for a real-time emulator slot"):
+        return (f"reference: waiting for a parity delugemu slot: all {reference.SLOTS} are in use or other parity "
+                f"runs wait first (the pool is {reference.SLOT_FOLDER}; DELUGE_EMU_SLOTS doesn't size it)")
+    return "reference: " + text.replace("a real-time emulator slot", "a parity delugemu slot")
+
+
+def run_held(job_path, log_path, deadline, *, take, log, run=None):
+    """Runs one Reference worker while it holds one of the machine's parity slots (`take`, emu_slots.take): the
+    worker's deadline and the driver's start only once the slot is held, so a wait for a slot never eats them."""
+    run = run or run_worker
+    with take(size=reference.SLOTS, folder=str(reference.SLOT_FOLDER), out=lambda text: log(slot_message(text))):
+        return run(job_path, log_path, deadline)
+
+
 def run_worker(job_path, log_path, deadline, grace=procs.GRACE_S, cmd=None):
     """Runs one Reference worker on `job_path`. The worker ends itself at `deadline` (SIGALRM, closing delugemu);
-    past that plus `grace` the driver stops its group, then anything still running from its job folder (run.sh and
-    qemu are in a session of their own). Returns the exit code or "timeout"."""
+    past that plus `grace` the driver stops its group, then anything still running on its card clone (run.sh and
+    qemu are in a session of their own, and both name the clone). Returns the exit code or "timeout"."""
     job_dir = Path(job_path).parent
     cmd = cmd or [sys.executable, "-m", "tools.parity.reference", str(job_path)]
     with open(log_path, "w") as fh:
-        code, _ = procs.run_bounded(cmd, timeout=deadline + grace, grace=grace, marker=str(job_dir) + "/", cwd=ROOT,
-                                    stdout=fh, stderr=subprocess.STDOUT)
+        code, _ = procs.run_bounded(cmd, timeout=deadline + grace, grace=grace, marker=str(job_dir / reference.CARD_NAME),
+                                    cwd=ROOT, stdout=fh, stderr=subprocess.STDOUT)
     return code
 
 
@@ -309,8 +338,8 @@ def render(presets, *, out, jobs, sd_image, delugemu, qemu, engine, cache_root, 
     speed = speed_report(metas, boots, instances, jobs) if metas else None
     if speed:
         log(speed["line"])
-    summary = {"firmware_commit": commit, "card_image": str(sd_image), "card_image_id": card_id, "elapsed_s": round(time.monotonic() - t0, 1), "presets": results,
-               "speed": speed}
+    summary = {"firmware_commit": commit, "card_image": str(sd_image), "card_image_id": card_id,
+               "elapsed_s": round(time.monotonic() - t0, 1), "presets": results, "speed": speed}
     (out / "run.json").write_text(json.dumps(summary, indent=1) + "\n")
     failed = [r for r in results if "reference_wav" not in r or (engine_side and "engine_wav" not in r)]
     if failed or os.environ.get("PARITY_KEEP_SCRATCH"):

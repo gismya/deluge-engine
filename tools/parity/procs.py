@@ -5,8 +5,9 @@ gen_emu.launch_with_midi(), which puts run.sh and qemu in a session of their own
 running for ever (paused, holding its memory and one of the machine's delugemu instances). run_bounded() starts the
 child in its own process group and, past the deadline, sends the group SIGTERM (a worker turns it into an exception,
 so its `finally` closes the emulator), waits `grace`, then SIGKILL. It then kills every process whose command line
-holds `marker`: a worker's job folder is in run.sh's and qemu's arguments (the card clone), so whatever the worker
-launched goes too, in whatever session it is.
+holds `marker`: the driver passes the job's card clone (`job_dir/card.img`), which is in run.sh's and qemu's
+arguments, so whatever the worker launched goes too, in whatever session it is. Not the job folder: a user's
+`tail -f job0/worker.log | grep ...` names that too, and must survive.
 """
 
 import os
@@ -33,12 +34,15 @@ def marked_processes(marker, exclude=()):
 
 
 def kill_marked(marker, grace=5.0, exclude=()):
-    """Stops every process whose command line contains `marker` and its process group: SIGTERM, then SIGKILL after
-    `grace`. Returns how many processes it found."""
+    """Stops every process whose command line contains `marker`, and the process group of each that leads one:
+    SIGTERM, then SIGKILL after `grace`. Returns how many processes it found."""
     found = marked_processes(marker, exclude)
     if not found:
         return 0
-    groups = {pgid for _, pgid in found if pgid != os.getpgid(0)}
+    # A group goes whole only when its leader is one of the matched processes (run.sh's session): a matched process
+    # in some other group (a pipeline a user started, say) goes alone.
+    pids = {pid for pid, _ in found}
+    groups = {pgid for _, pgid in found if pgid in pids and pgid != os.getpgid(0)}
     for sig in (signal.SIGTERM, signal.SIGKILL):
         for pgid in groups:
             _signal_group(pgid, sig)
