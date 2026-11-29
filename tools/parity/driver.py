@@ -55,6 +55,7 @@ class Preset:
     lines: list  # the script
     preset_hash: str
     script_hash: str
+    calibration: bool = False
     timings: dict = field(default_factory=dict)
 
     @property
@@ -92,7 +93,8 @@ def card_root_of(path):
     raise ValueError(f"{path} is not under a SYNTHS or KITS folder: pass --card")
 
 
-def make_preset(path, card=None):
+def make_preset(path, card=None, calibration=False):
+    """The Preset for a preset file; `calibration`: its calibration twin, whose script starts 37 ms later."""
     path = Path(path).resolve()
     root = Path(card).resolve() if card else card_root_of(path)
     try:
@@ -101,8 +103,9 @@ def make_preset(path, card=None):
         raise ValueError(f"{path} is not on the card {root}") from None
     kind = scripts.preset_kind(card_path)
     files = scripts.preset_files(root, card_path)
-    lines = scripts.build(kind, card_path, path.read_bytes())
-    return Preset(root, card_path, kind, files, lines, scripts.preset_hash(files), scripts.script_hash(lines))
+    lines = scripts.build(kind, card_path, path.read_bytes(), calibration=calibration)
+    return Preset(root, card_path, kind, files, lines, scripts.preset_hash(files), scripts.script_hash(lines),
+                  calibration=calibration)
 
 
 def card_presets(card, kinds=("SYNTHS", "KITS")):
@@ -237,21 +240,24 @@ def run_worker(job_path, log_path, deadline, grace=procs.GRACE_S, cmd=None):
     return code
 
 
-def run_engine(preset, engine, out_wav, scratch, card_cache=None):
-    """The Engine side: the session lines and the script through `deluge-engine render --script` (inject route)."""
-    script_file = Path(scratch) / (re.sub(r"[^A-Za-z0-9._-]+", "_", preset.name) + ".script.txt")
+def run_engine(preset, engine, out_wav, scratch, card_cache=None, ticks_per_read=None):
+    """The Engine side: the session lines and the script through `deluge-engine render --script` (inject route).
+    `ticks_per_read` sets the host render window (WINDOW_TICKS_PER_READ)."""
+    script_file = Path(scratch) / (safe_name(preset) + ".script.txt")
     script_file.write_text(scripts.text(list(scripts.SESSION_LINES) + preset.lines))
     cmd = [str(engine), "render", "--card", str(preset.card_root), "--script", str(script_file), "--out",
            str(out_wav), "--audio", "null"]
     if card_cache:
         cmd += ["--card-cache", str(card_cache)]
+    if ticks_per_read:
+        cmd += ["--ticks-per-read", str(ticks_per_read)]
     t = time.monotonic()
     code, err = procs.run_bounded(cmd, timeout=ENGINE_TIMEOUT_S, grace=5, capture=True)
     return code, err, time.monotonic() - t
 
 
 def safe_name(preset):
-    return re.sub(r"[^A-Za-z0-9._-]+", "_", f"{preset.kind}-{preset.name}")
+    return re.sub(r"[^A-Za-z0-9._-]+", "_", f"{preset.kind}-{preset.name}") + ("-cal" if preset.calibration else "")
 
 
 def speed_report(metas, boots, measured, instances):

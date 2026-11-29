@@ -1,0 +1,39 @@
+"""The smoke Parity tier in CI (spec §9.1, §11): every pack/ synth's Engine renders, at both host window sizes,
+against the metric References stored in parity/references/pack/ (numbers only; no delugemu). CC0 content only.
+
+    DELUGE_ENGINE_BUILD=build/release python3 -m unittest tests/smoke/test_parity_smoke.py
+"""
+
+import json
+import os
+import subprocess
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[2]
+TIMEOUT_S = 1500  # 26 synths, two Engine renders and three analyses each; the ASan build is the slow one
+
+
+def engine_binary():
+    return Path(os.environ.get("DELUGE_ENGINE_BUILD", ROOT / "build" / "release")) / "deluge-engine"
+
+
+class ParitySmokeTierTest(unittest.TestCase):
+    def test_every_pack_synth_against_its_stored_reference(self):
+        with tempfile.TemporaryDirectory(prefix="deluge-e6-smoke-") as tmp:
+            r = subprocess.run([sys.executable, "-m", "tools.parity", "smoke", "--engine", str(engine_binary()),
+                                "--out", tmp, "--card-cache", str(Path(tmp) / "cards")],
+                               cwd=ROOT, capture_output=True, text=True, timeout=TIMEOUT_S)
+            report = Path(tmp, "report.md").read_text() if Path(tmp, "report.md").exists() else "(no report)"
+            sys.stderr.write(report)
+            self.assertEqual(r.returncode, 0, r.stdout[-4000:] + r.stderr[-4000:])
+            results = json.loads(Path(tmp, "results.json").read_text())["presets"]
+            stored = sorted(ROOT.glob("parity/references/pack/*.json"))
+            self.assertEqual(len(results), len(stored), "every pack/ synth has a stored Reference")
+            self.assertFalse([p["preset"] for p in results if p["status"] in ("fail", "not run")])
+
+
+if __name__ == "__main__":
+    unittest.main()

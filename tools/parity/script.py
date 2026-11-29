@@ -24,6 +24,7 @@ VELOCITY = 100
 OFF_VELOCITY = 0x40
 KIT_ROOT = 36  # the drum "hold midi_setup" puts on note 36 is the Kit's first
 LEAD_IN_MS = 500  # silence before the first note: the onset aligner needs a quiet floor
+CALIBRATION_SHIFT_MS = 37  # spec §9.1: the second Reference starts 37 ms later (its own cache entry)
 RELEASE_MS = 1500
 SESSION_LINES = ("hold midi_setup",)  # once per boot, before any script
 
@@ -52,8 +53,8 @@ def midi_line(status, note, velocity):
     return f"midi {status:02x} {note:02x} {velocity:02x}"
 
 
-def synth_lines():
-    lines = [f"wait {LEAD_IN_MS}"]
+def synth_lines(lead_in_ms=LEAD_IN_MS):
+    lines = [f"wait {lead_in_ms}"]
     for names, held_ms in SYNTH_STEPS:
         notes = [note_number(n) for n in names]
         lines += [midi_line(FOLLOW_ON, n, VELOCITY) for n in notes]
@@ -63,8 +64,8 @@ def synth_lines():
     return lines
 
 
-def kit_lines(drums):
-    lines = [f"wait {LEAD_IN_MS}"]
+def kit_lines(drums, lead_in_ms=LEAD_IN_MS):
+    lines = [f"wait {lead_in_ms}"]
     for i in range(drums):
         note = KIT_ROOT + i
         lines += [midi_line(FOLLOW_ON, note, VELOCITY), f"wait {KIT_HOLD_MS}",
@@ -90,13 +91,15 @@ def preset_kind(card_path):
     return "kit" if card_path.replace("\\", "/").lstrip("/").upper().startswith("KITS/") else "synth"
 
 
-def build(kind, card_path, preset_bytes=None):
-    """The script for one preset: its load line, then its notes."""
+def build(kind, card_path, preset_bytes=None, calibration=False):
+    """The script for one preset: its load line, then its notes. `calibration`: the second Reference's, whose notes
+    start CALIBRATION_SHIFT_MS later (spec §9.1), so its free-running oscillators and LFOs meet them elsewhere."""
+    lead_in = LEAD_IN_MS + (CALIBRATION_SHIFT_MS if calibration else 0)
     if kind == "kit":
         drums = kit_drum_count(preset_bytes) if preset_bytes is not None else None
-        lines = kit_lines(min(KIT_DRUMS, drums) if drums else KIT_DRUMS)
+        lines = kit_lines(min(KIT_DRUMS, drums) if drums else KIT_DRUMS, lead_in)
     else:
-        lines = synth_lines()
+        lines = synth_lines(lead_in)
     return [f"load {kind} {card_path}"] + lines
 
 

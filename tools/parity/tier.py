@@ -1,0 +1,421 @@
+"""Parity tiers (spec §9.1, §9.4): judge presets against their References, write the report and the listening pack.
+
+Per preset, four renders:
+- the Reference (delugemu), and its calibration twin, whose notes start 37 ms later;
+- the Engine at two host window sizes (driver.WINDOW_TICKS_PER_READ).
+The Engine (first window size) is compared with the Reference, the twin with the Reference (the preset's
+self-variation), and the second window size with the first (the render-window check). metrics.judge() gives pass,
+fail or listen; a preset missing a render is "not run".
+
+The smoke tier's CI half has no delugemu: each `pack/` synth's Reference is stored in the repo as numbers only, its
+features and its self-variation (parity/references/pack/, written by `store`), and only the Engine renders.
+
+Factory content never goes in the repo (spec §2): a report or stored Reference for a preset that isn't on the
+firmware's pack/ card is refused inside the repo. Nothing here plays audio.
+"""
+
+import datetime
+import json
+import math
+import random
+import shutil
+import tempfile
+from dataclasses import dataclass, field
+from pathlib import Path
+
+from tools.parity import driver, firmware, metrics, wavfile
+
+ROOT = driver.ROOT
+PACK_REFS = ROOT / "parity" / "references" / "pack"
+PACK_REPORT = ROOT / "parity" / "report.md"
+CACHE = Path.home() / ".cache" / "deluge-engine"
+LISTEN_ROOT = CACHE / "listening"
+REPORT_ROOT = CACHE / "parity"
+LISTEN_MAX = 20  # pairs, worst first
+LISTEN_RANDOM = 3  # plus this many from the rest, at random
+LISTEN_RMS_DB = -20.0  # both sides of a pair are set to this RMS
+LISTEN_PEAK_DB = -1.0  # unless a peak would pass this: then both come down together
+STORED_FORMAT = 1
+
+# Spec §9.1's local smoke presets: about 12 factory presets covering each sound type. The factory card has no
+# wavetable or DX7 synth, so those two types are covered by none (the report says so).
+FACTORY_SMOKE = (
+    ("SYNTHS/000 Rich Saw Bass.XML", "subtractive, saw"),
+    ("SYNTHS/017 Impact Saw Lead.XML", "subtractive, analog saw"),
+    ("SYNTHS/010 Gravel Basscamp.XML", "subtractive, analog square"),
+    ("SYNTHS/135 Soothing Growth Pad.XML", "subtractive pad"),
+    ("SYNTHS/049 Basic FM.XML", "FM"),
+    ("SYNTHS/051 FM Rich Brass.XML", "FM"),
+    ("SYNTHS/033 Rich Square.XML", "ring mod"),
+    ("SYNTHS/070 Glockenspiel.XML", "ring mod"),
+    ("SYNTHS/168 Hang Drum.XML", "sample"),
+    ("SYNTHS/169 Double Bass.XML", "sample"),
+    ("KITS/000 TR-808.XML", "kit"),
+    ("KITS/003 TR-909.XML", "kit"),
+)
+UNCOVERED_TYPES = ("wavetable", "DX7")
+
+
+@dataclass
+class Result:
+    preset: str  # card path
+    kind: str
+    card: str
+    status: str = "not run"  # pass | fail | listen | not run
+    reasons: list = field(default_factory=list)
+    engine: dict = None  # worst value per metric: Engine against Reference
+    calibration: dict = None  # Reference against its calibration twin
+    window: dict = None  # Engine at the second window size against the first
+    notes: list = None  # per note, the Engine's metrics
+    wavs: dict = field(default_factory=dict)  # reference / engine WAV paths, for the listening pack
+    features: dict = None  # the Reference's (for `store`); not written to results.json
+    label: str = ""  # what the preset stands for in its tier (a sound type)
+    lines: list = None  # its script
+    engine_error: str = ""  # why the first Engine render failed, if it did
+
+    def badness(self):
+        return metrics.badness(self.engine) if self.engine else 0.0
+
+    def summary(self):
+        out = {k: getattr(self, k) for k in ("preset", "kind", "card", "status", "reasons", "engine", "calibration",
+                                             "window", "notes", "wavs", "label")}
+        return json.loads(json.dumps(out, default=_json_default))
+
+
+def _json_default(v):
+    if isinstance(v, float) and math.isinf(v):
+        return "inf"
+    raise TypeError(type(v))
+
+
+def _finite(d):
+    """A dict of metric values with inf as the string "inf" (JSON has no infinity)."""
+    if d is None:
+        return None
+    return {k: ("inf" if isinstance(v, float) and math.isinf(v) else v) for k, v in d.items()}
+
+
+def _unfinite(d):
+    if d is None:
+        return None
+    return {k: (math.inf if v == "inf" else v) for k, v in d.items()}
+
+
+def finish(result, reference, engine_wavs, calibration_features=None, log=print):
+    """Judges one preset from its Reference's features, its calibration (the twin's features, or a stored
+    self-variation dict) and its two Engine renders (paths; None for a render that failed)."""
+    lines = result.lines
+    first, second = engine_wavs
+    if first is None:
+        result.status = "not run"
+        result.reasons.append(result.engine_error or "no Engine render")
+        return result
+    engine = metrics.analyse(first, lines, align_to=reference)
+    cmp = metrics.compare(reference, engine)
+    result.engine, result.notes = cmp["worst"], cmp["notes"]
+    if isinstance(calibration_features, dict) and "notes" in calibration_features:
+        result.calibration = metrics.compare(reference, calibration_features)["worst"]
+    elif calibration_features is not None:
+        result.calibration = calibration_features
+    if second is not None:
+        result.window = metrics.compare(engine, metrics.analyse(second, lines, align_to=engine))["worst"]
+    status, reasons = metrics.judge(result.engine, result.calibration, result.window)
+    if result.calibration is None and status == "pass":
+        status, reasons = "listen", ["no calibration Reference: self-variation unknown"]
+    elif result.calibration is None:
+        reasons.append("no calibration Reference: self-variation unknown")
+    if second is None:
+        reasons.append("render window not checked: the second Engine render failed")
+        if status == "pass":
+            status = "listen"
+    result.status = status
+    result.reasons += reasons
+    log(f"{status} {result.preset}" + "".join(f"\n    {r}" for r in reasons))
+    return result
+
+
+def engine_renders(preset, *, engine, out, scratch, card_cache):
+    """The Engine at both window sizes: ([wav or None, wav or None], first error or "")."""
+    wavs, error = [], ""
+    for ticks in driver.WINDOW_TICKS_PER_READ:
+        dst = Path(out) / f"{driver.safe_name(preset)}.engine-t{ticks}.wav"
+        code, err, _wall = driver.run_engine(preset, engine, dst, scratch, card_cache, ticks_per_read=ticks)
+        if code == 0:
+            wavs.append(str(dst))
+        else:
+            wavs.append(None)
+            if not error:
+                tail = err.strip().splitlines()[-1] if err.strip() else ""
+                error = (f"Engine timeout after {driver.ENGINE_TIMEOUT_S} s" if code == "timeout"
+                         else f"Engine exit {code}: {tail}")
+    return wavs, error
+
+
+def new_result(preset, label=""):
+    return Result(preset.card_path, preset.kind, str(preset.card_root), label=label, lines=preset.lines)
+
+
+def check(presets, *, out, jobs, sd_image, delugemu, qemu, engine, cache_root, card_cache=None, labels=None,
+          log=print):
+    """Spec §9.1 in full, with delugemu: each preset's Reference and calibration twin (cached), the Engine at two
+    window sizes, and the verdict. Returns the Results in the presets' order."""
+    out = Path(out).resolve()
+    out.mkdir(parents=True, exist_ok=True)
+    twins = [driver.make_preset(Path(p.card_root) / p.card_path, p.card_root, calibration=True) for p in presets]
+    summary, _failed = driver.render(presets + twins, out=out / "references", jobs=jobs, sd_image=sd_image,
+                                     delugemu=delugemu, qemu=qemu, engine=engine, cache_root=cache_root,
+                                     engine_side=False, card_cache=card_cache, log=log)
+    by_key = {(e["preset"], e["key"]): e for e in summary["presets"]}
+    commit, card_id = summary["firmware_commit"], summary["card_image_id"]
+    scratch = Path(tempfile.mkdtemp(prefix=".engine-", dir=out))
+    results = []
+    try:
+        for preset, twin in zip(presets, twins):
+            result = new_result(preset, (labels or {}).get(preset.card_path, ""))
+            ref = by_key.get((preset.card_path, preset.key(commit, card_id)), {})
+            cal = by_key.get((twin.card_path, twin.key(commit, card_id)), {})
+            if "reference_wav" not in ref:
+                result.reasons.append("no Reference: " + ref.get("reference_error", "not rendered"))
+                results.append(result)
+                log(f"not run {preset.card_path}: {result.reasons[-1]}")
+                continue
+            result.wavs["reference"] = ref["reference_wav"]
+            reference = metrics.analyse(ref["reference_wav"], preset.lines)
+            result.features = reference
+            twin_features = None
+            if "reference_wav" in cal:
+                twin_features = metrics.analyse(cal["reference_wav"], twin.lines, align_to=reference)
+            wavs, result.engine_error = engine_renders(preset, engine=engine, out=out, scratch=scratch,
+                                                         card_cache=card_cache)
+            if wavs[0]:
+                result.wavs["engine"] = wavs[0]
+            results.append(finish(result, reference, wavs, twin_features, log=log))
+    finally:
+        shutil.rmtree(scratch, ignore_errors=True)
+    return results, {"firmware_commit": commit, "card_image_id": card_id}
+
+
+# ---- stored References (the smoke tier in CI)
+
+def stored_path(preset, folder=PACK_REFS):
+    return Path(folder) / (driver.safe_name(preset) + ".json")
+
+
+def store(results, presets, commit, folder=PACK_REFS):
+    """Writes each preset's Reference as numbers: its features and its self-variation. Only `pack/` presets."""
+    folder = Path(folder)
+    guard_repo_paths([folder], presets)
+    folder.mkdir(parents=True, exist_ok=True)
+    written = []
+    for result, preset in zip(results, presets):
+        if result.features is None or result.calibration is None:
+            continue
+        data = {
+            "format": STORED_FORMAT,
+            "preset": preset.card_path,
+            "kind": preset.kind,
+            "preset_hash": preset.preset_hash,
+            "script_hash": preset.script_hash,
+            "firmware_commit": commit,
+            "calibration": _finite(result.calibration),
+            "features": result.features,
+        }
+        path = stored_path(preset, folder)
+        path.write_text(json.dumps(data, separators=(",", ":"), sort_keys=True) + "\n")
+        written.append(path)
+    return written
+
+
+def stored_check(presets, *, engine, out, folder=PACK_REFS, card_cache=None, commit=None, log=print):
+    """The smoke tier without delugemu: the Engine against each preset's stored Reference."""
+    out = Path(out).resolve()
+    out.mkdir(parents=True, exist_ok=True)
+    scratch = Path(tempfile.mkdtemp(prefix=".engine-", dir=out))
+    results = []
+    try:
+        for preset in presets:
+            result = new_result(preset)
+            path = stored_path(preset, folder)
+            if not path.exists():
+                result.reasons.append(f"no stored Reference ({path.name}): run python3 -m tools.parity store")
+                results.append(result)
+                log(f"not run {preset.card_path}: {result.reasons[-1]}")
+                continue
+            data = json.loads(path.read_text())
+            stale = [k for k in ("preset_hash", "script_hash") if data.get(k) != getattr(preset, k)]
+            if data.get("format") != STORED_FORMAT:
+                stale.append("format")
+            if stale:
+                result.reasons.append(f"stored Reference is stale ({', '.join(stale)} changed): run python3 -m "
+                                      "tools.parity store")
+                results.append(result)
+                log(f"not run {preset.card_path}: {result.reasons[-1]}")
+                continue
+            if commit and data.get("firmware_commit") != commit:
+                result.reasons.append(f"stored Reference from firmware {data.get('firmware_commit', '?')[:9]}, "
+                                      f"the Engine is built from {commit[:9]}")
+            wavs, result.engine_error = engine_renders(preset, engine=engine, out=out, scratch=scratch,
+                                                         card_cache=card_cache)
+            if wavs[0]:
+                result.wavs["engine"] = wavs[0]
+            results.append(finish(result, data["features"], wavs, _unfinite(data["calibration"]), log=log))
+    finally:
+        shutil.rmtree(scratch, ignore_errors=True)
+    return results
+
+
+# ---- the report
+
+def guard_repo_paths(paths, presets):
+    """Refuses to write inside the repo for a preset that isn't on the firmware's pack/ card: factory content and
+    renders of it never go in the repo (spec §2), and a report of local presets stays outside it too."""
+    pack = (firmware.firmware_dir() / "pack").resolve()
+    inside = [p for p in paths if Path(p).resolve().is_relative_to(ROOT.resolve())]
+    if not inside:
+        return
+    foreign = [p.card_path for p in presets if not Path(p.card_root).resolve().is_relative_to(pack)]
+    if foreign:
+        raise RuntimeError(f"refusing to write {inside[0]} inside the repo for presets not on pack/: "
+                           f"{', '.join(foreign[:3])} (spec §2); write it under {REPORT_ROOT}")
+
+
+def _cell(worst, m):
+    if not worst or worst.get(m) is None:
+        return "-"
+    v = worst[m]
+    text = metrics.fmt(v)
+    return f"**{text}**" if v > metrics.TOLERANCES[m] else text
+
+
+def report(results, *, title, path, presets, meta=None, notes=()):
+    """Writes the Markdown report: per preset its status and worst metrics, then the reasons, worst first. No
+    audio."""
+    path = Path(path)
+    guard_repo_paths([path], presets)
+    counts = {s: sum(1 for r in results if r.status == s) for s in ("pass", "fail", "listen", "not run")}
+    lines = [f"# Parity report: {title}", ""]
+    meta = dict(meta or {})
+    stamp = meta.pop("written", None) or datetime.date.today().isoformat()
+    lines.append(f"Written {stamp} by `python3 -m tools.parity`."
+                 + "".join(f" {k.replace('_', ' ').capitalize()}: `{v}`." for k, v in meta.items() if v))
+    lines += ["", "Status: " + ", ".join(f"{counts[s]} {s}" for s in counts) + ".", ""]
+    lines += [
+        "Tolerances (spec §9.1's starting ones; never loosened to pass, spec §9.5): "
+        + ", ".join(f"{metrics.LABELS[m]} {metrics.TOLERANCES[m]:g}" for m in metrics.METRICS) + ".",
+        "Each metric cell is the Engine's worst note against the Reference; **bold** is over the tolerance. "
+        "*Self-var.* lists the metrics whose self-variation (the Reference against itself started 37 ms later) is "
+        "above half the tolerance: those are judged by listening, not by numbers. *Window* is the worst ratio to "
+        "tolerance between the Engine's two host window sizes.",
+        "",
+        "| Preset | Status | " + " | ".join(metrics.LABELS[m] for m in metrics.METRICS) + " | Self-var. | Window |",
+        "|---|---|" + "---|" * len(metrics.METRICS) + "---|---|",
+    ]
+    for r in results:
+        noisy = ", ".join(metrics.LABELS[m].split(" ")[0] for m in metrics.over(r.calibration or {}, 0.5)) or (
+            "-" if r.calibration else "?")
+        window = metrics.fmt(metrics.badness(r.window)) if r.window else "-"
+        name = r.preset + (f" ({r.label})" if r.label else "")
+        lines.append(f"| {name} | {r.status} | " + " | ".join(_cell(r.engine, m) for m in metrics.METRICS)
+                     + f" | {noisy} | {window} |")
+    flagged = sorted((r for r in results if r.status != "pass"), key=lambda r: (r.status == "not run",
+                                                                                -r.badness()))
+    if flagged:
+        lines += ["", "## Not passed, worst first", ""]
+        for r in flagged:
+            lines.append(f"- **{r.preset}** ({r.status}): " + ("; ".join(r.reasons) or "-"))
+    questions = tolerance_questions(results)
+    if questions or notes:
+        lines += ["", "## Notes and questions for the user", ""]
+        lines += [f"- {n}" for n in notes]
+        lines += [f"- {q}" for q in questions]
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text("\n".join(lines) + "\n")
+    return path
+
+
+def tolerance_questions(results):
+    """A tolerance that most presets' own self-variation passes half of can't sort them: the report asks."""
+    judged = [r for r in results if r.calibration]
+    out = []
+    for m in metrics.METRICS:
+        noisy = [r for r in judged if m in metrics.over(r.calibration, 0.5)]
+        if len(judged) >= 4 and len(noisy) * 2 > len(judged):
+            out.append(f"{metrics.LABELS[m]}: {len(noisy)} of {len(judged)} presets vary by themselves by more than "
+                       f"half the {metrics.TOLERANCES[m]:g} tolerance, so this metric sends them to listening. Is the "
+                       "tolerance, or the way it is measured (spec §9.1), what you want for these sounds?")
+    return out
+
+
+def write_results(results, path, meta=None):
+    data = {"meta": meta or {}, "presets": [r.summary() for r in results]}
+    Path(path).write_text(json.dumps(data, indent=1) + "\n")
+
+
+# ---- the listening pack
+
+def listening_pack(results, dest, *, seed=None, max_pairs=LISTEN_MAX, extra=LISTEN_RANDOM):
+    """Blind, level-matched A/B pairs (spec §9.4): the presets that failed or need listening, worst first, then
+    `extra` others at random. Each pair is NN-A.wav and NN-B.wav, one the Reference and one the Engine in random
+    order, both set to LISTEN_RMS_DB (brought down together if a peak would pass LISTEN_PEAK_DB). key.json says
+    which is which. Returns the pairs written. Never plays anything."""
+    dest = Path(dest)
+    if dest.resolve().is_relative_to(ROOT.resolve()):
+        raise RuntimeError(f"the listening pack holds audio: never inside the repo ({dest})")
+    rng = random.Random(seed)
+    usable = [r for r in results if "reference" in r.wavs and "engine" in r.wavs]
+    worst = sorted((r for r in usable if r.status in ("fail", "listen")), key=lambda r: -r.badness())[:max_pairs]
+    rest = [r for r in usable if r not in worst]
+    picks = [(r, "worst") for r in worst] + [(r, "random") for r in rng.sample(rest, min(extra, len(rest)))]
+    if dest.exists():
+        shutil.rmtree(dest)
+    dest.mkdir(parents=True)
+    key = {"seed": seed, "pairs": {}}
+    for n, (r, why) in enumerate(picks, 1):
+        sides = ["reference", "engine"]
+        rng.shuffle(sides)
+        left = {s: metrics.samples_of(r.wavs[s]) for s in sides}
+        gains = level_match(list(left.values()))
+        tag = f"{n:02d}"
+        for letter, side, gain in zip("AB", sides, gains):
+            l, rr = left[side]
+            write_scaled(dest / f"{tag}-{letter}.wav", l, rr, gain)
+        key["pairs"][tag] = {"preset": r.preset, "status": r.status, "picked": why, "A": sides[0], "B": sides[1],
+                             "gain_db": [round(20 * math.log10(g), 2) if g > 0 else None for g in gains]}
+    (dest / "key.json").write_text(json.dumps(key, indent=1) + "\n")
+    (dest / "README.txt").write_text(
+        "Blind A/B pairs from the Parity tools (spec 9.4). In each pair one file is the Reference (delugemu) and one\n"
+        "the Engine, in random order, both set to the same loudness. Listen before you open key.json, which says\n"
+        "which is which and why each pair is here (the worst first, then a few at random).\n")
+    return len(picks)
+
+
+def level_match(signals):
+    """The gain per (left, right) signal that sets each to LISTEN_RMS_DB, all brought down together if a peak would
+    pass LISTEN_PEAK_DB."""
+    target = 10 ** (LISTEN_RMS_DB / 20)
+    gains = []
+    for left, right in signals:
+        n = max(1, len(left))
+        rms = math.sqrt((sum(v * v for v in left) + sum(v * v for v in right)) / (2 * n))
+        gains.append(target / rms if rms > 0 else 0.0)
+    peak = max((g * max((abs(v) for v in left + right), default=0.0) for g, (left, right) in zip(gains, signals)),
+               default=0.0)
+    limit = 10 ** (LISTEN_PEAK_DB / 20)
+    if peak > limit:
+        gains = [g * limit / peak for g in gains]
+    return gains
+
+
+def write_scaled(path, left, right, gain):
+    """A 24-bit stereo WAV of (left, right) times `gain`, clipped to full scale."""
+    full = float(1 << 23)
+    top = (1 << 23) - 1
+    frames = bytearray()
+    for l, r in zip(left, right):
+        for v in (l, r):
+            s = max(-top - 1, min(top, int(round(v * gain * full))))
+            frames += (s & 0xFFFFFF).to_bytes(3, "little")
+    pcm = bytes(frames)
+    padded = bytearray(len(pcm) // 3 * 4)
+    padded[1::4], padded[2::4], padded[3::4] = pcm[0::3], pcm[1::3], pcm[2::3]
+    wavfile.write_s32_as_24(path, bytes(padded))
