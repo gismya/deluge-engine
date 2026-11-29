@@ -20,8 +20,11 @@ Map<String, String> _deviceItems({
 
 /// The MIDI input the Setup listens to: every input, or one (spec §7.4).
 class MidiInputMenu extends StatelessWidget {
-  const MidiInputMenu({super.key, required this.model});
+  const MidiInputMenu({super.key, required this.model, this.showLabel = true});
   final AppModel model;
+
+  /// Whether "MIDI in" precedes the choice. The icon says it too.
+  final bool showLabel;
 
   @override
   Widget build(BuildContext context) {
@@ -37,7 +40,7 @@ class MidiInputMenu extends StatelessWidget {
         if (v == chosen) return;
         unawaited(model.setDevices(midiInputs: v.isEmpty ? const [] : [v]));
       },
-      label: 'MIDI in',
+      label: showLabel ? 'MIDI in' : null,
       icon: Icons.settings_input_svideo_rounded,
     );
   }
@@ -45,8 +48,11 @@ class MidiInputMenu extends StatelessWidget {
 
 /// The audio output the Engine plays through (spec §7.4).
 class AudioOutputMenu extends StatelessWidget {
-  const AudioOutputMenu({super.key, required this.model});
+  const AudioOutputMenu({super.key, required this.model, this.showLabel = true});
   final AppModel model;
+
+  /// Whether "Out" precedes the choice. The icon says it too.
+  final bool showLabel;
 
   @override
   Widget build(BuildContext context) {
@@ -62,7 +68,7 @@ class AudioOutputMenu extends StatelessWidget {
         if (v == chosen) return;
         unawaited(model.setDevices(audioOutput: v));
       },
-      label: 'Out',
+      label: showLabel ? 'Out' : null,
       icon: Icons.volume_up_outlined,
     );
   }

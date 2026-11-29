@@ -84,6 +84,14 @@ Scanned all 502 compiled firmware TUs (`src/deluge`, `src/OSLikeStuff`, `src/fat
 - **Don't run `dart format` over all of `gui/`.** G1's files aren't in `dart format`'s current style, so formatting the tree rewrites most of them. Format only the files you add.
 - **A timer in `AppModel` fails a widget test unless the model is disposed with the tree.** `auditionSound` clears `auditioningPath` with a `Timer`. Widget tests pump `DelugeEngineApp(model: model, ownsModel: true)` so `dispose()` cancels it before flutter_test's pending-timer check.
 
+## G3: Piece screen, Compare tab, the keep rule
+
+- **The Piece bar is laid out for Inter, not Ahem.** At 1440 wide with Play live it overflows by 16 px in Ahem (the default widget-test font, every glyph a square). `test/piece_test.dart` calls `loadTestFonts()` in `setUpAll`, as the golden tests do. A widget test that pumps the Piece screen without it fails on the overflow, not on what it tests.
+- **A popup menu needs time to open and close.** `AppMenu` and the Render menu are `PopupMenuButton`s, so a tap followed by `pump()` alone finds no items. Pump about 400 ms after the tap that opens one and after the tap that picks an item (`_Env.tapMenu` in `test/piece_test.dart`).
+- **`tester.ensureVisible` scrolled the diff table so far that the first rows weren't built.** After it, `find.byKey('slot-row-part:0')` found nothing. Every target in the Piece tests is on screen at the sizes used, so the tests tap without it.
+- **File IO in widget tests is synchronous.** `testWidgets` runs in fake async, where `File.writeAsBytes` and friends never complete. `FileRenderFiles` and the `FakeBackend`'s `writeRenderFiles` use the `*Sync` calls, so the keep-rule tests can check the disk inside `testWidgets`.
+- **Render ids are `r1`, `r2`, … and name the files** (`r1.wav`, `r1.done.pb`). At start, the next number is one past the highest id in `state.json`, so a new Render never reuses a kept Render's files.
+
 ## E5: the Parity Reference driver (`tools/parity`)
 
 - **The Reference cache key** is the firmware commit, the master card image (path, size, mtime: hashing 4 GB each run costs more than it guards), the preset hash (the file and the samples it names) and the script hash (with `SCRIPT_VERSION`). A firmware checkout with untracked files that aren't ignored is refused like a dirty one: the firmware's CMake globs its sources.

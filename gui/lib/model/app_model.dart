@@ -1,10 +1,13 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:math';
 
 import 'package:deluge_engine_gui/backend/backend.dart';
+import 'package:deluge_engine_gui/model/piece_slots.dart';
+import 'package:deluge_engine_gui/model/render_files.dart';
+import 'package:deluge_engine_gui/model/sound_paths.dart';
 import 'package:deluge_engine_gui/model/state_store.dart';
 import 'package:deluge_engine_gui/proto/engine.pb.dart' as pb;
-import 'package:deluge_engine_gui/ui/sound_widgets.dart';
 import 'package:flutter/foundation.dart';
 
 /// Top-level screen switch in the top bar (spec §8).
@@ -32,10 +35,17 @@ class AppModel extends ChangeNotifier {
   AppModel({
     required this.backend,
     required this.store,
-  });
+    RenderFiles? renderFiles,
+    Random? random,
+  })  : renderFiles = renderFiles ?? MemoryRenderFiles(),
+        _random = random ?? Random();
 
   final Backend backend;
   final StateStore store;
+
+  /// Where the Render files live (spec §6.5). In memory unless given.
+  final RenderFiles renderFiles;
+  final Random _random;
 
   StreamSubscription<pb.FromEngine>? _eventsSub;
   StreamSubscription<BackendLifecycleEvent>? _lifecycleSub;
@@ -99,6 +109,9 @@ class AppModel extends ChangeNotifier {
       <String, pb.RenderProgress>{};
   String? _slotAId;
   String? _slotBId;
+  int _nextRenderNumber = 1;
+  final Map<String, _RenderRequest> _pendingRenders = <String, _RenderRequest>{};
+  pb.RenderFailed? _lastRenderFailure;
 
   // ---- Getters ----
   BackendStatus get backendStatus => _backendStatus;
@@ -156,6 +169,88 @@ class AppModel extends ChangeNotifier {
   String? get slotAId => _slotAId;
   String? get slotBId => _slotBId;
 
+  /// The last render that failed, until the next render starts.
+  pb.RenderFailed? get lastRenderFailure => _lastRenderFailure;
+
+  /// The rows of the Piece's genre.
+  List<PieceSlot> get slots => slotsOf(activeGenre);
+
+  /// The selected row: the one the picker fills. The first row when none is.
+  PieceSlot? get selectedSlot {
+    final all = slots;
+    if (all.isEmpty) return null;
+    for (final s in all) {
+      if (s.key == _selectedSlotKey) return s;
+    }
+    return all.first;
+  }
+
+  RenderRecord? _record(String? id) {
+    if (id == null) return null;
+    for (final r in _renders) {
+      if (r.id == id) return r;
+    }
+    return null;
+  }
+
+  RenderRecord? get slotA => _record(_slotAId);
+  RenderRecord? get slotB => _record(_slotBId);
+  pb.RenderDone? get slotADone => _renderDetails[_slotAId];
+  pb.RenderDone? get slotBDone => _renderDetails[_slotBId];
+
+  /// The Render A/B chooses: the one play plays.
+  pb.RenderDone? get activeRender => _ab == 'A' ? slotADone : slotBDone;
+
+  /// Whether A plays the working Piece's genre. Right after a genre change,
+  /// until the new genre's first Render lands, it doesn't.
+  bool get slotAMatchesGenre => slotADone?.recipe.genre == _genreId;
+
+  /// A's Sound picks by row key, or null without A or when A is another
+  /// genre: then its `part:N`/`lane:N` keys name other rows.
+  Map<String, String>? get slotAPicks {
+    final done = slotADone;
+    if (done == null || !slotAMatchesGenre) return null;
+    return picksOf(done.recipe);
+  }
+
+  /// The rows whose working pick differs from A's.
+  List<String> get differingSlotKeys => [
+        for (final s in differingSlots(slots, slotAPicks, _picks)) s.key,
+      ];
+
+  /// Whether a render of the working Piece is under way.
+  bool get rendering => _pendingRenders.isNotEmpty;
+
+  /// The newest pending render's progress, 0 to 1, or null when none runs.
+  double? get renderProgress {
+    if (_pendingRenders.isEmpty) return null;
+    final p = _activeRenders[_pendingRenders.keys.last];
+    if (p == null || p.totalS <= 0) return 0;
+    return (p.doneS / p.totalS).clamp(0.0, 1.0);
+  }
+
+  /// Whether B doesn't play the working Piece: no B, or other picks.
+  bool get bOutOfDate {
+    final b = slotBDone;
+    if (b == null) return true;
+    if (b.recipe.genre != _genreId || b.recipe.seed != _seed) return true;
+    final played = picksOf(b.recipe);
+    return _picks.entries.any((e) => played[e.key] != e.value);
+  }
+
+  /// The Recipe as played by the newest Render of the working Piece, for the
+  /// tempo and key in the Piece bar.
+  pb.Recipe? get playedRecipe {
+    for (final done in [slotBDone, slotADone]) {
+      if (done != null &&
+          done.recipe.genre == _genreId &&
+          done.recipe.seed == _seed) {
+        return done.recipe;
+      }
+    }
+    return null;
+  }
+
   pb.GenreInfo? get activeGenre {
     if (_genres.isEmpty) return null;
     if (_genreId != null) {
@@ -192,6 +287,7 @@ class AppModel extends ChangeNotifier {
         ..addAll(saved.renders);
       _slotAId = saved.slotAId;
       _slotBId = saved.slotBId;
+      _loadRenderDetails();
     }
 
     _eventsSub = backend.events.listen(_onBackendEvent);
@@ -228,6 +324,7 @@ class AppModel extends ChangeNotifier {
         _playingWavPath = null;
         _livePlaying = false;
         _activeRenders.clear();
+        _dropPendingRenders();
         final code = _lastFreeze?.code ?? 'unknown';
         _lastError = 'Engine froze: ${_lastFreeze?.summary ?? code}';
         _statusMessage =
@@ -238,6 +335,7 @@ class AppModel extends ChangeNotifier {
         _playingWavPath = null;
         _livePlaying = false;
         _activeRenders.clear();
+        _dropPendingRenders();
         final code = _lastFreeze?.code ?? 'unknown';
         _lastError = 'Engine froze: ${_lastFreeze?.summary ?? code}';
         _statusMessage =
@@ -348,44 +446,33 @@ class AppModel extends ChangeNotifier {
           timestamp: DateTime.now(),
         );
       case pb.FromEngine_Kind.renderProgress:
-        _activeRenders[msg.renderProgress.id] = msg.renderProgress;
-      case pb.FromEngine_Kind.renderDone:
-        final done = msg.renderDone;
-        _activeRenders.remove(done.id);
-        _renderDetails[done.id] = done;
-        final record = RenderRecord(
-          id: done.id,
-          wavPath: done.wavPath,
-          genreId: done.recipe.genre,
-          seed: done.recipe.seed,
-          durationS: done.durationS,
-          peakVoices: done.peakVoices,
-          kept: false,
-          createdAt: DateTime.now().toUtc(),
-        );
-        _renders.insert(0, record);
-        if (_slotAId == null) {
-          _slotAId = record.id;
-          _ab = 'A';
-        } else {
-          _slotBId = record.id;
-          _ab = 'B';
+        if (_pendingRenders.containsKey(msg.renderProgress.id)) {
+          _activeRenders[msg.renderProgress.id] = msg.renderProgress;
         }
-        _statusMessage = 'Render complete (${done.durationS.toStringAsFixed(0)} s)';
-        _saveDocumentStateInBackground();
+      case pb.FromEngine_Kind.renderDone:
+        _onRenderDone(msg.renderDone);
       case pb.FromEngine_Kind.renderFailed:
         final rf = msg.renderFailed;
         _activeRenders.remove(rf.id);
-        final code = rf.freezeCode.isNotEmpty ? ' (${rf.freezeCode})' : '';
-        _lastError = 'Render failed$code: ${rf.error}';
-        _statusMessage = _lastError!;
+        if (_pendingRenders.remove(rf.id) != null) {
+          _lastRenderFailure = rf;
+          final code = rf.freezeCode.isNotEmpty ? ' (${rf.freezeCode})' : '';
+          _lastError = 'Render failed$code: ${rf.error}';
+          _statusMessage = _lastError!;
+        }
       case pb.FromEngine_Kind.position:
-        _playingWavPath = msg.position.wavPath;
-        _playheadPositionS = msg.position.timeS;
+        // Only the file asked for: a late Position of the last one, or one
+        // after Stop, doesn't move the playhead.
+        if (_playingWavPath != null &&
+            msg.position.wavPath == _playingWavPath) {
+          _playheadPositionS = msg.position.timeS;
+        }
       case pb.FromEngine_Kind.error:
         _lastError = '${msg.error.command}: ${msg.error.message}';
         _statusMessage = _lastError!;
         if (msg.error.command == 'audition') _endAudition();
+        if (msg.error.command == 'play') _playingWavPath = null;
+        if (msg.error.command == 'play_piece') _livePlaying = false;
       case pb.FromEngine_Kind.notSet:
         break;
     }
@@ -585,9 +672,15 @@ class AppModel extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// Chooses which Render play plays. While one plays, the other takes
+  /// over at the same position (spec §6.5).
   void setAB(String ab) {
     if (ab != 'A' && ab != 'B') return;
     _ab = ab;
+    final next = activeRender;
+    if (_playingWavPath != null && next != null) {
+      unawaited(_play(next.wavPath, _playheadPositionS));
+    }
     notifyListeners();
   }
 
@@ -607,6 +700,395 @@ class AppModel extends ChangeNotifier {
     _voiceWarningThreshold = threshold;
     notifyListeners();
     _saveDocumentStateInBackground();
+  }
+
+
+  // ---- The Piece (spec §6.1, §8) ----
+
+  /// Changes the genre: the working picks are cleared and the Piece renders
+  /// with none, so the Recipe as played gives them (spec §8).
+  Future<void> setGenre(String id) async {
+    if (id == _genreId && _picks.isNotEmpty) return;
+    _genreId = id;
+    _selectedSlotKey = null;
+    await _newPiece('Genre: ${activeGenre?.name ?? id}');
+  }
+
+  /// Changes the Seed, as [setGenre] changes the genre.
+  Future<void> setSeed(int seed) async {
+    final s = seed.clamp(0, 0xFFFFFFFF);
+    if (s == _seed && _picks.isNotEmpty) return;
+    _seed = s;
+    await _newPiece('Seed $s');
+  }
+
+  /// A new random Seed, rendered.
+  Future<void> rollSeed() => setSeed(_random.nextInt(100000));
+
+  Future<void> _newPiece(String status) async {
+    _picks.clear();
+    // Renders of the old Piece are no use now.
+    for (final id in _pendingRenders.keys.toList()) {
+      _cancelRender(id);
+    }
+    _statusMessage = status;
+    notifyListeners();
+    _saveDocumentStateInBackground();
+    if (hasCapability('render')) await renderB();
+  }
+
+  /// Puts [path] on row [key] of the working picks. With Auto-render on, B
+  /// renders again (spec §8). The picker auditions a pick itself.
+  void setPick(String key, String path) {
+    _picks[key] = path;
+    _selectedSlotKey = key;
+    _statusMessage = '${_slotName(key)} ← ${shortSoundName(path)}';
+    notifyListeners();
+    _saveDocumentStateInBackground();
+    if (_autoRender && hasCapability('render')) {
+      unawaited(renderB(auto: true));
+    }
+  }
+
+  String _slotName(String key) {
+    for (final s in slots) {
+      if (s.key == key) return s.name;
+    }
+    return key;
+  }
+
+  /// Re-rolls row [key] from its Palette by weight, and returns the pick.
+  String? reroll(String key) {
+    PieceSlot? slot;
+    for (final s in slots) {
+      if (s.key == key) slot = s;
+    }
+    final path = slot == null ? null : rollByWeight(slot.palette, _random);
+    if (path != null) setPick(key, path);
+    return path;
+  }
+
+  /// Puts A's pick for row [key] in the working picks.
+  void copyFromA(String key) {
+    final path = slotAPicks?[key];
+    if (path != null) setPick(key, path);
+  }
+
+  /// Puts the working Piece back to A's: its Seed and every Sound pick.
+  /// Does nothing when A is another genre (see [slotAPicks]).
+  void revertToA() {
+    final a = slotADone;
+    if (a == null || !slotAMatchesGenre) return;
+    _seed = a.recipe.seed;
+    _picks
+      ..clear()
+      ..addAll(picksOf(a.recipe));
+    _statusMessage = 'Sound picks back to A';
+    notifyListeners();
+    _saveDocumentStateInBackground();
+    if (_autoRender && hasCapability('render')) {
+      unawaited(renderB(auto: true));
+    }
+  }
+
+  /// Makes B the new reference.
+  void keepBAsA() {
+    final b = _slotBId;
+    if (b == null) return;
+    _slotAId = b;
+    _ab = 'A';
+    _statusMessage = 'A is now ${renderLabel(b)}';
+    // A plays the Render B played, so a player on the old A follows it.
+    final next = slotADone;
+    if (_playingWavPath != null &&
+        next != null &&
+        next.wavPath != _playingWavPath) {
+      unawaited(_play(next.wavPath, _playheadPositionS));
+    }
+    _applyKeepRule();
+    notifyListeners();
+    _saveDocumentStateInBackground();
+  }
+
+  /// Renders the working Piece. Its result becomes B, or A when there is no
+  /// A of this genre. An [auto] render cancels the older auto-renders that
+  /// haven't finished (spec §8).
+  Future<void> renderB({bool auto = false}) async {
+    if (_disposed || _backendStatus != BackendStatus.running) return;
+    final genre = activeGenre;
+    if (genre == null) return;
+    if (auto) {
+      for (final e in _pendingRenders.entries.toList()) {
+        if (e.value.auto) _cancelRender(e.key);
+      }
+    }
+    final id = 'r${_nextRenderNumber++}';
+    final wavPath = renderFiles.wavPathFor(id);
+    final picks = [
+      for (final s in slotsOf(genre))
+        if (_picks[s.key] != null) s.pick(_picks[s.key]!),
+    ];
+    _pendingRenders[id] = _RenderRequest(auto: auto);
+    _activeRenders[id] = pb.RenderProgress(id: id, totalS: _lengthSeconds.toDouble());
+    _lastRenderFailure = null;
+    _statusMessage = 'Rendering $_lengthSeconds s of ${genre.name}, seed $_seed…';
+    notifyListeners();
+    try {
+      await backend.renderPiece(
+        pb.RenderPiece(
+          id: id,
+          recipe: pb.Recipe(genre: genre.id, seed: _seed, picks: picks),
+          lengthS: _lengthSeconds.toDouble(),
+          wavPath: wavPath,
+        ),
+      );
+    } catch (e) {
+      if (_disposed) return;
+      _pendingRenders.remove(id);
+      _activeRenders.remove(id);
+      _lastError = 'Failed to start a render: $e';
+      _statusMessage = _lastError!;
+      notifyListeners();
+    }
+  }
+
+  void _cancelRender(String id) {
+    _pendingRenders.remove(id);
+    _activeRenders.remove(id);
+    unawaited(backend.cancelRender(id).catchError((Object _) {}));
+    // The Engine removes its `.part` file; a WAV that got finished anyway
+    // goes too.
+    renderFiles.delete(renderFiles.wavPathFor(id));
+  }
+
+  void _dropPendingRenders() {
+    for (final id in _pendingRenders.keys) {
+      renderFiles.delete(renderFiles.wavPathFor(id));
+    }
+    _pendingRenders.clear();
+  }
+
+  void _onRenderDone(pb.RenderDone done) {
+    _activeRenders.remove(done.id);
+    if (_pendingRenders.remove(done.id) == null) {
+      // Cancelled, or from before a restart: not wanted.
+      renderFiles.delete(done.wavPath);
+      return;
+    }
+    try {
+      renderFiles.saveDone(done);
+    } catch (e) {
+      _lastError = 'Failed to store the Render: $e';
+    }
+    _renderDetails[done.id] = done;
+    _renders.insert(
+      0,
+      RenderRecord(
+        id: done.id,
+        wavPath: done.wavPath,
+        genreId: done.recipe.genre,
+        seed: done.recipe.seed,
+        durationS: done.durationS,
+        peakVoices: done.peakVoices,
+        kept: false,
+        createdAt: DateTime.now().toUtc(),
+      ),
+    );
+
+    // The Recipe as played gives every pick the working Piece lacks.
+    if (done.recipe.genre == _genreId && done.recipe.seed == _seed) {
+      for (final e in picksOf(done.recipe).entries) {
+        _picks.putIfAbsent(e.key, () => e.value);
+      }
+    }
+
+    final a = slotADone;
+    if (a == null || a.recipe.genre != done.recipe.genre) {
+      _slotAId = done.id;
+      _slotBId = null;
+      _ab = 'A';
+    } else {
+      _slotBId = done.id;
+      _ab = 'B';
+    }
+    if (_playingWavPath != null) {
+      unawaited(_play(done.wavPath, _playheadPositionS));
+    }
+
+    final warnings = done.warnings.length;
+    _statusMessage = '${renderLabel(done.id)} done '
+        '(${done.durationS.toStringAsFixed(0)} s)'
+        '${warnings == 0 ? '' : ' · $warnings warning${warnings == 1 ? '' : 's'}'
+            ': ${done.warnings.first}'}';
+    _applyKeepRule();
+    _saveDocumentStateInBackground();
+  }
+
+  /// Applies the keep rule (spec §6.5): deletes every Render that is none of
+  /// A, B, the 10 newest or kept. Stops the player first if it plays one.
+  void _applyKeepRule() {
+    final doomed = rendersOutsideKeepRule(
+      _renders,
+      slotA: _slotAId,
+      slotB: _slotBId,
+    );
+    if (doomed.isEmpty) return;
+    _deleteRenders(doomed);
+  }
+
+  void _deleteRenders(Set<String> ids) {
+    for (final r in _renders.where((r) => ids.contains(r.id)).toList()) {
+      if (r.wavPath == _playingWavPath) {
+        _playingWavPath = null;
+        unawaited(backend.stopPlayback().catchError((Object _) {}));
+      }
+      renderFiles.delete(r.wavPath);
+      _renders.remove(r);
+      _renderDetails.remove(r.id);
+      if (_slotAId == r.id) _slotAId = null;
+      if (_slotBId == r.id) _slotBId = null;
+    }
+  }
+
+  void _loadRenderDetails() {
+    var highest = 0;
+    for (final r in _renders) {
+      final done = renderFiles.loadDone(r.wavPath);
+      if (done != null) _renderDetails[r.id] = done;
+      final n = int.tryParse(r.id.startsWith('r') ? r.id.substring(1) : '');
+      if (n != null && n > highest) highest = n;
+    }
+    _nextRenderNumber = highest + 1;
+    _applyKeepRule();
+  }
+
+  /// Marks Render [id] kept, or not (spec §6.5).
+  void setKept(String id, bool kept) {
+    final i = _renders.indexWhere((r) => r.id == id);
+    if (i < 0) return;
+    _renders[i] = _renders[i].copyWith(kept: kept);
+    _statusMessage =
+        kept ? '${renderLabel(id)} is kept' : '${renderLabel(id)} is no longer kept';
+    if (!kept) _applyKeepRule();
+    notifyListeners();
+    _saveDocumentStateInBackground();
+  }
+
+  /// Copies Render [id]'s WAV to [destination] and keeps it (spec §6.5).
+  Future<void> exportRender(String id, String destination) async {
+    final r = _record(id);
+    if (r == null) return;
+    try {
+      await renderFiles.export(r.wavPath, destination);
+    } catch (e) {
+      _lastError = 'Failed to export ${renderLabel(id)}: $e';
+      _statusMessage = _lastError!;
+      notifyListeners();
+      return;
+    }
+    setKept(id, true);
+    _statusMessage = '${renderLabel(id)} exported to $destination';
+    notifyListeners();
+  }
+
+  /// Plays the active Render from the playhead, or stops.
+  Future<void> togglePlay() async {
+    if (_playingWavPath != null) {
+      _playingWavPath = null;
+      _statusMessage = 'Stopped';
+      notifyListeners();
+      try {
+        await backend.stopPlayback();
+      } catch (_) {}
+      return;
+    }
+    final r = activeRender;
+    if (r == null) return;
+    var at = _playheadPositionS;
+    if (at >= r.durationS) at = 0;
+    _livePlaying = false;
+    await _play(r.wavPath, at);
+  }
+
+  Future<void> _play(String wavPath, double at) async {
+    _playingWavPath = wavPath;
+    _playheadPositionS = at;
+    final id = _renders.where((r) => r.wavPath == wavPath).firstOrNull?.id;
+    _statusMessage =
+        'Playing ${id == null ? 'a Render' : renderLabel(id)} · '
+        '${activeGenre?.name ?? ''} · seed $_seed';
+    notifyListeners();
+    try {
+      await backend.play(wavPath, at);
+    } catch (e) {
+      if (_disposed) return;
+      _playingWavPath = null;
+      _lastError = 'Failed to play: $e';
+      notifyListeners();
+    }
+  }
+
+  /// Moves the playhead to [seconds]; the player follows when it plays.
+  Future<void> seekTo(double seconds) async {
+    _playheadPositionS = seconds < 0 ? 0 : seconds;
+    notifyListeners();
+    if (_playingWavPath == null) return;
+    try {
+      await backend.seek(_playheadPositionS);
+    } catch (_) {}
+  }
+
+  /// Plays the working Piece live, or stops it (spec §6.6).
+  Future<void> toggleLive() async {
+    if (!hasCapability('play_live')) return;
+    try {
+      if (_livePlaying) {
+        _livePlaying = false;
+        notifyListeners();
+        await backend.stopPiece();
+      } else {
+        final genre = activeGenre;
+        if (genre == null) return;
+        if (_playingWavPath != null) await togglePlay();
+        _livePlaying = true;
+        notifyListeners();
+        await backend.playPiece(
+          pb.Recipe(
+            genre: genre.id,
+            seed: _seed,
+            picks: [
+              for (final s in slotsOf(genre))
+                if (_picks[s.key] != null) s.pick(_picks[s.key]!),
+            ],
+          ),
+        );
+      }
+    } catch (e) {
+      if (_disposed) return;
+      _livePlaying = false;
+      _lastError = 'Failed to play live: $e';
+      notifyListeners();
+    }
+  }
+
+  /// Before the app quits: cancels renders, stops the player, and deletes
+  /// every Render that isn't kept (spec §6.5).
+  Future<void> quit() async {
+    for (final id in _pendingRenders.keys.toList()) {
+      _cancelRender(id);
+    }
+    if (_playingWavPath != null) {
+      _playingWavPath = null;
+      try {
+        await backend.stopPlayback();
+      } catch (_) {}
+    }
+    _deleteRenders({
+      for (final r in _renders)
+        if (!r.kept) r.id,
+    });
+    notifyListeners();
+    await saveDocumentState();
   }
 
   AppDocumentState toDocumentState() => AppDocumentState(
@@ -678,6 +1160,14 @@ class AppModel extends ChangeNotifier {
         'playheadPositionS': _playheadPositionS,
         'playingWavPath': _playingWavPath,
         'livePlaying': _livePlaying,
+        'pendingRenders': _pendingRenders.keys.toList(),
+        'lastRenderFailure': _lastRenderFailure == null
+            ? null
+            : {
+                'id': _lastRenderFailure!.id,
+                'error': _lastRenderFailure!.error,
+                'freezeCode': _lastRenderFailure!.freezeCode,
+              },
         'document': toDocumentState().toJson(),
       });
 
@@ -704,3 +1194,13 @@ class AppModel extends ChangeNotifier {
     }
   }
 }
+
+/// A render the GUI asked for and still waits on.
+class _RenderRequest {
+  const _RenderRequest({required this.auto});
+  final bool auto;
+}
+
+/// How a Render is named on screen: `Render 3` for `r3`.
+String renderLabel(String id) =>
+    RegExp(r'^r\d+$').hasMatch(id) ? 'Render ${id.substring(1)}' : 'Render $id';
