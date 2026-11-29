@@ -56,6 +56,9 @@ void setStealableBudget(size_t bytes);
 size_t stealableBudget();
 size_t stealableBytesUsed();
 uint64_t stealableEvictions();
+// Every byte and block the allocator has handed out (stealable or not) and not taken back: a leak check's measure.
+size_t gmaLiveBytes();
+size_t gmaLiveBlocks();
 
 // ---- Freezes (spec §3.5)
 // FREEZE_WITH_ERROR and display->freezeWithError report code, what was loaded, and a backtrace, then _Exit(70).

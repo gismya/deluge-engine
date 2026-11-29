@@ -672,6 +672,18 @@ size_t Engine::stealableBytesUsed() const {
 	return plat::stealableBytesUsed();
 }
 
+size_t Engine::allocatorLiveBytes() const {
+	return plat::gmaLiveBytes();
+}
+
+size_t Engine::allocatorLiveBlocks() const {
+	return plat::gmaLiveBlocks();
+}
+
+size_t Engine::clusterLoadQueueDepth() const {
+	return audioFileManager.loadingQueue.size();
+}
+
 std::string Engine::loadedPresetPath() const {
 	return impl_->loadedPresetPath;
 }

@@ -98,6 +98,30 @@ def capture(mods, emu, lines):
     return event, emu.audio(start, ms / 1000), direness, voices
 
 
+def reference_meta(preset, event, frames, direness, voices, wall, boot_s, before):
+    """The metadata saved with a Reference. ok only when the preset loaded, audio came out and cpu_direness stayed 0
+    for the whole capture (spec §9.5: a Reference rendered above 0 is refused)."""
+    meta = {
+        "card_path": preset["card_path"],
+        "kind": preset["kind"],
+        "key": preset["key"],
+        "load_event": event,
+        "cpu_direness": direness,
+        "voices_peak": voices,
+        "wall_seconds": round(wall, 3),
+        "boot_wall_seconds": round(boot_s, 3) if boot_s is not None else None,
+        "audio_seconds": scripts.played_ms(scripts.play_lines(preset["script"])) / 1000,
+        "frames": frames,
+        "presets_before_in_boot": before,
+        "ok": bool(frames) and direness == 0,
+    }
+    if not frames:
+        meta["error"] = f"load failed: {event or 'no preset_load event'}"
+    elif direness != 0:
+        meta["error"] = f"cpu_direness {direness} during the capture: refused (spec 9.5)"
+    return meta
+
+
 def publish(tmp_wav, wav, meta, meta_path):
     tmp_meta = Path(str(meta_path) + ".tmp")
     tmp_meta.write_text(json.dumps(meta, indent=1, sort_keys=True) + "\n")
@@ -123,6 +147,7 @@ def run_job(job):
         t_boot = time.monotonic()
         emu = gen_emu.boot(args, job["elf"], str(out), job["tag"], card=str(card), test_port=True)
         boot_s = time.monotonic() - t_boot
+        gen_emu.log(f"boot: {boot_s:.1f} s wall")
         try:
             for line in scripts.SESSION_LINES:
                 preset_emu.inject(emu, line)
@@ -131,24 +156,8 @@ def run_job(job):
                 lines = preset["script"]
                 event, pcm, direness, voices = capture(mods, emu, lines)
                 wall = time.monotonic() - t
-                meta = {
-                    "card_path": preset["card_path"],
-                    "kind": preset["kind"],
-                    "key": preset["key"],
-                    "load_event": event,
-                    "cpu_direness": direness,
-                    "voices_peak": voices,
-                    "wall_seconds": round(wall, 3),
-                    "boot_wall_seconds": round(boot_s, 3) if n == 0 else None,
-                    "audio_seconds": scripts.played_ms(scripts.play_lines(lines)) / 1000,
-                    "frames": len(pcm) // gen_emu.FRAME,
-                    "presets_before_in_boot": n,
-                    "ok": bool(pcm) and direness == 0,
-                }
-                if not pcm:
-                    meta["error"] = f"load failed: {event or 'no preset_load event'}"
-                elif direness:
-                    meta["error"] = f"cpu_direness {direness} during the capture: refused (spec 9.5)"
+                meta = reference_meta(preset, event, len(pcm) // gen_emu.FRAME, direness, voices, wall,
+                                      boot_s if n == 0 else None, n)
                 tmp_wav = None
                 if meta["ok"]:
                     tmp_wav = Path(preset["wav"] + ".tmp")
@@ -159,7 +168,9 @@ def run_job(job):
                 gen_emu.log(f"{'ok' if meta['ok'] else 'FAIL'} {preset['card_path']}: {wall:.1f} s wall, "
                             f"direness {direness}" + (f", {meta['error']}" if not meta["ok"] else ""))
         finally:
+            t_close = time.monotonic()
             emu.close()
+            gen_emu.log(f"closed delugemu in {time.monotonic() - t_close:.1f} s wall")
     finally:
         for attempt in range(1, 4):
             dump = out / (gen_emu.boot_name(job["tag"], attempt) + ".s32")

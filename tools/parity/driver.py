@@ -227,7 +227,9 @@ def speed_report(metas, boots, measured, instances):
 
 
 def render(presets, *, out, jobs, sd_image, delugemu, qemu, engine, cache_root, engine_side=True, card_cache=None,
-           log=print):
+           elf_root=CACHE_ROOT, log=print):
+    """Renders `presets` on both sides. References come from `cache_root` or are rendered into it; the test-port
+    ELF is built once per firmware commit under `elf_root` (the main cache, whatever `cache_root` is)."""
     fw = firmware.firmware_dir()
     commit = firmware.commit(fw)
     out = Path(out).resolve()  # run.sh runs in the delugemu checkout: every path it gets must be absolute
@@ -245,7 +247,7 @@ def render(presets, *, out, jobs, sd_image, delugemu, qemu, engine, cache_root, 
         for need, what in ((sd_image, "the delugemu card image"), (delugemu, "delugemu"), (qemu, "delugemu's qemu")):
             if not need.exists():
                 raise RuntimeError(f"{what} is missing: {need} (spec §14: park the ticket)")
-        elf = firmware.build_elf(cache_root, fw, log=log)
+        elf = firmware.build_elf(elf_root, fw, log=log)
         metas, boots, instances = run_references(presets, cache_root=cache_root, commit=commit, elf=elf, fw=fw,
                                       sd_image=sd_image, delugemu=delugemu, qemu=qemu, instances=jobs,
                                       scratch=scratch, log=log)
@@ -285,7 +287,7 @@ def render(presets, *, out, jobs, sd_image, delugemu, qemu, engine, cache_root, 
                "speed": speed}
     (out / "run.json").write_text(json.dumps(summary, indent=1) + "\n")
     failed = [r for r in results if "reference_wav" not in r or (engine_side and "engine_wav" not in r)]
-    if failed:
+    if failed or os.environ.get("PARITY_KEEP_SCRATCH"):
         log(f"kept the worker logs and scripts in {scratch}")
     else:
         shutil.rmtree(scratch, ignore_errors=True)

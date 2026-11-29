@@ -21,6 +21,8 @@ constexpr size_t kPrefix = 16; // keeps 16-byte alignment for the caller; header
 
 size_t gStealableBudgetBytes = deluge::engine::platform::kDefaultStealableBudgetBytes;
 size_t gStealableBytesUsed = 0;
+size_t gLiveBytes = 0;   // every block the allocator has handed out and not taken back, stealable or not
+size_t gLiveBlocks = 0;
 uint64_t gStealableEvictions = 0;
 bool gEvicting = false;
 uint32_t gEvictionPass = 0;
@@ -111,6 +113,8 @@ void* GeneralMemoryAllocator::alloc(uint32_t requiredSize, bool, bool makeSteala
 	if (makeStealable) {
 		gStealableBytesUsed += size;
 	}
+	gLiveBytes += size;
+	gLiveBlocks++;
 	return address;
 }
 
@@ -126,10 +130,12 @@ void GeneralMemoryAllocator::dealloc(void* address) {
 		return;
 	}
 	const uint32_t header = *headerOf(address);
+	const uint32_t size = header & SPACE_SIZE_MASK;
 	if ((header & SPACE_TYPE_MASK) == SPACE_HEADER_STEALABLE) {
-		const uint32_t size = header & SPACE_SIZE_MASK;
 		gStealableBytesUsed = gStealableBytesUsed >= size ? (gStealableBytesUsed - size) : 0;
 	}
+	gLiveBytes = gLiveBytes >= size ? (gLiveBytes - size) : 0;
+	gLiveBlocks = gLiveBlocks > 0 ? gLiveBlocks - 1 : 0;
 	std::free(static_cast<char*>(address) - kPrefix);
 }
 void GeneralMemoryAllocator::deallocExternal(void* address) {
@@ -159,10 +165,11 @@ uint32_t GeneralMemoryAllocator::shortenRight(void* address, uint32_t newSize) {
 		return oldSize;
 	}
 	const uint32_t clampedNew = static_cast<uint32_t>(target);
+	const uint32_t diff = oldSize - clampedNew;
 	if ((*h & SPACE_TYPE_MASK) == SPACE_HEADER_STEALABLE) {
-		const uint32_t diff = oldSize - clampedNew;
 		gStealableBytesUsed = gStealableBytesUsed >= diff ? (gStealableBytesUsed - diff) : 0;
 	}
+	gLiveBytes = gLiveBytes >= diff ? (gLiveBytes - diff) : 0;
 	*h = (*h & SPACE_TYPE_MASK) | clampedNew;
 	return clampedNew;
 }
@@ -235,6 +242,14 @@ size_t stealableBytesUsed() {
 
 uint64_t stealableEvictions() {
 	return gStealableEvictions;
+}
+
+size_t gmaLiveBytes() {
+	return gLiveBytes;
+}
+
+size_t gmaLiveBlocks() {
+	return gLiveBlocks;
 }
 
 } // namespace deluge::engine::platform
