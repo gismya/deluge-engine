@@ -196,6 +196,25 @@ class FakeBackend extends Backend {
     }
   }
 
+  /// Emits a `MidiActivity` frame for [channel], as MIDI input on it would.
+  void emitMidiActivity(int channel) {
+    if (_status != BackendStatus.running) return;
+    _emit(pb.FromEngine(midiActivity: pb.MidiActivity(channel: channel)));
+  }
+
+  /// Emits a new `Devices` list, as a device being plugged in or out would.
+  void emitDevices({
+    required List<String> audioOutputs,
+    required List<String> midiInputs,
+  }) {
+    if (_status != BackendStatus.running) return;
+    _emit(
+      pb.FromEngine(
+        devices: pb.Devices(audioOutputs: audioOutputs, midiInputs: midiInputs),
+      ),
+    );
+  }
+
   /// Advances a held `SetCard` build progress (when [holdCardBuild] is `true`).
   void advanceCardProgress(int done, int total) {
     _emit(

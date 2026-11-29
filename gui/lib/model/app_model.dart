@@ -4,6 +4,7 @@ import 'dart:convert';
 import 'package:deluge_engine_gui/backend/backend.dart';
 import 'package:deluge_engine_gui/model/state_store.dart';
 import 'package:deluge_engine_gui/proto/engine.pb.dart' as pb;
+import 'package:deluge_engine_gui/ui/sound_widgets.dart';
 import 'package:flutter/foundation.dart';
 
 /// Top-level screen switch in the top bar (spec §8).
@@ -14,6 +15,14 @@ enum PieceTab { compare, timeline }
 
 /// State of the active card folder and its FAT32 card image (spec §3.6, §8).
 enum CardState { unselected, building, ready, error }
+
+/// How long an [AppModel.auditionSound] plays, in milliseconds.
+const int kAuditionMs = 600;
+
+/// The note an Audition plays when none is given: the first drum of a Kit
+/// (note 36, spec §5), middle C otherwise.
+int defaultAuditionNote(String path) =>
+    path.toUpperCase().startsWith('KITS/') ? 36 : 60;
 
 /// Central application model: owns persistent documents, view state, and
 /// synchronization with the [Backend] (spec §7.3, §7.7, §8).
@@ -80,6 +89,7 @@ class AppModel extends ChangeNotifier {
   String? _playingWavPath;
   bool _livePlaying = false;
   String? _auditioningPath;
+  Timer? _auditionTimer;
 
   // ---- Renders & settings ----
   int? _voiceWarningThreshold;
@@ -213,6 +223,7 @@ class AppModel extends ChangeNotifier {
         }
         unawaited(_syncSessionToBackend());
       case BackendStatus.restarting:
+        _endAudition();
         _voices = 0;
         _playingWavPath = null;
         _livePlaying = false;
@@ -222,6 +233,7 @@ class AppModel extends ChangeNotifier {
         _statusMessage =
             'Engine froze ($code). Restarting and reloading your Setup…';
       case BackendStatus.crashed:
+        _endAudition();
         _voices = 0;
         _playingWavPath = null;
         _livePlaying = false;
@@ -315,8 +327,10 @@ class AppModel extends ChangeNotifier {
       case pb.FromEngine_Kind.setupApplied:
         _channelErrors.clear();
         for (final r in msg.setupApplied.results) {
-          if (!r.ok && r.error.isNotEmpty) {
-            _channelErrors[r.channel] = r.error;
+          if (!r.ok) {
+            _channelErrors[r.channel] = r.error.isNotEmpty
+                ? r.error
+                : 'The preset failed to load';
           }
         }
       case pb.FromEngine_Kind.midiActivity:
@@ -371,6 +385,7 @@ class AppModel extends ChangeNotifier {
       case pb.FromEngine_Kind.error:
         _lastError = '${msg.error.command}: ${msg.error.message}';
         _statusMessage = _lastError!;
+        if (msg.error.command == 'audition') _endAudition();
       case pb.FromEngine_Kind.notSet:
         break;
     }
@@ -434,19 +449,91 @@ class AppModel extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// Binds [path] to [channel] (or clears it when [path] is null), saves the
+  /// document and sends the whole Setup (spec §5, §7.3).
   Future<void> setBinding(int channel, String? path) async {
     if (channel < 1 || channel > 16) return;
+    // The old error belonged to the old binding; SetupApplied reports anew.
+    _channelErrors.remove(channel);
     if (path == null || path.isEmpty) {
       _setupBindings.remove(channel);
-      _channelErrors.remove(channel);
       _statusMessage = 'Channel $channel cleared';
     } else {
       _setupBindings[channel] = path;
-      _statusMessage = 'Channel $channel ← $path';
+      _statusMessage = 'Channel $channel ← ${shortSoundName(path)}';
     }
     notifyListeners();
     await saveDocumentState();
     await _sendCurrentSetup();
+  }
+
+  /// Plays [path] briefly through the Backend's audition instrument (spec §5,
+  /// §7.4). [auditioningPath] names it until [ms] have passed. Does nothing
+  /// when the Backend doesn't offer `audition`.
+  Future<void> auditionSound(
+    String path, {
+    int? note,
+    int velocity = 100,
+    int ms = kAuditionMs,
+  }) async {
+    if (_disposed ||
+        _backendStatus != BackendStatus.running ||
+        !hasCapability('audition')) {
+      return;
+    }
+    _auditionTimer?.cancel();
+    _auditioningPath = path;
+    _auditionTimer = Timer(Duration(milliseconds: ms), () {
+      _auditionTimer = null;
+      if (_disposed || _auditioningPath != path) return;
+      _auditioningPath = null;
+      notifyListeners();
+    });
+    notifyListeners();
+    try {
+      await backend.audition(
+        path: path,
+        note: note ?? defaultAuditionNote(path),
+        velocity: velocity,
+        ms: ms,
+      );
+    } catch (e) {
+      if (_disposed) return;
+      _endAudition();
+      _lastError = 'Failed to audition ${shortSoundName(path)}: $e';
+      _statusMessage = _lastError!;
+      notifyListeners();
+    }
+  }
+
+  void _endAudition() {
+    _auditionTimer?.cancel();
+    _auditionTimer = null;
+    _auditioningPath = null;
+  }
+
+  /// Sends a note from the on-screen keyboard as MIDI on [channel] (spec §7.4).
+  Future<void> sendKeyboardNote({
+    required int channel,
+    required int note,
+    int velocity = 100,
+    required bool on,
+  }) async {
+    if (_disposed || _backendStatus != BackendStatus.running) return;
+    if (channel < 1 || channel > 16) return;
+    try {
+      await backend.sendNote(
+        channel: channel,
+        note: note,
+        velocity: velocity,
+        on: on,
+      );
+    } catch (e) {
+      if (_disposed) return;
+      _lastError = 'Failed to send a note: $e';
+      _statusMessage = _lastError!;
+      notifyListeners();
+    }
   }
 
   Future<void> _sendCurrentSetup() async {
@@ -464,8 +551,18 @@ class AppModel extends ChangeNotifier {
     String? audioOutput,
     List<String>? midiInputs,
   }) async {
-    if (audioOutput != null) _selectedAudioOutput = audioOutput;
-    if (midiInputs != null) _selectedMidiInputs = List<String>.of(midiInputs);
+    if (audioOutput != null) {
+      _selectedAudioOutput = audioOutput;
+      _statusMessage = audioOutput.isEmpty
+          ? 'Audio output: system default'
+          : 'Audio output: $audioOutput';
+    }
+    if (midiInputs != null) {
+      _selectedMidiInputs = List<String>.of(midiInputs);
+      _statusMessage = _selectedMidiInputs.isEmpty
+          ? 'MIDI input: every input'
+          : 'MIDI input: ${_selectedMidiInputs.join(', ')}';
+    }
     notifyListeners();
     await saveDocumentState();
     if (_backendStatus == BackendStatus.running) {
@@ -510,11 +607,6 @@ class AppModel extends ChangeNotifier {
     _voiceWarningThreshold = threshold;
     notifyListeners();
     _saveDocumentStateInBackground();
-  }
-
-  void setAuditioningPath(String? path) {
-    _auditioningPath = path;
-    notifyListeners();
   }
 
   AppDocumentState toDocumentState() => AppDocumentState(
@@ -577,6 +669,10 @@ class AppModel extends ChangeNotifier {
         'pieceTab': _pieceTab.name,
         'pickerOpen': _pickerOpen,
         'selectedChannel': _selectedChannel,
+        'channelErrors': {
+          for (final e in _channelErrors.entries) '${e.key}': e.value,
+        },
+        'auditioningPath': _auditioningPath,
         'selectedSlotKey': _selectedSlotKey,
         'ab': _ab,
         'playheadPositionS': _playheadPositionS,
@@ -589,6 +685,7 @@ class AppModel extends ChangeNotifier {
   Future<void> disposeAsync() async {
     if (_disposed) return;
     _disposed = true;
+    _endAudition();
     await _eventsSub?.cancel();
     await _lifecycleSub?.cancel();
     await backend.dispose();
@@ -599,6 +696,7 @@ class AppModel extends ChangeNotifier {
   void dispose() {
     if (!_disposed) {
       _disposed = true;
+      _endAudition();
       unawaited(_eventsSub?.cancel());
       unawaited(_lifecycleSub?.cancel());
       unawaited(backend.dispose());
