@@ -48,6 +48,14 @@ bool readFile(const std::string& path, std::string* out) {
 	return true;
 }
 
+// The audio routine's windows over the capture (spec §9.1's render-window check reads this line).
+void writeWindowSummary(const core::RenderWindows& before, const core::RenderWindows& after) {
+	const uint64_t renders = after.renders - before.renders;
+	const uint64_t samples = after.samples - before.samples;
+	std::fprintf(stderr, "render windows: %llu renders, mean %.1f samples\n", static_cast<unsigned long long>(renders),
+	             renders > 0 ? static_cast<double>(samples) / static_cast<double>(renders) : 0.0);
+}
+
 void writePeakSummary(const std::string& outPath, const std::vector<int32_t>& audio, size_t frames,
                       const core::Engine& engine, const char* extra) {
 	int64_t peak = 0;
@@ -130,12 +138,14 @@ int renderScript(core::Engine& engine, const core::TestScript& script, const std
 	    static_cast<size_t>(std::llround(static_cast<double>(script.playMilliseconds) * core::kSampleRate / 1000.0));
 	std::vector<int32_t> audio(frames * core::kChannels);
 	engine.resetPeakVoiceCount();
+	const core::RenderWindows windowsBefore = engine.renderWindows();
 	for (const std::string& line : script.playLines) {
 		if (!injectLine(engine, line)) {
 			return 1;
 		}
 	}
 	engine.render(audio.data(), frames);
+	writeWindowSummary(windowsBefore, engine.renderWindows());
 
 	std::string wavErr;
 	if (!core::writeWav24(outPath, audio.data(), frames, core::kSampleRate, &wavErr)) {
@@ -154,8 +164,10 @@ void printRenderUsage() {
 	             "                       [--card-image FILE] [--card-cache DIR] [--lead-in S] [--tail S]\n"
 	             "                       [--duration S] [--pace F] [--audio null]\n"
 	             "  deluge-engine render --card FOLDER --script FILE --out WAV [--card-image FILE] [--card-cache DIR]\n"
-	             "                       [--pace F] [--audio null]\n"
-	             "      FILE: test-port lines (Parity, spec 9.1): loads, then midi/wait lines; captures their waits\n");
+	             "                       [--pace F] [--ticks-per-read N] [--audio null]\n"
+	             "      FILE: test-port lines (Parity, spec 9.1): loads, then midi/wait lines; captures their waits\n"
+	             "      --ticks-per-read N: virtual clock ticks per timer read (default 33, ~1 us); bigger renders\n"
+	             "                          bigger audio windows (spec 9.1's render-window check)\n");
 }
 
 int cmdRender(int argc, char** argv) {
@@ -172,6 +184,7 @@ int cmdRender(int argc, char** argv) {
 	double tailSec = 1.5;
 	double durationOverride = -1.0;
 	double pace = 0.0;
+	uint32_t ticksPerRead = 0;
 
 	for (int i = 0; i < argc; ++i) {
 		const char* arg = argv[i];
@@ -256,6 +269,16 @@ int cmdRender(int argc, char** argv) {
 				return 2;
 			}
 		}
+		else if (std::strcmp(arg, "--ticks-per-read") == 0) {
+			const char* v = needValue("--ticks-per-read");
+			char* end = nullptr;
+			const unsigned long n = v != nullptr ? std::strtoul(v, &end, 10) : 0;
+			if (v == nullptr || end == v || *end != '\0' || n == 0 || n > 1000000) {
+				std::fprintf(stderr, "render: invalid --ticks-per-read value (1..1000000)\n");
+				return 2;
+			}
+			ticksPerRead = static_cast<uint32_t>(n);
+		}
 		else if (std::strcmp(arg, "--help") == 0 || std::strcmp(arg, "-h") == 0) {
 			printRenderUsage();
 			return 0;
@@ -313,6 +336,7 @@ int cmdRender(int argc, char** argv) {
 		cfg.cardImagePath = cardImage;
 		cfg.cardCacheDir = cardCacheDir;
 		cfg.pace = pace;
+		cfg.ticksPerRead = ticksPerRead;
 		std::string bootErr;
 		if (!engine.boot(cfg, &bootErr)) {
 			std::fprintf(stderr, "render: %s\n", bootErr.c_str());
@@ -343,6 +367,7 @@ int cmdRender(int argc, char** argv) {
 	cfg.cardImagePath = cardImage;
 	cfg.cardCacheDir = cardCacheDir;
 	cfg.pace = pace;
+	cfg.ticksPerRead = ticksPerRead;
 
 	std::string bootErr;
 	if (!engine.boot(cfg, &bootErr)) {

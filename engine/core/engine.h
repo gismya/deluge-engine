@@ -42,8 +42,18 @@ struct Config {
 	double pace = 0.0;         // Virtual clock pace (0 = offline free-running, 1 = real time)
 	size_t stealableBudgetBytes = 0; // 0 = platform default (1 GiB)
 	bool cardReadModel = true;       // true = 300 us + 40 us/sector (spec §3.6); false = instant
+	// Virtual clock ticks per timer read (0 = platform default, 33 = ~1 us). A bigger step moves more virtual time
+	// between audio routine calls, so the firmware renders bigger windows (up to 128 samples): the Parity
+	// render-window check (spec §9.1) renders at two sizes.
+	uint32_t ticksPerRead = 0;
 	Callbacks callbacks;
 	std::function<void(uint32_t done, uint32_t total)> onCardProgress;
+};
+
+// The audio routine's renders since boot (the firmware's TestPort::renderTiming): how many, and how many samples.
+struct RenderWindows {
+	uint64_t renders = 0;
+	uint64_t samples = 0;
 };
 
 struct PresetLoadResult {
@@ -114,6 +124,7 @@ public:
 	size_t allocatorLiveBytes() const;  // every live GeneralMemoryAllocator byte, stealable or not
 	size_t allocatorLiveBlocks() const;
 	size_t clusterLoadQueueDepth() const; // sample Clusters queued for loading from the card, not yet loaded
+	RenderWindows renderWindows() const;  // the audio routine's renders since boot (spec §9.1, the render window)
 	std::string loadedPresetPath() const;
 	std::string cardImagePath() const;
 

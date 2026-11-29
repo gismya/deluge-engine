@@ -6,6 +6,7 @@ the inject route, and `tools.parity` takes a cached Reference without delugemu. 
 
 import math
 import os
+import re
 import subprocess
 import tempfile
 import unittest
@@ -31,12 +32,18 @@ def rms(left, rate, a, b):
     return math.sqrt(sum(v * v for v in seg) / max(1, len(seg))) / 2**23
 
 
-def render_script(card, lines, out, cache):
+def render_script(card, lines, out, cache, extra=()):
     path = Path(out).with_suffix(".txt")
     path.write_text(script.text(list(script.SESSION_LINES) + lines))
     return subprocess.run([str(engine_binary()), "render", "--card", str(card), "--card-cache", str(cache),
-                           "--script", str(path), "--out", str(out), "--audio", "null"],
+                           "--script", str(path), "--out", str(out), "--audio", "null", *extra],
                           capture_output=True, text=True, timeout=TIMEOUT_S)
+
+
+def mean_window(stderr):
+    m = re.search(r"render windows: (\d+) renders, mean ([0-9.]+) samples", stderr)
+    assert m, stderr
+    return float(m.group(2))
 
 
 class ParityEngineSideTest(unittest.TestCase):
@@ -60,6 +67,23 @@ class ParityEngineSideTest(unittest.TestCase):
             self.assertAlmostEqual(onset, lead, delta=0.02)
             self.assertGreater(rms(left, rate, lead + 0.2, lead + 0.8), 10 * SILENT, "C2 sounds")
             self.assertGreater(rms(left, rate, lead + 5.2, lead + 6.8), 10 * SILENT, "the chord sounds")
+
+    def test_ticks_per_read_sets_the_render_window(self):
+        """Spec §9.1's render-window check renders at two host window sizes: the virtual clock's step per timer read
+        (--ticks-per-read) sets how much audio the DMA has drained when the audio routine runs."""
+        lines = script.build("synth", SINE)
+        with tempfile.TemporaryDirectory(prefix="deluge-e6-window-") as tmp:
+            windows = []
+            for ticks in (driver.WINDOW_TICKS_PER_READ[0], driver.WINDOW_TICKS_PER_READ[1]):
+                out = Path(tmp) / f"w{ticks}.wav"
+                r = render_script(FIRMWARE / "pack", lines, out, Path(tmp) / "cache", ("--ticks-per-read", str(ticks)))
+                self.assertEqual(r.returncode, 0, r.stderr)
+                windows.append(mean_window(r.stderr))
+            self.assertGreater(windows[1], 2 * windows[0], f"mean windows {windows}")
+            self.assertLessEqual(windows[1], 128)
+            r = render_script(FIRMWARE / "pack", lines, Path(tmp) / "bad.wav", Path(tmp) / "cache",
+                              ("--ticks-per-read", "0"))
+            self.assertEqual(r.returncode, 2, r.stderr)
 
     def test_kit_script_plays_each_drum(self):
         with tempfile.TemporaryDirectory(prefix="deluge-e5-kit-") as tmp:
