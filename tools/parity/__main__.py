@@ -89,8 +89,8 @@ def main(argv=None):
     presets = select(args)
     summary, failed = driver.render(presets, cache_root=Path(args.cache), engine_side=not args.reference_only,
                                     **options)
-    print(f"{len(presets) - len(failed)} of {len(presets)} presets rendered on both sides; "
-          f"run.json in {args.out}")
+    sides = "in delugemu" if args.reference_only else "on both sides"
+    print(f"{len(presets) - len(failed)} of {len(presets)} presets rendered {sides}; run.json in {args.out}")
     return 1 if failed else 0
 
 
