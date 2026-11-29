@@ -10,6 +10,8 @@ import shlex
 import subprocess
 from pathlib import Path
 
+from tools.parity import procs
+
 ROOT = Path(__file__).resolve().parents[2]
 BUILD_TIMEOUT_S = 3600
 
@@ -25,12 +27,13 @@ def scripts_dir(fw=None):
 
 
 def commit(fw=None):
-    """The firmware checkout's HEAD commit. Raises if tracked files have changes: the Reference cache is keyed by
-    commit, so a build from a dirty tree would be cached under the wrong key."""
+    """The firmware checkout's HEAD commit. Raises if it has changes, tracked or untracked (not ignored): the
+    Reference cache is keyed by commit, so a build from a dirty tree would be cached under the wrong key. Untracked
+    files count because the firmware's CMake globs its sources: a stray .cpp is compiled in."""
     fw = fw or firmware_dir()
     head = subprocess.run(["git", "-C", str(fw), "rev-parse", "HEAD"], check=True, capture_output=True,
                           text=True).stdout.strip()
-    dirty = subprocess.run(["git", "-C", str(fw), "status", "--porcelain", "--untracked-files=no"], check=True,
+    dirty = subprocess.run(["git", "-C", str(fw), "status", "--porcelain", "--untracked-files=normal"], check=True,
                            capture_output=True, text=True).stdout.strip()
     if dirty:
         raise RuntimeError(f"the firmware checkout {fw} has uncommitted changes; a Reference is built from a commit:\n"
@@ -76,8 +79,9 @@ def build_elf(cache_root, fw=None, log=print):
         for step in steps:
             out.write(f"$ ./dbt exec {step}\n")
             out.flush()
-            code = subprocess.run([str(fw / "dbt"), "exec", step], cwd=fw, env=env, stdout=out,
-                                  stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL, timeout=BUILD_TIMEOUT_S).returncode
+            # Its own process group, stopped whole on a timeout: dbt, cmake and ninja's compilers with it.
+            code, _ = procs.run_bounded([str(fw / "dbt"), "exec", step], timeout=BUILD_TIMEOUT_S, grace=10, cwd=fw,
+                                        env=env, stdout=out, stderr=subprocess.STDOUT)
             if code:
                 raise RuntimeError(f"firmware build failed (exit {code}); see {log_path}")
     if not elf.exists():

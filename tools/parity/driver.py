@@ -6,6 +6,7 @@ metadata says it failed (a load that failed, or cpu_direness above 0) is never a
 """
 
 import concurrent.futures
+import hashlib
 import json
 import math
 import os
@@ -13,11 +14,12 @@ import re
 import shutil
 import subprocess
 import sys
+import tempfile
 import time
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from tools.parity import firmware, script as scripts
+from tools.parity import firmware, procs, reference, script as scripts
 
 ROOT = Path(__file__).resolve().parents[2]
 CACHE_ROOT = Path.home() / ".cache" / "deluge-engine" / "references"
@@ -55,11 +57,26 @@ class Preset:
     def name(self):
         return Path(self.card_path).stem
 
-    def key(self, commit):
-        return f"{commit}/{self.preset_hash}/{self.script_hash}"
+    def key(self, commit, card_id):
+        """The Reference cache key: firmware commit, delugemu's master card image, preset hash, script hash."""
+        return f"{commit}/{card_id}/{self.preset_hash}/{self.script_hash}"
 
-    def ref_stem(self, cache_root, commit):
-        return Path(cache_root) / commit / "refs" / f"{self.kind}-{self.preset_hash[:16]}-{self.script_hash[:16]}"
+    def ref_stem(self, cache_root, commit, card_id):
+        return (Path(cache_root) / commit / "refs"
+                / f"{self.kind}-{self.preset_hash[:16]}-{self.script_hash[:16]}-{card_id[:12]}")
+
+
+def card_identity(sd_image):
+    """The master card image's part of the cache key: its name, size and modification time. A preset can name a
+    sample its card folder lacks but the image has, so the image is part of what a Reference was rendered from.
+    (Hashing 4 GB on every run would cost more than the References it guards.)"""
+    path = Path(sd_image)
+    try:
+        st = path.stat()
+        text = f"{path.resolve()}\0{st.st_size}\0{st.st_mtime_ns}"
+    except FileNotFoundError:
+        text = f"{path}\0missing"
+    return hashlib.sha256(text.encode()).hexdigest()
 
 
 def card_root_of(path):
@@ -95,13 +112,13 @@ def card_presets(card, kinds=("SYNTHS", "KITS")):
     return out
 
 
-def cached(preset, cache_root, commit):
-    stem = preset.ref_stem(cache_root, commit)
+def cached(preset, cache_root, commit, card_id):
+    stem = preset.ref_stem(cache_root, commit, card_id)
     wav, meta = stem.with_suffix(".wav"), stem.with_suffix(".json")
     if not (wav.exists() and meta.exists()):
         return None
     info = json.loads(meta.read_text())
-    if not info.get("ok") or info.get("key") != preset.key(commit) or info.get("cpu_direness") != 0:
+    if not info.get("ok") or info.get("key") != preset.key(commit, card_id) or info.get("cpu_direness") != 0:
         return None
     return wav, info
 
@@ -123,10 +140,11 @@ def project(timed, instances, boot_s):
     return boot_s + share * per
 
 
-def run_references(presets, *, cache_root, commit, elf, fw, sd_image, delugemu, qemu, instances, scratch, log):
+def run_references(presets, *, cache_root, commit, card_id, elf, fw, sd_image, delugemu, qemu, instances, scratch,
+                   log):
     """Renders every uncached preset in delugemu, `instances` boots at once. Returns the per-preset metadata it
     rendered (in the presets' order), the boots' wall seconds and how many instances ran."""
-    todo = [p for p in presets if cached(p, cache_root, commit) is None]
+    todo = [p for p in presets if cached(p, cache_root, commit, card_id) is None]
     if not todo:
         return [], [], 0
     batches = plan_batches(todo, instances)
@@ -137,30 +155,24 @@ def run_references(presets, *, cache_root, commit, elf, fw, sd_image, delugemu, 
         job_dir.mkdir(parents=True, exist_ok=True)
         entries = []
         for p in batch:
-            stem = p.ref_stem(cache_root, commit)
+            stem = p.ref_stem(cache_root, commit, card_id)
             stem.parent.mkdir(parents=True, exist_ok=True)
             entries.append({
-                "card_path": p.card_path, "kind": p.kind, "key": p.key(commit), "script": p.lines,
+                "card_path": p.card_path, "kind": p.kind, "key": p.key(commit, card_id), "script": p.lines,
                 "files": [[cp, str(local)] for cp, local in p.files],
                 "wav": str(stem.with_suffix(".wav")), "meta": str(stem.with_suffix(".json")),
             })
+        deadline = BOOT_TIMEOUT_S * reference.MAX_BOOTS + PRESET_TIMEOUT_S * len(batch)
         job = {"firmware_dir": str(fw), "elf": str(elf), "sd_image": str(sd_image), "delugemu": str(delugemu),
-               "qemu": str(qemu), "scratch": str(job_dir), "tag": f"parity{os.getpid()}-{i}", "presets": entries}
+               "qemu": str(qemu), "scratch": str(job_dir), "tag": f"parity{os.getpid()}-{i}", "presets": entries,
+               "deadline_s": deadline}
         path = job_dir / "job.json"
         path.write_text(json.dumps(job, indent=1))
-        jobs.append((path, job_dir / "worker.log", len(batch)))
+        jobs.append((path, job_dir / "worker.log", deadline))
 
     def work(item):
-        path, log_path, count = item
-        timeout = BOOT_TIMEOUT_S + PRESET_TIMEOUT_S * count
-        with open(log_path, "w") as fh:
-            try:
-                code = subprocess.run([sys.executable, "-m", "tools.parity.reference", str(path)], cwd=ROOT,
-                                      stdout=fh, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL,
-                                      timeout=timeout).returncode
-            except subprocess.TimeoutExpired:
-                code = "timeout"
-        return path, log_path, code
+        path, log_path, deadline = item
+        return path, log_path, run_worker(path, log_path, deadline)
 
     codes = []
     with concurrent.futures.ThreadPoolExecutor(len(jobs)) as pool:
@@ -170,14 +182,26 @@ def run_references(presets, *, cache_root, commit, elf, fw, sd_image, delugemu, 
                 log(f"reference: worker {path.parent.name} exit {code} (log: {log_path})")
     metas, boots = [], []
     for p in todo:
-        meta = p.ref_stem(cache_root, commit).with_suffix(".json")
+        meta = p.ref_stem(cache_root, commit, card_id).with_suffix(".json")
         if meta.exists():
             info = json.loads(meta.read_text())
-            if info.get("key") == p.key(commit):
+            if info.get("key") == p.key(commit, card_id):
                 metas.append(info)
                 if info.get("boot_wall_seconds"):
                     boots.append(info["boot_wall_seconds"])
     return metas, boots, len(batches)
+
+
+def run_worker(job_path, log_path, deadline, grace=procs.GRACE_S, cmd=None):
+    """Runs one Reference worker on `job_path`. The worker ends itself at `deadline` (SIGALRM, closing delugemu);
+    past that plus `grace` the driver stops its group, then anything still running from its job folder (run.sh and
+    qemu are in a session of their own). Returns the exit code or "timeout"."""
+    job_dir = Path(job_path).parent
+    cmd = cmd or [sys.executable, "-m", "tools.parity.reference", str(job_path)]
+    with open(log_path, "w") as fh:
+        code, _ = procs.run_bounded(cmd, timeout=deadline + grace, grace=grace, marker=str(job_dir) + "/", cwd=ROOT,
+                                    stdout=fh, stderr=subprocess.STDOUT)
+    return code
 
 
 def run_engine(preset, engine, out_wav, scratch, card_cache=None):
@@ -189,8 +213,8 @@ def run_engine(preset, engine, out_wav, scratch, card_cache=None):
     if card_cache:
         cmd += ["--card-cache", str(card_cache)]
     t = time.monotonic()
-    r = subprocess.run(cmd, capture_output=True, text=True, timeout=ENGINE_TIMEOUT_S, stdin=subprocess.DEVNULL)
-    return r.returncode, r.stderr, time.monotonic() - t
+    code, err = procs.run_bounded(cmd, timeout=ENGINE_TIMEOUT_S, grace=5, capture=True)
+    return code, err, time.monotonic() - t
 
 
 def safe_name(preset):
@@ -234,13 +258,11 @@ def render(presets, *, out, jobs, sd_image, delugemu, qemu, engine, cache_root, 
     commit = firmware.commit(fw)
     out = Path(out).resolve()  # run.sh runs in the delugemu checkout: every path it gets must be absolute
     out.mkdir(parents=True, exist_ok=True)
-    scratch = out / ".scratch"
-    if scratch.exists():
-        shutil.rmtree(scratch)
-    scratch.mkdir()
+    scratch = Path(tempfile.mkdtemp(prefix=".scratch-", dir=out))  # its own: two runs may share --out
     sd_image, delugemu, qemu, cache_root = (Path(x).resolve() for x in (sd_image, delugemu, qemu, cache_root))
+    card_id = card_identity(sd_image)
     t0 = time.monotonic()
-    hits = [p for p in presets if cached(p, cache_root, commit) is not None]
+    hits = [p for p in presets if cached(p, cache_root, commit, card_id) is not None]
     elf = None
     metas, boots, instances = [], [], 0
     if len(hits) < len(presets):
@@ -248,17 +270,17 @@ def render(presets, *, out, jobs, sd_image, delugemu, qemu, engine, cache_root, 
             if not need.exists():
                 raise RuntimeError(f"{what} is missing: {need} (spec §14: park the ticket)")
         elf = firmware.build_elf(elf_root, fw, log=log)
-        metas, boots, instances = run_references(presets, cache_root=cache_root, commit=commit, elf=elf, fw=fw,
-                                      sd_image=sd_image, delugemu=delugemu, qemu=qemu, instances=jobs,
-                                      scratch=scratch, log=log)
+        metas, boots, instances = run_references(presets, cache_root=cache_root, commit=commit, card_id=card_id,
+                                                 elf=elf, fw=fw, sd_image=sd_image, delugemu=delugemu, qemu=qemu,
+                                                 instances=jobs, scratch=scratch, log=log)
     results = []
     for p in presets:
         name = safe_name(p)
-        entry = {"preset": p.card_path, "kind": p.kind, "card": str(p.card_root), "key": p.key(commit),
+        entry = {"preset": p.card_path, "kind": p.kind, "card": str(p.card_root), "key": p.key(commit, card_id),
                  "reference_cached": p in hits}
-        hit = cached(p, cache_root, commit)
+        hit = cached(p, cache_root, commit, card_id)
         if hit is None:
-            meta = p.ref_stem(cache_root, commit).with_suffix(".json")
+            meta = p.ref_stem(cache_root, commit, card_id).with_suffix(".json")
             info = json.loads(meta.read_text()) if meta.exists() else {}
             entry["reference_error"] = info.get("error", "no Reference rendered (see the worker log)")
         else:
@@ -273,17 +295,21 @@ def render(presets, *, out, jobs, sd_image, delugemu, qemu, engine, cache_root, 
             entry["engine_wall_s"] = round(wall, 2)
             if code == 0:
                 entry["engine_wav"] = str(dst)
+            elif code == "timeout":
+                entry["engine_error"] = f"timeout after {ENGINE_TIMEOUT_S} s"
             else:
                 entry["engine_error"] = f"exit {code}: " + (err.strip().splitlines()[-1] if err.strip() else "")
         results.append(entry)
         status = "ok" if ("reference_wav" in entry and (not engine_side or "engine_wav" in entry)) else "FAIL"
-        log(f"{status} {p.card_path}: reference {'cached' if entry['reference_cached'] else 'rendered'}"
+        ref_state = ("cached" if entry["reference_cached"] else "rendered" if "reference_wav" in entry
+                     else "not rendered")
+        log(f"{status} {p.card_path}: reference {ref_state}"
             + "".join(f"\n    {k}: {entry[k]}" for k in ("reference_wav", "engine_wav", "reference_error",
                                                        "engine_error") if k in entry))
     speed = speed_report(metas, boots, instances, jobs) if metas else None
     if speed:
         log(speed["line"])
-    summary = {"firmware_commit": commit, "elapsed_s": round(time.monotonic() - t0, 1), "presets": results,
+    summary = {"firmware_commit": commit, "card_image": str(sd_image), "card_image_id": card_id, "elapsed_s": round(time.monotonic() - t0, 1), "presets": results,
                "speed": speed}
     (out / "run.json").write_text(json.dumps(summary, indent=1) + "\n")
     failed = [r for r in results if "reference_wav" not in r or (engine_side and "engine_wav" not in r)]

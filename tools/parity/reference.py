@@ -6,23 +6,41 @@ A job is one boot: the test-port ELF, the master card image, and a list of prese
 files to put on the card (the preset and its samples) and where its WAV and metadata go. The worker clones the master
 card, writes the files the clone lacks, boots delugemu with gen_emu.py's boot() and session (test port on, icount),
 sends the session lines once, then per preset: the load (waited out by its preset_loaded event), the play lines, and
-the capture, read from delugemu's SSIF dump. Every second of the capture it asks the test port for its state and
-keeps the highest cpu_direness: a Reference rendered above 0 is refused (spec §9.5). Each preset's WAV and its
-metadata JSON go to a temporary name and are renamed into place only when the preset is done, so the cache never
-holds half a Reference.
+the capture, read from delugemu's SSIF dump. Every STATE_EVERY_MS of the capture's virtual time it asks the test port
+for its state and keeps the highest cpu_direness: a Reference rendered above 0 is refused (spec §9.5). The firmware
+takes 1 off cpuDireness every 125 ms of audio (audio_engine.cpp, kSampleRate >> 3), so a sample every 100 ms sees any
+non-zero value. Each preset's WAV and its metadata JSON go to a temporary name and are renamed into place only when
+the preset is done, so the cache never holds half a Reference.
+
+A preset that raises (a test port that stops answering, a frozen firmware) gets failed metadata; that boot ends and a
+new one takes the presets after it, at most MAX_BOOTS boots a job. The job's deadline (SIGALRM) and SIGTERM from the
+driver raise JobAbort, which no preset catches, so the `finally` that closes delugemu always runs. Each boot holds one
+of the machine's PARITY_SLOTS delugemu slots (emu_slots.take(), an flock pool shared by every parity run).
 """
 
 import argparse
 import json
 import os
+import signal
 import sys
 import time
 from pathlib import Path
 
 from tools.parity import firmware, script as scripts, wavfile
 
-STATE_EVERY_MS = 1000  # virtual time between direness samples during a capture
+STATE_EVERY_MS = 100  # virtual time between direness samples: below the firmware's 125 ms decay step
 STATE_LIMIT_STEPS = 200  # LINK_STEP_MS steps a state reply may take
+MAX_BOOTS = 3  # per job: the first, and a new boot after each preset that raised
+SLOTS = 4  # delugemu instances at once on this machine, across every parity run (spec §9.2, the shared Mac)
+SLOT_FOLDER = Path.home() / ".cache" / "deluge-engine" / "parity-slots"
+
+
+class JobAbort(BaseException):
+    """The job's deadline or the driver's SIGTERM: ends the job, never caught per preset."""
+
+
+def _abort(signum, _frame):
+    raise JobAbort(f"signal {signal.Signals(signum).name}")
 
 
 def _modules(fw):
@@ -98,7 +116,7 @@ def capture(mods, emu, lines):
     return event, emu.audio(start, ms / 1000), direness, voices
 
 
-def reference_meta(preset, event, frames, direness, voices, wall, boot_s, before):
+def reference_meta(preset, event, frames, direness, voices, wall, boot_s, before, error=None):
     """The metadata saved with a Reference. ok only when the preset loaded, audio came out and cpu_direness stayed 0
     for the whole capture (spec §9.5: a Reference rendered above 0 is refused)."""
     meta = {
@@ -115,7 +133,9 @@ def reference_meta(preset, event, frames, direness, voices, wall, boot_s, before
         "presets_before_in_boot": before,
         "ok": bool(frames) and direness == 0,
     }
-    if not frames:
+    if error:
+        meta["error"] = error
+    elif not frames:
         meta["error"] = f"load failed: {event or 'no preset_load event'}"
     elif direness != 0:
         meta["error"] = f"cpu_direness {direness} during the capture: refused (spec 9.5)"
@@ -130,54 +150,85 @@ def publish(tmp_wav, wav, meta, meta_path):
     os.replace(tmp_meta, meta_path)
 
 
+def run_boot(mods, job, card, tag, presets, log):
+    """One delugemu boot that renders `presets` in order. Returns the presets it didn't get to: those after one that
+    raised (it has failed metadata), or [] when it got through them all."""
+    _deluge_probe, _fat_image, gen_emu, preset_emu = mods
+    out = Path(job["scratch"])
+    args = argparse.Namespace(card=job["sd_image"], delugemu=job["delugemu"], qemu=job["qemu"])
+    t_boot = time.monotonic()
+    emu = gen_emu.boot(args, job["elf"], str(out), tag, card=str(card), test_port=True)
+    boot_s = time.monotonic() - t_boot
+    log(f"boot {tag}: {boot_s:.1f} s wall")
+    try:
+        for line in scripts.SESSION_LINES:
+            preset_emu.inject(emu, line)
+        for n, preset in enumerate(presets):
+            t = time.monotonic()
+            try:
+                event, pcm, direness, voices = capture(mods, emu, preset["script"])
+            except Exception as error:  # noqa: BLE001 - the firmware or the link broke: this boot is done
+                meta = reference_meta(preset, None, 0, None, None, time.monotonic() - t, None, n,
+                                      error=f"{type(error).__name__}: {error}")
+                publish(None, preset["wav"], meta, preset["meta"])
+                log(f"FAIL {preset['card_path']}: {meta['error']}; ending this boot")
+                return presets[n + 1:]
+            wall = time.monotonic() - t
+            meta = reference_meta(preset, event, len(pcm) // gen_emu.FRAME, direness, voices, wall,
+                                  boot_s if n == 0 else None, n)
+            tmp_wav = None
+            if meta["ok"]:
+                tmp_wav = Path(preset["wav"] + ".tmp")
+                wavfile.write_s32_as_24(tmp_wav, pcm)
+            publish(tmp_wav, preset["wav"], meta, preset["meta"])
+            log(f"{'ok' if meta['ok'] else 'FAIL'} {preset['card_path']}: {wall:.1f} s wall, direness {direness}"
+                + (f", {meta['error']}" if not meta["ok"] else ""))
+        return []
+    finally:
+        t_close = time.monotonic()
+        emu.close()
+        log(f"closed delugemu in {time.monotonic() - t_close:.1f} s wall")
+        for attempt in range(1, 4):
+            dump = out / (gen_emu.boot_name(tag, attempt) + ".s32")
+            if dump.exists():
+                os.remove(dump)
+
+
 def run_job(job):
+    signal.signal(signal.SIGTERM, _abort)
+    signal.signal(signal.SIGALRM, _abort)
+    if job.get("deadline_s"):
+        signal.alarm(int(job["deadline_s"]))
     fw = Path(job["firmware_dir"])
     mods = _modules(fw)
-    deluge_probe, fat_image, gen_emu, preset_emu = mods
+    _deluge_probe, fat_image, gen_emu, _preset_emu = mods
+    import emu_slots  # noqa: E402 - on the path _modules() set
+
     out = Path(job["scratch"])
     out.mkdir(parents=True, exist_ok=True)
     card = out / "card.img"
-    files = [(p, local) for preset in job["presets"] for p, local in preset["files"]]
-    t0 = time.monotonic()
-    written = prepare_card(fat_image, gen_emu, job["sd_image"], str(card), files)
-    gen_emu.log(f"card: cloned, wrote {written} files in {time.monotonic() - t0:.1f} s")
-    args = argparse.Namespace(card=job["sd_image"], delugemu=job["delugemu"], qemu=job["qemu"])
-    failed = 0
+    log = gen_emu.log
+    remaining = list(job["presets"])
     try:
-        t_boot = time.monotonic()
-        emu = gen_emu.boot(args, job["elf"], str(out), job["tag"], card=str(card), test_port=True)
-        boot_s = time.monotonic() - t_boot
-        gen_emu.log(f"boot: {boot_s:.1f} s wall")
-        try:
-            for line in scripts.SESSION_LINES:
-                preset_emu.inject(emu, line)
-            for n, preset in enumerate(job["presets"]):
-                t = time.monotonic()
-                lines = preset["script"]
-                event, pcm, direness, voices = capture(mods, emu, lines)
-                wall = time.monotonic() - t
-                meta = reference_meta(preset, event, len(pcm) // gen_emu.FRAME, direness, voices, wall,
-                                      boot_s if n == 0 else None, n)
-                tmp_wav = None
-                if meta["ok"]:
-                    tmp_wav = Path(preset["wav"] + ".tmp")
-                    wavfile.write_s32_as_24(tmp_wav, pcm)
-                else:
-                    failed += 1
-                publish(tmp_wav, preset["wav"], meta, preset["meta"])
-                gen_emu.log(f"{'ok' if meta['ok'] else 'FAIL'} {preset['card_path']}: {wall:.1f} s wall, "
-                            f"direness {direness}" + (f", {meta['error']}" if not meta["ok"] else ""))
-        finally:
-            t_close = time.monotonic()
-            emu.close()
-            gen_emu.log(f"closed delugemu in {time.monotonic() - t_close:.1f} s wall")
+        files = [(p, local) for preset in remaining for p, local in preset["files"]]
+        t0 = time.monotonic()
+        written = prepare_card(fat_image, gen_emu, job["sd_image"], str(card), files)
+        log(f"card: cloned, wrote {written} files in {time.monotonic() - t0:.1f} s")
+        for boot in range(1, MAX_BOOTS + 1):
+            if not remaining:
+                break
+            with emu_slots.take(size=job.get("slots", SLOTS), folder=str(job.get("slot_folder", SLOT_FOLDER)),
+                                out=log):
+                remaining = run_boot(mods, job, card, f"{job['tag']}-b{boot}", remaining, log)
+        for preset in remaining:
+            meta = reference_meta(preset, None, 0, None, None, 0.0, None, -1,
+                                  error=f"not run: {MAX_BOOTS} boots each ended on a failed preset")
+            publish(None, preset["wav"], meta, preset["meta"])
     finally:
-        for attempt in range(1, 4):
-            dump = out / (gen_emu.boot_name(job["tag"], attempt) + ".s32")
-            if dump.exists():
-                os.remove(dump)
+        signal.alarm(0)
         if card.exists():
             os.remove(card)
+    failed = sum(1 for p in job["presets"] if not json.loads(Path(p["meta"]).read_text()).get("ok"))
     return 1 if failed else 0
 
 

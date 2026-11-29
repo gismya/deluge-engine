@@ -5,12 +5,16 @@ cpu_direness above 0 (spec §9.5), and the WAV format."""
 import json
 import os
 import subprocess
+import sys
 import tempfile
+import textwrap
+import time
 import unittest
 import wave
 from pathlib import Path
+from unittest import mock
 
-from tools.parity import driver, firmware, reference, script, wavfile
+from tools.parity import driver, firmware, procs, reference, script, wavfile
 
 ROOT = Path(__file__).resolve().parents[2]
 FIRMWARE = Path(os.environ.get("DELUGE_FIRMWARE_DIR", ROOT / "firmware"))
@@ -144,17 +148,69 @@ class DriverTest(unittest.TestCase):
 
     def test_cache_hits_only_good_references(self):
         p = driver.make_preset(SINE)
+        card = "c" * 64
         with tempfile.TemporaryDirectory() as tmp:
-            stem = p.ref_stem(tmp, "abc")
+            stem = p.ref_stem(tmp, "abc", card)
             stem.parent.mkdir(parents=True)
-            self.assertIsNone(driver.cached(p, tmp, "abc"))
+            self.assertIsNone(driver.cached(p, tmp, "abc", card))
             stem.with_suffix(".wav").write_bytes(b"RIFF")
-            good = {"ok": True, "key": p.key("abc"), "cpu_direness": 0}
+            good = {"ok": True, "key": p.key("abc", card), "cpu_direness": 0}
             for meta, hit in ((good, True), (dict(good, cpu_direness=1), False), (dict(good, ok=False), False),
                               (dict(good, key="other"), False)):
                 stem.with_suffix(".json").write_text(json.dumps(meta))
-                self.assertEqual(driver.cached(p, tmp, "abc") is not None, hit, meta)
-            self.assertIsNone(driver.cached(p, tmp, "def"), "another firmware commit is another key")
+                self.assertEqual(driver.cached(p, tmp, "abc", card) is not None, hit, meta)
+            self.assertIsNone(driver.cached(p, tmp, "def", card), "another firmware commit is another key")
+            self.assertIsNone(driver.cached(p, tmp, "abc", "d" * 64), "another master card image is another key")
+
+    def test_card_identity_follows_the_image(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            img = Path(tmp) / "sd.img"
+            img.write_bytes(b"a" * 10)
+            first = driver.card_identity(img)
+            self.assertEqual(first, driver.card_identity(img))
+            img.write_bytes(b"a" * 11)
+            self.assertNotEqual(first, driver.card_identity(img), "a changed image is another key")
+            self.assertNotEqual(first, driver.card_identity(Path(tmp) / "none.img"))
+
+    def test_engine_timeout_is_recorded_not_raised(self):
+        p = driver.make_preset(SINE)
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp = Path(tmp)
+            img = tmp / "sd.img"
+            img.write_bytes(b"x")
+            card = driver.card_identity(img)
+            stem = p.ref_stem(tmp / "refs", "c0", card)
+            stem.parent.mkdir(parents=True)
+            wavfile.write_s32_as_24(stem.with_suffix(".wav"), b"\0" * 8)
+            stem.with_suffix(".json").write_text(json.dumps({"ok": True, "key": p.key("c0", card),
+                                                             "cpu_direness": 0}))
+            slow = tmp / "slow-engine"
+            slow.write_text("#!/bin/sh\nsleep 60\n")
+            slow.chmod(0o755)
+            with mock.patch.object(driver.firmware, "commit", return_value="c0"), \
+                    mock.patch.object(driver, "ENGINE_TIMEOUT_S", 1):
+                summary, failed = driver.render([p], out=tmp / "out", jobs=1, sd_image=img, delugemu=tmp,
+                                                qemu=tmp, engine=slow, cache_root=tmp / "refs",
+                                                elf_root=tmp / "elf", log=lambda _: None)
+            self.assertEqual(len(failed), 1)
+            self.assertEqual(summary["presets"][0]["engine_error"], "timeout after 1 s")
+            self.assertTrue((tmp / "out" / "run.json").exists(), "a timeout still writes run.json")
+
+    def test_concurrent_runs_get_their_own_scratch(self):
+        p = driver.make_preset(SINE)
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp = Path(tmp)
+            seen = []
+            with mock.patch.object(driver.firmware, "commit", return_value="c0"), \
+                    mock.patch.object(driver, "run_engine", side_effect=lambda pr, e, o, scratch, c=None:
+                                      (seen.append(Path(scratch)) or (1, "x", 0.0))):
+                for _ in range(2):
+                    with self.assertRaises(RuntimeError):  # no cache, no delugemu: but the scratch is made first
+                        driver.render([p], out=tmp / "out", jobs=1, sd_image=tmp / "no.img", delugemu=tmp / "no",
+                                      qemu=tmp / "no", engine=tmp / "no", cache_root=tmp / "refs",
+                                      elf_root=tmp / "elf", log=lambda _: None)
+            scratches = sorted(d.name for d in (tmp / "out").iterdir() if d.name.startswith(".scratch"))
+            self.assertEqual(len(scratches), 2, "each run makes its own scratch folder")
 
 
 class ReferenceTest(unittest.TestCase):
@@ -184,11 +240,156 @@ class FirmwareTest(unittest.TestCase):
             (repo / "a.txt").write_text("a")
             git("add", "a.txt")
             git("-c", "user.name=t", "-c", "user.email=t@example.invalid", "commit", "-q", "-m", "a")
-            (repo / "untracked.txt").write_text("u")
-            self.assertEqual(len(firmware.commit(repo)), 40, "untracked files don't make a checkout dirty")
+            self.assertEqual(len(firmware.commit(repo)), 40)
+            (repo / ".gitignore").write_text("build/\n")
+            git("add", ".gitignore")
+            git("-c", "user.name=t", "-c", "user.email=t@example.invalid", "commit", "-q", "-m", "ignore")
+            (repo / "build").mkdir()
+            (repo / "build" / "x.o").write_text("o")
+            self.assertEqual(len(firmware.commit(repo)), 40, "ignored files don't make a checkout dirty")
+            (repo / "stray.cpp").write_text("int x;")
+            with self.assertRaises(RuntimeError, msg="an untracked source would be globbed into the build"):
+                firmware.commit(repo)
+            os.remove(repo / "stray.cpp")
             (repo / "a.txt").write_text("b")
             with self.assertRaises(RuntimeError):
                 firmware.commit(repo)
+
+
+class FakeEmu:
+    closed = 0
+
+    def close(self):
+        FakeEmu.closed += 1
+
+
+class FakeGenEmu:
+    FRAME = 8
+
+    def __init__(self):
+        self.boots = []
+
+    def boot(self, args, elf, out, tag, card=None, test_port=False):
+        self.boots.append(tag)
+        return FakeEmu()
+
+    @staticmethod
+    def boot_name(tag, attempt):
+        return f"{tag}-boot{attempt}"
+
+
+class FakePresetEmu:
+    @staticmethod
+    def inject(emu, line):
+        pass
+
+
+class RunBootTest(unittest.TestCase):
+    def test_a_preset_that_raises_fails_alone_and_ends_the_boot(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp = Path(tmp)
+            presets = [{"card_path": f"SYNTHS/{n}.XML", "kind": "synth", "key": n, "script": script.build(
+                "synth", f"SYNTHS/{n}.XML"), "wav": str(tmp / f"{n}.wav"), "meta": str(tmp / f"{n}.json")}
+                for n in ("a", "b", "c")]
+            gen = FakeGenEmu()
+            mods = (None, None, gen, FakePresetEmu)
+            job = {"scratch": str(tmp), "sd_image": "x", "delugemu": "x", "qemu": "x", "elf": "x"}
+
+            def capture(_mods, _emu, lines):
+                if "b.XML" in lines[0]:
+                    raise TimeoutError("no reply to the test port's state request")
+                return "preset_loaded type=synth", b"\1" * 8 * 100, 0, 1
+
+            FakeEmu.closed = 0
+            with mock.patch.object(reference, "capture", side_effect=capture):
+                left = reference.run_boot(mods, job, tmp / "card.img", "t-b1", presets, lambda _: None)
+            self.assertEqual([p["card_path"] for p in left], ["SYNTHS/c.XML"], "the presets after it are left")
+            self.assertEqual(FakeEmu.closed, 1, "the boot's emulator is closed")
+            a, b = (json.loads((tmp / f"{n}.json").read_text()) for n in "ab")
+            self.assertTrue(a["ok"])
+            self.assertTrue((tmp / "a.wav").exists())
+            self.assertFalse(b["ok"])
+            self.assertIn("TimeoutError", b["error"])
+            self.assertFalse((tmp / "b.wav").exists())
+
+    def test_direness_is_sampled_faster_than_the_firmware_decays_it(self):
+        self.assertLess(reference.STATE_EVERY_MS, 125, "cpuDireness drops by 1 every 125 ms (kSampleRate >> 3)")
+        self.assertGreaterEqual(script.SCRIPT_VERSION, 2, "References judged at 1 s sampling must not be reused")
+
+
+# A stand-in worker: it starts a child in a session of its own, as gen_emu.launch_with_midi() starts run.sh and qemu,
+# with the job folder in the child's command line, then waits for ever. With HONOUR_TERM it turns SIGTERM into an
+# exception, as reference.run_job() does, so its `finally` runs.
+STUB_WORKER = textwrap.dedent("""
+    import os, signal, subprocess, sys, time
+    job_dir, honour = sys.argv[1], sys.argv[2] == "1"
+    child = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(600)", job_dir + "/card.img"],
+                             start_new_session=True)
+    open(os.path.join(job_dir, "child.pid"), "w").write(str(child.pid))
+    class Abort(BaseException): pass
+    def abort(*_): raise Abort()
+    signal.signal(signal.SIGTERM, abort if honour else signal.SIG_IGN)
+    try:
+        while True:
+            time.sleep(0.1)
+    finally:
+        open(os.path.join(job_dir, "finally"), "w").write("ran")
+""")
+
+
+def alive(pid):
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return False
+    out = subprocess.run(["ps", "-o", "stat=", "-p", str(pid)], capture_output=True, text=True).stdout.strip()
+    return bool(out) and not out.startswith("Z")
+
+
+class WorkerTimeoutTest(unittest.TestCase):
+    def run_stub(self, honour):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        job_dir = Path(tmp.name) / "job0"
+        job_dir.mkdir()
+        stub = Path(tmp.name) / "stub.py"
+        stub.write_text(STUB_WORKER)
+        t = time.monotonic()
+        code = driver.run_worker(job_dir / "job.json", job_dir / "worker.log", deadline=1.5, grace=1.0,
+                                 cmd=[sys.executable, str(stub), str(job_dir), "1" if honour else "0"])
+        self.assertLess(time.monotonic() - t, 30)
+        pid = int((job_dir / "child.pid").read_text())
+        deadline = time.monotonic() + 5
+        while alive(pid) and time.monotonic() < deadline:
+            time.sleep(0.1)
+        return code, job_dir, pid
+
+    def test_timeout_stops_the_worker_and_what_it_launched(self):
+        code, job_dir, pid = self.run_stub(honour=True)
+        self.assertEqual(code, "timeout")
+        self.assertTrue((job_dir / "finally").exists(), "SIGTERM first, so the worker's finally can close delugemu")
+        self.assertFalse(alive(pid), "the emulator stand-in in its own session must not outlive the timeout")
+
+    def test_a_worker_that_ignores_sigterm_is_killed_and_its_emulator_too(self):
+        code, job_dir, pid = self.run_stub(honour=False)
+        self.assertEqual(code, "timeout")
+        self.assertFalse(alive(pid))
+
+    def test_kill_marked_spares_other_jobs(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            mine = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(600)", f"{tmp}/job1/card.img"],
+                                    start_new_session=True)
+            other = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(600)", f"{tmp}/job10/card.img"],
+                                     start_new_session=True)
+            try:
+                self.assertEqual(procs.kill_marked(f"{tmp}/job1/", grace=2), 1)
+                mine.wait(timeout=5)
+                self.assertIsNone(other.poll(), "job10 is not job1")
+            finally:
+                for p in (mine, other):
+                    if p.poll() is None:
+                        p.kill()
+                        p.wait()
 
 
 class WavTest(unittest.TestCase):

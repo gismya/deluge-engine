@@ -93,11 +93,12 @@ class ParityEngineSideTest(unittest.TestCase):
         with tempfile.TemporaryDirectory(prefix="deluge-e5-driver-") as tmp:
             tmp = Path(tmp)
             cache = tmp / "refs"
-            stem = preset.ref_stem(cache, "testcommit")
+            card_id = driver.card_identity(tmp / "none.img")
+            stem = preset.ref_stem(cache, "testcommit", card_id)
             stem.parent.mkdir(parents=True)
             wavfile.write_s32_as_24(stem.with_suffix(".wav"), b"\0" * 8 * 441)
             stem.with_suffix(".json").write_text(
-                f'{{"ok": true, "cpu_direness": 0, "key": "{preset.key("testcommit")}"}}')
+                f'{{"ok": true, "cpu_direness": 0, "key": "{preset.key("testcommit", card_id)}"}}')
             options = dict(out=tmp / "out", jobs=4, sd_image=tmp / "none.img", delugemu=tmp / "none",
                            qemu=tmp / "none", engine=engine_binary(), card_cache=tmp / "cards", log=lambda _: None)
             with mock.patch.object(driver.firmware, "commit", return_value="testcommit"):
