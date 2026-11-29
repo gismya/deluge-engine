@@ -31,7 +31,7 @@ QEMU = (Path.home() / "source" / "delugemu-nightly" / "DelugEmu-macos-arm64" / "
 ENGINE = ROOT / "build" / "release" / "deluge-engine"
 
 MAX_INSTANCES = 4  # delugemu instances at once (spec §9.2; the shared machine's limit)
-BOOT_TIMEOUT_S = 300  # per delugemu job: the boot (up to 3 tries) and the card
+BOOT_TIMEOUT_S = 300  # per delugemu boot (up to 3 tries) and, once a job, the card
 PRESET_TIMEOUT_S = 120  # per preset in a job, wall clock
 ENGINE_TIMEOUT_S = 180
 # Spec §9.1's render-window check: the Engine at two host window sizes, set by the virtual clock's ticks per timer
@@ -176,7 +176,7 @@ def run_references(presets, *, cache_root, commit, card_id, elf, fw, sd_image, d
                 "files": [[cp, str(local)] for cp, local in p.files],
                 "wav": str(stem.with_suffix(".wav")), "meta": str(stem.with_suffix(".json")),
             })
-        deadline = BOOT_TIMEOUT_S * reference.MAX_BOOTS + PRESET_TIMEOUT_S * len(batch)
+        deadline = (BOOT_TIMEOUT_S + PRESET_TIMEOUT_S) * len(batch)  # a boot per preset (reference.PRESETS_PER_BOOT)
         job = {"firmware_dir": str(fw), "elf": str(elf), "sd_image": str(sd_image), "delugemu": str(delugemu),
                "qemu": str(qemu), "scratch": str(job_dir), "tag": f"parity{os.getpid()}-{i}", "presets": entries,
                "deadline_s": deadline}

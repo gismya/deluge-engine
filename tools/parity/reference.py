@@ -19,8 +19,13 @@ Before each capture the worker runs delugemu until its output is silent (settle(
 tail (its release, the song's reverb and delay) runs on into the next capture's lead-in, where the Engine, booted
 fresh for every render, has silence. A Reference whose lead-in never falls silent is refused.
 
-A preset that raises (a test port that stops answering, a frozen firmware) gets failed metadata; that boot ends and a
-new one takes the presets after it, at most MAX_BOOTS boots a job. The job's deadline (SIGALRM) and SIGTERM from the
+Each preset gets a delugemu boot of its own (PRESETS_PER_BOOT). Settling to silence isn't enough: some state
+outlives a preset in one boot (with its reverb send, GEN Melodica rendered third in a boot was 7.4 dB off the Engine
+in its 10 ms envelope; alone in a fresh boot, 0.12 dB). The Engine boots fresh for every render, so the Reference
+does too. A boot costs about 3 s of wall time against about 30 s for the capture.
+
+A preset that raises (a test port that stops answering, a frozen firmware) gets failed metadata and ends its boot;
+after MAX_BROKEN_BOOTS boots in a row that ended so, the job gives up on the rest. The job's deadline (SIGALRM) and SIGTERM from the
 driver raise JobAbort, which no preset catches, so the `finally` that closes delugemu always runs. A job runs one boot
 at a time, and the driver holds one of the machine's SLOTS parity slots for the whole worker (driver.run_held(),
 emu_slots.take() on SLOT_FOLDER, an flock pool shared by every parity run), so the deadline starts once it is held.
@@ -44,7 +49,8 @@ SETTLE_LIMIT_MS = 30000  # a tail still sounding after this refuses the Referenc
 SILENT_PEAK = 1 << 11  # S32 samples: -120 dBFS; the firmware's idle output is exact zeros
 CARD_NAME = "card.img"  # the job's card clone in its folder: the driver's marker for what the worker launched
 STATE_LIMIT_STEPS = 200  # LINK_STEP_MS steps a state reply may take
-MAX_BOOTS = 3  # per job: the first, and a new boot after each preset that raised
+PRESETS_PER_BOOT = 1  # a fresh boot per preset: no state carried from the last one (see the docstring)
+MAX_BROKEN_BOOTS = 3  # boots in a row that ended on a preset that raised: the emulator is broken, stop
 SLOTS = 4  # delugemu instances at once on this machine, across every parity run (spec §9.2, the shared Mac)
 SLOT_FOLDER = Path.home() / ".cache" / "deluge-engine" / "parity-slots"
 
@@ -217,8 +223,8 @@ def publish(tmp_wav, wav, meta, meta_path):
 
 
 def run_boot(mods, job, card, tag, presets, log):
-    """One delugemu boot that renders `presets` in order. Returns the presets it didn't get to: those after one that
-    raised (it has failed metadata), or [] when it got through them all."""
+    """One delugemu boot that renders `presets` in order. Returns (the presets it didn't get to, whether one raised):
+    those after one that raised (it has failed metadata), or [] when it got through them all."""
     _deluge_probe, _fat_image, gen_emu, preset_emu = mods
     out = Path(job["scratch"])
     args = argparse.Namespace(card=job["sd_image"], delugemu=job["delugemu"], qemu=job["qemu"])
@@ -238,7 +244,7 @@ def run_boot(mods, job, card, tag, presets, log):
                                       error=f"{type(error).__name__}: {error}")
                 publish(None, preset["wav"], meta, preset["meta"])
                 log(f"FAIL {preset['card_path']}: {meta['error']}; ending this boot")
-                return presets[n + 1:]
+                return presets[n + 1:], True
             wall = time.monotonic() - t
             meta = reference_meta(preset, event, len(pcm) // gen_emu.FRAME, direness, voices, wall,
                                   boot_s if n == 0 else None, n, gap_ms=gap_ms, settle_ms=settle_ms)
@@ -249,7 +255,7 @@ def run_boot(mods, job, card, tag, presets, log):
             publish(tmp_wav, preset["wav"], meta, preset["meta"])
             log(f"{'ok' if meta['ok'] else 'FAIL'} {preset['card_path']}: {wall:.1f} s wall, direness {direness}"
                 + (f", {meta['error']}" if not meta["ok"] else ""))
-        return []
+        return [], False
     finally:
         t_close = time.monotonic()
         emu.close()
@@ -258,6 +264,20 @@ def run_boot(mods, job, card, tag, presets, log):
             dump = out / (gen_emu.boot_name(tag, attempt) + ".s32")
             if dump.exists():
                 os.remove(dump)
+
+
+def run_presets(presets, boot, per_boot=PRESETS_PER_BOOT):
+    """Renders `presets` `per_boot` to a boot (`boot(group, n)` returns (left, raised)). Returns the presets left
+    once MAX_BROKEN_BOOTS boots in a row have ended on one that raised ([] when all were tried)."""
+    queue, n, broken = list(presets), 0, 0
+    while queue:
+        n += 1
+        left, raised = boot(queue[:per_boot], n)
+        queue = left + queue[per_boot:]
+        broken = broken + 1 if raised else 0
+        if broken >= MAX_BROKEN_BOOTS:
+            return queue
+    return []
 
 
 def run_job(job):
@@ -278,13 +298,11 @@ def run_job(job):
         t0 = time.monotonic()
         written = prepare_card(fat_image, gen_emu, job["sd_image"], str(card), files)
         log(f"card: cloned, wrote {written} files in {time.monotonic() - t0:.1f} s")
-        for boot in range(1, MAX_BOOTS + 1):
-            if not remaining:
-                break
-            remaining = run_boot(mods, job, card, f"{job['tag']}-b{boot}", remaining, log)
+        remaining = run_presets(remaining, lambda group, n: run_boot(mods, job, card, f"{job['tag']}-b{n}", group,
+                                                                     log))
         for preset in remaining:
             meta = reference_meta(preset, None, 0, None, None, 0.0, None, -1,
-                                  error=f"not run: {MAX_BOOTS} boots each ended on a failed preset")
+                                  error=f"not run: {MAX_BROKEN_BOOTS} boots in a row ended on a failed preset")
             publish(None, preset["wav"], meta, preset["meta"])
     finally:
         signal.alarm(0)

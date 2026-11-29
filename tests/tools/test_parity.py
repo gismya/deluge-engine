@@ -303,7 +303,8 @@ class RunBootTest(unittest.TestCase):
 
             FakeEmu.closed = 0
             with mock.patch.object(reference, "capture", side_effect=capture):
-                left = reference.run_boot(mods, job, tmp / "card.img", "t-b1", presets, lambda _: None)
+                left, raised = reference.run_boot(mods, job, tmp / "card.img", "t-b1", presets, lambda _: None)
+            self.assertTrue(raised)
             self.assertEqual([p["card_path"] for p in left], ["SYNTHS/c.XML"], "the presets after it are left")
             self.assertEqual(FakeEmu.closed, 1, "the boot's emulator is closed")
             a, b = (json.loads((tmp / f"{n}.json").read_text()) for n in "ab")
@@ -313,10 +314,23 @@ class RunBootTest(unittest.TestCase):
             self.assertIn("TimeoutError", b["error"])
             self.assertFalse((tmp / "b.wav").exists())
 
+    def test_each_preset_gets_a_fresh_boot(self):
+        groups = []
+        left = reference.run_presets(["a", "b", "c"], lambda group, n: (groups.append((n, group)), ([], False))[1])
+        self.assertEqual(left, [])
+        self.assertEqual(groups, [(1, ["a"]), (2, ["b"]), (3, ["c"])])
+
+    def test_a_broken_emulator_stops_the_job(self):
+        boots = []
+        left = reference.run_presets(list("abcde"), lambda group, n: (boots.append(n), ([], True))[1])
+        self.assertEqual(boots, [1, 2, 3])
+        self.assertEqual(left, ["d", "e"])
+
     def test_direness_is_sampled_faster_than_the_firmware_decays_it(self):
         self.assertLess(reference.STATE_EVERY_MS, reference.DIRENESS_HOLD_MS,
                         "cpuDireness drops by 1 125 ms after it last rose (kSampleRate >> 3)")
         self.assertGreaterEqual(script.SCRIPT_VERSION, 3, "References sampled off a fixed grid must not be reused")
+        self.assertGreaterEqual(script.SCRIPT_VERSION, 5, "References rendered after another preset in one boot neither")
 
 
 class ClockEmu:
