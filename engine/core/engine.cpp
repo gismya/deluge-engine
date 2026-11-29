@@ -193,6 +193,11 @@ struct Engine::Impl {
 	int32_t lastReportedVoices = -1;
 	int32_t peakVoices = 0;
 
+	std::function<void(const int32_t*)> frameSink;
+	std::function<void()> hostTask;
+	bool hostTaskRegistered = false;
+	bool hostTaskRunning = false;
+
 	void reportError(std::string_view msg) {
 		if (callbacks.onError) {
 			callbacks.onError(msg);
@@ -200,6 +205,9 @@ struct Engine::Impl {
 	}
 
 	void onAudioFrame(const int32_t* frame) {
+		if (frameSink) {
+			frameSink(frame);
+		}
 		if (!captureActive) {
 			return;
 		}
@@ -211,7 +219,7 @@ struct Engine::Impl {
 			++captureWritten;
 			++totalFramesRendered;
 		}
-		else {
+		else if (!frameSink) {
 			pendingFrames.push_back(frame[0]);
 			pendingFrames.push_back(frame[1]);
 		}
@@ -282,6 +290,18 @@ struct Engine::Impl {
 		if (active != nullptr) {
 			active->onAudioFrame(frame);
 		}
+	}
+
+	static void hostTaskTrampoline() {
+		Impl* self = active;
+		// The scheduler holds the task off while sdRoutineLock is set (RESOURCE_SD_ROUTINE); the check here is the
+		// same rule for a call that comes another way.
+		if (self == nullptr || !self->hostTask || self->hostTaskRunning || sdRoutineLock) {
+			return;
+		}
+		self->hostTaskRunning = true;
+		self->hostTask();
+		self->hostTaskRunning = false;
 	}
 
 	static void freezeBridge(const char* code, const char* loaded, const char* backtrace) {
@@ -639,6 +659,34 @@ size_t Engine::render(int32_t* interleavedOut, size_t frames) {
 
 void Engine::setCallbacks(Callbacks callbacks) {
 	impl_->callbacks = std::move(callbacks);
+}
+
+void Engine::setFrameSink(std::function<void(const int32_t* frame)> sink) {
+	impl_->frameSink = std::move(sink);
+	if (impl_->frameSink) {
+		impl_->pendingFrames.clear();
+	}
+}
+
+void Engine::setHostTask(std::function<void()> task) {
+	impl_->hostTask = std::move(task);
+	if (!impl_->booted || impl_->hostTaskRegistered || !impl_->hostTask) {
+		return;
+	}
+	// Priority 30 is one of deluge.cpp's gaps for dynamic tasks, below the slow routines (21-29). Every 2 ms, at
+	// least every 10 ms; never in the card routine or during a card read.
+	const TaskID id = addRepeatingTask(&Impl::hostTaskTrampoline, 30, 0.001, 0.002, 0.01, "host commands",
+	                                   RESOURCE_SD | RESOURCE_SD_ROUTINE);
+	if (id < 0) {
+		impl_->reportError("the firmware scheduler has no room for the host command task");
+		return;
+	}
+	impl_->hostTaskRegistered = true;
+}
+
+void Engine::freeze(std::string_view code) {
+	const std::string text(code);
+	plat::handleFreeze(text.c_str());
 }
 
 double Engine::virtualSeconds() const {

@@ -46,6 +46,9 @@ public:
 	void removeSource(Source* source);
 
 	// Audio thread: the sum of every source, saturated to int32. With no source, silence.
+	// One thread pulls at a time: one backend per Mixer, the old one stopped before a new one starts. Two pulls at
+	// once would share scratch_/sum_, and their epoch bumps could cancel so removeSource() returns while a pull is
+	// still inside the source. Debug builds assert it.
 	void pull(int32_t* out, size_t frames);
 
 	// Frames pulled since construction: the backend's clock (spec §3.5 paces the engine thread on it).

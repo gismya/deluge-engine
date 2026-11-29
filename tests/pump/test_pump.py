@@ -138,6 +138,11 @@ class PumpUnitTests(unittest.TestCase):
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
         self.assertIn("all passed", r.stdout)
 
+    def test_pump_watchdog_reports_a_stalled_engine_thread_within_3_s(self):
+        r = run("test_pump", "--pump-hang")
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertIn("hang ok", r.stdout)
+
 
 if __name__ == "__main__":
     unittest.main()

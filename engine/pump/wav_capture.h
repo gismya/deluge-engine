@@ -5,6 +5,7 @@
 #include <cstdint>
 #include <cstdio>
 #include <string>
+#include <vector>
 
 namespace deluge::engine::pump {
 
@@ -27,6 +28,7 @@ private:
 	std::FILE* file_ = nullptr;
 	std::string path_;
 	uint64_t frames_ = 0;
+	std::vector<uint8_t> bytes_; // append()'s conversion buffer, grown once to the period size
 };
 
 } // namespace deluge::engine::pump

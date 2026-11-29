@@ -13,6 +13,7 @@
 
 #include <algorithm>
 #include <cstdio>
+#include <cstdlib>
 #include <vector>
 
 namespace deluge::engine::pump {
@@ -255,6 +256,7 @@ public:
 	explicit CoreAudioWatch(std::function<void(const std::vector<OutputDevice>&)> onChange)
 	    : onChange_(std::move(onChange)) {
 		queue_ = dispatch_queue_create("deluge-engine.audio-outputs", DISPATCH_QUEUE_SERIAL);
+		dispatch_queue_set_specific(queue_, &kQueueKey, this, nullptr);
 		tracker_.update(listOutputs());
 		CoreAudioWatch* self = this;
 		block_ = Block_copy(^(UInt32, const AudioObjectPropertyAddress*) {
@@ -273,10 +275,20 @@ public:
 			}
 			++installed_;
 		}
+		// An output that came or went between the constructor's list and the listeners would never be reported:
+		// list again on the queue, after the listeners are in, and report a difference.
+		dispatch_async(queue_, ^{
+		  block_(0, nullptr);
+		});
 		return true;
 	}
 
 	~CoreAudioWatch() override {
+		// From inside onChange (on queue_), the dispatch_sync below would wait for itself forever.
+		if (dispatch_get_specific(&kQueueKey) == this) {
+			std::fprintf(stderr, "deluge-engine: an OutputWatch was destroyed from inside its own onChange\n");
+			std::abort();
+		}
 		for (size_t i = 0; i < installed_; ++i) {
 			AudioObjectRemovePropertyListenerBlock(kAudioObjectSystemObject, &addresses_[i], queue_, block_);
 		}
@@ -288,6 +300,7 @@ public:
 	}
 
 private:
+	static inline char kQueueKey = 0; // its address marks queue_ (dispatch_queue_set_specific)
 	const AudioObjectPropertyAddress addresses_[2] = {globalAddress(kAudioHardwarePropertyDevices),
 	                                                  globalAddress(kAudioHardwarePropertyDefaultOutputDevice)};
 	std::function<void(const std::vector<OutputDevice>&)> onChange_;
