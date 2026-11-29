@@ -3,6 +3,7 @@
 #include "cli/render_cmd.h"
 #include "core/engine.h"
 #include "core/midi_input.h"
+#include "core/test_script.h"
 #include "core/wav.h"
 
 #include <algorithm>
@@ -11,6 +12,8 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <fstream>
+#include <sstream>
 #include <string>
 #include <vector>
 
@@ -34,13 +37,125 @@ bool parseNonNegativeDouble(const char* s, double* out) {
 	return true;
 }
 
+bool readFile(const std::string& path, std::string* out) {
+	std::ifstream in(path, std::ios::binary);
+	if (!in) {
+		return false;
+	}
+	std::ostringstream ss;
+	ss << in.rdbuf();
+	*out = ss.str();
+	return true;
+}
+
+void writePeakSummary(const std::string& outPath, const std::vector<int32_t>& audio, size_t frames,
+                      const core::Engine& engine, const char* extra) {
+	int64_t peak = 0;
+	for (int32_t s : audio) {
+		peak = std::max<int64_t>(peak, s < 0 ? -static_cast<int64_t>(s) : s);
+	}
+	const double peakDbfs = peak > 0 ? 20.0 * std::log10(static_cast<double>(peak) / 2147483648.0) : -999.0;
+	std::fprintf(stderr, "wrote %s: %zu frames (24-bit), peak %.1f dBFS, peak_voices %d, overruns %llu%s\n",
+	             outPath.c_str(), frames, peakDbfs, engine.peakVoiceCount(),
+	             static_cast<unsigned long long>(engine.dmaOverruns()), extra);
+}
+
+constexpr size_t kStepFrames = core::kSampleRate / 100; // 10 ms: how often a load's event is looked for
+constexpr double kLoadLimitSec = 30.0;                  // virtual seconds a load may take (preset_emu.py)
+constexpr int kQueueFullRetries = 1000;
+
+// Injects one line, rendering 10 ms at a time while the test port's queue is full.
+bool injectLine(core::Engine& engine, const std::string& line) {
+	for (int attempt = 0; attempt < kQueueFullRetries; ++attempt) {
+		const core::TestLineStatus st = engine.testLine(line);
+		if (st == core::TestLineStatus::Queued) {
+			return true;
+		}
+		if (st != core::TestLineStatus::QueueFull) {
+			std::fprintf(stderr, "render: the test port refused \"%s\" (status %d)\n", line.c_str(),
+			             static_cast<int>(st));
+			return false;
+		}
+		engine.render(nullptr, kStepFrames);
+	}
+	std::fprintf(stderr, "render: the test port queue stayed full for \"%s\"\n", line.c_str());
+	return false;
+}
+
+// `--script FILE` (E5, spec §9.1): the Parity route. Setup lines go in one by one, each load waited out by its
+// preset_loaded event; then the play lines go in at once and the capture lasts as long as their waits.
+int renderScript(core::Engine& engine, const core::TestScript& script, const std::string& outPath) {
+	std::vector<std::string> events;
+	core::Callbacks callbacks;
+	callbacks.onTestEvent = [&events](std::string_view ev) { events.emplace_back(ev); };
+	callbacks.onError = [](std::string_view msg) {
+		std::fprintf(stderr, "render error: %.*s\n", static_cast<int>(msg.size()), msg.data());
+	};
+	engine.setCallbacks(std::move(callbacks));
+
+	std::string loadEvents;
+	for (const std::string& line : script.setupLines) {
+		const size_t seen = events.size();
+		if (!injectLine(engine, line)) {
+			return 1;
+		}
+		if (line.rfind("load ", 0) != 0) {
+			continue;
+		}
+		const size_t limitSteps = static_cast<size_t>(kLoadLimitSec * 100);
+		std::string result;
+		for (size_t step = 0; step <= limitSteps && result.empty(); ++step) {
+			for (size_t i = seen; i < events.size() && result.empty(); ++i) {
+				if (events[i].find("preset_load") != std::string::npos) {
+					result = events[i];
+				}
+			}
+			if (result.empty()) {
+				engine.render(nullptr, kStepFrames);
+			}
+		}
+		if (result.empty()) {
+			std::fprintf(stderr, "render: no preset_load event in %.0f s of virtual time after \"%s\"\n",
+			             kLoadLimitSec, line.c_str());
+			return 1;
+		}
+		std::fprintf(stderr, "%s\n", result.c_str());
+		if (result.find("preset_loaded ") == std::string::npos) {
+			return 1;
+		}
+		loadEvents += " " + result.substr(result.find("preset_loaded "));
+	}
+
+	const size_t frames =
+	    static_cast<size_t>(std::llround(static_cast<double>(script.playMilliseconds) * core::kSampleRate / 1000.0));
+	std::vector<int32_t> audio(frames * core::kChannels);
+	engine.resetPeakVoiceCount();
+	for (const std::string& line : script.playLines) {
+		if (!injectLine(engine, line)) {
+			return 1;
+		}
+	}
+	engine.render(audio.data(), frames);
+
+	std::string wavErr;
+	if (!core::writeWav24(outPath, audio.data(), frames, core::kSampleRate, &wavErr)) {
+		std::fprintf(stderr, "render: %s\n", wavErr.c_str());
+		return 1;
+	}
+	writePeakSummary(outPath, audio, frames, engine, "");
+	return 0;
+}
+
 } // namespace
 
 void printRenderUsage() {
 	std::fprintf(stderr,
 	             "  deluge-engine render --card FOLDER --preset PATH (--midi FILE.mid | --notes LIST) --out WAV\n"
 	             "                       [--card-image FILE] [--card-cache DIR] [--lead-in S] [--tail S]\n"
-	             "                       [--duration S] [--pace F] [--audio null]\n");
+	             "                       [--duration S] [--pace F] [--audio null]\n"
+	             "  deluge-engine render --card FOLDER --script FILE --out WAV [--card-image FILE] [--card-cache DIR]\n"
+	             "                       [--pace F] [--audio null]\n"
+	             "      FILE: test-port lines (Parity, spec 9.1): loads, then midi/wait lines; captures their waits\n");
 }
 
 int cmdRender(int argc, char** argv) {
@@ -50,6 +165,7 @@ int cmdRender(int argc, char** argv) {
 	std::string presetPath;
 	std::string midiPath;
 	std::string notesSpec;
+	std::string scriptPath;
 	std::string outPath;
 	std::string audioDevice = "null";
 	double leadInSec = 0.1;
@@ -96,6 +212,11 @@ int cmdRender(int argc, char** argv) {
 			const char* v = needValue("--notes");
 			if (v == nullptr) return 2;
 			notesSpec = v;
+		}
+		else if (std::strcmp(arg, "--script") == 0) {
+			const char* v = needValue("--script");
+			if (v == nullptr) return 2;
+			scriptPath = v;
 		}
 		else if (std::strcmp(arg, "--out") == 0) {
 			const char* v = needValue("--out");
@@ -149,15 +270,32 @@ int cmdRender(int argc, char** argv) {
 		std::fprintf(stderr, "render: offline rendering only supports --audio null (got '%s')\n", audioDevice.c_str());
 		return 2;
 	}
-	if (presetPath.empty()) {
-		std::fprintf(stderr, "render: --preset PATH is required\n");
-		return 2;
-	}
 	if (outPath.empty()) {
 		std::fprintf(stderr, "render: --out WAV is required\n");
 		return 2;
 	}
-	if (midiPath.empty() == notesSpec.empty()) {
+	core::TestScript script;
+	if (!scriptPath.empty()) {
+		if (!presetPath.empty() || !midiPath.empty() || !notesSpec.empty()) {
+			std::fprintf(stderr, "render: --script takes no --preset, --midi or --notes (the script loads and plays)\n");
+			return 2;
+		}
+		std::string text;
+		if (!readFile(scriptPath, &text)) {
+			std::fprintf(stderr, "render: cannot read --script %s\n", scriptPath.c_str());
+			return 2;
+		}
+		std::string scriptErr;
+		if (!core::parseTestScript(text, &script, &scriptErr)) {
+			std::fprintf(stderr, "render: %s\n", scriptErr.c_str());
+			return 2;
+		}
+	}
+	else if (presetPath.empty()) {
+		std::fprintf(stderr, "render: --preset PATH (or --script FILE) is required\n");
+		return 2;
+	}
+	if (scriptPath.empty() && midiPath.empty() == notesSpec.empty()) {
 		std::fprintf(stderr, "render: specify exactly one of --midi FILE.mid or --notes LIST\n");
 		return 2;
 	}
@@ -166,6 +304,21 @@ int cmdRender(int argc, char** argv) {
 	if (cardFolder.empty() && cardImage.empty() && (envImage == nullptr || envImage[0] == '\0')) {
 		std::fprintf(stderr, "render: --card FOLDER (or --card-image / DELUGE_SD_IMAGE) is required\n");
 		return 2;
+	}
+
+	if (!scriptPath.empty()) {
+		core::Engine engine;
+		core::Config cfg;
+		cfg.cardFolder = cardFolder;
+		cfg.cardImagePath = cardImage;
+		cfg.cardCacheDir = cardCacheDir;
+		cfg.pace = pace;
+		std::string bootErr;
+		if (!engine.boot(cfg, &bootErr)) {
+			std::fprintf(stderr, "render: %s\n", bootErr.c_str());
+			return 1;
+		}
+		return renderScript(engine, script, outPath);
 	}
 
 	core::MidiSequence seq;
@@ -239,14 +392,7 @@ int cmdRender(int argc, char** argv) {
 		return 1;
 	}
 
-	int64_t peak = 0;
-	for (int32_t s : audio) {
-		peak = std::max<int64_t>(peak, s < 0 ? -static_cast<int64_t>(s) : s);
-	}
-	const double peakDbfs = peak > 0 ? 20.0 * std::log10(static_cast<double>(peak) / 2147483648.0) : -999.0;
-	std::fprintf(stderr, "wrote %s: %zu frames (24-bit), peak %.1f dBFS, peak_voices %d, overruns %llu\n",
-	             outPath.c_str(), totalFrames, peakDbfs, engine.peakVoiceCount(),
-	             static_cast<unsigned long long>(engine.dmaOverruns()));
+	writePeakSummary(outPath, audio, totalFrames, engine, "");
 	return 0;
 }
 

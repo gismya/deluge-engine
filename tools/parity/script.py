@@ -1,0 +1,176 @@
+"""The test-port script per preset (spec §9.1), and the preset files it needs.
+
+A script is a list of test-port lines (seam S6): one "load synth|kit PATH" line, then the notes as "midi" lines on
+MIDI follow's channel A (channel 16, under "hold midi_setup", which the driver sends once per session) with "wait"
+lines between them. Both sides run the same text: delugemu through the DIN test port, the Engine through the inject
+route (`deluge-engine render --script`). The audio starts when the first line after the load goes in and lasts as
+long as the waits after it.
+
+Note names follow the Deluge's display, where C3 is MIDI note 60 (as preset_emu.py's NOTE).
+"""
+
+import hashlib
+import re
+import xml.etree.ElementTree as ET
+from pathlib import Path
+
+# Bump when the script or the way either side captures it changes: it is part of the Reference cache key.
+SCRIPT_VERSION = 1
+
+FOLLOW_ON, FOLLOW_OFF = 0x9F, 0x8F  # MIDI follow's channel A under "hold midi_setup": channel 16
+VELOCITY = 100
+OFF_VELOCITY = 0x40
+KIT_ROOT = 36  # the drum "hold midi_setup" puts on note 36 is the Kit's first
+LEAD_IN_MS = 500  # silence before the first note: the onset aligner needs a quiet floor
+RELEASE_MS = 1500
+SESSION_LINES = ("hold midi_setup",)  # once per boot, before any script
+
+NOTE_NAMES = {"C": 0, "D": 2, "E": 4, "F": 5, "G": 7, "A": 9, "B": 11}
+
+
+def note_number(name):
+    """MIDI note of a Deluge note name: C3 = 60, C-2 = 0."""
+    m = re.fullmatch(r"([A-G])([#b]?)(-?\d+)", name)
+    if not m:
+        raise ValueError(f"bad note name {name!r}")
+    n = NOTE_NAMES[m.group(1)] + {"": 0, "#": 1, "b": -1}[m.group(2)] + 12 * (int(m.group(3)) + 2)
+    if not 0 <= n <= 127:
+        raise ValueError(f"note {name!r} out of range")
+    return n
+
+
+# Spec §9.1: C2 for 1 s, C4 for 1 s, then C3, E3 and G3 together for 2 s, each followed by 1.5 s of release.
+SYNTH_STEPS = ((("C2",), 1000), (("C4",), 1000), (("C3", "E3", "G3"), 2000))
+KIT_DRUMS = 8  # a Kit plays each of its first 8 drums once,
+KIT_SPACING_MS = 500  # 0.5 s apart
+KIT_HOLD_MS = 250  # of the 0.5 s, the note is held this long
+
+
+def midi_line(status, note, velocity):
+    return f"midi {status:02x} {note:02x} {velocity:02x}"
+
+
+def synth_lines():
+    lines = [f"wait {LEAD_IN_MS}"]
+    for names, held_ms in SYNTH_STEPS:
+        notes = [note_number(n) for n in names]
+        lines += [midi_line(FOLLOW_ON, n, VELOCITY) for n in notes]
+        lines.append(f"wait {held_ms}")
+        lines += [midi_line(FOLLOW_OFF, n, OFF_VELOCITY) for n in notes]
+        lines.append(f"wait {RELEASE_MS}")
+    return lines
+
+
+def kit_lines(drums):
+    lines = [f"wait {LEAD_IN_MS}"]
+    for i in range(drums):
+        note = KIT_ROOT + i
+        lines += [midi_line(FOLLOW_ON, note, VELOCITY), f"wait {KIT_HOLD_MS}",
+                  midi_line(FOLLOW_OFF, note, OFF_VELOCITY), f"wait {KIT_SPACING_MS - KIT_HOLD_MS}"]
+    lines.append(f"wait {RELEASE_MS}")
+    return lines
+
+
+def kit_drum_count(xml_bytes):
+    """How many drums the Kit file has (its soundSources' children), or None if it doesn't parse."""
+    try:
+        text = xml_bytes.decode("utf-8", errors="replace")
+        # Deluge files can have several top-level elements (firmwareVersion, then kit): wrap them.
+        text = re.sub(r"<\?xml[^>]*\?>", "", text, count=1)
+        root = ET.fromstring("<r>" + text + "</r>")
+    except ET.ParseError:
+        return None
+    sources = root.find("kit/soundSources")
+    return None if sources is None else len(list(sources))
+
+
+def preset_kind(card_path):
+    return "kit" if card_path.replace("\\", "/").lstrip("/").upper().startswith("KITS/") else "synth"
+
+
+def build(kind, card_path, preset_bytes=None):
+    """The script for one preset: its load line, then its notes."""
+    if kind == "kit":
+        drums = kit_drum_count(preset_bytes) if preset_bytes is not None else None
+        lines = kit_lines(min(KIT_DRUMS, drums) if drums else KIT_DRUMS)
+    else:
+        lines = synth_lines()
+    return [f"load {kind} {card_path}"] + lines
+
+
+def played_ms(lines):
+    """Virtual milliseconds the lines after the load take: the length of the capture."""
+    return sum(int(line.split()[1]) for line in lines if line.startswith("wait "))
+
+
+def play_lines(script):
+    """The lines after the last load line."""
+    last = max((i for i, line in enumerate(script) if line.startswith("load ")), default=-1)
+    return script[last + 1:]
+
+
+def text(script):
+    return "\n".join(script) + "\n"
+
+
+def script_hash(script):
+    """The Reference cache's script key: the script text, the session lines and SCRIPT_VERSION."""
+    h = hashlib.sha256()
+    h.update(f"v{SCRIPT_VERSION}\n".encode())
+    h.update(text(list(SESSION_LINES)).encode())
+    h.update(text(script).encode())
+    return h.hexdigest()
+
+
+SAMPLE_REF = re.compile(r"(?:<fileName>|fileName=\")([^<\"]+)")
+
+
+def referenced_files(xml_bytes):
+    """Card paths of the sample files a preset names (fileName elements and attributes), in file order."""
+    seen = []
+    for m in SAMPLE_REF.finditer(xml_bytes.decode("utf-8", errors="replace")):
+        path = m.group(1).strip().lstrip("/")
+        if path and path not in seen:
+            seen.append(path)
+    return seen
+
+
+def find_on_card(card_root, card_path):
+    """The file at `card_path` under `card_root`, matched without regard to case as FAT does, or None."""
+    here = Path(card_root)
+    for part in card_path.replace("\\", "/").split("/"):
+        if not part:
+            continue
+        exact = here / part
+        if exact.exists():
+            here = exact
+            continue
+        if not here.is_dir():
+            return None
+        match = next((p for p in here.iterdir() if p.name.lower() == part.lower()), None)
+        if match is None:
+            return None
+        here = match
+    return here if here.is_file() else None
+
+
+def preset_files(card_root, card_path):
+    """[(card path, local file)] for the preset and every sample it names that the card folder has."""
+    preset = find_on_card(card_root, card_path)
+    if preset is None:
+        raise FileNotFoundError(f"{card_path} is not on the card {card_root}")
+    files = [(card_path, preset)]
+    for ref in referenced_files(preset.read_bytes()):
+        local = find_on_card(card_root, ref)
+        if local is not None:
+            files.append((ref, local))
+    return files
+
+
+def preset_hash(files):
+    """The Reference cache's preset key: the preset file and the samples it names, as (card path, local file)."""
+    h = hashlib.sha256()
+    for card_path, local in files:
+        h.update(card_path.encode() + b"\0")
+        h.update(hashlib.sha256(Path(local).read_bytes()).digest())
+    return h.hexdigest()
