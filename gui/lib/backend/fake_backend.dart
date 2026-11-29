@@ -1,5 +1,7 @@
 import 'dart:async';
+import 'dart:io';
 import 'dart:math';
+import 'dart:typed_data';
 
 import 'package:deluge_engine_gui/backend/backend.dart';
 import 'package:deluge_engine_gui/backend/fake_data.dart';
@@ -17,6 +19,7 @@ class FakeBackend extends Backend {
     this.cardBuildSteps = 4,
     this.holdCardBuild = false,
     this.heartbeatInterval,
+    this.writeRenderFiles = false,
     RestartPolicy? restartPolicy,
     DateTime Function()? now,
   })  : _capabilities = capabilities ??
@@ -40,6 +43,17 @@ class FakeBackend extends Backend {
   /// Optional periodic heartbeat timer (omitted by default in tests to avoid
   /// dangling timers).
   final Duration? heartbeatInterval;
+
+  /// When `true`, a finished render writes a short silent WAV to its
+  /// `wav_path`, as the Engine writes the real one (spec §6.4).
+  final bool writeRenderFiles;
+
+  /// When set, the next `RenderPiece` answers with this `RenderFailed` (its
+  /// id replaced by the request's) instead of `RenderDone`.
+  pb.RenderFailed? nextRenderFailure;
+
+  /// Warnings every `RenderDone` carries, as `gen_sound_missing` gives them.
+  final List<String> renderWarnings = <String>[];
 
   /// Optional per-channel errors returned by `SetSetup`.
   final Map<int, String> setupErrors = <int, String>{};
@@ -454,6 +468,27 @@ class FakeBackend extends Backend {
       return;
     }
 
+    final failure = nextRenderFailure;
+    if (failure != null) {
+      nextRenderFailure = null;
+      _emit(
+        pb.FromEngine(
+          renderFailed: pb.RenderFailed(
+            id: req.id,
+            error: failure.error,
+            freezeCode: failure.freezeCode,
+          ),
+        ),
+      );
+      return;
+    }
+
+    if (writeRenderFiles && req.wavPath.isNotEmpty) {
+      final file = File(req.wavPath);
+      file.parent.createSync(recursive: true);
+      file.writeAsBytesSync(silentWavHeader());
+    }
+
     final rolledRecipe = _fillRecipe(genre, req.recipe);
     final waveSeed = _deterministicWaveSeed(rolledRecipe);
 
@@ -468,6 +503,7 @@ class FakeBackend extends Backend {
           peaks: buildFakePeaks(waveSeed),
           notes: buildFakeNotes(genre, rolledRecipe.seed, duration),
           peakVoices: 8 + (rolledRecipe.seed % 10),
+          warnings: renderWarnings,
         ),
       ),
     );
@@ -587,4 +623,29 @@ class FakeBackend extends Backend {
       );
     }
   }
+}
+
+/// The 44-byte header of an empty WAV (44.1 kHz, stereo, 24-bit, spec §6.2).
+Uint8List silentWavHeader() {
+  final b = ByteData(44);
+  void tag(int at, String s) {
+    for (var i = 0; i < 4; i++) {
+      b.setUint8(at + i, s.codeUnitAt(i));
+    }
+  }
+
+  tag(0, 'RIFF');
+  b.setUint32(4, 36, Endian.little);
+  tag(8, 'WAVE');
+  tag(12, 'fmt ');
+  b.setUint32(16, 16, Endian.little);
+  b.setUint16(20, 1, Endian.little);
+  b.setUint16(22, 2, Endian.little);
+  b.setUint32(24, 44100, Endian.little);
+  b.setUint32(28, 44100 * 2 * 3, Endian.little);
+  b.setUint16(32, 2 * 3, Endian.little);
+  b.setUint16(34, 24, Endian.little);
+  tag(36, 'data');
+  b.setUint32(40, 0, Endian.little);
+  return b.buffer.asUint8List();
 }
