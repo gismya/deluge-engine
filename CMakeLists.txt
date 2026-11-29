@@ -99,6 +99,11 @@ file(WRITE "${GEN}/engine_version.h"
   "#pragma once\n"
   "#define DELUGE_ENGINE_VERSION \"${BUILD_VERSION_STRING}\"\n"
   "#define DELUGE_FIRMWARE_COMMIT \"${GIT_COMMIT_FULL}\"\n")
+# The Piece entry lines (E14, spec §6.2), built into the binary so a render worker needs no file beside it.
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/engine/cli/piece_entry.txt")
+file(READ "${CMAKE_CURRENT_SOURCE_DIR}/engine/cli/piece_entry.txt" PIECE_ENTRY_TEXT)
+file(WRITE "${GEN}/piece_entry.inc.tmp" "R\"PIECE_ENTRY(${PIECE_ENTRY_TEXT})PIECE_ENTRY\"\n")
+file(COPY_FILE "${GEN}/piece_entry.inc.tmp" "${GEN}/piece_entry.inc" ONLY_IF_DIFFERENT)
 
 # ---- Firmware sources: compiled in place from the checkout, never copied (spec §2, §3.2).
 file(GLOB_RECURSE FW_SOURCES CONFIGURE_DEPENDS
@@ -193,7 +198,7 @@ target_compile_options(engine_platform PRIVATE ${ENGINE_WARNINGS})
 # engine_core_obj compiles against firmware/platform headers (-fno-rtti, host_prefix.h); engine_core exposes a plain
 # C++ header boundary (engine/core/engine.h, wav.h, midi_input.h) so front ends linking protobuf/RTTI never inherit
 # firmware compile flags or macros.
-add_library(engine_core_obj OBJECT engine/core/engine.cpp)
+add_library(engine_core_obj OBJECT engine/core/engine.cpp engine/core/perform_state.cpp)
 set_target_properties(engine_core_obj PROPERTIES CXX_STANDARD 23 CXX_EXTENSIONS ON)
 target_include_directories(engine_core_obj PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/engine")
 target_link_libraries(engine_core_obj PRIVATE engine_platform firmware)
@@ -202,7 +207,8 @@ target_compile_options(engine_core_obj PRIVATE ${ENGINE_WARNINGS})
 add_library(engine_core STATIC
   engine/core/wav.cpp
   engine/core/midi_input.cpp
-  engine/core/test_script.cpp)
+  engine/core/test_script.cpp
+  engine/core/piece_render.cpp)
 set_target_properties(engine_core PROPERTIES CXX_STANDARD 23)
 target_include_directories(engine_core PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/engine")
 target_compile_options(engine_core PRIVATE ${ENGINE_WARNINGS} ${SAN_FLAGS})
@@ -300,9 +306,12 @@ target_link_libraries(engine_live PUBLIC engine_pump engine_core)
 add_executable(deluge-engine
   engine/cli/main.cpp
   engine/cli/render_cmd.cpp
+  engine/cli/piece_cmd.cpp
+  engine/cli/probe_cmd.cpp
   engine/cli/audio_cmd.cpp
   engine/cli/play_cmd.cpp)
 set_target_properties(deluge-engine PROPERTIES CXX_STANDARD 23)
+target_include_directories(deluge-engine PRIVATE "${GEN}")
 target_compile_options(deluge-engine PRIVATE ${ENGINE_WARNINGS} ${SAN_FLAGS})
 target_link_libraries(deluge-engine PRIVATE engine_server engine_live) # engine_live brings engine_core and engine_pump
 target_link_options(deluge-engine PRIVATE -Wl,-dead_strip ${SAN_FLAGS})

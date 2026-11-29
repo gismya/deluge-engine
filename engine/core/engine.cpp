@@ -171,6 +171,7 @@ private:
 struct Engine::Impl {
 	bool booted = false;
 	bool midiFollowAnyChannel = true;
+	double schedulerClockOffset = 0.0;
 	Callbacks callbacks;
 	std::string loadedPresetPath;
 	std::string cardImagePath;
@@ -408,7 +409,10 @@ bool Engine::boot(const Config& config, std::string* errorOut) {
 	plat::setPace(config.pace);
 
 	// Initialize TaskManager's monotonic clock once without entering its infinite loop.
-	(void)taskManager.getSecondsFromStart();
+	{
+		const double virtualNow = plat::virtualSeconds();
+		impl_->schedulerClockOffset = static_cast<double>(taskManager.getSecondsFromStart()) - virtualNow;
+	}
 
 	// 4. Attach TestPort host sink and single-preset MIDI follow routing.
 	Debug::midiDebugCable = &impl_->testCable;
@@ -691,6 +695,10 @@ void Engine::freeze(std::string_view code) {
 
 double Engine::virtualSeconds() const {
 	return plat::virtualSeconds();
+}
+
+double Engine::schedulerClockOffset() const {
+	return impl_->schedulerClockOffset;
 }
 
 uint64_t Engine::totalFramesRendered() const {
