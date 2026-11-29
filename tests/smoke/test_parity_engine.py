@@ -1,0 +1,120 @@
+"""The Engine side of preset Parity (E5, spec §9.1): `deluge-engine render --script` runs the Parity script through
+the inject route, and `tools.parity` takes a cached Reference without delugemu. CC0 content only (firmware/pack/).
+
+    DELUGE_ENGINE_BUILD=build/release python3 -m unittest tests/smoke/test_parity_engine.py
+"""
+
+import math
+import os
+import subprocess
+import tempfile
+import unittest
+from pathlib import Path
+from unittest import mock
+
+from tests.core.test_engine import make_cc0_card_with_kit
+from tools.parity import driver, script, wavfile
+
+ROOT = Path(__file__).resolve().parents[2]
+FIRMWARE = Path(os.environ.get("DELUGE_FIRMWARE_DIR", ROOT / "firmware"))
+SINE = "SYNTHS/GENERATIVE/GEN Sine Sub.XML"
+TIMEOUT_S = 180
+SILENT = 1e-4  # of full scale
+
+
+def engine_binary():
+    return Path(os.environ.get("DELUGE_ENGINE_BUILD", ROOT / "build" / "release")) / "deluge-engine"
+
+
+def rms(left, rate, a, b):
+    seg = left[int(a * rate):int(b * rate)]
+    return math.sqrt(sum(v * v for v in seg) / max(1, len(seg))) / 2**23
+
+
+def render_script(card, lines, out, cache):
+    path = Path(out).with_suffix(".txt")
+    path.write_text(script.text(list(script.SESSION_LINES) + lines))
+    return subprocess.run([str(engine_binary()), "render", "--card", str(card), "--card-cache", str(cache),
+                           "--script", str(path), "--out", str(out), "--audio", "null"],
+                          capture_output=True, text=True, timeout=TIMEOUT_S)
+
+
+class ParityEngineSideTest(unittest.TestCase):
+    def test_synth_script_renders_its_notes_and_repeats_exactly(self):
+        lines = script.build("synth", SINE)
+        lead = script.LEAD_IN_MS / 1000
+        with tempfile.TemporaryDirectory(prefix="deluge-e5-script-") as tmp:
+            outs = []
+            for n in range(2):
+                out = Path(tmp) / f"sine{n}.wav"
+                r = render_script(FIRMWARE / "pack", lines, out, Path(tmp) / "cache")
+                self.assertEqual(r.returncode, 0, r.stderr)
+                self.assertIn("preset_loaded type=synth", r.stderr)
+                outs.append(out.read_bytes())
+            self.assertEqual(outs[0], outs[1], "the inject route must render the same bytes twice")
+            rate, samples = wavfile.read_24(Path(tmp) / "sine0.wav")
+            left = samples[0::2]
+            self.assertEqual(len(left), round(script.played_ms(lines[1:]) * rate / 1000))
+            self.assertLess(rms(left, rate, 0, lead - 0.05), SILENT, "silent before the first note")
+            onset = next(i for i, v in enumerate(left) if abs(v) > SILENT * 2**23) / rate
+            self.assertAlmostEqual(onset, lead, delta=0.02)
+            self.assertGreater(rms(left, rate, lead + 0.2, lead + 0.8), 10 * SILENT, "C2 sounds")
+            self.assertGreater(rms(left, rate, lead + 5.2, lead + 6.8), 10 * SILENT, "the chord sounds")
+
+    def test_kit_script_plays_each_drum(self):
+        with tempfile.TemporaryDirectory(prefix="deluge-e5-kit-") as tmp:
+            card = Path(tmp) / "card"
+            make_cc0_card_with_kit(card)
+            path = "KITS/TEST CC0 KIT.XML"
+            lines = script.build("kit", path, (card / path).read_bytes())
+            self.assertEqual(len([line for line in lines if line.startswith("midi 9f")]), 2)
+            out = Path(tmp) / "kit.wav"
+            r = render_script(card, lines, out, Path(tmp) / "cache")
+            self.assertEqual(r.returncode, 0, r.stderr)
+            self.assertIn("preset_loaded type=kit", r.stderr)
+            rate, samples = wavfile.read_24(out)
+            left = samples[0::2]
+            lead = script.LEAD_IN_MS / 1000
+            self.assertLess(rms(left, rate, 0, lead - 0.05), SILENT)
+            for i in range(2):
+                t = lead + i * script.KIT_SPACING_MS / 1000
+                self.assertGreater(rms(left, rate, t, t + 0.1), 10 * SILENT, f"drum {i} sounds")
+
+    def test_failed_load_fails_the_render(self):
+        with tempfile.TemporaryDirectory(prefix="deluge-e5-missing-") as tmp:
+            r = render_script(FIRMWARE / "pack", script.build("synth", "SYNTHS/NO SUCH.XML"), Path(tmp) / "x.wav",
+                              Path(tmp) / "cache")
+            self.assertEqual(r.returncode, 1, r.stderr)
+            self.assertIn("preset_load_failed", r.stderr)
+            self.assertFalse((Path(tmp) / "x.wav").exists())
+
+    def test_driver_takes_a_cached_reference_without_delugemu(self):
+        preset = driver.make_preset(FIRMWARE / "pack" / SINE)
+        with tempfile.TemporaryDirectory(prefix="deluge-e5-driver-") as tmp:
+            tmp = Path(tmp)
+            cache = tmp / "refs"
+            card_id = driver.card_identity(tmp / "none.img")
+            stem = preset.ref_stem(cache, "testcommit", card_id)
+            stem.parent.mkdir(parents=True)
+            wavfile.write_s32_as_24(stem.with_suffix(".wav"), b"\0" * 8 * 441)
+            stem.with_suffix(".json").write_text(
+                f'{{"ok": true, "cpu_direness": 0, "key": "{preset.key("testcommit", card_id)}"}}')
+            options = dict(out=tmp / "out", jobs=4, sd_image=tmp / "none.img", delugemu=tmp / "none",
+                           qemu=tmp / "none", engine=engine_binary(), card_cache=tmp / "cards", log=lambda _: None)
+            with mock.patch.object(driver.firmware, "commit", return_value="testcommit"):
+                summary, failed = driver.render([preset], cache_root=cache, elf_root=tmp / "elf", **options)
+                self.assertEqual(failed, [])
+                entry = summary["presets"][0]
+                self.assertTrue(entry["reference_cached"])
+                self.assertTrue(Path(entry["reference_wav"]).exists())
+                self.assertTrue(Path(entry["engine_wav"]).exists())
+                self.assertIsNone(summary["speed"])
+
+                # A cache miss needs delugemu and its card: missing, the run stops (spec §14: park the ticket).
+                stem.with_suffix(".json").unlink()
+                with self.assertRaisesRegex(RuntimeError, "park the ticket"):
+                    driver.render([preset], cache_root=cache, elf_root=tmp / "elf", **options)
+
+
+if __name__ == "__main__":
+    unittest.main()

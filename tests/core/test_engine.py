@@ -13,6 +13,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 FIRMWARE = Path(os.environ.get("DELUGE_FIRMWARE_DIR", ROOT / "firmware"))
 TIMEOUT_S = 180
+LOAD_MANY_TIMEOUT_S = 600  # ~200 loads with a note each, under ASan
 FREEZE_TIMEOUT_S = 30
 
 # Minimal CC0 Kit preset referencing only CC0 samples from firmware/pack/SAMPLES/.
@@ -221,6 +222,25 @@ class EngineCoreTests(unittest.TestCase):
             self.assertIn("failed=0", r.stderr, r.stderr)
             self.assertIn("overruns=0", r.stderr, r.stderr)
 
+    def test_memory_over_200_preset_loads_in_one_session(self):
+        """E5 (F4's open item): ~200 preset loads in one Engine session. Each pass ends on a zero-sample synth, where
+        stealable bytes must be 0 and the allocator's live bytes must not exceed the first pass's."""
+        with tempfile.TemporaryDirectory(prefix="deluge-e5-many-") as tmp:
+            card_dir = Path(tmp) / "card"
+            make_cc0_card_with_kit(card_dir)
+            r = subprocess.run(
+                [str(test_binary()), "--load-many", str(card_dir), str(Path(tmp) / "cache"), "200"],
+                capture_output=True, text=True, timeout=LOAD_MANY_TIMEOUT_S,
+            )
+            self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+            summary = [line for line in r.stderr.splitlines() if line.startswith("load-all:")]
+            self.assertEqual(len(summary), 1, r.stderr)
+            fields = dict(f.split("=", 1) for f in summary[0].split()[1:])
+            self.assertGreaterEqual(int(fields["total_loads"]), 200, summary[0])
+            self.assertEqual(fields["failed"], "0", summary[0])
+            self.assertLessEqual(int(fields["live_last"]), int(fields["live_p1"]), summary[0])
+            self.assertNotIn("FAIL", r.stderr)
+
     def test_render_cli_validation_errors(self):
         engine = str(build_dir() / "deluge-engine")
         bad_invocations = [
@@ -231,6 +251,12 @@ class EngineCoreTests(unittest.TestCase):
              "--notes", "60", "--midi", "/tmp/unused.mid", "--out", "/tmp/unused.wav", "--audio", "null"],
             ["render", "--card", str(FIRMWARE / "pack"), "--preset", "SYNTHS/GENERATIVE/GEN Sine Sub.XML",
              "--notes", "NOT_A_NOTE", "--out", "/tmp/unused.wav", "--audio", "null"],
+            ["render", "--card", str(FIRMWARE / "pack"), "--preset", "SYNTHS/GENERATIVE/GEN Sine Sub.XML",
+             "--script", "/dev/null", "--out", "/tmp/unused.wav", "--audio", "null"],
+            ["render", "--card", str(FIRMWARE / "pack"), "--script", "/no/such/script.txt", "--out",
+             "/tmp/unused.wav", "--audio", "null"],
+            ["render", "--card", str(FIRMWARE / "pack"), "--script", "/dev/null", "--out", "/tmp/unused.wav",
+             "--audio", "null"],
         ]
         for args in bad_invocations:
             with self.subTest(args=args):

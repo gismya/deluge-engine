@@ -201,7 +201,8 @@ target_compile_options(engine_core_obj PRIVATE ${ENGINE_WARNINGS})
 
 add_library(engine_core STATIC
   engine/core/wav.cpp
-  engine/core/midi_input.cpp)
+  engine/core/midi_input.cpp
+  engine/core/test_script.cpp)
 set_target_properties(engine_core PROPERTIES CXX_STANDARD 23)
 target_include_directories(engine_core PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/engine")
 target_compile_options(engine_core PRIVATE ${ENGINE_WARNINGS} ${SAN_FLAGS})

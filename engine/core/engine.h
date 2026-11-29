@@ -111,6 +111,9 @@ public:
 	int32_t peakVoiceCount() const;
 	void resetPeakVoiceCount();
 	size_t stealableBytesUsed() const;
+	size_t allocatorLiveBytes() const;  // every live GeneralMemoryAllocator byte, stealable or not
+	size_t allocatorLiveBlocks() const;
+	size_t clusterLoadQueueDepth() const; // sample Clusters queued for loading from the card, not yet loaded
 	std::string loadedPresetPath() const;
 	std::string cardImagePath() const;
 
