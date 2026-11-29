@@ -83,3 +83,11 @@ Scanned all 502 compiled firmware TUs (`src/deluge`, `src/OSLikeStuff`, `src/fat
 - **Widget tests without `loadTestFonts()` lay text out in Ahem, where every glyph is a square as wide as the font size.** Text that fits in a golden can overflow a widget test (`AppMenu`'s popup items overflowed by 54 px). Give every one-line `Text` in a `Row` a `Flexible` and `TextOverflow.ellipsis`, as real names (devices, presets) can be long too.
 - **Don't run `dart format` over all of `gui/`.** G1's files aren't in `dart format`'s current style, so formatting the tree rewrites most of them. Format only the files you add.
 - **A timer in `AppModel` fails a widget test unless the model is disposed with the tree.** `auditionSound` clears `auditioningPath` with a `Timer`. Widget tests pump `DelugeEngineApp(model: model, ownsModel: true)` so `dispose()` cancels it before flutter_test's pending-timer check.
+
+## G3: Piece screen, Compare tab, the keep rule
+
+- **The Piece bar is laid out for Inter, not Ahem.** At 1440 wide with Play live it overflows by 16 px in Ahem (the default widget-test font, every glyph a square). `test/piece_test.dart` calls `loadTestFonts()` in `setUpAll`, as the golden tests do. A widget test that pumps the Piece screen without it fails on the overflow, not on what it tests.
+- **A popup menu needs time to open and close.** `AppMenu` and the Render menu are `PopupMenuButton`s, so a tap followed by `pump()` alone finds no items. Pump about 400 ms after the tap that opens one and after the tap that picks an item (`_Env.tapMenu` in `test/piece_test.dart`).
+- **`tester.ensureVisible` scrolled the diff table so far that the first rows weren't built.** After it, `find.byKey('slot-row-part:0')` found nothing. Every target in the Piece tests is on screen at the sizes used, so the tests tap without it.
+- **File IO in widget tests is synchronous.** `testWidgets` runs in fake async, where `File.writeAsBytes` and friends never complete. `FileRenderFiles` and the `FakeBackend`'s `writeRenderFiles` use the `*Sync` calls, so the keep-rule tests can check the disk inside `testWidgets`.
+- **Render ids are `r1`, `r2`, … and name the files** (`r1.wav`, `r1.done.pb`). At start, the next number is one past the highest id in `state.json`, so a new Render never reuses a kept Render's files.
