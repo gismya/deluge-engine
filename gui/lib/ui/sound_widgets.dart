@@ -1,18 +1,8 @@
+import 'package:deluge_engine_gui/model/sound_paths.dart';
 import 'package:deluge_engine_gui/ui/tokens.dart';
 import 'package:material_ui/material_ui.dart';
 
-/// Strips directory prefix and `.XML`/`.wav` suffix from a card sound path.
-String shortSoundName(String path) =>
-    path.split('/').last.replaceAll(RegExp(r'\.(XML|xml|wav|WAV)$'), '');
-
-/// Splits a preset path into its optional 3-digit number and display title.
-(String?, String) splitSoundName(String path) {
-  final name = shortSoundName(path);
-  final upper = path.toUpperCase();
-  final isPreset = (upper.startsWith('SYNTHS/') || upper.startsWith('KITS/')) &&
-      RegExp(r'^\d{3} ').hasMatch(name);
-  return isPreset ? (name.substring(0, 3), name.substring(4)) : (null, name);
-}
+export 'package:deluge_engine_gui/model/sound_paths.dart';
 
 IconData soundIcon(String? path) {
   if (path == null) return Icons.add;
@@ -22,14 +12,6 @@ IconData soundIcon(String? path) {
     return Icons.graphic_eq;
   }
   return Icons.piano;
-}
-
-String soundKind(String? path) {
-  if (path == null) return 'Empty';
-  final upper = path.toUpperCase();
-  if (upper.startsWith('KITS/')) return 'Kit';
-  if (upper.startsWith('SAMPLES/') || upper.endsWith('.WAV')) return 'Sample';
-  return 'Synth';
 }
 
 /// Renders a preset's 3-digit number in muted tabular figures followed by its title.

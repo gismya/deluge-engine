@@ -1,4 +1,5 @@
 import 'package:deluge_engine_gui/backend/backend.dart';
+import 'package:deluge_engine_gui/compare/compare.dart';
 import 'package:deluge_engine_gui/model/app_model.dart';
 import 'package:deluge_engine_gui/setup/setup.dart';
 import 'package:deluge_engine_gui/shell/chrome.dart';
@@ -13,19 +14,21 @@ typedef ScreenBuilder = Widget Function(BuildContext context, AppModel model);
 /// Setup), freeze/restart veil, bottom status bar, and `{}` debug drawer
 /// (spec §8).
 ///
-/// The Setup screen is [SetupScreen] unless [setupBuilder] replaces it.
-/// G3/G4 (Piece screen) plug into [pieceBuilder].
+/// The Setup screen is [SetupScreen] unless [setupBuilder] replaces it, and
+/// the Piece screen [PieceScreen] unless [pieceBuilder] does.
 class Shell extends StatefulWidget {
   const Shell({
     super.key,
     required this.model,
     this.folderPicker = const PlatformFolderPicker(),
+    this.savePicker = const PlatformSaveFilePicker(),
     this.pieceBuilder,
     this.setupBuilder,
   });
 
   final AppModel model;
   final FolderPicker folderPicker;
+  final SaveFilePicker savePicker;
   final ScreenBuilder? pieceBuilder;
   final ScreenBuilder? setupBuilder;
 
@@ -76,14 +79,7 @@ class _ShellState extends State<Shell> {
     }
 
     return widget.pieceBuilder?.call(context, model) ??
-        _ScreenPlaceholder(
-          title: 'Piece',
-          subtitle:
-              '${model.genres.length} genres ready · '
-              '${model.catalog.synths.length} synths, '
-              '${model.catalog.kits.length} kits available on card',
-          icon: Icons.compare_arrows_rounded,
-        );
+        PieceScreen(model: model, savePicker: widget.savePicker);
   }
 
   @override
@@ -128,63 +124,6 @@ class _ShellState extends State<Shell> {
             child: StateInspectorPanel(model: model),
           ),
       ],
-    );
-  }
-}
-
-class _ScreenPlaceholder extends StatelessWidget {
-  const _ScreenPlaceholder({
-    required this.title,
-    required this.subtitle,
-    required this.icon,
-  });
-
-  final String title;
-  final String subtitle;
-  final IconData icon;
-
-  @override
-  Widget build(BuildContext context) {
-    final t = AppTokens.of(context);
-    return Center(
-      child: Padding(
-        padding: const EdgeInsets.all(24),
-        child: Container(
-          padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 20),
-          decoration: BoxDecoration(
-            color: t.bg1,
-            borderRadius: BorderRadius.circular(12),
-            border: Border.all(color: t.line),
-          ),
-          child: Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Container(
-                width: 36,
-                height: 36,
-                decoration: BoxDecoration(
-                  color: t.accentSoft,
-                  borderRadius: BorderRadius.circular(8),
-                  border: Border.all(color: t.accentLine),
-                ),
-                child: Icon(icon, size: 20, color: t.accent),
-              ),
-              const SizedBox(width: 14),
-              Flexible(
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(title, style: t.title),
-                    const SizedBox(height: 4),
-                    Text(subtitle, style: t.small),
-                  ],
-                ),
-              ),
-            ],
-          ),
-        ),
-      ),
     );
   }
 }

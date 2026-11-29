@@ -5,6 +5,7 @@ import 'dart:ui';
 import 'package:deluge_engine_gui/backend/engine_backend.dart';
 import 'package:deluge_engine_gui/backend/fake_backend.dart';
 import 'package:deluge_engine_gui/model/app_model.dart';
+import 'package:deluge_engine_gui/model/render_files.dart';
 import 'package:deluge_engine_gui/model/state_store.dart';
 import 'package:deluge_engine_gui/shell/folder_picker.dart';
 import 'package:deluge_engine_gui/shell/shell.dart';
@@ -22,13 +23,25 @@ void main(List<String> args) {
       : 'default';
 
   final backend = useFake
-      ? FakeBackend(heartbeatInterval: const Duration(milliseconds: 250))
+      ? FakeBackend(
+          heartbeatInterval: const Duration(milliseconds: 250),
+          writeRenderFiles: true,
+        )
       : EngineBackend(
           audioBackend: audio,
           trace: args.contains('--trace'),
         );
   final store = useFake ? MemoryStateStore() : FileStateStore();
-  final model = AppModel(backend: backend, store: store);
+  // The fake app keeps its Renders apart from the real ones: it deletes
+  // every Render it doesn't keep on quit, and knows only its own.
+  final renderFiles = FileRenderFiles(
+    useFake ? FileRenderFiles.defaultDirectory(name: 'renders-fake') : null,
+  );
+  final model = AppModel(
+    backend: backend,
+    store: store,
+    renderFiles: renderFiles,
+  );
 
   runApp(DelugeEngineApp(model: model, ownsModel: true));
 }
@@ -40,6 +53,7 @@ class DelugeEngineApp extends StatefulWidget {
     required this.model,
     this.ownsModel = false,
     this.folderPicker = const PlatformFolderPicker(),
+    this.savePicker = const PlatformSaveFilePicker(),
     this.pieceBuilder,
     this.setupBuilder,
   });
@@ -47,6 +61,7 @@ class DelugeEngineApp extends StatefulWidget {
   final AppModel model;
   final bool ownsModel;
   final FolderPicker folderPicker;
+  final SaveFilePicker savePicker;
   final ScreenBuilder? pieceBuilder;
   final ScreenBuilder? setupBuilder;
 
@@ -63,6 +78,8 @@ class _DelugeEngineAppState extends State<DelugeEngineApp> {
     unawaited(widget.model.init());
     _lifecycleListener = AppLifecycleListener(
       onExitRequested: () async {
+        // Renders that aren't kept go on quit (spec §6.5).
+        await widget.model.quit();
         await widget.model.backend.shutdown();
         return AppExitResponse.exit;
       },
@@ -88,6 +105,7 @@ class _DelugeEngineAppState extends State<DelugeEngineApp> {
           builder: (context, _) => Shell(
             model: widget.model,
             folderPicker: widget.folderPicker,
+            savePicker: widget.savePicker,
             pieceBuilder: widget.pieceBuilder,
             setupBuilder: widget.setupBuilder,
           ),
