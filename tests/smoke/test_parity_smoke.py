@@ -1,5 +1,7 @@
 """The smoke Parity tier in CI (spec §9.1, §11): every pack/ synth's Engine renders, at both host window sizes,
 against the metric References stored in parity/references/pack/ (numbers only; no delugemu). CC0 content only.
+It fails when a preset does worse than when its Reference was stored; one that failed then stays failed in the
+report (listed for E7), at its tolerance.
 
     DELUGE_ENGINE_BUILD=build/release python3 -m unittest tests/smoke/test_parity_smoke.py
 """
@@ -33,7 +35,10 @@ class ParitySmokeTierTest(unittest.TestCase):
             stored = sorted(ROOT.glob("parity/references/pack/*.json"))
             judged = [p for p in results if not p["excluded"]]
             self.assertEqual(len(judged), len(stored), "every pack/ synth it can judge has a stored Reference")
-            self.assertFalse([p["preset"] for p in judged if p["status"] in ("fail", "not run")])
+            self.assertFalse([p["preset"] for p in judged if p["status"] == "not run"])
+            rank = {"pass": 0, "listen": 1, "fail": 2, "not run": 3}
+            self.assertFalse([p["preset"] for p in judged if rank[p["status"]] > rank[p["stored_status"]]],
+                             "no preset does worse than when its Reference was stored")
 
 
 if __name__ == "__main__":

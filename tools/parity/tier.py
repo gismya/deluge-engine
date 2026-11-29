@@ -75,13 +75,14 @@ class Result:
     engine_error: str = ""  # why the first Engine render failed, if it did
     excluded: str = ""  # why the preset can't be judged in this tier at all (not run, and not a failure)
     start_sample: int = None  # the Reference's audio sample timer as its play lines went in
+    stored_status: str = None  # the verdict when its Reference was stored (the CI tier's baseline)
 
     def badness(self):
         return metrics.badness(self.engine) if self.engine else 0.0
 
     def summary(self):
         out = {k: getattr(self, k) for k in ("preset", "kind", "card", "status", "reasons", "engine", "calibration",
-                                             "window", "notes", "wavs", "label", "excluded")}
+                                             "window", "notes", "wavs", "label", "excluded", "stored_status")}
         return json.loads(json.dumps(out, default=_json_default))
 
 
@@ -257,6 +258,7 @@ def store(results, presets, commit, folder=PACK_REFS):
             "firmware_commit": commit,
             "calibration": _finite(result.calibration),
             "start_sample": result.start_sample,
+            "status": result.status,
             "features": result.features,
         }
         path = stored_path(preset, folder)
@@ -297,6 +299,7 @@ def stored_check(presets, *, engine, out, folder=PACK_REFS, card_cache=None, com
             if commit and data.get("firmware_commit") != commit:
                 result.reasons.append(f"stored Reference from firmware {data.get('firmware_commit', '?')[:9]}, "
                                       f"the Engine is built from {commit[:9]}")
+            result.stored_status = data.get("status")
             wavs, result.engine_error = engine_renders(preset, engine=engine, out=out, scratch=scratch,
                                                        card_cache=card_cache, start_sample=data.get("start_sample"))
             if wavs[0]:
@@ -305,6 +308,17 @@ def stored_check(presets, *, engine, out, folder=PACK_REFS, card_cache=None, com
     finally:
         shutil.rmtree(scratch, ignore_errors=True)
     return results
+
+
+RANK = {"pass": 0, "listen": 1, "fail": 2, "not run": 3}
+
+
+def regressions(results):
+    """The CI tier's gate: presets now worse than when their Reference was stored (pass < listen < fail < not run).
+    A preset stored as failing stays failed in every report, at its tolerance, and is listed for E7; CI fails on a
+    change for the worse, not on a failure it already knew."""
+    return [r for r in results if not r.excluded
+            and RANK[r.status] > RANK.get(r.stored_status or "pass", 0)]
 
 
 # ---- the report

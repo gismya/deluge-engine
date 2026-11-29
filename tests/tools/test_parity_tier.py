@@ -178,6 +178,14 @@ class StoredTest(unittest.TestCase):
         self.assertEqual(r.status, "not run")
         self.assertIn("808 Kick sustained", r.excluded)
 
+    def test_ci_fails_on_a_change_for_the_worse_only(self):
+        def r(status, stored):
+            return tier.Result("x", "synth", "c", status=status, stored_status=stored)
+        self.assertEqual(tier.regressions([r("pass", "pass"), r("listen", "listen"), r("fail", "fail"),
+                                           r("pass", "fail")]), [])
+        worse = [r("listen", "pass"), r("fail", "listen"), r("not run", "fail"), r("fail", None)]
+        self.assertEqual(tier.regressions(worse), worse)
+
     def test_store_takes_pack_presets_only(self):
         factory = driver.Preset(Path("/somewhere/sdcard"), "SYNTHS/000 X.XML", "synth", [], [], "h", "s")
         with self.assertRaisesRegex(RuntimeError, "inside the repo"):

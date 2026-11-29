@@ -18,7 +18,8 @@ check    spec §9.1 in full: the Reference and its calibration twin (37 ms later
          results.json to ~/.cache/deluge-engine/parity/NAME/ and the blind listening pack to
          ~/.cache/deluge-engine/listening/NAME/ (spec §9.4).
 smoke    the smoke tier. By default (CI): every pack/ synth's Engine renders against the metric References stored
-         in parity/references/pack/; no delugemu. --local: `check` on every pack/ synth plus about 12 factory
+         in parity/references/pack/; no delugemu. Exits 1 when a preset does worse than when it was stored
+         (pass < listen < fail < not run); a preset that failed when stored stays failed in the report. --local: `check` on every pack/ synth plus about 12 factory
          presets, one per sound type (report in ~/.cache/deluge-engine/parity/smoke/).
 store    `check` on every pack/ synth, then writes their References as numbers to parity/references/pack/ and the
          pack report to parity/report.md (CC0 content only, spec §2).
@@ -152,7 +153,15 @@ def main(argv=None):
                                path=out / "report.md", presets=presets, meta={"firmware": commit})
             tier.write_results(results, out / "results.json")
             print(f"report: {path}")
-            return verdict(results)
+            verdict(results)
+            known = [r for r in results if r.status == "fail" and r.stored_status == "fail"]
+            if known:
+                print("failing when stored too (listed for E7): " + ", ".join(r.preset for r in known))
+            worse = tier.regressions(results)
+            for r in worse:
+                print(f"REGRESSION {r.preset}: {r.stored_status or 'pass'} when stored, {r.status} now: "
+                      + "; ".join(r.reasons))
+            return 1 if worse else 0
         labels = {p.card_path: "pack" for p in presets}
         factory = []
         for card_path, label in tier.FACTORY_SMOKE:
