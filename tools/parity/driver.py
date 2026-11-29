@@ -247,9 +247,11 @@ def run_worker(job_path, log_path, deadline, grace=procs.GRACE_S, cmd=None):
     return code
 
 
-def run_engine(preset, engine, out_wav, scratch, card_cache=None, ticks_per_read=None):
+def run_engine(preset, engine, out_wav, scratch, card_cache=None, ticks_per_read=None, start_sample=None):
     """The Engine side: the session lines and the script through `deluge-engine render --script` (inject route).
-    `ticks_per_read` sets the host render window (WINDOW_TICKS_PER_READ)."""
+    `ticks_per_read` sets the host render window (WINDOW_TICKS_PER_READ); `start_sample` is the Reference's audio
+    sample timer as its play lines went in, where the Engine starts its own (a free-running LFO's phase at the
+    first note follows it)."""
     script_file = Path(scratch) / (safe_name(preset) + ".script.txt")
     script_file.write_text(scripts.text(list(scripts.SESSION_LINES) + preset.lines))
     cmd = [str(engine), "render", "--card", str(preset.card_root), "--script", str(script_file), "--out",
@@ -258,6 +260,8 @@ def run_engine(preset, engine, out_wav, scratch, card_cache=None, ticks_per_read
         cmd += ["--card-cache", str(card_cache)]
     if ticks_per_read:
         cmd += ["--ticks-per-read", str(ticks_per_read)]
+    if start_sample is not None:
+        cmd += ["--start-sample", str(start_sample)]
     t = time.monotonic()
     code, err = procs.run_bounded(cmd, timeout=ENGINE_TIMEOUT_S, grace=5, capture=True)
     return code, err, time.monotonic() - t
@@ -335,6 +339,7 @@ def render(presets, *, out, jobs, sd_image, delugemu, qemu, engine, cache_root, 
             shutil.copyfile(wav, dst)
             entry["reference_wav"] = str(dst)
             entry["cpu_direness"] = info["cpu_direness"]
+            entry["start_sample"] = info.get("start_sample")
         if engine_side:
             dst = out / f"{name}.engine.wav"
             code, err, wall = run_engine(p, engine, dst, scratch, card_cache)

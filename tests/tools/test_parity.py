@@ -299,7 +299,8 @@ class RunBootTest(unittest.TestCase):
             def capture(_mods, _emu, lines):
                 if "b.XML" in lines[0]:
                     raise TimeoutError("no reply to the test port's state request")
-                return "preset_loaded type=synth", b"\1" * 8 * 100, 0, 1, 60, 100
+                return {"event": "preset_loaded type=synth", "pcm": b"\1" * 8 * 100, "direness": 0, "voices": 1,
+                        "gap_ms": 60, "settle_ms": 100, "start_sample": 1000}
 
             FakeEmu.closed = 0
             with mock.patch.object(reference, "capture", side_effect=capture):
@@ -428,13 +429,12 @@ class DirenessSamplingTest(unittest.TestCase):
         def state(_probe, _gen, e):
             requests.append(e.t)
             e.t += reply_ms(len(requests)) * ClockGenEmu.MS
-            return {"cpu_direness": 0, "voices": 2}
+            return {"cpu_direness": 0, "voices": 2, "sample_timer": 44100 * e.t // 1_000_000_000}
 
         mods = (None, None, ClockGenEmu, ClockPresetEmu)
         with mock.patch.object(reference, "stepped_state", side_effect=state):
-            event, pcm, direness, voices, gap, _settle = reference.capture(mods, emu,
-                                                                           script.build("synth", "SYNTHS/A.XML"))
-        return requests, direness, gap
+            got = reference.capture(mods, emu, script.build("synth", "SYNTHS/A.XML"))
+        return requests[1:], got["direness"], got["gap_ms"]  # the first asks for the start sample
 
     def test_requests_sit_on_a_fixed_grid_whatever_the_reply_takes(self):
         requests, direness, gap = self.run_capture(lambda n: 30 if n % 2 else 10)

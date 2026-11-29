@@ -85,6 +85,10 @@ class NotesTest(unittest.TestCase):
         self.assertEqual(notes[-1].end_ms - notes[-1].off_ms, 250 + 1500)
 
 
+BLANK = {"level_db": -20.0, "envelope_db": [], "bands_db": [], "balance_db": 0.0,
+         "release": {"state": "n/a", "s": None}}
+
+
 class MetricTest(unittest.TestCase):
     def test_identical_renders_read_zero(self):
         w = worst(other())
@@ -158,6 +162,13 @@ class MetricTest(unittest.TestCase):
         self.assertAlmostEqual(w["spectrum_db"], 2.0, delta=0.15)
         self.assertIn("spectrum_db", metrics.over(w))
         self.assertLess(w["f0_cents"], 0.05)
+
+    def test_pitch_is_judged_on_the_fundamental_not_a_cluster_of_partials(self):
+        """GEN FM Lead Soft's C4: its strongest peak sits among partials 1560-1578 Hz; the fundamental is clear."""
+        ref = {"prominence_db": 100.0, "peaks": [[1577.6, -31.7], [522.58, -34.2], [1565.7, -35.6]]}
+        other = {"prominence_db": 100.0, "peaks": [[1560.0, -32.5], [522.66, -33.8], [1571.9, -35.1]]}
+        self.assertEqual(metrics.pitch_partial(ref["peaks"]), 522.58)
+        self.assertLess(metrics.compare_note(dict(BLANK, **ref), dict(BLANK, **other))["f0_cents"], 0.5)
 
     def test_noise_has_no_pitch_to_judge(self):
         ref = Cached.features(noise=True)

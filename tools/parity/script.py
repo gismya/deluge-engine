@@ -19,7 +19,9 @@ from pathlib import Path
 # 3: sampled on a fixed 50 ms grid, with the longest request-to-reply span recorded and held to 125 ms.
 # 4: the Reference waits for silence before each capture (the last preset's tail ran into the lead-in).
 # 5: one delugemu boot per preset (state outlived a preset in a shared boot, even after silence).
-SCRIPT_VERSION = 5
+# 6: the silence wait comes before the load (after it, it moved free-running LFOs' phase at the first note).
+# 7: the Reference records the firmware's sample timer as its play lines go in (the Engine starts there).
+SCRIPT_VERSION = 7
 
 FOLLOW_ON, FOLLOW_OFF = 0x9F, 0x8F  # MIDI follow's channel A under "hold midi_setup": channel 16
 VELOCITY = 100

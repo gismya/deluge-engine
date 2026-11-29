@@ -24,11 +24,12 @@ stored References) and compared later (`compare`). Per render:
   zero-padded), summed power of both channels per band, 25 Hz to 20 kHz. A band narrower than two of the frame's
   frequency steps is not judged.
 - **Fundamental:** the strongest spectral peaks of the held part, their frequency refined from the phase advance
-  between frames (or from the shape of the peak for a one-frame hold). The dominant peak is the pitch the other side
-  is held to: the other side's strongest peak within F0_SEARCH_CENTS of it must sit within the tolerance. Both sides
-  then measure the same partial, so a preset whose loudest partial is not the fundamental is still judged on pitch.
-  A note whose dominant peak is not F0_PROMINENCE_DB above the spectrum's median (noise, most drums) has no pitch to
-  judge.
+  between frames (or from the shape of the peak for a one-frame hold). The pitch the other side is held to is the
+  Reference's lowest peak within F0_LEVEL_DB of its strongest: the fundamental, or the lowest strong partial when
+  the fundamental is weak. The other side's strongest peak within F0_SEARCH_CENTS of it must sit within the
+  tolerance. (Not the strongest peak: in an FM or unison sound it sits in a cluster of partials a few cents apart,
+  and the two sides picked different ones of the cluster.) A note whose strongest peak is not F0_PROMINENCE_DB above
+  the spectrum's median (noise, most drums) has no pitch to judge.
 - **Release time:** from the note-off until the envelope (as above, every 0.25 ms) first falls RELEASE_DROP_DB below
   the level of the 50 ms before the note-off. A note that had already decayed by its note-off has none to judge; one that hasn't fallen by the end of
   its segment is "beyond", with the segment's end as a lower bound.
@@ -82,6 +83,7 @@ PEAKS = 8
 PEAK_RANGE_HZ = (30.0, 12000.0)
 F0_PROMINENCE_DB = 25.0
 F0_SEARCH_CENTS = 50.0
+F0_LEVEL_DB = 10.0  # the pitch partial: the lowest peak within this of the strongest
 RELEASE_DROP_DB = 20.0
 RELEASE_HOP = RATE // 4000  # 0.25 ms
 DYNAMIC_RANGE_DB = 40.0
@@ -368,12 +370,19 @@ def _masked_max(ref, other):
 def _f0(ref, other):
     if ref["prominence_db"] < F0_PROMINENCE_DB or not ref["peaks"]:
         return None
-    f = ref["peaks"][0][0]
+    f = pitch_partial(ref["peaks"])
     near = [(fo, lo) for fo, lo in other["peaks"] if abs(1200.0 * math.log2(fo / f)) <= F0_SEARCH_CENTS]
     if not near:
         return math.inf
     fo = max(near, key=lambda p: p[1])[0]
     return abs(1200.0 * math.log2(fo / f))
+
+
+def pitch_partial(found):
+    """The frequency judged for pitch from [(Hz, dB)], strongest first: the lowest within F0_LEVEL_DB of the
+    strongest."""
+    top = found[0][1]
+    return min(f for f, level in found if level >= top - F0_LEVEL_DB)
 
 
 def _release(ref, other):

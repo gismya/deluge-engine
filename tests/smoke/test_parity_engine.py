@@ -87,6 +87,28 @@ class ParityEngineSideTest(unittest.TestCase):
                               ("--ticks-per-read", "0"))
             self.assertEqual(r.returncode, 2, r.stderr)
 
+    def test_start_sample_meets_the_references_sample_timer(self):
+        """A free-running LFO's phase at a new Sound's first note follows the firmware's audio sample timer, so the
+        Engine plays its script from the Reference's value (delugemu boots for seconds before its first preset)."""
+        lines = script.build("synth", SINE)
+        with tempfile.TemporaryDirectory(prefix="deluge-e6-start-") as tmp:
+            r = render_script(FIRMWARE / "pack", lines, Path(tmp) / "a.wav", Path(tmp) / "cache")
+            self.assertEqual(r.returncode, 0, r.stderr)
+            natural = int(re.search(r"start sample: (\d+)", r.stderr).group(1))
+            target = natural + 5 * 44100
+            r = render_script(FIRMWARE / "pack", lines, Path(tmp) / "b.wav", Path(tmp) / "cache",
+                              ("--start-sample", str(target)))
+            self.assertEqual(r.returncode, 0, r.stderr)
+            got = int(re.search(r"start sample: (\d+)", r.stderr).group(1))
+            self.assertGreaterEqual(got, target)
+            self.assertLess(got - target, 128, "within a render window")
+            rate, samples = wavfile.read_24(Path(tmp) / "b.wav")
+            self.assertEqual(len(samples) // 2, round(script.played_ms(lines[1:]) * rate / 1000))
+            r = render_script(FIRMWARE / "pack", lines, Path(tmp) / "c.wav", Path(tmp) / "cache",
+                              ("--start-sample", "1"))
+            self.assertEqual(r.returncode, 1, "a start the Engine has already passed is an error")
+            self.assertIn("behind", r.stderr)
+
     def test_kit_script_plays_each_drum(self):
         with tempfile.TemporaryDirectory(prefix="deluge-e5-kit-") as tmp:
             card = Path(tmp) / "card"

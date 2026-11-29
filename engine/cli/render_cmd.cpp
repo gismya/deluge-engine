@@ -92,7 +92,8 @@ bool injectLine(core::Engine& engine, const std::string& line) {
 
 // `--script FILE` (E5, spec §9.1): the Parity route. Setup lines go in one by one, each load waited out by its
 // preset_loaded event; then the play lines go in at once and the capture lasts as long as their waits.
-int renderScript(core::Engine& engine, const core::TestScript& script, const std::string& outPath) {
+int renderScript(core::Engine& engine, const core::TestScript& script, const std::string& outPath,
+                 int64_t startSample) {
 	std::vector<std::string> events;
 	core::Callbacks callbacks;
 	callbacks.onTestEvent = [&events](std::string_view ev) { events.emplace_back(ev); };
@@ -134,6 +135,22 @@ int renderScript(core::Engine& engine, const core::TestScript& script, const std
 		loadEvents += " " + result.substr(result.find("preset_loaded "));
 	}
 
+	// --start-sample: the Reference's audioSampleTimer when its play lines went in. Render (and drop) until the
+	// Engine's reaches it, so a free-running LFO meets the first note at the same phase (spec 9.1, E6).
+	if (startSample >= 0) {
+		const uint32_t target = static_cast<uint32_t>(startSample);
+		if (static_cast<int32_t>(engine.audioSampleTimer() - target) > 0) {
+			std::fprintf(stderr, "render: --start-sample %u is behind the Engine's sample timer %u after setup\n", target,
+			             engine.audioSampleTimer());
+			return 1;
+		}
+		while (static_cast<int32_t>(engine.audioSampleTimer() - target) < 0) {
+			const uint32_t left = target - engine.audioSampleTimer();
+			engine.render(nullptr, std::min<size_t>(left, 64));
+		}
+	}
+	std::fprintf(stderr, "start sample: %u\n", engine.audioSampleTimer());
+
 	const size_t frames =
 	    static_cast<size_t>(std::llround(static_cast<double>(script.playMilliseconds) * core::kSampleRate / 1000.0));
 	std::vector<int32_t> audio(frames * core::kChannels);
@@ -164,10 +181,11 @@ void printRenderUsage() {
 	             "                       [--card-image FILE] [--card-cache DIR] [--lead-in S] [--tail S]\n"
 	             "                       [--duration S] [--pace F] [--audio null]\n"
 	             "  deluge-engine render --card FOLDER --script FILE --out WAV [--card-image FILE] [--card-cache DIR]\n"
-	             "                       [--pace F] [--ticks-per-read N] [--audio null]\n"
+	             "                       [--pace F] [--ticks-per-read N] [--start-sample N] [--audio null]\n"
 	             "      FILE: test-port lines (Parity, spec 9.1): loads, then midi/wait lines; captures their waits\n"
 	             "      --ticks-per-read N: virtual clock ticks per timer read (default 33, ~1 us); bigger renders\n"
-	             "                          bigger audio windows (spec 9.1's render-window check)\n");
+	             "                          bigger audio windows (spec 9.1's render-window check)\n"
+	             "      --start-sample N: play once the firmware's audio sample timer reaches N (a Reference's)\n");
 }
 
 int cmdRender(int argc, char** argv) {
@@ -185,6 +203,7 @@ int cmdRender(int argc, char** argv) {
 	double durationOverride = -1.0;
 	double pace = 0.0;
 	uint32_t ticksPerRead = 0;
+	int64_t startSample = -1;
 
 	for (int i = 0; i < argc; ++i) {
 		const char* arg = argv[i];
@@ -279,6 +298,16 @@ int cmdRender(int argc, char** argv) {
 			}
 			ticksPerRead = static_cast<uint32_t>(n);
 		}
+		else if (std::strcmp(arg, "--start-sample") == 0) {
+			const char* v = needValue("--start-sample");
+			char* end = nullptr;
+			const unsigned long long n = v != nullptr ? std::strtoull(v, &end, 10) : 0;
+			if (v == nullptr || end == v || *end != '\0' || n > 0xFFFFFFFFull) {
+				std::fprintf(stderr, "render: invalid --start-sample value (0..4294967295)\n");
+				return 2;
+			}
+			startSample = static_cast<int64_t>(n);
+		}
 		else if (std::strcmp(arg, "--help") == 0 || std::strcmp(arg, "-h") == 0) {
 			printRenderUsage();
 			return 0;
@@ -342,7 +371,7 @@ int cmdRender(int argc, char** argv) {
 			std::fprintf(stderr, "render: %s\n", bootErr.c_str());
 			return 1;
 		}
-		return renderScript(engine, script, outPath);
+		return renderScript(engine, script, outPath, startSample);
 	}
 
 	core::MidiSequence seq;

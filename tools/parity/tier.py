@@ -74,6 +74,7 @@ class Result:
     lines: list = None  # its script
     engine_error: str = ""  # why the first Engine render failed, if it did
     excluded: str = ""  # why the preset can't be judged in this tier at all (not run, and not a failure)
+    start_sample: int = None  # the Reference's audio sample timer as its play lines went in
 
     def badness(self):
         return metrics.badness(self.engine) if self.engine else 0.0
@@ -136,12 +137,14 @@ def finish(result, reference, engine_wavs, calibration_features=None, log=print)
     return result
 
 
-def engine_renders(preset, *, engine, out, scratch, card_cache):
-    """The Engine at both window sizes: ([wav or None, wav or None], first error or "")."""
+def engine_renders(preset, *, engine, out, scratch, card_cache, start_sample=None):
+    """The Engine at both window sizes, from the Reference's `start_sample`: ([wav or None, wav or None], first
+    error or "")."""
     wavs, error = [], ""
     for ticks in driver.WINDOW_TICKS_PER_READ:
         dst = Path(out) / f"{driver.safe_name(preset)}.engine-t{ticks}.wav"
-        code, err, _wall = driver.run_engine(preset, engine, dst, scratch, card_cache, ticks_per_read=ticks)
+        code, err, _wall = driver.run_engine(preset, engine, dst, scratch, card_cache, ticks_per_read=ticks,
+                                             start_sample=start_sample)
         lost = driver.overruns(err) if code == 0 else 0
         if code == 0 and not lost:
             wavs.append(str(dst))
@@ -217,8 +220,9 @@ def check(presets, *, out, jobs, sd_image, delugemu, qemu, engine, cache_root, c
             twin_features = None
             if "reference_wav" in cal:
                 twin_features = metrics.analyse(cal["reference_wav"], twin.lines, align_to=reference)
+            result.start_sample = ref.get("start_sample")
             wavs, result.engine_error = engine_renders(preset, engine=engine, out=out, scratch=scratch,
-                                                         card_cache=card_cache)
+                                                       card_cache=card_cache, start_sample=result.start_sample)
             if wavs[0]:
                 result.wavs["engine"] = wavs[0]
             results.append(finish(result, reference, wavs, twin_features, log=log))
@@ -252,6 +256,7 @@ def store(results, presets, commit, folder=PACK_REFS):
             "script_hash": preset.script_hash,
             "firmware_commit": commit,
             "calibration": _finite(result.calibration),
+            "start_sample": result.start_sample,
             "features": result.features,
         }
         path = stored_path(preset, folder)
@@ -293,7 +298,7 @@ def stored_check(presets, *, engine, out, folder=PACK_REFS, card_cache=None, com
                 result.reasons.append(f"stored Reference from firmware {data.get('firmware_commit', '?')[:9]}, "
                                       f"the Engine is built from {commit[:9]}")
             wavs, result.engine_error = engine_renders(preset, engine=engine, out=out, scratch=scratch,
-                                                         card_cache=card_cache)
+                                                       card_cache=card_cache, start_sample=data.get("start_sample"))
             if wavs[0]:
                 result.wavs["engine"] = wavs[0]
             results.append(finish(result, data["features"], wavs, _unfinite(data["calibration"]), log=log))

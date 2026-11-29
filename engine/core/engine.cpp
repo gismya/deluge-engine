@@ -678,6 +678,10 @@ size_t Engine::allocatorLiveBytes() const {
 	return plat::gmaLiveBytes();
 }
 
+uint32_t Engine::audioSampleTimer() const {
+	return AudioEngine::audioSampleTimer;
+}
+
 RenderWindows Engine::renderWindows() const {
 	RenderWindows out;
 	for (uint32_t n : TestPort::renderTiming.hist) {

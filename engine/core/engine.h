@@ -125,6 +125,10 @@ public:
 	size_t allocatorLiveBlocks() const;
 	size_t clusterLoadQueueDepth() const; // sample Clusters queued for loading from the card, not yet loaded
 	RenderWindows renderWindows() const;  // the audio routine's renders since boot (spec §9.1, the render window)
+	// The firmware's AudioEngine::audioSampleTimer: samples rendered since boot. A free-running global LFO's phase at a
+	// new Sound's first note follows it (Sound::stopSkippingRendering), so Parity starts the Engine's play lines at
+	// the Reference's value (render --start-sample).
+	uint32_t audioSampleTimer() const;
 	std::string loadedPresetPath() const;
 	std::string cardImagePath() const;
 
