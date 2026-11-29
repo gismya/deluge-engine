@@ -86,6 +86,26 @@ struct CurrentRecipeInfo {
 	std::vector<RecipePartPick> parts;
 };
 
+// One note of a Piece (spec §6.2's notes per Part and lane), from Perform's own log replayed as Capture replays it.
+constexpr int32_t kTicksPerBeat = 96; // the Generator's ticks: 24 a 16th
+
+struct PieceNote {
+	int32_t part = 0;  // roster index
+	int32_t lane = -1; // the firmware's Lane order for a Drums or FX lane; -1 on a pitched part
+	int32_t tick = 0;  // from the Piece's step 0 (gen_start)
+	int32_t lengthTicks = 0;
+	double seconds = 0.0;       // from the song's tempo map (swing not applied)
+	double lengthSeconds = 0.0;
+	uint8_t pitch = 0;  // MIDI note
+	uint8_t velocity = 0;
+};
+
+struct PieceNotesInfo {
+	bool ok = false;
+	std::string error;
+	std::vector<PieceNote> notes; // by part, lane, tick
+};
+
 enum class TestLineStatus {
 	Queued,
 	QueueFull,
@@ -163,6 +183,9 @@ public:
 	std::vector<std::string> genreNames() const;
 	// Whether the firmware's transport (internal or external clock) is running.
 	bool transportPlaying() const;
+	// Perform's current piece replayed from its log, as Capture replays it, into notes. Only once the transport has
+	// stopped: it closes the card log's files (cardLog.finish()), so Perform logs nothing more after it.
+	PieceNotesInfo pieceNotes();
 
 	// Inspection & metrics
 	double virtualSeconds() const;

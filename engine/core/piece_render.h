@@ -71,6 +71,11 @@ struct PieceResult {
 	uint64_t dmaOverruns = 0;
 	double playVirtualSeconds = 0.0; // virtual time of gen_start since boot
 	bool sawRecipeTaken = false;
+	// Notes per Part and lane (spec §6.2): "perform_log" (Perform's log replayed as Capture replays it, source 1), or
+	// "none" (source 3) with why in notesError. Notes starting at or after the length are left out.
+	std::string notesSource = "none";
+	std::string notesError;
+	std::vector<PieceNote> notes;
 };
 
 struct PieceCallbacks {

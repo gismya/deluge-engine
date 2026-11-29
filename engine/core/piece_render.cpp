@@ -144,6 +144,7 @@ public:
 		}
 		flushBucket();
 		finishResult();
+		readNotes();
 		result_.ok = true;
 		return take();
 	}
@@ -274,6 +275,39 @@ private:
 			}
 		}
 		result_.frames += take;
+	}
+
+	// After the audio: PLAY again stops the Piece, and its log is replayed into notes. Nothing here reaches the WAV.
+	void readNotes() {
+		recording_ = false;
+		for (const char* line : {"button PLAY down", "wait 50", "button PLAY up"}) {
+			if (!inject(line)) {
+				failed_ = false; // the render stands; only the notes are missing
+				result_.notesError = result_.error;
+				result_.error.clear();
+				return;
+			}
+		}
+		const double stopFrom = engine_.virtualSeconds();
+		while (engine_.transportPlaying() && engine_.virtualSeconds() - stopFrom < kStartLimitSeconds) {
+			step();
+		}
+		const double stoppedAt = engine_.virtualSeconds();
+		while (engine_.virtualSeconds() - stoppedAt < kSettleSeconds) {
+			step();
+		}
+		const PieceNotesInfo notes = engine_.pieceNotes();
+		if (!notes.ok) {
+			result_.notesError = notes.error;
+			log("no notes: " + notes.error);
+			return;
+		}
+		result_.notesSource = "perform_log";
+		for (const PieceNote& note : notes.notes) {
+			if (note.seconds < request_.seconds) {
+				result_.notes.push_back(note);
+			}
+		}
 	}
 
 	void flushBucket() {
@@ -551,9 +585,33 @@ std::string pieceResultJson(const PieceRequest& request, const PieceResult& resu
 	}
 	o += result.warnings.empty() ? "],\n" : "\n  ],\n";
 	o += "  \"sounds_missing\": " + std::to_string(result.soundsMissing) + ",\n";
-	// Notes per Part and lane (spec §6.2): none of the three sources is wired up yet, so the Timeline gets the
-	// Sections and empty rows. See the E14 handoff.
-	o += "  \"notes\": {\"source\": \"none\", \"parts\": []},\n";
+	// Notes per Part and lane (spec §6.2), grouped by Part and lane: [seconds, length, pitch, velocity, tick, ticks].
+	o += "  \"notes\": {\"source\": ";
+	jsonString(o, result.notesSource);
+	if (!result.notesError.empty()) {
+		o += ", \"error\": ";
+		jsonString(o, result.notesError);
+	}
+	o += ", \"ticks_per_beat\": " + std::to_string(kTicksPerBeat) + ", \"tracks\": [";
+	for (size_t i = 0; i < result.notes.size();) {
+		const int32_t part = result.notes[i].part;
+		const int32_t lane = result.notes[i].lane;
+		o += i ? ",\n    " : "\n    ";
+		o += "{\"part\": " + std::to_string(part);
+		if (lane >= 0) {
+			o += ", \"lane\": " + std::to_string(lane);
+		}
+		o += ", \"notes\": [";
+		for (bool first = true; i < result.notes.size() && result.notes[i].part == part && result.notes[i].lane == lane;
+		     ++i, first = false) {
+			const PieceNote& n = result.notes[i];
+			o += first ? "[" : ", [";
+			o += fixed(n.seconds, 6) + ", " + fixed(n.lengthSeconds, 6) + ", " + std::to_string(n.pitch) + ", "
+			     + std::to_string(n.velocity) + ", " + std::to_string(n.tick) + ", " + std::to_string(n.lengthTicks) + "]";
+		}
+		o += "]}";
+	}
+	o += result.notes.empty() ? "]},\n" : "\n  ]},\n";
 	o += "  \"peak_voices\": " + std::to_string(result.peakVoices) + ",\n";
 	o += "  \"dma_overruns\": " + std::to_string(result.dmaOverruns) + ",\n";
 	o += "  \"sample_rate\": " + std::to_string(kSampleRate) + ",\n";

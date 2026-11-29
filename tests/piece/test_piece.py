@@ -164,7 +164,38 @@ class PieceRenderTest(unittest.TestCase):
         self.assertGreater(res["peak_voices"], 0)
         self.assertEqual(res["dma_overruns"], 0)
         self.assertEqual(res["frames"], int(LENGTH_S * 44100))
-        self.assertEqual(res["notes"]["source"], "none")
+
+
+    def test_reports_notes_per_part_and_lane_from_performs_log(self):
+        res = self.result()
+        notes = res["notes"]
+        self.assertEqual(notes["source"], "perform_log", notes.get("error"))
+        self.assertEqual(notes["ticks_per_beat"], 96)
+        tracks = notes["tracks"]
+        keys = [(t["part"], t.get("lane", -1)) for t in tracks]
+        self.assertEqual(keys, sorted(keys), "tracks go by part, then lane")
+        self.assertEqual(len(keys), len(set(keys)))
+        parts = {p["index"]: p for p in res["recipe"]["parts"]}
+        for track in tracks:
+            part = parts[track["part"]]
+            if "lanes" in part:
+                self.assertIn(track["lane"], [lane["lane"] for lane in part["lanes"]])
+            else:
+                self.assertNotIn("lane", track)
+            self.assertTrue(track["notes"])
+            starts = [n[0] for n in track["notes"]]
+            self.assertEqual(starts, sorted(starts))
+            for seconds, length, pitch, velocity, tick, ticks in track["notes"]:
+                self.assertTrue(0 <= seconds < LENGTH_S)
+                self.assertGreater(length, 0)
+                self.assertGreater(ticks, 0)
+                self.assertIn(pitch, range(128))
+                self.assertIn(velocity, range(1, 128))
+        # Steady tempo: a note's time is its tick at the Recipe's tempo.
+        seconds_per_tick = 60.0 / (res["recipe"]["tempo"] * 96)
+        first = tracks[0]["notes"][-1]
+        self.assertAlmostEqual(first[0], first[4] * seconds_per_tick, places=3)
+        self.assertGreaterEqual(len({t["part"] for t in tracks}), 3, "most parts play in a minute")
 
 
 class PieceFailureTest(unittest.TestCase):
@@ -202,6 +233,7 @@ class PieceFailureTest(unittest.TestCase):
         self.assertEqual(r.returncode, 0, r.stderr[-2000:])
         res = json.loads(out.with_suffix(".json").read_text())
         self.assertGreater(res["sounds_missing"], 0)
+        self.assertEqual(res["notes"]["source"], "perform_log", res["notes"].get("error"))
         self.assertTrue(res["warnings"])
         for w in res["warnings"]:
             self.assertIn(w["source"], {"silent", "default", "fallback", "card_error"})
