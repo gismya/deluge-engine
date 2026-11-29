@@ -1,5 +1,6 @@
 import 'package:deluge_engine_gui/backend/backend.dart';
 import 'package:deluge_engine_gui/model/app_model.dart';
+import 'package:deluge_engine_gui/setup/setup.dart';
 import 'package:deluge_engine_gui/shell/chrome.dart';
 import 'package:deluge_engine_gui/shell/first_launch.dart';
 import 'package:deluge_engine_gui/shell/folder_picker.dart';
@@ -12,8 +13,8 @@ typedef ScreenBuilder = Widget Function(BuildContext context, AppModel model);
 /// Setup), freeze/restart veil, bottom status bar, and `{}` debug drawer
 /// (spec §8).
 ///
-/// G2 (Setup screen) and G3/G4 (Piece screen) plug into [setupBuilder] and
-/// [pieceBuilder].
+/// The Setup screen is [SetupScreen] unless [setupBuilder] replaces it.
+/// G3/G4 (Piece screen) plug into [pieceBuilder].
 class Shell extends StatefulWidget {
   const Shell({
     super.key,
@@ -71,14 +72,7 @@ class _ShellState extends State<Shell> {
 
     if (model.mode == AppMode.setup) {
       return widget.setupBuilder?.call(context, model) ??
-          _ScreenPlaceholder(
-            title: 'Setup',
-            subtitle:
-                '${model.setupBindings.length} of 16 MIDI channels bound · '
-                '${model.catalog.synths.length} synths, '
-                '${model.catalog.kits.length} kits available on card',
-            icon: Icons.grid_view_rounded,
-          );
+          SetupScreen(model: model);
     }
 
     return widget.pieceBuilder?.call(context, model) ??

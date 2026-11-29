@@ -181,5 +181,120 @@ void main() {
       expect(debugJson['cardFolder'], '/Volumes/DELUGE');
       expect(debugJson['lastFreeze']['code'], 'E380');
     });
+
+    Future<(AppModel, FakeBackend)> readyModel({
+      List<String>? capabilities,
+      Map<int, String> bindings = const {},
+    }) async {
+      final backend = FakeBackend(
+        stepDelay: Duration.zero,
+        restartDelay: Duration.zero,
+        capabilities: capabilities,
+      );
+      final model = AppModel(
+        backend: backend,
+        store: MemoryStateStore(
+          initial: AppDocumentState(
+            cardFolder: '/Volumes/DELUGE',
+            setupBindings: bindings,
+          ),
+        ),
+      );
+      addTearDown(model.disposeAsync);
+      await model.init();
+      await Future<void>.delayed(const Duration(milliseconds: 20));
+      expect(model.cardState, CardState.ready);
+      backend.sentMessages.clear();
+      return (model, backend);
+    }
+
+    test(
+      'auditionSound sends Audition and names the sound until it ends',
+      () async {
+        final (model, backend) = await readyModel();
+
+        await model.auditionSound('SYNTHS/001 Sync Bass.XML', ms: 30);
+        final a = backend.sentMessages.single.audition;
+        expect(a.path, 'SYNTHS/001 Sync Bass.XML');
+        expect(a.note, 60);
+        expect(a.ms, 30);
+        expect(model.auditioningPath, 'SYNTHS/001 Sync Bass.XML');
+
+        await Future<void>.delayed(const Duration(milliseconds: 60));
+        expect(model.auditioningPath, isNull);
+
+        // A Kit auditions its first drum (note 36, spec §5).
+        await model.auditionSound('KITS/003 TR-909.XML', ms: 30);
+        expect(backend.sentMessages.last.audition.note, 36);
+      },
+    );
+
+    test(
+      'auditionSound does nothing without the audition capability',
+      () async {
+        final (model, backend) = await readyModel(
+          capabilities: const ['setups'],
+        );
+        await model.auditionSound('SYNTHS/001 Sync Bass.XML');
+        expect(backend.sentMessages, isEmpty);
+        expect(model.auditioningPath, isNull);
+      },
+    );
+
+    test('an audition ErrorReply ends the audition', () async {
+      final (model, _) = await readyModel(
+        bindings: {for (var c = 1; c <= 16; c++) c: 'SYNTHS/001 Sync Bass.XML'},
+      );
+      await model.auditionSound('SYNTHS/165 Acid Arp.XML');
+      await Future<void>.delayed(Duration.zero);
+      expect(model.auditioningPath, isNull);
+      expect(model.statusMessage, contains('audition'));
+    });
+
+    test(
+      'per-channel SetupApplied errors, cleared when the channel changes',
+      () async {
+        final (model, backend) = await readyModel(
+          bindings: {1: 'SYNTHS/165 Acid Arp.XML'},
+        );
+        backend.setupErrors[2] = 'Missing sample SAMPLES/x.wav';
+        backend.setupErrors[3] = '';
+
+        await model.setBinding(2, 'SYNTHS/131 Warm Strings.XML');
+        await model.setBinding(3, 'SYNTHS/142 Phaser.XML');
+        await Future<void>.delayed(Duration.zero);
+
+        final sent = backend.sentMessages.last.setSetup.bindings;
+        expect(
+          {for (final b in sent) b.channel: b.path},
+          {
+            1: 'SYNTHS/165 Acid Arp.XML',
+            2: 'SYNTHS/131 Warm Strings.XML',
+            3: 'SYNTHS/142 Phaser.XML',
+          },
+        );
+        expect(model.channelErrors[2], 'Missing sample SAMPLES/x.wav');
+        // An error with no text still marks the channel.
+        expect(model.channelErrors[3], isNotEmpty);
+        expect(model.channelErrors.containsKey(1), isFalse);
+
+        backend.setupErrors.clear();
+        await model.setBinding(2, null);
+        // Cleared at once, before the Engine answers.
+        expect(model.channelErrors.containsKey(2), isFalse);
+        expect(model.setupBindings.containsKey(2), isFalse);
+      },
+    );
+
+    test('sendKeyboardNote sends Note on the given channel', () async {
+      final (model, backend) = await readyModel();
+      await model.sendKeyboardNote(channel: 4, note: 50, on: true);
+      await model.sendKeyboardNote(channel: 4, note: 50, on: false);
+      final notes = [for (final m in backend.sentMessages) m.note];
+      expect(notes.map((n) => (n.channel, n.note, n.on)), [
+        (4, 50, true),
+        (4, 50, false),
+      ]);
+    });
   });
 }
