@@ -70,10 +70,10 @@ def card_identity(sd_image):
     """The master card image's part of the cache key: its name, size and modification time. A preset can name a
     sample its card folder lacks but the image has, so the image is part of what a Reference was rendered from.
     (Hashing 4 GB on every run would cost more than the References it guards.)"""
-    path = Path(sd_image)
+    path = Path(sd_image).resolve()
     try:
         st = path.stat()
-        text = f"{path.resolve()}\0{st.st_size}\0{st.st_mtime_ns}"
+        text = f"{path}\0{st.st_size}\0{st.st_mtime_ns}"
     except FileNotFoundError:
         text = f"{path}\0missing"
     return hashlib.sha256(text.encode()).hexdigest()
