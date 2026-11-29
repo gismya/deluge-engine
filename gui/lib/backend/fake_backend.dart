@@ -59,6 +59,10 @@ class FakeBackend extends Backend {
   /// couldn't be read (spec §6.2, source 3).
   bool renderNotes = true;
 
+  /// Peak voice counts for the next Renders, first one first. When it is
+  /// empty a Render peaks at `8 + seed % 10`.
+  final List<int> nextPeakVoices = <int>[];
+
   /// Optional per-channel errors returned by `SetSetup`.
   final Map<int, String> setupErrors = <int, String>{};
 
@@ -508,7 +512,9 @@ class FakeBackend extends Backend {
           notes: renderNotes
               ? buildFakeNotes(genre, rolledRecipe.seed, duration)
               : const <pb.TimelineNote>[],
-          peakVoices: 8 + (rolledRecipe.seed % 10),
+          peakVoices: nextPeakVoices.isNotEmpty
+              ? nextPeakVoices.removeAt(0)
+              : 8 + (rolledRecipe.seed % 10),
           warnings: renderWarnings,
         ),
       ),

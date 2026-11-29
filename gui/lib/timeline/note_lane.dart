@@ -15,6 +15,7 @@ class NoteLane extends StatelessWidget {
     required this.durationS,
     required this.pitched,
     required this.color,
+    this.tempo,
     this.selected = false,
   });
 
@@ -26,12 +27,27 @@ class NoteLane extends StatelessWidget {
   final bool pitched;
   final Color color;
 
+  /// The Render's tempo in BPM, which sets how long a hit must be to draw
+  /// a tail.
+  final double? tempo;
+
+  /// How long a hit must be to draw a tail: half a bar (in 4/4) at
+  /// [tempo], else [defaultTailS]. Ordinary hits (a Snare, a hat) stay
+  /// ticks however wide the window; a Crash or a Riser gets its tail.
+  double get minTailS {
+    final bpm = tempo;
+    return bpm == null || bpm <= 0 ? defaultTailS : 120 / bpm;
+  }
+
+  /// [minTailS] without a tempo: half a bar at 120 BPM.
+  static const defaultTailS = 1.0;
+
   /// Whether the row is the selected one (it is drawn in [color] then).
   final bool selected;
 
   @override
   Widget build(BuildContext context) => CustomPaint(
-    painter: _NotePainter(notes, sections, durationS, pitched, color),
+    painter: _NotePainter(notes, sections, durationS, pitched, color, minTailS),
     size: Size.infinite,
   );
 }
@@ -43,6 +59,7 @@ class _NotePainter extends CustomPainter {
     this.durationS,
     this.pitched,
     this.color,
+    this.minTailS,
   );
 
   final List<pb.TimelineNote> notes;
@@ -50,6 +67,9 @@ class _NotePainter extends CustomPainter {
   final double durationS;
   final bool pitched;
   final Color color;
+
+  /// [NoteLane.minTailS].
+  final double minTailS;
 
   /// Ticks closer than this merge into one, so a dense lane stays ticks.
   static const _minTickGap = 3.0;
@@ -124,7 +144,8 @@ class _NotePainter extends CustomPainter {
     }
   }
 
-  /// A tick per hit, taller the louder, and a tail for a long one.
+  /// A tick per hit, taller the louder, and a tail for one of half a bar
+  /// or more.
   void _hits(Canvas canvas, Size size, double Function(double) x, Paint ink) {
     final tail = Paint()..color = color.withValues(alpha: 0.35);
     final sorted = [...notes]..sort((a, b) => a.startS.compareTo(b.startS));
@@ -132,7 +153,7 @@ class _NotePainter extends CustomPainter {
     for (final n in sorted) {
       final x0 = x(n.startS);
       final len = x(n.startS + n.lengthS) - x0;
-      if (len >= 6) {
+      if (n.lengthS >= minTailS && len >= 6) {
         canvas.drawRRect(
           RRect.fromRectAndRadius(
             Rect.fromLTWH(x0, size.height / 2 - 1.5, len, 3),
@@ -161,5 +182,6 @@ class _NotePainter extends CustomPainter {
       !identical(o.sections, sections) ||
       o.durationS != durationS ||
       o.pitched != pitched ||
-      o.color != color;
+      o.color != color ||
+      o.minTailS != minTailS;
 }
