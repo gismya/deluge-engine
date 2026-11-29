@@ -3,9 +3,12 @@
 // Subcommands:
 //   serve  --socket PATH [--audio null|default|NAME] [--card FOLDER] [--trace]
 //   render --card FOLDER --preset PATH (--midi FILE.mid | --notes LIST) --out WAV [--audio null]
+//   tone [--audio null|default|NAME] [--capture WAV] ...   a test tone through the audio output (E21)
+//   outputs                                                the audio outputs, one per line (E21)
 //
 // Later tickets add `play` (E8), `render --piece` (E14), and `list` (E15) here.
 
+#include "cli/audio_cmd.h"
 #include "cli/render_cmd.h"
 #include "engine_version.h"
 #include "server/handler.h"
@@ -22,6 +25,7 @@ void printUsage() {
 	             "usage:\n"
 	             "  deluge-engine serve --socket PATH [--audio null|default|NAME] [--card FOLDER] [--trace]\n");
 	deluge::engine::cli::printRenderUsage();
+	deluge::engine::cli::printAudioUsage();
 }
 
 int cmdServe(int argc, char** argv) {
@@ -89,6 +93,12 @@ int dispatch(int argc, char** argv) {
 	}
 	if (std::strcmp(cmd, "render") == 0) {
 		return deluge::engine::cli::cmdRender(argc - 2, argv + 2);
+	}
+	if (std::strcmp(cmd, "tone") == 0) {
+		return deluge::engine::cli::cmdTone(argc - 2, argv + 2);
+	}
+	if (std::strcmp(cmd, "outputs") == 0) {
+		return deluge::engine::cli::cmdOutputs(argc - 2, argv + 2);
 	}
 	if (std::strcmp(cmd, "--help") == 0 || std::strcmp(cmd, "-h") == 0) {
 		printUsage();
