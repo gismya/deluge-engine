@@ -7,12 +7,13 @@ import 'package:material_ui/material_ui.dart';
 
 import 'golden_helper.dart';
 
-/// The Compare tab in the prototype's state: A has Acid Arp and Detuned Saw
+/// The Piece screen in the prototype's state: A has Acid Arp and Detuned Saw
 /// Pad, B has Dark FM Pad, the working picks also Sweet Mono Bass (so B is
 /// out of date), DRONE selected, A playing at 0:37.
-Future<void> _pumpCompare(
+Future<void> _pumpPiece(
   WidgetTester tester,
   Size size, {
+  required PieceTab tab,
   required bool pickerOpen,
 }) async {
   tester.view.physicalSize = size;
@@ -59,6 +60,7 @@ Future<void> _pumpCompare(
   await model.seekTo(37);
   await model.togglePlay();
   model.setPickerOpen(pickerOpen);
+  model.setPieceTab(tab);
   // The audition timer of the picks has run out.
   await tester.pump(const Duration(seconds: 1));
   await settle();
@@ -77,15 +79,17 @@ void main() {
     Size(800, 1280),
   ]) {
     final tag = '${size.width.toInt()}x${size.height.toInt()}';
-    for (final open in [false, true]) {
-      final name = open ? 'compare-picker-$tag' : 'compare-$tag';
-      testWidgets(name, (tester) async {
-        await _pumpCompare(tester, size, pickerOpen: open);
-        await expectLater(
-          find.byType(MaterialApp),
-          matchesGoldenFile('goldens/$name.png'),
-        );
-      });
+    for (final tab in PieceTab.values) {
+      for (final open in [false, true]) {
+        final name = '${tab.name}${open ? '-picker' : ''}-$tag';
+        testWidgets(name, (tester) async {
+          await _pumpPiece(tester, size, tab: tab, pickerOpen: open);
+          await expectLater(
+            find.byType(MaterialApp),
+            matchesGoldenFile('goldens/$name.png'),
+          );
+        });
+      }
     }
   }
 }

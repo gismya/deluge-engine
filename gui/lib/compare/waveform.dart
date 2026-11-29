@@ -4,8 +4,9 @@ import 'package:deluge_engine_gui/proto/engine.pb.dart' as pb;
 import 'package:deluge_engine_gui/ui/ui.dart';
 import 'package:material_ui/material_ui.dart';
 
-/// Which way a [PeakWave] grows: A up from the Section ruler, B down.
-enum WaveAlign { up, down }
+/// Which way a [PeakWave] grows: on the Compare tab A up from the Section
+/// ruler and B down; on the Timeline both ways from the middle.
+enum WaveAlign { up, down, center }
 
 /// A Render's peaks as bars (spec §6.2): each bar the loudest peak of its
 /// stretch. Bars before [progress] (0 to 1) are [color], the rest [rest];
@@ -69,11 +70,19 @@ class _WavePainter extends CustomPainter {
       var level = 0.0;
       for (var j = from; j < to && j < peaks.length; j++) {
         final p = peaks[j];
-        level = max(level, align == WaveAlign.up ? p.max : -p.min);
+        level = max(level, switch (align) {
+          WaveAlign.up => p.max,
+          WaveAlign.down => -p.min,
+          WaveAlign.center => max(p.max, -p.min),
+        });
       }
       final h = max(2.0, level.clamp(0.0, 1.0) * size.height);
       final x = i * (bar + gap);
-      final top = align == WaveAlign.up ? size.height - h : 0.0;
+      final top = switch (align) {
+        WaveAlign.up => size.height - h,
+        WaveAlign.down => 0.0,
+        WaveAlign.center => (size.height - h) / 2,
+      };
       final played = progress == null || i / n <= progress!;
       canvas.drawRRect(
         RRect.fromRectAndRadius(Rect.fromLTWH(x, top, bar, h), r),
