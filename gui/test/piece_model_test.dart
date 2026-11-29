@@ -103,30 +103,33 @@ void main() {
     test('keeps A, B, the 10 newest and the kept ones', () {
       // r14 newest .. r1 oldest.
       final list = [for (var i = 14; i >= 1; i--) rec('r$i', kept: i == 2)];
-      expect(
-        rendersOutsideKeepRule(list, slotA: 'r1', slotB: 'r14'),
-        {'r3', 'r4'},
-      );
+      expect(rendersOutsideKeepRule(list, slotA: 'r1', slotB: 'r14'), {
+        'r3',
+        'r4',
+      });
     });
   });
 
   group('Piece', () {
-    test('a genre change renders with no picks and fills the working picks', () async {
-      final env = await _start();
-      await env.model.setGenre('techno-melodic');
-      await pumpEventQueue();
+    test(
+      'a genre change renders with no picks and fills the working picks',
+      () async {
+        final env = await _start();
+        await env.model.setGenre('techno-melodic');
+        await pumpEventQueue();
 
-      final req = env.sent(pb.ToEngine_Kind.renderPiece).single.renderPiece;
-      expect(req.recipe.genre, 'techno-melodic');
-      expect(req.recipe.picks, isEmpty);
-      expect(req.recipe.seed, env.model.seed);
+        final req = env.sent(pb.ToEngine_Kind.renderPiece).single.renderPiece;
+        expect(req.recipe.genre, 'techno-melodic');
+        expect(req.recipe.picks, isEmpty);
+        expect(req.recipe.seed, env.model.seed);
 
-      final done = env.model.renderDetails[env.model.slotAId]!;
-      expect(env.model.picks, picksOf(done.recipe));
-      expect(env.model.picks.keys, containsAll(['part:0', 'lane:0']));
-      // The Render's RenderDone is stored beside its WAV.
-      expect(env.store.saved!.genreId, 'techno-melodic');
-    });
+        final done = env.model.renderDetails[env.model.slotAId]!;
+        expect(env.model.picks, picksOf(done.recipe));
+        expect(env.model.picks.keys, containsAll(['part:0', 'lane:0']));
+        // The Render's RenderDone is stored beside its WAV.
+        expect(env.store.saved!.genreId, 'techno-melodic');
+      },
+    );
 
     test('a Seed change renders and refills the working picks', () async {
       final env = await _start();
@@ -160,10 +163,7 @@ void main() {
       await pumpEventQueue();
       final reqs = env.sent(pb.ToEngine_Kind.renderPiece).toList();
       expect(reqs.length, before + 1);
-      expect(
-        picksOf(reqs.last.renderPiece.recipe)['part:1'],
-        _darkFm,
-      );
+      expect(picksOf(reqs.last.renderPiece.recipe)['part:1'], _darkFm);
       expect(env.model.slotBId, reqs.last.renderPiece.id);
     });
 
@@ -178,8 +178,7 @@ void main() {
       final first = env.sent(pb.ToEngine_Kind.renderPiece).last.renderPiece.id;
       env.model.setPick('part:0', _sweetMono);
       await pumpEventQueue();
-      final second =
-          env.sent(pb.ToEngine_Kind.renderPiece).last.renderPiece.id;
+      final second = env.sent(pb.ToEngine_Kind.renderPiece).last.renderPiece.id;
       expect(
         env.sent(pb.ToEngine_Kind.cancelRender).map((m) => m.cancelRender.id),
         [first],
@@ -270,16 +269,110 @@ void main() {
     });
   });
 
+  group('Piece while A is another genre', () {
+    test('A\'s picks are not matched to the new genre\'s rows', () async {
+      final env = await _start();
+      await env.model.renderB(); // A: techno-acid
+      await pumpEventQueue();
+      final seed = env.model.seed;
+      env.backend.nextRenderFailure = pb.RenderFailed(
+        error: 'the firmware froze',
+        freezeCode: 'E380',
+      );
+      await env.model.setGenre('techno-dub');
+      await pumpEventQueue();
+      expect(env.model.slotADone!.recipe.genre, 'techno-acid');
+      expect(env.model.slotAMatchesGenre, isFalse);
+      expect(env.model.slotAPicks, isNull);
+
+      final dubBass = env.model.slots.first.palette.first.path;
+      env.model.setPick('part:0', dubBass);
+      expect(env.model.differingSlotKeys, isEmpty);
+
+      env.model.copyFromA('part:0');
+      env.model.revertToA();
+      expect(env.model.genreId, 'techno-dub');
+      expect(env.model.seed, seed);
+      expect(env.model.picks, {'part:0': dubBass});
+
+      // Once the new genre renders, it becomes A and A compares again.
+      await env.model.renderB();
+      await pumpEventQueue();
+      expect(env.model.slotAMatchesGenre, isTrue);
+      expect(env.model.slotAPicks!['part:0'], dubBass);
+    });
+  });
+
+  group('Player and deletes', () {
+    test('Keep B as A hands the player over to the new A', () async {
+      final env = await _start();
+      await env.model.renderB();
+      await pumpEventQueue();
+      env.model.setPick('part:1', _other(env.model, 'part:1'));
+      await env.model.renderB();
+      await pumpEventQueue();
+      final b = env.model.slotBDone!.wavPath;
+      env.model.setAB('A');
+      await env.model.seekTo(20);
+      await env.model.togglePlay();
+      env.model.keepBAsA();
+      await pumpEventQueue();
+      final play = env.sent(pb.ToEngine_Kind.play).last.play;
+      expect(play.wavPath, b);
+      expect(play.positionS, 20);
+      expect(env.model.playingWavPath, b);
+    });
+
+    test(
+      'a playing Render is stopped or replaced before it is deleted',
+      () async {
+        late FakeBackend backend;
+        final files = _OrderedFiles(() => backend.sentMessages);
+        backend = FakeBackend(stepDelay: Duration.zero);
+        final env = await _start(backend: backend, files: files);
+        for (var i = 0; i < 11; i++) {
+          await env.model.renderB();
+          await pumpEventQueue();
+        }
+        // A is r1, B r11: nothing outside the rule yet. Play A, then make
+        // B the new A: r1 leaves the rule while it plays.
+        env.model.setAB('A');
+        await env.model.togglePlay();
+        final r1 = env.model.slotADone!.wavPath;
+        env.model.keepBAsA();
+        final before = files.sentBeforeDelete[r1]!;
+        expect(
+          before
+              .where((m) => m.whichKind() == pb.ToEngine_Kind.play)
+              .last
+              .play
+              .wavPath,
+          isNot(r1),
+          reason: 'the player moved off r1 before r1 was deleted',
+        );
+
+        // Quit while B plays: Stop goes out before any delete.
+        await env.model.togglePlay();
+        await env.model.togglePlay();
+        final playing = env.model.playingWavPath!;
+        await env.model.quit();
+        expect(
+          files.sentBeforeDelete[playing]!.last.whichKind(),
+          pb.ToEngine_Kind.stop,
+        );
+      },
+    );
+  });
+
   group('Render files', () {
     late Directory dir;
     setUp(() => dir = Directory.systemTemp.createTempSync('de_renders_'));
     tearDown(() => dir.deleteSync(recursive: true));
 
-    List<String> wavs() =>
-        [
-          for (final f in dir.listSync())
-            if (f.path.endsWith('.wav')) f.uri.pathSegments.last,
-        ]..sort();
+    List<String> wavs() => [
+      for (final f in dir.listSync())
+        if (f.path.endsWith('.wav')) f.uri.pathSegments.last,
+    ]..sort();
 
     test('with 12 Renders the two outside the keep rule are deleted', () async {
       final backend = FakeBackend(
@@ -368,4 +461,18 @@ void main() {
       expect(backend2.sentMessages.last.renderPiece.id, 'r2');
     });
   });
+}
+
+/// [MemoryRenderFiles] that records what had been sent to the Backend when
+/// each file was deleted.
+class _OrderedFiles extends MemoryRenderFiles {
+  _OrderedFiles(this._sent);
+  final List<pb.ToEngine> Function() _sent;
+  final Map<String, List<pb.ToEngine>> sentBeforeDelete = {};
+
+  @override
+  void delete(String wavPath) {
+    sentBeforeDelete[wavPath] = List.of(_sent());
+    super.delete(wavPath);
+  }
 }

@@ -40,7 +40,7 @@ abstract class RenderFiles {
   void delete(String wavPath);
 
   /// Copies the WAV at [wavPath] to [destination].
-  void export(String wavPath, String destination);
+  Future<void> export(String wavPath, String destination);
 }
 
 /// [RenderFiles] in a folder, by default
@@ -106,8 +106,9 @@ class FileRenderFiles implements RenderFiles {
   }
 
   @override
-  void export(String wavPath, String destination) {
-    File(wavPath).copySync(destination);
+  Future<void> export(String wavPath, String destination) async {
+    // A 20-minute Render is about 300 MB: copy without blocking the UI.
+    await File(wavPath).copy(destination);
   }
 }
 
@@ -133,6 +134,6 @@ class MemoryRenderFiles implements RenderFiles {
   }
 
   @override
-  void export(String wavPath, String destination) =>
+  Future<void> export(String wavPath, String destination) async =>
       exported[wavPath] = destination;
 }

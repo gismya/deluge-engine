@@ -131,7 +131,10 @@ void main() {
     expect(
       find.descendant(
         of: _key('slot-row-part:0'),
-        matching: find.textContaining(splitSoundName(bass).$2, findRichText: true),
+        matching: find.textContaining(
+          splitSoundName(bass).$2,
+          findRichText: true,
+        ),
       ),
       findsWidgets,
     );
@@ -254,6 +257,32 @@ void main() {
     expect(find.textContaining('E380'), findsWidgets);
   });
 
+  testWidgets('while A is another genre, Revert and the arrows are off', (
+    tester,
+  ) async {
+    final env = await _pump(tester, autoRender: false);
+    await _renderA(env);
+    env.backend.nextRenderFailure = pb.RenderFailed(error: 'froze');
+    await env.tapMenu(_key('piece-genre'));
+    await env.tapMenu(find.text('Melodic techno').last);
+    expect(find.text('another genre'), findsOneWidget);
+    await env.tap(_key('slot-row-part:0'));
+    await env.tap(
+      _key('palette-pad-${env.model.slots.first.palette.first.path}'),
+    );
+    expect(find.byKey(const ValueKey('copy-from-a-part:0')), findsNothing);
+    final revert = tester.widget<Opacity>(
+      find
+          .descendant(
+            of: _key('compare-revert'),
+            matching: find.byType(Opacity),
+          )
+          .first,
+    );
+    expect(revert.opacity, lessThan(1));
+    await tester.pump(const Duration(seconds: 1));
+  });
+
   testWidgets('warnings from RenderDone are shown', (tester) async {
     final env = await _pump(tester);
     env.backend.renderWarnings.add('GEN Riser.XML: missing sample');
@@ -309,7 +338,11 @@ void main() {
       await env.tapMenu(_key('render-keep-A'));
       await env.tapMenu(_key('render-menu-B'));
       await env.tapMenu(_key('render-export-B'));
-      await tester.pump(const Duration(milliseconds: 50));
+      // The copy is real async IO, which fake time doesn't run.
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 100)),
+      );
+      await env.settle();
       expect(File(export).existsSync(), isTrue);
 
       await env.model.quit();

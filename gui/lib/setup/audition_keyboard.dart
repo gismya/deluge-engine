@@ -53,6 +53,10 @@ class AuditionKeyboard extends StatefulWidget {
 
   static const double minBlackWidth = 48;
 
+  /// The height of a white key's own strip below the black keys: a 48 dp
+  /// hit area (spec §8).
+  static const double whiteStripHeight = 48;
+
   @override
   State<AuditionKeyboard> createState() => _AuditionKeyboardState();
 }
@@ -131,8 +135,7 @@ class _AuditionKeyboardState extends State<AuditionKeyboard> {
         final bw = math.max(minBlack, math.min(w * 0.6, w - 8));
         final bh = math.max(
           minBlack,
-          // White keys keep a 48 dp strip below the black ones (spec §8).
-          widget.height - AuditionKeyboard.minBlackWidth,
+          widget.height - AuditionKeyboard.whiteStripHeight,
         );
         final whites = <int>[];
         for (var n = low; whites.length < count; n++) {

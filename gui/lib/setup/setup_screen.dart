@@ -88,8 +88,8 @@ class SetupPads extends StatelessWidget {
           height: t.bar,
           color: t.bg1,
           padding: const EdgeInsets.symmetric(horizontal: 16),
-          // Below 900 dp the menus drop their labels (their icons stay), so
-          // the summary has room.
+          // Below [_menuLabelWidth] the menus drop their labels (their icons
+          // stay), so the summary has room.
           child: LayoutBuilder(
             builder: (context, box) {
               final labels = box.maxWidth >= _menuLabelWidth;

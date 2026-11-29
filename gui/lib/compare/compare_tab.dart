@@ -417,7 +417,11 @@ class _DiffTable extends StatelessWidget {
                   t,
                   'A',
                   a == null ? 'Empty' : renderLabel(a.id),
-                  a == null ? '' : 'reference',
+                  a == null
+                      ? ''
+                      : (model.slotAMatchesGenre
+                            ? 'reference'
+                            : 'another genre'),
                 ),
               ),
               Expanded(

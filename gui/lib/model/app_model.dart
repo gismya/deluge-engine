@@ -201,10 +201,16 @@ class AppModel extends ChangeNotifier {
   /// The Render A/B chooses: the one play plays.
   pb.RenderDone? get activeRender => _ab == 'A' ? slotADone : slotBDone;
 
-  /// A's Sound picks by row key, or null without A.
+  /// Whether A plays the working Piece's genre. Right after a genre change,
+  /// until the new genre's first Render lands, it doesn't.
+  bool get slotAMatchesGenre => slotADone?.recipe.genre == _genreId;
+
+  /// A's Sound picks by row key, or null without A or when A is another
+  /// genre: then its `part:N`/`lane:N` keys name other rows.
   Map<String, String>? get slotAPicks {
     final done = slotADone;
-    return done == null ? null : picksOf(done.recipe);
+    if (done == null || !slotAMatchesGenre) return null;
+    return picksOf(done.recipe);
   }
 
   /// The rows whose working pick differs from A's.
@@ -769,9 +775,10 @@ class AppModel extends ChangeNotifier {
   }
 
   /// Puts the working Piece back to A's: its Seed and every Sound pick.
+  /// Does nothing when A is another genre (see [slotAPicks]).
   void revertToA() {
     final a = slotADone;
-    if (a == null) return;
+    if (a == null || !slotAMatchesGenre) return;
     _seed = a.recipe.seed;
     _picks
       ..clear()
@@ -791,6 +798,13 @@ class AppModel extends ChangeNotifier {
     _slotAId = b;
     _ab = 'A';
     _statusMessage = 'A is now ${renderLabel(b)}';
+    // A plays the Render B played, so a player on the old A follows it.
+    final next = slotADone;
+    if (_playingWavPath != null &&
+        next != null &&
+        next.wavPath != _playingWavPath) {
+      unawaited(_play(next.wavPath, _playheadPositionS));
+    }
     _applyKeepRule();
     notifyListeners();
     _saveDocumentStateInBackground();
@@ -965,7 +979,7 @@ class AppModel extends ChangeNotifier {
     final r = _record(id);
     if (r == null) return;
     try {
-      renderFiles.export(r.wavPath, destination);
+      await renderFiles.export(r.wavPath, destination);
     } catch (e) {
       _lastError = 'Failed to export ${renderLabel(id)}: $e';
       _statusMessage = _lastError!;

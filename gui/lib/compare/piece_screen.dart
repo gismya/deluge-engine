@@ -196,6 +196,9 @@ class PieceBar extends StatelessWidget {
     final genre = model.activeGenre;
     final played = model.playedRecipe;
     final running = model.backendStatus == BackendStatus.running;
+    // The facts take the free space themselves (left-aligned), so the
+    // buttons still end at the right edge.
+    final facts = width >= 1360 && played != null;
     final controls = <Widget>[
       if (genre != null)
         ConstrainedBox(
@@ -210,9 +213,9 @@ class PieceBar extends StatelessWidget {
         ),
       const SizedBox(width: 8),
       SeedField(model: model),
-      if (width >= 1360 && played != null) ...[
+      if (facts) ...[
         const SizedBox(width: 16),
-        Flexible(
+        Expanded(
           child: Text(
             [
               if (played.hasTempo()) '${played.tempo.round()} BPM',
@@ -225,7 +228,7 @@ class PieceBar extends StatelessWidget {
           ),
         ),
       ],
-      const Spacer(),
+      if (!facts) const Spacer(),
       HoverBox(
         key: const ValueKey('piece-auto-render'),
         tooltip: 'Render B again after every change to a Sound pick',
