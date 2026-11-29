@@ -267,6 +267,8 @@ int cmdPlay(int argc, char** argv) {
 		pump.stop();
 		return 1;
 	}
+	const auto playStart = std::chrono::steady_clock::now();
+	const uint64_t waitAtStart = pump.waitNanoseconds();
 	std::signal(SIGINT, onSignal);
 	std::signal(SIGTERM, onSignal);
 	std::fprintf(stderr, "play: %s on %s, FIFO target %zu frames%s\n", presetPath.c_str(),
@@ -308,8 +310,16 @@ int cmdPlay(int argc, char** argv) {
 		std::this_thread::sleep_for(std::chrono::milliseconds(1));
 	}
 
+	const double playWall = std::chrono::duration<double>(std::chrono::steady_clock::now() - playStart).count();
+	const double waited = static_cast<double>(pump.waitNanoseconds() - waitAtStart) * 1e-9;
 	output->stop();
 	pump.stop();
+	// How busy the engine thread was while playing (1.0: it never waited, so it couldn't keep up), its longest wait for
+	// room in the FIFO (a pull wakes it; much longer than the backend's period means the OS woke it late), and how
+	// often the null backend's timer woke a period late (it then starts its schedule again).
+	std::fprintf(stderr, "play: engine_load=%.2f max_wait_ms=%.1f backend_late_wakes=%llu\n",
+	             playWall > 0 ? 1.0 - waited / playWall : 0.0, static_cast<double>(pump.maxWaitNanoseconds()) * 1e-6,
+	             static_cast<unsigned long long>(output->lateWakes()));
 	std::fprintf(stderr,
 	             "play: done frames=%llu produced=%llu underruns=%llu underrun_frames=%llu midi_dropped=%llu "
 	             "dma_overruns=%llu peak_voices=%d\n",

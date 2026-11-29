@@ -25,6 +25,7 @@
 #include <deque>
 #include <functional>
 #include <mutex>
+#include <semaphore>
 #include <string>
 #include <thread>
 #include <vector>
@@ -43,8 +44,8 @@ public:
 	virtual bool boot(Pump& pump, std::string* err) = 0;
 	// Runs the firmware until it has played `frames` more frames (each one through deliver()).
 	virtual void run(size_t frames) = 0;
-	// Raw MIDI bytes for the DIN UART stand-in.
-	virtual void midi(const uint8_t* bytes, size_t len) = 0;
+	// Raw MIDI bytes for the DIN UART stand-in. False when they were dropped (its input ring is full).
+	virtual bool midi(const uint8_t* bytes, size_t len) = 0;
 };
 
 // Single-producer, single-consumer queue of MIDI bytes: the CoreMIDI callback (or a test's feeder) pushes, the engine
@@ -118,10 +119,14 @@ struct PumpOptions {
 	size_t fifoTargetFrames = 512;    // spec §3.8: the engine thread sleeps while the FIFO holds this many
 	size_t fifoCapacityFrames = 4096; // room past the target, for a backend that takes big buffers
 	size_t runChunkFrames = 128;      // frames per PumpEngine::run() call (one SSI ring)
-	std::chrono::microseconds waitPoll{500}; // how often deliver() looks at the FIFO (and the MIDI queue) while full
+	// deliver() waits on a signal the backend gives after each pull (and pushMidi, stop()); this is only the longest
+	// it waits without one, a fallback.
+	std::chrono::microseconds waitPoll{5000};
 	Watchdog::Options watchdog;
-	// Called once from the watchdog thread when the engine thread hangs. The live Engine reports a freeze with code
-	// HANG and exits (core::Engine::freeze). Empty: the hang is only counted (hung()).
+	// Called once when the engine thread hangs: from the watchdog thread (no frame for watchdog.hangAfter while the
+	// backend asks), from start() (no frame while the FIFO fills), or from stop() (the engine thread doesn't finish
+	// within watchdog.hangAfter). The live Engine reports a freeze with code HANG and exits (core::Engine::freeze).
+	// Empty: the hang is only recorded (hung()), and stop() then waits for the engine thread for as long as it takes.
 	std::function<void()> onHang;
 };
 
@@ -137,7 +142,9 @@ public:
 	// with `err` when boot fails (the thread has ended).
 	bool start(std::string* err);
 	// Stops the engine thread and the watchdog and takes the FIFO out of the mixer. Stop the output first. Idempotent.
-	// Waits for the engine thread: a command that never returns holds it (the watchdog's HANG is the way out).
+	// Waits up to watchdog.hangAfter for the engine thread to finish; one that doesn't (a command that never returns)
+	// is a hang: onHang runs (the live Engine exits there), and only then does stop() join. The watchdog stays on
+	// until the join.
 	void stop();
 
 	// ---- Control side
@@ -158,20 +165,42 @@ public:
 	uint64_t framesTaken() const { return source_.framesTaken(); }
 	uint64_t underruns() const { return source_.underruns(); }
 	uint64_t underrunFrames() const { return source_.underrunFrames(); }
+	// MIDI bytes lost: the queue was full (pushMidi), or the firmware's DIN input ring was (PumpEngine::midi).
 	uint64_t midiBytesDropped() const { return midiDropped_.load(); }
 	size_t fifoFill() const { return fifo_.fill(); }
-	bool hung() const { return watchdog_.fired(); }
+	// The engine thread's wall time asleep waiting for room in the FIFO, and its longest single wait (a backend pull
+	// should end it within a period; waitPoll at most, unless the OS wakes the thread late). The rest of its time it
+	// runs the firmware.
+	uint64_t waitNanoseconds() const { return waitNs_.load(std::memory_order_relaxed); }
+	uint64_t maxWaitNanoseconds() const { return maxWaitNs_.load(std::memory_order_relaxed); }
+	bool hung() const { return hangReported_.load(); }
 	const PumpOptions& options() const { return options_; }
 
 private:
 	void engineThread();
 	void drainMidi();
+	void reportHang(); // onHang, once
 
 	PumpEngine& engine_;
 	Mixer& mixer_;
 	PumpOptions options_;
 	FrameFifo fifo_;
 	FifoSource source_;
+	// What the mixer pulls: the FIFO's source, then a signal to the engine thread that there is room (no timer to
+	// wake late on a loaded machine). release() is a lock-free atomic and a wake: safe on the audio thread.
+	std::counting_semaphore<> room_{0};
+	class SignallingSource : public Source {
+	public:
+		SignallingSource(FifoSource& inner, std::counting_semaphore<>& room) : inner_(inner), room_(room) {}
+		void render(int32_t* out, size_t frames) override {
+			inner_.render(out, frames);
+			room_.release();
+		}
+
+	private:
+		FifoSource& inner_;
+		std::counting_semaphore<>& room_;
+	} mixSource_{source_, room_};
 	MidiQueue midi_;
 	CommandQueue commands_;
 	Watchdog watchdog_;
@@ -179,7 +208,15 @@ private:
 	std::atomic<bool> stopping_{false};
 	std::atomic<uint64_t> produced_{0};
 	std::atomic<uint64_t> midiDropped_{0};
+	std::atomic<bool> hangReported_{false};
+	std::atomic<uint64_t> waitNs_{0};
+	std::atomic<uint64_t> maxWaitNs_{0};
 	bool inMix_ = false;
+
+	// the engine thread has returned (stop()'s bounded wait)
+	std::mutex doneMutex_;
+	std::condition_variable doneCv_;
+	bool engineDone_ = false;
 
 	// boot handshake
 	std::mutex bootMutex_;

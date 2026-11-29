@@ -143,12 +143,7 @@ Pump::Pump(PumpEngine& engine, Mixer& mixer, PumpOptions options)
     : engine_(engine), mixer_(mixer), options_(std::move(options)),
       fifo_(std::max(options_.fifoCapacityFrames, options_.fifoTargetFrames * 2)), source_(fifo_),
       watchdog_([this] { return framesProduced(); }, [this] { return mixer_.framesPulled(); },
-                [this] {
-	                if (options_.onHang) {
-		                options_.onHang();
-	                }
-                },
-                options_.watchdog) {
+                [this] { reportHang(); }, options_.watchdog) {
 	if (options_.runChunkFrames == 0) {
 		options_.runChunkFrames = 128;
 	}
@@ -167,6 +162,10 @@ bool Pump::start(std::string* err) {
 	}
 	stopping_ = false;
 	bootState_ = BootState::Pending;
+	{
+		std::lock_guard<std::mutex> lock(doneMutex_);
+		engineDone_ = false;
+	}
 	thread_ = std::thread([this] { engineThread(); });
 	{
 		std::unique_lock<std::mutex> lock(bootMutex_);
@@ -196,33 +195,41 @@ bool Pump::start(std::string* err) {
 				*err = "the engine played no frame for " + std::to_string(options_.watchdog.hangAfter.count())
 				       + " ms while filling the FIFO";
 			}
-			if (options_.onHang) {
-				options_.onHang();
-			}
 			stopping_ = true;
+			reportHang(); // the thread stays joinable: stop() (or ~Pump) waits for it, bounded, and reports once
 			return false;
 		}
 	}
-	mixer_.addSource(&source_);
+	mixer_.addSource(&mixSource_);
 	inMix_ = true;
 	watchdog_.start();
 	return true;
 }
 
 void Pump::stop() {
-	watchdog_.stop();
 	stopping_ = true;
+	room_.release(); // a deliver() waiting for room returns now
 	if (thread_.joinable()) {
+		bool done;
+		{
+			std::unique_lock<std::mutex> lock(doneMutex_);
+			done = doneCv_.wait_for(lock, options_.watchdog.hangAfter, [this] { return engineDone_; });
+		}
+		if (!done) {
+			reportHang(); // the live Engine exits here; without an onHang the join below waits as long as it takes
+		}
 		thread_.join();
 	}
+	watchdog_.stop();
 	if (inMix_) {
-		mixer_.removeSource(&source_);
+		mixer_.removeSource(&mixSource_);
 		inMix_ = false;
 	}
 }
 
 bool Pump::pushMidi(const uint8_t* bytes, size_t len) {
 	if (midi_.push(bytes, len)) {
+		room_.release(); // wakes a waiting engine thread: the bytes go in now, not at its next timeout
 		return true;
 	}
 	midiDropped_.fetch_add(len);
@@ -239,10 +246,23 @@ void Pump::deliver(const int32_t* frame) {
 			return;
 		}
 		drainMidi();
-		std::this_thread::sleep_for(options_.waitPoll);
+		const auto t0 = std::chrono::steady_clock::now();
+		(void)room_.try_acquire_for(options_.waitPoll);
+		const uint64_t slept = static_cast<uint64_t>(
+		    std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::steady_clock::now() - t0).count());
+		waitNs_.fetch_add(slept, std::memory_order_relaxed);
+		if (slept > maxWaitNs_.load(std::memory_order_relaxed)) {
+			maxWaitNs_.store(slept, std::memory_order_relaxed);
+		}
 	}
 	fifo_.write(frame, 1);
 	produced_.fetch_add(1, std::memory_order_acq_rel);
+}
+
+void Pump::reportHang() {
+	if (!hangReported_.exchange(true) && options_.onHang) {
+		options_.onHang();
+	}
 }
 
 void Pump::runCommand() {
@@ -253,11 +273,23 @@ void Pump::drainMidi() {
 	uint8_t bytes[256];
 	size_t n;
 	while ((n = midi_.pop(bytes, sizeof bytes)) > 0) {
-		engine_.midi(bytes, n);
+		if (!engine_.midi(bytes, n)) {
+			midiDropped_.fetch_add(n);
+		}
 	}
 }
 
 void Pump::engineThread() {
+	struct Done {
+		Pump& pump;
+		~Done() {
+			{
+				std::lock_guard<std::mutex> lock(pump.doneMutex_);
+				pump.engineDone_ = true;
+			}
+			pump.doneCv_.notify_all();
+		}
+	} done{*this};
 	std::string err;
 	const bool ok = engine_.boot(*this, &err);
 	{

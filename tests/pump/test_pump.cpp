@@ -420,10 +420,14 @@ public:
 			pump_->deliver(frame);
 		}
 	}
-	void midi(const uint8_t* bytes, size_t len) override {
+	bool midi(const uint8_t* bytes, size_t len) override {
 		std::lock_guard<std::mutex> lock(mutex);
 		midiOnEngineThread = midiOnEngineThread && std::this_thread::get_id() == engineThread;
+		if (refuseMidi) {
+			return false;
+		}
 		midiBytes.insert(midiBytes.end(), bytes, bytes + len);
+		return true;
 	}
 	size_t midiCount() {
 		std::lock_guard<std::mutex> lock(mutex);
@@ -431,6 +435,7 @@ public:
 	}
 
 	bool failBoot = false;
+	bool refuseMidi = false; // the DIN input ring is full
 	std::atomic<bool> stall{false};
 	std::atomic<uint64_t> maxAhead{0};
 	std::thread::id engineThread;

@@ -20,7 +20,7 @@ public:
 
 	bool boot(Pump& pump, std::string* err) override;
 	void run(size_t frames) override;
-	void midi(const uint8_t* bytes, size_t len) override;
+	bool midi(const uint8_t* bytes, size_t len) override;
 
 	// The watchdog's action: a freeze with code HANG, then exit 70 (core::Engine::freeze).
 	[[noreturn]] static void reportHang();

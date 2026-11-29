@@ -49,6 +49,9 @@ public:
 	virtual void stop() = 0;
 	// What is playing, for logs: "null", "null (capture PATH)", or the device's name.
 	virtual std::string description() const = 0;
+	// The null backend: how often its timer woke more than a period late, so it started its schedule again from then
+	// rather than pull the missed periods in a burst. Devices: 0.
+	virtual uint64_t lateWakes() const { return 0; }
 };
 
 // Makes the backend for `spec`. A Named spec that matches no output fails here, before any device is opened, with
