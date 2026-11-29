@@ -112,6 +112,10 @@ class EngineBackend extends Backend {
   @visibleForTesting
   int? get activeProcessPid => _process?.pid;
 
+  /// Whether an automatic restart is scheduled (exposed for restart-race tests).
+  @visibleForTesting
+  bool get hasPendingRestart => _restartTimer != null;
+
   /// Recent stderr lines from the Engine process, for diagnostics.
   List<String> get stderrTail => List.unmodifiable(_stderrTail);
 
@@ -447,16 +451,23 @@ class EngineBackend extends Backend {
     var handshakeDone = false;
     var versionValid = false;
     var versionInvalid = false;
+    var handshakeFailed = false;
     final preHandshakeFrames = <pb.FromEngine>[];
 
     _socketSub = socket.listen(
       (chunk) {
-        if (session != _sessionId || _disposed || versionInvalid) return;
+        if (session != _sessionId ||
+            _disposed ||
+            versionInvalid ||
+            handshakeFailed) {
+          return;
+        }
         List<Uint8List> frames;
         try {
           frames = _decoder.addChunk(chunk);
         } on FramingException catch (e) {
           if (!helloCompleter.isCompleted) {
+            handshakeFailed = true;
             helloCompleter.completeError(e);
             return;
           }
@@ -477,6 +488,7 @@ class EngineBackend extends Backend {
             msg = pb.FromEngine.fromBuffer(payload);
           } catch (e) {
             if (!helloCompleter.isCompleted) {
+              handshakeFailed = true;
               helloCompleter.completeError(e);
               return;
             }
@@ -493,6 +505,7 @@ class EngineBackend extends Backend {
 
           if (!helloCompleter.isCompleted) {
             if (msg.whichKind() != pb.FromEngine_Kind.hello) {
+              handshakeFailed = true;
               helloCompleter.completeError(
                 StateError(
                   'Expected Hello as first Engine frame, got ${msg.whichKind()}',
@@ -522,13 +535,15 @@ class EngineBackend extends Backend {
       },
       onError: (Object error) {
         if (!helloCompleter.isCompleted) {
+          handshakeFailed = true;
           helloCompleter.completeError(error);
           return;
         }
         if (session != _sessionId ||
             _intentionalStop ||
             _disposed ||
-            versionInvalid) {
+            versionInvalid ||
+            handshakeFailed) {
           return;
         }
         _onUnexpectedFailure(
@@ -542,6 +557,7 @@ class EngineBackend extends Backend {
       },
       onDone: () {
         if (!helloCompleter.isCompleted) {
+          handshakeFailed = true;
           helloCompleter.completeError(
             StateError('Engine closed the socket before sending Hello'),
           );
@@ -550,7 +566,8 @@ class EngineBackend extends Backend {
         if (session != _sessionId ||
             _intentionalStop ||
             _disposed ||
-            versionInvalid) {
+            versionInvalid ||
+            handshakeFailed) {
           return;
         }
         _onUnexpectedFailure(
@@ -668,6 +685,9 @@ class EngineBackend extends Backend {
     }
 
     _setStatus(BackendStatus.restarting, freeze: freeze);
+    if (_disposed || _intentionalStop || _sessionId != failureSession) {
+      return;
+    }
     _restartTimer?.cancel();
     _restartTimer = null;
 

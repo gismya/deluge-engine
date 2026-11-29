@@ -78,6 +78,12 @@ Scanned all 502 compiled firmware TUs (`src/deluge`, `src/OSLikeStuff`, `src/fat
 - **Preset swapping must clear `old->editedByUser` before `Song::replaceInstrument()`.** `Song::deleteOrAddToHibernationListOutput()` (`song.cpp:3585`) hibernates any `Instrument` with `editedByUser == true` instead of deleting it. Clearing `old->editedByUser = false`, calling `midiFollow.removeClip(clip)` and `actionLogger.deleteAllLogs()`, and sweeping unreferenced `AudioFile` entries (`numReasonsToBeLoaded == 0`) after `replaceInstrument()` keeps repeated Synth/Kit swaps clean under ASan.
 - **Host `TestPort` sink via `MIDICable` subclass.** Installing a `HostTestCable` on `Debug::midiDebugCable` and passing it to `TestPort::injectReceived()` captures both synchronous status replies (`02 50 <seq> <status>`) and `TestPort::event()` lines (`03 40 01 <ascii>`) directly without consuming DIN UART TX buffer space.
 
+## G2: Setup screen and the picker
+
+- **Widget tests without `loadTestFonts()` lay text out in Ahem, where every glyph is a square as wide as the font size.** Text that fits in a golden can overflow a widget test (`AppMenu`'s popup items overflowed by 54 px). Give every one-line `Text` in a `Row` a `Flexible` and `TextOverflow.ellipsis`, as real names (devices, presets) can be long too.
+- **Don't run `dart format` over all of `gui/`.** G1's files aren't in `dart format`'s current style, so formatting the tree rewrites most of them. Format only the files you add.
+- **A timer in `AppModel` fails a widget test unless the model is disposed with the tree.** `auditionSound` clears `auditioningPath` with a `Timer`. Widget tests pump `DelugeEngineApp(model: model, ownsModel: true)` so `dispose()` cancels it before flutter_test's pending-timer check.
+
 ## E5: the Parity Reference driver (`tools/parity`)
 
 - **`tools.parity` builds its own test-port ELF, keyed by firmware commit**, in `~/.cache/deluge-engine/references/<commit>/build` (about 2 minutes the first time). The submodule has no dbt toolchain of its own, and `./dbt` in a submodule looks for one next to the superproject's git dir, so the build sets `DBT_TOOLCHAIN_PATH` to `~/source/deluge-generative` and `DBT_NO_SYNC=1`. A firmware checkout with changes to tracked files is refused: the cache key is the commit. The ELF stays in the main cache whatever `--cache` says, or every scratch cache (`speed` uses one) rebuilds it.

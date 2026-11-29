@@ -404,7 +404,14 @@ class AppMenu<T> extends StatelessWidget {
                       ? Icon(Icons.check, size: 18, color: t.accent)
                       : null,
                 ),
-                Text(e.value, style: t.body),
+                Flexible(
+                  child: Text(
+                    e.value,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: t.body,
+                  ),
+                ),
               ],
             ),
           ),
@@ -431,7 +438,14 @@ class AppMenu<T> extends StatelessWidget {
                   Text(label!, style: t.small.copyWith(color: t.text3)),
                   const SizedBox(width: 8),
                 ],
-                Text(items[value] ?? '$value', maxLines: 1, style: t.bodyM),
+                Flexible(
+                  child: Text(
+                    items[value] ?? '$value',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: t.bodyM,
+                  ),
+                ),
                 const SizedBox(width: 4),
                 Icon(Icons.unfold_more, size: 18, color: t.text3),
               ],
