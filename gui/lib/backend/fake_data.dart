@@ -439,47 +439,131 @@ List<pb.SectionMarker> buildFakeSections(double durationS) {
   ];
 }
 
+/// The fake Piece's notes: 32 bars over [durationS] in the Sections of
+/// [buildFakeSections], each Part or lane playing in some of them, the way a
+/// Generator's Piece would. Parts follow their role (a Pad holds chords, a
+/// Bass plays 16ths); lanes follow the fake genres' lane names. The pitches
+/// and the Bass pattern follow [seed].
 List<pb.TimelineNote> buildFakeNotes(
   pb.GenreInfo genre,
   int seed,
   double durationS,
 ) {
+  const sectionBars = [4, 8, 4, 8, 4, 4]; // Intro … Outro, 32 bars
+  final barS = durationS / 32;
   final rng = Random(seed ^ 0x5A3C);
   final notes = <pb.TimelineNote>[];
-  const steps = 64;
-  final stepS = durationS / steps;
 
+  /// The first bar of each Section [sections] names, and its bar count.
+  Iterable<(int, int)> barsOf(Set<int> sections) sync* {
+    var start = 0;
+    for (var i = 0; i < sectionBars.length; i++) {
+      if (sections.contains(i)) yield (start, sectionBars[i]);
+      start += sectionBars[i];
+    }
+  }
+
+  void add(int? part, int? lane, double bar, double bars, int pitch, int vel) {
+    notes.add(
+      pb.TimelineNote(
+        part: part,
+        lane: lane,
+        startS: bar * barS,
+        lengthS: bars * barS,
+        pitch: pitch.clamp(0, 127),
+        velocity: vel.clamp(1, 127),
+      ),
+    );
+  }
+
+  const scale = [0, 3, 5, 7, 10, 12];
   for (final part in genre.parts) {
     if (part.lanes.isEmpty) {
-      for (var s = 0; s < steps; s++) {
-        if (rng.nextDouble() < 0.35) {
-          notes.add(
-            pb.TimelineNote(
-              part: part.index,
-              startS: s * stepS,
-              lengthS: stepS * (1 + rng.nextInt(3)),
-              pitch: 36 + rng.nextInt(24),
-              velocity: 80 + rng.nextInt(40),
-            ),
-          );
-        }
+      final p = part.index;
+      final root = 36 + rng.nextInt(12);
+      switch (part.role) {
+        case 'Pad':
+          // A chord change every two bars, in every Section.
+          for (final (start, bars) in barsOf({0, 1, 2, 3, 4, 5})) {
+            for (var b = 0; b < bars; b += 2) {
+              add(p, null, start + b + 0.0, 2, root + 12 + scale[rng.nextInt(4)], 80);
+            }
+          }
+        case 'Bass':
+          // A two-bar Pattern of 16ths, repeated.
+          final pattern = [
+            for (var st = 0; st < 32; st++)
+              rng.nextDouble() < 0.6 ? scale[rng.nextInt(scale.length)] : null,
+          ];
+          for (final (start, bars) in barsOf({1, 2, 3, 5})) {
+            for (var b = 0; b < bars; b++) {
+              for (var st = 0; st < 16; st++) {
+                final n = pattern[(b % 2) * 16 + st];
+                if (n == null) continue;
+                add(p, null, start + b + st / 16, 1 / 16, root + n, 90 + (st % 4 == 0 ? 30 : 0));
+              }
+            }
+          }
+        default:
+          // 8ths, where the Piece opens up.
+          for (final (start, bars) in barsOf({1, 3, 4})) {
+            for (var b = 0; b < bars; b++) {
+              for (var st = 0; st < 8; st++) {
+                if (rng.nextDouble() < 0.4) continue;
+                add(p, null, start + b + st / 8, 1 / 8, root + 12 + scale[rng.nextInt(scale.length)], 96);
+              }
+            }
+          }
       }
-    } else {
-      for (final lane in part.lanes) {
-        final density = lane.index == 0 ? 0.5 : 0.25;
-        for (var s = 0; s < steps; s++) {
-          if (rng.nextDouble() < density) {
-            notes.add(
-              pb.TimelineNote(
-                lane: lane.index,
-                startS: s * stepS,
-                lengthS: stepS * 0.5,
-                pitch: 36 + lane.index,
-                velocity: 90 + rng.nextInt(35),
-              ),
-            );
+      continue;
+    }
+    for (final lane in part.lanes) {
+      final l = lane.index;
+      final pitch = 36 + l;
+      void hits(Set<int> sections, int perBar, {double offset = 0, bool accent = false}) {
+        for (final (start, bars) in barsOf(sections)) {
+          for (var b = 0; b < bars; b++) {
+            for (var st = 0; st < perBar; st++) {
+              add(null, l, start + b + (st + offset) / perBar, 0.5 / perBar, pitch, accent && st.isOdd ? 70 : 115);
+            }
           }
         }
+      }
+
+      void oneShot(Set<int> sections, double at, double bars) {
+        for (final (start, n) in barsOf(sections)) {
+          add(null, l, start + at * n, bars, pitch, 120);
+        }
+      }
+
+      switch (lane.name) {
+        case 'Kick':
+          hits({0, 1, 2, 3, 5}, 4);
+        case 'Snare':
+          hits({1, 2, 3}, 2, offset: 0.5);
+        case 'Rim':
+          hits({1, 4}, 3);
+        case 'Closed hat':
+          hits({1, 2, 3, 5}, 8, accent: true);
+        case 'Open hat':
+          hits({1, 3}, 4, offset: 0.5);
+        case 'Crash':
+          oneShot({1, 3}, 0, 1);
+        case 'Tom':
+          // A roll that gets denser into the end of the Build.
+          for (final (start, bars) in barsOf({2})) {
+            for (var st = 0; st < 12; st++) {
+              add(null, l, start + bars - 2 + st / 6, 1 / 16, pitch, 80 + 3 * st);
+            }
+          }
+        case 'Riser':
+          oneShot({2}, 0.25, 3);
+        case 'Fall':
+          oneShot({4}, 0, 2.5);
+        case 'Impact':
+          oneShot({3}, 0, 1);
+        default:
+          hits({1, 3}, 1);
       }
     }
   }
