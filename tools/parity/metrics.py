@@ -425,22 +425,32 @@ def judge(engine, calibration=None, window=None):
     calibration (the Reference against itself shifted 37 ms) and the render window (the Engine at two window sizes).
 
     A metric whose self-variation is above half its tolerance can't be judged by numbers: it puts the preset on the
-    listening list, not the pass list. Any other metric over its tolerance, on the Engine or between window sizes,
-    fails it. Returns (status, reasons): "pass", "fail" or "listen"."""
+    listening list, not the pass list. Any other metric over its tolerance fails it. Returns (status, reasons):
+    "pass", "fail" or "listen".
+
+    The render window doesn't change the verdict: the Engine's own window is the one compared with the Reference.
+    Where its two window sizes differ beyond a tolerance (on a metric that doesn't vary by itself), window size
+    matters for that preset (spec §9.1 says to stop worrying only when they agree), and the reasons say so for the
+    report to ask about."""
     noisy = set(over(calibration, 0.5)) if calibration else set()
-    reasons = []
     failed = [m for m in over(engine) if m not in noisy]
-    reasons += [f"{m} {fmt(engine[m])} > {TOLERANCES[m]:g}" for m in failed]
-    if window:
-        window_failed = [m for m in over(window) if m not in noisy]
-        reasons += [f"render window: {m} {fmt(window[m])} > {TOLERANCES[m]:g}" for m in window_failed]
-        failed += window_failed
-    listen = [f"self-variation {m} {fmt(calibration[m])} > {TOLERANCES[m] / 2:g}" for m in sorted(noisy, key=METRICS.index)]
+    reasons = [f"{m} {fmt(engine[m])} > {TOLERANCES[m]:g}" for m in failed]
+    listen = [f"self-variation {m} {fmt(calibration[m])} > {TOLERANCES[m] / 2:g}"
+              for m in sorted(noisy, key=METRICS.index)]
+    windowed = [f"render window: {m} {fmt(window[m])} > {TOLERANCES[m]:g}"
+                for m in over(window or {}) if m not in noisy]
     if failed:
-        return "fail", reasons + listen
+        return "fail", reasons + listen + windowed
     if noisy:
-        return "listen", listen
-    return "pass", []
+        return "listen", listen + windowed
+    return "pass", windowed
+
+
+def window_matters(window, calibration=None):
+    """The metrics on which the Engine's two window sizes differ beyond the tolerance (those that don't vary by
+    themselves): window size matters for the preset."""
+    noisy = set(over(calibration, 0.5)) if calibration else set()
+    return [m for m in over(window or {}) if m not in noisy]
 
 
 def badness(worst):

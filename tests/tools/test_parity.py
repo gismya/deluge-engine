@@ -299,7 +299,7 @@ class RunBootTest(unittest.TestCase):
             def capture(_mods, _emu, lines):
                 if "b.XML" in lines[0]:
                     raise TimeoutError("no reply to the test port's state request")
-                return "preset_loaded type=synth", b"\1" * 8 * 100, 0, 1, 60
+                return "preset_loaded type=synth", b"\1" * 8 * 100, 0, 1, 60, 100
 
             FakeEmu.closed = 0
             with mock.patch.object(reference, "capture", side_effect=capture):
@@ -328,8 +328,11 @@ class ClockEmu:
     def run_to(self, ns):
         self.t = max(self.t, ns)
 
+    def wait(self, ms):
+        self.t += ms * ClockGenEmu.MS
+
     def dump_size(self):
-        return 0
+        return self.t // ClockGenEmu.MS * 44 * 8
 
     def audio(self, start, seconds):
         return b"\0" * 8 * int(seconds * 44100)
@@ -355,6 +358,51 @@ class ClockPresetEmu:
         pass
 
 
+class TailEmu:
+    """A stand-in delugemu whose output is the last preset's tail: loud until `quiet_ms` of virtual time, then the
+    firmware's idle zeros. The dump grows with the virtual clock."""
+
+    def __init__(self, quiet_ms):
+        self.t = 0
+        self.quiet_ms = quiet_ms
+
+    def wait(self, ms):
+        self.t += ms * ClockGenEmu.MS
+
+    def dump_size(self):
+        return self.t // ClockGenEmu.MS * 44 * 8
+
+    def audio(self, start, seconds):
+        import struct
+        frames = int(seconds * 44100)
+        at_ms = start // (44 * 8)
+        level = 1 << 24 if at_ms < self.quiet_ms else 0
+        return struct.pack(f"<{2 * frames}i", *([level] * 2 * frames))
+
+
+class SettleTest(unittest.TestCase):
+    """In one delugemu boot the last preset's tail (its release, the song's reverb) runs into the next capture's
+    lead-in; the Engine starts every render from silence. So the Reference waits for silence before it plays."""
+
+    def test_waits_until_the_tail_has_died(self):
+        emu = TailEmu(quiet_ms=730)
+        waited = reference.settle(ClockGenEmu, emu)
+        self.assertGreaterEqual(waited, 730)
+        self.assertLess(waited, 730 + 2 * reference.SETTLE_STEP_MS)
+
+    def test_silence_at_once_costs_one_step(self):
+        self.assertEqual(reference.settle(ClockGenEmu, TailEmu(quiet_ms=0)), reference.SETTLE_STEP_MS)
+
+    def test_a_tail_that_never_dies_refuses_the_reference(self):
+        self.assertIsNone(reference.settle(ClockGenEmu, TailEmu(quiet_ms=10 ** 9)))
+        preset = {"card_path": "SYNTHS/A.XML", "kind": "synth", "key": "k",
+                  "script": script.build("synth", "SYNTHS/A.XML")}
+        meta = reference.reference_meta(preset, "preset_loaded type=synth", 100, 0, 1, 9.0, None, 0, gap_ms=60,
+                                        settle_ms=None)
+        self.assertFalse(meta["ok"])
+        self.assertIn("never fell silent", meta["error"])
+
+
 class DirenessSamplingTest(unittest.TestCase):
     """capture() asks for the test port's state on a fixed grid of virtual time and records the longest span a
     direness spike could hide in: from one request to the next reply."""
@@ -370,7 +418,8 @@ class DirenessSamplingTest(unittest.TestCase):
 
         mods = (None, None, ClockGenEmu, ClockPresetEmu)
         with mock.patch.object(reference, "stepped_state", side_effect=state):
-            event, pcm, direness, voices, gap = reference.capture(mods, emu, script.build("synth", "SYNTHS/A.XML"))
+            event, pcm, direness, voices, gap, _settle = reference.capture(mods, emu,
+                                                                           script.build("synth", "SYNTHS/A.XML"))
         return requests, direness, gap
 
     def test_requests_sit_on_a_fixed_grid_whatever_the_reply_takes(self):

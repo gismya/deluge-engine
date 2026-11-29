@@ -207,10 +207,15 @@ class JudgeTest(unittest.TestCase):
         status, _ = metrics.judge(dict(self.CLEAN, envelope_db=3.0), dict(self.CLEAN, envelope_db=0.8))
         self.assertEqual(status, "listen")
 
-    def test_render_window_disagreement_fails(self):
-        status, reasons = metrics.judge(self.CLEAN, self.CLEAN, dict(self.CLEAN, spectrum_db=2.0))
-        self.assertEqual(status, "fail")
+    def test_render_window_disagreement_is_reported_not_judged(self):
+        """The Engine's default window is what meets the Reference; two window sizes that disagree mean window size
+        matters, which the report asks about."""
+        window = dict(self.CLEAN, spectrum_db=2.0)
+        status, reasons = metrics.judge(self.CLEAN, self.CLEAN, window)
+        self.assertEqual(status, "pass")
         self.assertIn("render window", reasons[0])
+        self.assertEqual(metrics.window_matters(window, self.CLEAN), ["spectrum_db"])
+        self.assertEqual(metrics.window_matters(window, dict(self.CLEAN, spectrum_db=1.0)), [])
 
 
 if __name__ == "__main__":

@@ -31,8 +31,9 @@ class ParitySmokeTierTest(unittest.TestCase):
             self.assertEqual(r.returncode, 0, r.stdout[-4000:] + r.stderr[-4000:])
             results = json.loads(Path(tmp, "results.json").read_text())["presets"]
             stored = sorted(ROOT.glob("parity/references/pack/*.json"))
-            self.assertEqual(len(results), len(stored), "every pack/ synth has a stored Reference")
-            self.assertFalse([p["preset"] for p in results if p["status"] in ("fail", "not run")])
+            judged = [p for p in results if not p["excluded"]]
+            self.assertEqual(len(judged), len(stored), "every pack/ synth it can judge has a stored Reference")
+            self.assertFalse([p["preset"] for p in judged if p["status"] in ("fail", "not run")])
 
 
 if __name__ == "__main__":

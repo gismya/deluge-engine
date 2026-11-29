@@ -17,13 +17,14 @@ firmware's pack/ card is refused inside the repo. Nothing here plays audio.
 import datetime
 import json
 import math
+import os
 import random
 import shutil
 import tempfile
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from tools.parity import driver, firmware, metrics, wavfile
+from tools.parity import driver, firmware, metrics, script as scripts, wavfile
 
 ROOT = driver.ROOT
 PACK_REFS = ROOT / "parity" / "references" / "pack"
@@ -72,13 +73,14 @@ class Result:
     label: str = ""  # what the preset stands for in its tier (a sound type)
     lines: list = None  # its script
     engine_error: str = ""  # why the first Engine render failed, if it did
+    excluded: str = ""  # why the preset can't be judged in this tier at all (not run, and not a failure)
 
     def badness(self):
         return metrics.badness(self.engine) if self.engine else 0.0
 
     def summary(self):
         out = {k: getattr(self, k) for k in ("preset", "kind", "card", "status", "reasons", "engine", "calibration",
-                                             "window", "notes", "wavs", "label")}
+                                             "window", "notes", "wavs", "label", "excluded")}
         return json.loads(json.dumps(out, default=_json_default))
 
 
@@ -140,8 +142,13 @@ def engine_renders(preset, *, engine, out, scratch, card_cache):
     for ticks in driver.WINDOW_TICKS_PER_READ:
         dst = Path(out) / f"{driver.safe_name(preset)}.engine-t{ticks}.wav"
         code, err, _wall = driver.run_engine(preset, engine, dst, scratch, card_cache, ticks_per_read=ticks)
-        if code == 0:
+        lost = driver.overruns(err) if code == 0 else 0
+        if code == 0 and not lost:
             wavs.append(str(dst))
+        elif code == 0:
+            wavs.append(None)
+            error = error or (f"Engine render at --ticks-per-read {ticks} had {lost} DMA overruns: audio no window "
+                              "rendered was captured")
         else:
             wavs.append(None)
             if not error:
@@ -155,23 +162,48 @@ def new_result(preset, label=""):
     return Result(preset.card_path, preset.kind, str(preset.card_root), label=label, lines=preset.lines)
 
 
+def missing_samples(preset):
+    """The samples a preset names that its card folder lacks. The Engine plays from that folder, while delugemu's
+    card image may hold them (four pack/ synths name factory samples): such a preset can't be judged on its card."""
+    return [ref for ref in scripts.referenced_files((Path(preset.card_root) / preset.card_path).read_bytes())
+            if scripts.find_on_card(preset.card_root, ref) is None]
+
+
+def exclude(preset, label=""):
+    """A Result for a preset this tier can't judge: not run, with the reason, not counted as a failure."""
+    result = new_result(preset, label)
+    missing = missing_samples(preset)
+    result.excluded = (f"names {len(missing)} sample(s) its card folder lacks ({', '.join(missing[:3])}): the Engine "
+                       "would play without them, and the Reference would take them from delugemu's card image")
+    result.reasons.append(result.excluded)
+    return result
+
+
 def check(presets, *, out, jobs, sd_image, delugemu, qemu, engine, cache_root, card_cache=None, labels=None,
           log=print):
     """Spec §9.1 in full, with delugemu: each preset's Reference and calibration twin (cached), the Engine at two
     window sizes, and the verdict. Returns the Results in the presets' order."""
     out = Path(out).resolve()
     out.mkdir(parents=True, exist_ok=True)
-    twins = [driver.make_preset(Path(p.card_root) / p.card_path, p.card_root, calibration=True) for p in presets]
-    summary, _failed = driver.render(presets + twins, out=out / "references", jobs=jobs, sd_image=sd_image,
-                                     delugemu=delugemu, qemu=qemu, engine=engine, cache_root=cache_root,
-                                     engine_side=False, card_cache=card_cache, log=log)
+    runnable = [p for p in presets if not missing_samples(p)]
+    twins = {p.card_path: driver.make_preset(Path(p.card_root) / p.card_path, p.card_root, calibration=True)
+             for p in runnable}
+    summary, _failed = driver.render(runnable + list(twins.values()), out=out / "references", jobs=jobs,
+                                     sd_image=sd_image, delugemu=delugemu, qemu=qemu, engine=engine,
+                                     cache_root=cache_root, engine_side=False, card_cache=card_cache, log=log)
     by_key = {(e["preset"], e["key"]): e for e in summary["presets"]}
     commit, card_id = summary["firmware_commit"], summary["card_image_id"]
     scratch = Path(tempfile.mkdtemp(prefix=".engine-", dir=out))
     results = []
     try:
-        for preset, twin in zip(presets, twins):
-            result = new_result(preset, (labels or {}).get(preset.card_path, ""))
+        for preset in presets:
+            label = (labels or {}).get(preset.card_path, "")
+            if preset.card_path not in twins:
+                results.append(exclude(preset, label))
+                log(f"not run {preset.card_path}: {results[-1].excluded}")
+                continue
+            twin = twins[preset.card_path]
+            result = new_result(preset, label)
             ref = by_key.get((preset.card_path, preset.key(commit, card_id)), {})
             cal = by_key.get((twin.card_path, twin.key(commit, card_id)), {})
             if "reference_wav" not in ref:
@@ -206,6 +238,8 @@ def store(results, presets, commit, folder=PACK_REFS):
     folder = Path(folder)
     guard_repo_paths([folder], presets)
     folder.mkdir(parents=True, exist_ok=True)
+    for old in folder.glob("*.json"):  # a preset no longer stored (renamed, or now excluded) leaves nothing behind
+        os.remove(old)
     written = []
     for result, preset in zip(results, presets):
         if result.features is None or result.calibration is None:
@@ -234,6 +268,10 @@ def stored_check(presets, *, engine, out, folder=PACK_REFS, card_cache=None, com
     results = []
     try:
         for preset in presets:
+            if missing_samples(preset):
+                results.append(exclude(preset))
+                log(f"not run {preset.card_path}: {results[-1].excluded}")
+                continue
             result = new_result(preset)
             path = stored_path(preset, folder)
             if not path.exists():
@@ -294,6 +332,9 @@ def report(results, *, title, path, presets, meta=None, notes=()):
     guard_repo_paths([path], presets)
     counts = {s: sum(1 for r in results if r.status == s) for s in ("pass", "fail", "listen", "not run")}
     lines = [f"# Parity report: {title}", ""]
+    if any(r.excluded for r in results):
+        counts["not run"] -= sum(1 for r in results if r.excluded)
+        counts["not judged here"] = sum(1 for r in results if r.excluded)
     meta = dict(meta or {})
     stamp = meta.pop("written", None) or datetime.date.today().isoformat()
     lines.append(f"Written {stamp} by `python3 -m tools.parity`."
@@ -317,12 +358,26 @@ def report(results, *, title, path, presets, meta=None, notes=()):
         name = r.preset + (f" ({r.label})" if r.label else "")
         lines.append(f"| {name} | {r.status} | " + " | ".join(_cell(r.engine, m) for m in metrics.METRICS)
                      + f" | {noisy} | {window} |")
-    flagged = sorted((r for r in results if r.status != "pass"), key=lambda r: (r.status == "not run",
-                                                                                -r.badness()))
+    flagged = sorted((r for r in results if r.status != "pass" and not r.excluded),
+                     key=lambda r: (r.status == "not run", -r.badness()))
     if flagged:
         lines += ["", "## Not passed, worst first", ""]
         for r in flagged:
             lines.append(f"- **{r.preset}** ({r.status}): " + ("; ".join(r.reasons) or "-"))
+    windowed = [r for r in results if metrics.window_matters(r.window, r.calibration)]
+    if windowed:
+        lines += ["", "## Render window", "",
+                  "The Engine at its two host window sizes (spec §9.1) differs beyond a tolerance on these presets, "
+                  "on metrics that don't vary by themselves: for them window size matters. The verdict above is the "
+                  "default window's, the one compared with the Reference.", ""]
+        for r in windowed:
+            lines.append(f"- **{r.preset}**: " + ", ".join(
+                f"{metrics.LABELS[m]} {metrics.fmt(r.window[m])}" for m in metrics.window_matters(r.window,
+                                                                                               r.calibration)))
+    excluded = [r for r in results if r.excluded]
+    if excluded:
+        lines += ["", "## Not judged in this tier", ""]
+        lines += [f"- **{r.preset}**: {r.excluded}" for r in excluded]
     questions = tolerance_questions(results)
     if questions or notes:
         lines += ["", "## Notes and questions for the user", ""]

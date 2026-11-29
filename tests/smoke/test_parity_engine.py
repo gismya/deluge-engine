@@ -78,6 +78,8 @@ class ParityEngineSideTest(unittest.TestCase):
                 out = Path(tmp) / f"w{ticks}.wav"
                 r = render_script(FIRMWARE / "pack", lines, out, Path(tmp) / "cache", ("--ticks-per-read", str(ticks)))
                 self.assertEqual(r.returncode, 0, r.stderr)
+                self.assertEqual(driver.overruns(r.stderr), 0, "a render with overruns captured unrendered audio")
+                self.assertIn("overruns 0", r.stderr)
                 windows.append(mean_window(r.stderr))
             self.assertGreater(windows[1], 2 * windows[0], f"mean windows {windows}")
             self.assertLessEqual(windows[1], 128)

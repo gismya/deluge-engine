@@ -35,9 +35,16 @@ BOOT_TIMEOUT_S = 300  # per delugemu job: the boot (up to 3 tries) and the card
 PRESET_TIMEOUT_S = 120  # per preset in a job, wall clock
 ENGINE_TIMEOUT_S = 180
 # Spec §9.1's render-window check: the Engine at two host window sizes, set by the virtual clock's ticks per timer
-# read. 33 (the default, ~1 us) gives windows of about 8 samples on GEN Sine Sub; 1000 about 80 (up to 128). At 3300
-# a sample-free synth's load no longer finishes in 30 s of virtual time.
-WINDOW_TICKS_PER_READ = (33, 1000)
+# read. 33 (the default, ~1 us) gives windows of about 8 samples on GEN Sine Sub; 330 about 59. At 1000 the clock
+# outruns the audio routine: the DMA overruns (the sink takes frames nobody rendered), so that render is not a window
+# size but a broken render. A render with any overrun is refused (overruns()).
+WINDOW_TICKS_PER_READ = (33, 330)
+
+
+def overruns(stderr):
+    """The DMA overruns `deluge-engine render` reports on its "wrote ..." line (0 if it reports none)."""
+    m = re.search(r"overruns (\d+)", stderr or "")
+    return int(m.group(1)) if m else 0
 
 # Spec §9.2's budget: the full tier is 171 synths and 43 kits, each rendered twice (calibration), in 3 hours.
 FULL_TIER_PRESETS = 214

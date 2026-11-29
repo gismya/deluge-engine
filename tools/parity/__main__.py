@@ -125,7 +125,10 @@ def run_check(presets, args, name, *, labels=None, report_path=None, listen=True
 
 
 def verdict(results):
-    counts = {s: sum(1 for r in results if r.status == s) for s in ("pass", "fail", "listen", "not run")}
+    """Prints the counts; 1 if any preset failed or wasn't run (one excluded from the tier doesn't count)."""
+    counts = {s: sum(1 for r in results if r.status == s and not r.excluded) for s in ("pass", "fail", "listen",
+                                                                                     "not run")}
+    counts["not judged here"] = sum(1 for r in results if r.excluded)
     print("parity: " + ", ".join(f"{n} {s}" for s, n in counts.items()))
     return 1 if counts["fail"] or counts["not run"] else 0
 
@@ -165,8 +168,10 @@ def main(argv=None):
         presets = pack_synths()
         results, meta = run_check(presets, args, "pack", report_path=tier.PACK_REPORT)
         written = tier.store(results, presets, meta["firmware_commit"])
-        print(f"stored {len(written)} of {len(presets)} References in {tier.PACK_REFS}")
-        return 1 if len(written) < len(presets) else 0
+        judged = [r for r in results if not r.excluded]
+        print(f"stored {len(written)} of {len(judged)} References in {tier.PACK_REFS} "
+              f"({len(results) - len(judged)} not judged here)")
+        return 1 if len(written) < len(judged) else 0
     options = dict(out=args.out, jobs=args.jobs, sd_image=args.sd_image, delugemu=args.delugemu, qemu=args.qemu,
                    engine=args.engine, card_cache=args.card_cache)
     if args.command == "speed":

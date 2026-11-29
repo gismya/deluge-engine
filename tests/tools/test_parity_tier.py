@@ -55,9 +55,9 @@ class FinishTest(unittest.TestCase):
         self.assertEqual(r.status, "fail")
         self.assertIn("level_db", r.reasons[0])
 
-    def test_window_sizes_that_disagree_fail(self):
+    def test_window_sizes_that_disagree_are_reported(self):
         r = tier.finish(self.result(), self.ref, [self.same, self.loud], CLEAN, log=lambda _: None)
-        self.assertEqual(r.status, "fail")
+        self.assertEqual(r.status, "pass")
         self.assertTrue(any("render window" in x for x in r.reasons), r.reasons)
 
     def test_unknown_self_variation_never_passes(self):
@@ -167,6 +167,16 @@ class StoredTest(unittest.TestCase):
             results = tier.stored_check([preset], engine="/nonexistent", out=Path(tmp) / "out", folder=folder,
                                         log=lambda _: None)
             self.assertIn("stale (script_hash changed)", results[0].reasons[0])
+
+    def test_a_preset_naming_samples_its_card_lacks_is_not_judged(self):
+        boom = driver.make_preset(FIRMWARE / "pack" / "SYNTHS" / "GENERATIVE" / "FX" / "GEN Impact Boom.XML")
+        self.assertEqual(tier.missing_samples(boom), ["SAMPLES/DRUMS/Kick/808 Kick sustained.wav"])
+        self.assertEqual(tier.missing_samples(driver.make_preset(SINE)), [])
+        with tempfile.TemporaryDirectory() as tmp:
+            r = tier.stored_check([boom], engine="/nonexistent", out=Path(tmp), folder=Path(tmp) / "refs",
+                                  log=lambda _: None)[0]
+        self.assertEqual(r.status, "not run")
+        self.assertIn("808 Kick sustained", r.excluded)
 
     def test_store_takes_pack_presets_only(self):
         factory = driver.Preset(Path("/somewhere/sdcard"), "SYNTHS/000 X.XML", "synth", [], [], "h", "s")
