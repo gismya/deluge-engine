@@ -111,6 +111,13 @@ Scanned all 502 compiled firmware TUs (`src/deluge`, `src/OSLikeStuff`, `src/fat
 - **The fake Sections and the fake tempo disagree.** `buildFakeSections` puts 32 bars in the Render (60 s, so 128 BPM), but the fake Recipe's tempo is 126 + Seed % 12 (135 for Seed 12345). The ruler's bar numbers come from the tempo, so in the goldens the Break starts on bar 26 and the Piece reads "34 bars". The real Engine's Sections and tempo come from the same Piece, so they agree.
 - **`notesBySlot` makes new lists**, so the note painters would repaint on every `Position` (10 a second while playing). `TimelineTab` keeps the result while the `RenderDone` it drew is the same object.
 
+## G6: peak voice count and the threshold setting
+
+- **The top bar is full at 1100 px in Ahem.** `setup_test.dart` pumps without `loadTestFonts()`, and the Settings gear made the top bar overflow by 3 px there. The card folder pill now sits in an `Expanded` (aligned right) and its path ellipsizes, so it gives way first. A new top-bar control must fit at 1100 in Ahem too.
+- **`Flexible(flex: 0)` isn't flexible.** Flex 0 lays the child out unbounded like a plain child, so it still overflows. `PeakVoices` makes its chip `Flexible` only when no note follows it.
+- **Fake peak voice counts.** `FakeBackend.nextPeakVoices` sets the next Renders' `peak_voices`, first one first. Without it a Render peaks at `8 + seed % 10`, so A and B of one Seed peak the same.
+- **The Settings field takes a whole number as it is typed.** A focus-loss commit doesn't run when Done unmounts the field, so a number typed without Enter was lost. Enter or focus loss still puts back an entry under 1, and an empty field clears the threshold.
+
 ## E21: audio output, the null and CoreAudio backends
 
 - **The mixer works in int32, not float.** Frames are the SSI ring's interleaved stereo int32, and a WAV's 24-bit samples shift into the same word exactly. With one source the mixer copies its frames untouched, so a null-backend capture is bit for bit what the source gave (E8 can compare a real-time capture with an offline render). Only the CoreAudio callback converts to float.

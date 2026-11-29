@@ -175,8 +175,10 @@ class _TimelineTabState extends State<TimelineTab> {
     double laneW,
   ) {
     final shown = axis.notes;
+    // The shown Render's length, from its own tempo, even when it is
+    // another genre and draws no notes.
     final String extent;
-    if (shown == null) {
+    if (axis.durationS <= 0) {
       extent = '';
     } else if (axis.tempo != null) {
       extent = '${(axis.durationS * axis.tempo! / 240).round()} bars';
@@ -433,6 +435,7 @@ class _SlotRow extends StatelessWidget {
                   notes: notes,
                   sections: axis.sections,
                   durationS: axis.durationS,
+                  tempo: axis.tempo,
                   pitched: isPart,
                   color: sel ? t.accent : t.text2,
                   selected: sel,
@@ -456,11 +459,10 @@ class _RendersStrip extends StatelessWidget {
   String _diff() {
     final a = model.slotAPicks;
     final b = model.slotBDone;
-    if (a == null || b == null || b.recipe.genre != model.activeGenre?.id) {
-      return model.slotA == null
-          ? 'Nothing rendered yet'
-          : 'Render B to compare';
-    }
+    if (model.slotA == null) return 'Nothing rendered yet';
+    if (a == null) return 'A is another genre';
+    if (b == null) return 'Render B to compare';
+    if (b.recipe.genre != model.activeGenre?.id) return 'B is another genre';
     final bPicks = picksOf(b.recipe);
     final diff = differingSlots(model.slots, a, bPicks);
     if (diff.isEmpty) return 'A and B use the same Sound picks';
@@ -556,9 +558,10 @@ class _RenderRow extends StatelessWidget {
     final on = model.ab == ab && r != null;
     final playing = on && model.playingWavPath != null;
     final progress = model.renderProgress;
-    final String? note = ab == 'B' && progress != null
+    final String? note = progress != null && model.renderingInto == ab
         ? 'Rendering… ${(100 * progress).round()}%'
         : null;
+    final over = r != null && model.voicesOver(r.peakVoices);
     return HoverBox(
       key: ValueKey('timeline-render-$ab'),
       onTap: r == null ? null : () => model.setAB(ab),
@@ -586,27 +589,49 @@ class _RenderRow extends StatelessWidget {
                                 color: note == null ? t.text3 : t.accent,
                               ),
                             )
-                          : Text.rich(
-                              TextSpan(
-                                children: [
+                          : Column(
+                              mainAxisAlignment: MainAxisAlignment.center,
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text.rich(
                                   TextSpan(
-                                    text: renderLabel(r.id),
-                                    style: t.bodyM.copyWith(
-                                      color: on ? t.text : t.text2,
-                                    ),
+                                    children: [
+                                      TextSpan(
+                                        text: renderLabel(r.id),
+                                        style: t.bodyM.copyWith(
+                                          color: on ? t.text : t.text2,
+                                        ),
+                                      ),
+                                      TextSpan(
+                                        text: note == null
+                                            ? '   seed ${r.seed}'
+                                            : '   $note',
+                                        style: t.numSmall.copyWith(
+                                          color: note == null
+                                              ? t.text3
+                                              : t.accent,
+                                        ),
+                                      ),
+                                    ],
                                   ),
-                                  TextSpan(
-                                    text: note == null
-                                        ? '   seed ${r.seed}'
-                                        : '   $note',
-                                    style: t.numSmall.copyWith(
-                                      color: note == null ? t.text3 : t.accent,
-                                    ),
-                                  ),
-                                ],
-                              ),
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                ),
+                                const SizedBox(height: 3),
+                                PeakVoices(
+                                  key: ValueKey('timeline-voices-$ab'),
+                                  count: r.peakVoices,
+                                  over: over,
+                                  note: over
+                                      ? 'may cull voices on the Deluge'
+                                      : null,
+                                  tooltip: over
+                                      ? model.voiceWarningText([
+                                          (r.id, r.peakVoices),
+                                        ])
+                                      : 'Voices at its peak',
+                                ),
+                              ],
                             ),
                     ),
                     if (r != null)

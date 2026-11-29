@@ -56,6 +56,9 @@ Future<PieceEnv> pumpPiece(
   bool writeFiles = false,
   RenderFiles? files,
   SaveFilePicker? savePicker,
+  int? voiceThreshold,
+  List<int> peakVoices = const [],
+  MemoryStateStore? store,
 }) async {
   tester.view.physicalSize = size;
   tester.view.devicePixelRatio = 1;
@@ -65,16 +68,19 @@ Future<PieceEnv> pumpPiece(
     cardBuildSteps: 1,
     capabilities: capabilities,
     writeRenderFiles: writeFiles,
-  );
+  )..nextPeakVoices.addAll(peakVoices);
   final model = AppModel(
     backend: backend,
-    store: MemoryStateStore(
-      initial: AppDocumentState(
-        cardFolder: '~/Music/Deluge card',
-        genreId: 'techno-acid',
-        autoRender: autoRender,
-      ),
-    ),
+    store:
+        store ??
+        MemoryStateStore(
+          initial: AppDocumentState(
+            cardFolder: '~/Music/Deluge card',
+            genreId: 'techno-acid',
+            autoRender: autoRender,
+            voiceWarningThreshold: voiceThreshold,
+          ),
+        ),
     renderFiles: files,
   );
   await tester.pumpWidget(

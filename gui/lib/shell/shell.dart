@@ -5,6 +5,7 @@ import 'package:deluge_engine_gui/setup/setup.dart';
 import 'package:deluge_engine_gui/shell/chrome.dart';
 import 'package:deluge_engine_gui/shell/first_launch.dart';
 import 'package:deluge_engine_gui/shell/folder_picker.dart';
+import 'package:deluge_engine_gui/shell/settings_screen.dart';
 import 'package:deluge_engine_gui/ui/ui.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -38,6 +39,7 @@ class Shell extends StatefulWidget {
 
 class _ShellState extends State<Shell> {
   bool _showState = false;
+  bool _showSettings = false;
 
   Future<void> _pickCardFolder() async {
     final chosen = await widget.folderPicker.pickFolder(
@@ -73,6 +75,13 @@ class _ShellState extends State<Shell> {
       );
     }
 
+    if (_showSettings) {
+      return SettingsScreen(
+        model: model,
+        onClose: () => setState(() => _showSettings = false),
+      );
+    }
+
     if (model.mode == AppMode.setup) {
       return widget.setupBuilder?.call(context, model) ??
           SetupScreen(model: model);
@@ -103,6 +112,11 @@ class _ShellState extends State<Shell> {
                   onToggleState: () => setState(() => _showState = !_showState),
                   onPickCardFolder: _pickCardFolder,
                   showModeSwitch: showMode,
+                  showSettings: _showSettings,
+                  onToggleSettings: showMode
+                      ? () => setState(() => _showSettings = !_showSettings)
+                      : null,
+                  onModeChanged: (_) => setState(() => _showSettings = false),
                 ),
                 Expanded(
                   child: RestartVeil(
