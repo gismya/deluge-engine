@@ -14,6 +14,9 @@ class TopBar extends StatelessWidget {
     required this.onToggleState,
     this.onPickCardFolder,
     this.showModeSwitch = true,
+    this.showSettings = false,
+    this.onToggleSettings,
+    this.onModeChanged,
   });
 
   final AppModel model;
@@ -21,6 +24,14 @@ class TopBar extends StatelessWidget {
   final VoidCallback onToggleState;
   final VoidCallback? onPickCardFolder;
   final bool showModeSwitch;
+
+  /// Whether the settings screen is open, and the gear that opens and
+  /// closes it (hidden when null).
+  final bool showSettings;
+  final VoidCallback? onToggleSettings;
+
+  /// Called with the mode a tap on `Piece | Setup` chose, after it is set.
+  final void Function(AppMode mode)? onModeChanged;
 
   @override
   Widget build(BuildContext context) {
@@ -65,20 +76,37 @@ class TopBar extends StatelessWidget {
                   AppMode.setup: 'Setup',
                 },
                 value: model.mode,
-                onChanged: model.setMode,
+                onChanged: (m) {
+                  model.setMode(m);
+                  onModeChanged?.call(m);
+                },
               ),
             ),
           ],
-          const Spacer(),
-          if (model.cardFolder != null) ...[
-            CardPill(
-              model: model,
-              compact: narrow,
-              onTap: onPickCardFolder,
-            ),
-            const SizedBox(width: 4),
-          ],
+          // The card folder's path gives way first when the bar is full.
+          Expanded(
+            child: model.cardFolder == null
+                ? const SizedBox.shrink()
+                : Align(
+                    alignment: Alignment.centerRight,
+                    child: CardPill(
+                      model: model,
+                      compact: narrow,
+                      onTap: onPickCardFolder,
+                    ),
+                  ),
+          ),
+          if (model.cardFolder != null) const SizedBox(width: 4),
           EnginePill(model: model),
+          if (onToggleSettings != null)
+            AppIconButton(
+              Icons.settings_outlined,
+              key: const ValueKey('open-settings'),
+              tooltip: 'Settings',
+              active: showSettings,
+              color: showSettings ? null : t.text3,
+              onTap: onToggleSettings,
+            ),
           AppIconButton(
             Icons.data_object,
             tooltip: 'Show state as JSON',
@@ -133,13 +161,15 @@ class CardPill extends StatelessWidget {
               Icon(Icons.sd_card_outlined, size: 20, color: t.text3),
               if (!compact) ...[
                 const SizedBox(width: 8),
-                ConstrainedBox(
-                  constraints: const BoxConstraints(maxWidth: 240),
-                  child: Text(
-                    folder,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: t.small,
+                Flexible(
+                  child: ConstrainedBox(
+                    constraints: const BoxConstraints(maxWidth: 240),
+                    child: Text(
+                      folder,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: t.small,
+                    ),
                   ),
                 ),
               ],

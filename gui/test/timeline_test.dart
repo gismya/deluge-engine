@@ -247,4 +247,79 @@ void main() {
     await _key(env, LogicalKeyboardKey.keyL);
     expect(env.sent(pb.ToEngine_Kind.playPiece), hasLength(1));
   });
+
+  testWidgets('while A is another genre the strip says so and the ruler '
+      'keeps its bars', (tester) async {
+    final env = await pumpPiece(tester, autoRender: false);
+    await renderA(env);
+    await env.tap(byKey('piece-render')); // B
+    await env.tap(byKey('tab-timeline'));
+    expect(find.textContaining(' bars'), findsOneWidget);
+
+    env.backend.nextRenderFailure = pb.RenderFailed(error: 'froze');
+    await env.tapMenu(byKey('piece-genre'));
+    await env.tapMenu(find.text('Melodic techno').last);
+    expect(env.model.slotBId, isNotNull);
+    expect(
+      tester.widget<Text>(byKey('timeline-diff')).data,
+      'A is another genre',
+    );
+    final shown = env.model.activeRender!;
+    expect(
+      find.text('${(shown.durationS * shown.recipe.tempo / 240).round()} bars'),
+      findsOneWidget,
+    );
+    await tester.pump(const Duration(seconds: 1));
+  });
+
+  testWidgets('the first render shows its progress on A, the next on B', (
+    tester,
+  ) async {
+    final env = await pumpPiece(
+      tester,
+      stepDelay: const Duration(milliseconds: 10),
+    );
+    await env.tap(byKey('tab-timeline'));
+    await env.tap(byKey('piece-render'));
+    await tester.pump(const Duration(milliseconds: 15));
+    Finder rendering(String ab) => find.descendant(
+      of: byKey('timeline-render-$ab'),
+      matching: find.textContaining('Rendering…', findRichText: true),
+    );
+    expect(rendering('A'), findsOneWidget);
+    expect(rendering('B'), findsNothing);
+    await tester.pump(const Duration(milliseconds: 200));
+    await env.settle();
+    expect(env.model.slotAId, isNotNull);
+
+    await env.tap(byKey('piece-render'));
+    await tester.pump(const Duration(milliseconds: 15));
+    expect(rendering('A'), findsNothing);
+    expect(rendering('B'), findsOneWidget);
+    await tester.pump(const Duration(seconds: 1));
+    await env.settle();
+  });
+
+  test('a hit draws a tail only from half a bar', () {
+    // At 120 BPM a bar is 2 s.
+    final lane = NoteLane(
+      notes: const [],
+      sections: const [],
+      durationS: 60,
+      pitched: false,
+      color: const Color(0xFFFFFFFF),
+      tempo: 120,
+    );
+    expect(lane.minTailS, 1.0);
+    expect(
+      NoteLane(
+        notes: const [],
+        sections: const [],
+        durationS: 60,
+        pitched: false,
+        color: const Color(0xFFFFFFFF),
+      ).minTailS,
+      NoteLane.defaultTailS,
+    );
+  });
 }

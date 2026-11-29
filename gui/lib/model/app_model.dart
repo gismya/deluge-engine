@@ -161,6 +161,28 @@ class AppModel extends ChangeNotifier {
   String? get auditioningPath => _auditioningPath;
 
   int? get voiceWarningThreshold => _voiceWarningThreshold;
+
+  /// Whether a Render that needed [peakVoices] at its peak passes the
+  /// voice threshold, and so may cull voices on the Deluge (spec §10).
+  /// Never true until the user sets one.
+  bool voicesOver(int peakVoices) {
+    final limit = _voiceWarningThreshold;
+    return limit != null && peakVoices > limit;
+  }
+
+  /// The line that says Renders over the threshold may cull voices on the
+  /// Deluge, for [over] (each Render's id and peak), or null for none.
+  String? voiceWarningText(List<(String, int)> over) {
+    final limit = _voiceWarningThreshold;
+    if (limit == null || over.isEmpty) return null;
+    final names = over.map((r) => renderLabel(r.$1)).join(' and ');
+    final peaks = over.map((r) => '${r.$2}').join(' and ');
+    return over.length == 1
+        ? '$names peaks at $peaks voices, over your threshold of $limit: '
+              'it may cull voices on the Deluge.'
+        : '$names peak at $peaks voices, over your threshold of $limit: '
+              'they may cull voices on the Deluge.';
+  }
   List<RenderRecord> get renders => List.unmodifiable(_renders);
   Map<String, pb.RenderDone> get renderDetails =>
       Map.unmodifiable(_renderDetails);
@@ -220,6 +242,18 @@ class AppModel extends ChangeNotifier {
 
   /// Whether a render of the working Piece is under way.
   bool get rendering => _pendingRenders.isNotEmpty;
+
+  /// The slot the newest pending render will fill when it lands, as
+  /// [_onRenderDone] chooses: A when there's no A of its genre (unless an
+  /// older pending render of that genre gets there first), else B. Null
+  /// when none runs.
+  String? get renderingInto {
+    if (_pendingRenders.isEmpty) return null;
+    final genre = _pendingRenders.values.last.genre;
+    if (slotADone?.recipe.genre == genre) return 'B';
+    final older = _pendingRenders.values.toList()..removeLast();
+    return older.any((r) => r.genre == genre) ? 'B' : 'A';
+  }
 
   /// The newest pending render's progress, 0 to 1, or null when none runs.
   double? get renderProgress {
@@ -696,7 +730,11 @@ class AppModel extends ChangeNotifier {
     _saveDocumentStateInBackground();
   }
 
+  /// The voice threshold (spec §8, §10): a Render whose peak passes it is
+  /// highlighted. Null clears it; it has no default.
   void setVoiceWarningThreshold(int? threshold) {
+    if (threshold != null && threshold < 1) return;
+    if (threshold == _voiceWarningThreshold) return;
     _voiceWarningThreshold = threshold;
     notifyListeners();
     _saveDocumentStateInBackground();
@@ -828,7 +866,7 @@ class AppModel extends ChangeNotifier {
       for (final s in slotsOf(genre))
         if (_picks[s.key] != null) s.pick(_picks[s.key]!),
     ];
-    _pendingRenders[id] = _RenderRequest(auto: auto);
+    _pendingRenders[id] = _RenderRequest(auto: auto, genre: genre.id);
     _activeRenders[id] = pb.RenderProgress(id: id, totalS: _lengthSeconds.toDouble());
     _lastRenderFailure = null;
     _statusMessage = 'Rendering $_lengthSeconds s of ${genre.name}, seed $_seed…';
@@ -1197,8 +1235,11 @@ class AppModel extends ChangeNotifier {
 
 /// A render the GUI asked for and still waits on.
 class _RenderRequest {
-  const _RenderRequest({required this.auto});
+  const _RenderRequest({required this.auto, required this.genre});
   final bool auto;
+
+  /// The genre it renders, which decides the slot it lands in.
+  final String genre;
 }
 
 /// How a Render is named on screen: `Render 3` for `r3`.
