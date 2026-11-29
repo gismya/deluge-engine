@@ -416,6 +416,25 @@ void testAllocatorLruEviction() {
 	plat::setStealableBudget(savedBudget);
 }
 
+// Every GMA block counts in gmaLiveBytes/gmaLiveBlocks, stealable or not, until it is freed (E5's leak measure).
+void testAllocatorLiveBytes() {
+	auto& gma = GeneralMemoryAllocator::get();
+	const size_t baseBytes = plat::gmaLiveBytes();
+	const size_t baseBlocks = plat::gmaLiveBlocks();
+	void* plain = gma.alloc(1001, false, false, nullptr); // rounds to 1004
+	void* stealable = gma.alloc(4096, false, true, nullptr);
+	void* viaC = delugeAlloc(10, false); // rounds to 12
+	CHECK(plat::gmaLiveBytes() == baseBytes + 1004 + 4096 + 12);
+	CHECK(plat::gmaLiveBlocks() == baseBlocks + 3);
+	CHECK(gma.shortenRight(plain, 500) == 500);
+	CHECK(plat::gmaLiveBytes() == baseBytes + 500 + 4096 + 12);
+	gma.dealloc(plain);
+	gma.dealloc(stealable);
+	delugeDealloc(viaC);
+	CHECK(plat::gmaLiveBytes() == baseBytes);
+	CHECK(plat::gmaLiveBlocks() == baseBlocks);
+}
+
 // ---- Test 4: FPCR.FZ and erased-flash defaults
 void testFlushToZeroAndFlashDefaults() {
 	plat::enableFlushToZero();
@@ -504,6 +523,7 @@ int main(int argc, char** argv) {
 		testDmaFollowsClock();
 		testAllocatorF3Contract();
 		testAllocatorLruEviction();
+		testAllocatorLiveBytes();
 		testFlushToZeroAndFlashDefaults();
 		testBootAndScheduler();
 		std::fprintf(stderr, "test_platform --unit: %d failures\n", gFailures);

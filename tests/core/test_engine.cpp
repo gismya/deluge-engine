@@ -1,12 +1,14 @@
 // Engine core unit and integration tests (E4, spec §3.7 & §3.9).
 //
 // Modes:
-//   --unit-pure                                 WAV24, --notes, SMF parser unit tests (no firmware boot)
+//   --unit-pure                                 WAV24, --notes, SMF and --script parser unit tests (no boot)
 //   --unit-engine PACK_DIR KIT_CARD_DIR TMP     Engine API, MIDI follow, preset swap, Kit, TestPort inject/sink
 //   --test-freeze PACK_DIR TMP                  Freeze callback invocation + exit code 70
 //   --load-all-twice CARD_DIR CACHE_DIR         Boot once, load every Synth & Kit preset twice and render a note
+//   --load-many CARD_DIR CACHE_DIR N            The same, with as many passes as N loads take; memory must not grow
 #include "core/engine.h"
 #include "core/midi_input.h"
+#include "core/test_script.h"
 #include "core/wav.h"
 
 #include <algorithm>
@@ -17,6 +19,7 @@
 #include <cstring>
 #include <filesystem>
 #include <fstream>
+#include <iterator>
 #include <string>
 #include <vector>
 
@@ -263,10 +266,38 @@ void testMidiParser() {
 	CHECK(!core::parseMidiBytes(bad, sizeof(bad), &seq, &err));
 }
 
+void testScriptParser() {
+	core::TestScript script;
+	std::string err;
+	CHECK(core::parseTestScript("# parity\nhold midi_setup\n\nload synth SYNTHS/A B.XML\nwait 500\n"
+	                            "midi 9f 30 64\n  wait 1000  \nmidi 8f 30 40\r\nwait 1500\n",
+	                            &script, &err));
+	CHECK(script.loadCount == 1);
+	CHECK(script.setupLines.size() == 2);
+	CHECK(script.setupLines.size() == 2 && script.setupLines[1] == "load synth SYNTHS/A B.XML");
+	CHECK(script.playLines.size() == 5);
+	CHECK(script.playLines.size() == 5 && script.playLines[2] == "wait 1000");
+	CHECK(script.playMilliseconds == 3000);
+
+	// Every line up to the last load is setup: two presets in one script play only the second.
+	CHECK(core::parseTestScript("load kit KITS/A.XML\nwait 10\nload synth SYNTHS/B.XML\nwait 20\n", &script, &err));
+	CHECK(script.loadCount == 2 && script.setupLines.size() == 3 && script.playMilliseconds == 20);
+
+	CHECK(!core::parseTestScript("wait 100\n", &script, &err));
+	CHECK(err.find("no \"load") != std::string::npos);
+	CHECK(!core::parseTestScript("load synth X.XML\n", &script, &err));
+	CHECK(err.find("nothing to capture") != std::string::npos);
+	CHECK(!core::parseTestScript("load synth X.XML\nwait -5\n", &script, &err));
+	CHECK(!core::parseTestScript("load synth X.XML\nwait 5x\n", &script, &err));
+	CHECK(err.find("line 2") != std::string::npos);
+	CHECK(!core::parseTestScript("load song SONGS/A.XML\nwait 5\n", &script, &err));
+}
+
 int runPureTests(const std::string& tmpDir) {
 	testWav24(tmpDir);
 	testNotesParser();
 	testMidiParser();
+	testScriptParser();
 	std::fprintf(stderr, "test_engine --unit-pure: %s (%d failures)\n", gFailures == 0 ? "PASS" : "FAIL", gFailures);
 	return gFailures == 0 ? 0 : 1;
 }
@@ -467,12 +498,39 @@ std::vector<std::pair<core::PresetKind, std::string>> discoverPresets(const fs::
 	return out;
 }
 
-int runLoadAllTwice(const std::string& cardDir, const std::string& cacheDir) {
+// The first Synth whose file names no sample or wavetable (no fileName): loading it leaves no AudioFile in use.
+std::string findZeroSampleSynth(const std::string& cardDir,
+                                const std::vector<std::pair<core::PresetKind, std::string>>& presets) {
+	for (const auto& [kind, relPath] : presets) {
+		if (kind != core::PresetKind::Synth) {
+			continue;
+		}
+		std::ifstream in(fs::path(cardDir) / relPath, std::ios::binary);
+		const std::string text((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+		if (!text.empty() && text.find("fileName") == std::string::npos) {
+			return relPath;
+		}
+	}
+	return {};
+}
+
+// Loads every Synth and Kit on the card `passes` times (at least 2, and at least `minLoads` loads in all) in one
+// Engine session, playing a note on each. Each pass ends on a zero-sample Synth, where nothing should be left of the
+// pass's samples: the stealable bytes (sample Clusters, wavetable bands) must be back at 0, so a broken
+// deleteUnusedAudioFiles() fails; and the allocator's live bytes (every GMA block) must not grow past the first
+// pass's checkpoint, so a leak of any size over the passes fails (E5: memory over ~200 preset loads per boot).
+int runLoadAll(const std::string& cardDir, const std::string& cacheDir, size_t minLoads) {
 	const auto presets = discoverPresets(cardDir);
 	if (presets.empty()) {
 		std::fprintf(stderr, "no presets found under %s/{SYNTHS,KITS}\n", cardDir.c_str());
 		return 2;
 	}
+	const std::string zeroSynth = findZeroSampleSynth(cardDir, presets);
+	if (zeroSynth.empty()) {
+		std::fprintf(stderr, "no zero-sample synth (a SYNTHS file without fileName) under %s\n", cardDir.c_str());
+		return 2;
+	}
+	const size_t passes = std::max<size_t>(2, (minLoads + presets.size() - 1) / presets.size());
 
 	core::Engine engine;
 	core::Config cfg;
@@ -495,53 +553,71 @@ int runLoadAllTwice(const std::string& cardDir, const std::string& cacheDir) {
 	int sounding = 0;
 	int silent = 0;
 	size_t totalLoads = 0;
-	size_t stealablePass1 = 0;
-	size_t stealablePass2 = 0;
+	bool stealableBackToZero = true;
+	std::vector<size_t> liveBytes;
+	std::vector<size_t> liveBlocks;
 
-	for (int pass = 1; pass <= 2; ++pass) {
+	auto play = [&](core::PresetKind kind) {
+		const uint8_t note = (kind == core::PresetKind::Kit) ? 36 : 60;
+		engine.midi({0x90, note, 100});
+		engine.render(buf.data(), holdFrames);
+		const double level = channelRms(buf, 0, holdFrames, 0);
+		engine.midi({0x80, note, 0x40});
+		engine.render(nullptr, relFrames);
+		return level;
+	};
+
+	for (size_t pass = 1; pass <= passes; ++pass) {
 		for (const auto& [kind, relPath] : presets) {
 			++totalLoads;
 			auto res = engine.loadPreset(relPath, kind);
 			if (!res.ok) {
 				++failedLoads;
-				std::fprintf(stderr, "FAIL pass %d load %s: %s\n", pass, relPath.c_str(), res.error.c_str());
+				std::fprintf(stderr, "FAIL pass %zu load %s: %s\n", pass, relPath.c_str(), res.error.c_str());
 				continue;
 			}
-			const uint8_t note = (kind == core::PresetKind::Kit) ? 36 : 60;
-			engine.midi({0x90, note, 100});
-			engine.render(buf.data(), holdFrames);
-			const double level = channelRms(buf, 0, holdFrames, 0);
-			if (level > 1e-5) {
+			if (play(kind) > 1e-5) {
 				++sounding;
 			}
 			else {
 				++silent;
 			}
-			engine.midi({0x80, note, 0x40});
-			engine.render(nullptr, relFrames);
 		}
-		if (pass == 1) {
-			stealablePass1 = engine.stealableBytesUsed();
+		++totalLoads;
+		auto res = engine.loadPreset(zeroSynth, core::PresetKind::Synth);
+		if (!res.ok) {
+			++failedLoads;
+			std::fprintf(stderr, "FAIL pass %zu load %s: %s\n", pass, zeroSynth.c_str(), res.error.c_str());
+			continue;
 		}
-		else {
-			stealablePass2 = engine.stealableBytesUsed();
+		play(core::PresetKind::Synth);
+		const size_t stealable = engine.stealableBytesUsed();
+		liveBytes.push_back(engine.allocatorLiveBytes());
+		liveBlocks.push_back(engine.allocatorLiveBlocks());
+		std::fprintf(stderr, "pass %zu on %s: stealable=%zu live_bytes=%zu live_blocks=%zu\n", pass,
+		             zeroSynth.c_str(), stealable, liveBytes.back(), liveBlocks.back());
+		if (stealable != 0) {
+			stealableBackToZero = false;
+			std::fprintf(stderr, "FAIL: %zu stealable bytes left after pass %zu on a zero-sample synth\n", stealable,
+			             pass);
 		}
 	}
 
-	// Pass 2 repeats the exact same presets as pass 1, so stealable memory usage must stay bounded relative to pass 1
-	// (no unbounded cluster/AudioFile accumulation across repeated swaps).
-	const size_t maxAllowedStealable = stealablePass1 + 65536;
-	const bool memBounded = stealablePass2 <= maxAllowedStealable;
-	std::fprintf(stderr,
-	             "load-all-twice: presets=%zu total_loads=%zu failed=%d sounding=%d silent=%d "
-	             "stealable_p1=%zu stealable_p2=%zu overruns=%llu\n",
-	             presets.size(), totalLoads, failedLoads, sounding, silent, stealablePass1, stealablePass2,
-	             static_cast<unsigned long long>(engine.dmaOverruns()));
-	if (!memBounded) {
-		std::fprintf(stderr, "FAIL: stealable memory grew from %zu (pass 1) to %zu (pass 2), limit %zu\n",
-		             stealablePass1, stealablePass2, maxAllowedStealable);
+	bool liveBounded = liveBytes.size() == passes;
+	for (size_t i = 1; i < liveBytes.size(); ++i) {
+		if (liveBytes[i] > liveBytes[0]) {
+			liveBounded = false;
+			std::fprintf(stderr, "FAIL: live allocator bytes grew from %zu (pass 1) to %zu (pass %zu)\n", liveBytes[0],
+			             liveBytes[i], i + 1);
+		}
 	}
-	return (failedLoads == 0 && engine.dmaOverruns() == 0 && memBounded) ? 0 : 1;
+	std::fprintf(stderr,
+	             "load-all: presets=%zu passes=%zu total_loads=%zu failed=%d sounding=%d silent=%d "
+	             "live_p1=%zu live_last=%zu overruns=%llu\n",
+	             presets.size(), passes, totalLoads, failedLoads, sounding, silent,
+	             liveBytes.empty() ? 0 : liveBytes.front(), liveBytes.empty() ? 0 : liveBytes.back(),
+	             static_cast<unsigned long long>(engine.dmaOverruns()));
+	return (failedLoads == 0 && engine.dmaOverruns() == 0 && stealableBackToZero && liveBounded) ? 0 : 1;
 }
 
 int runF7GrainFxSwapTest(const std::string& cardDir, const std::string& tmpDir) {
@@ -591,9 +667,16 @@ int runF7ClusterLoadingSwapTest(const std::string& cardDir, const std::string& t
 		std::fprintf(stderr, "boot failed: %s\n", err.c_str());
 		return 1;
 	}
-	// Trigger 4 long multi-cluster CC0 samples at once in a Kit, render only 32..128 frames so lookahead clusters
-	// are still queued in audioFileManager.loadingQueue (300 us + 40 us/sector read time), then swap away immediately
-	// to exercise AudioFileManager::removeReasonFromCluster() -> loadingQueue.erase(&cluster).
+	// Swaps away from a Kit while lookahead clusters of its 4 long CC0 samples are still queued in
+	// audioFileManager.loadingQueue: render in small steps until a voice crosses into a new cluster and queues one,
+	// then swap. (A fixed few frames after the note-on never gets there: the loader empties the queue inside the
+	// render call that filled it.) What this covers: the swap's own preset load runs the cluster loader
+	// (routineWithClusterLoading() while it reads the XML), so the queued clusters are loaded, and the old Kit's
+	// deletion then files them in the stealable queues, which the sweep frees. It does NOT reach
+	// AudioFileManager::removeReasonFromCluster()'s loadingQueue.erase(&cluster) branch (F7's second site): built
+	// against the pre-F7 pin e50ff0ea5 under ASan this test still passes. Reaching that branch needs a voice to let
+	// go of a cluster while it is queued, before any loader pass, which no Engine call can arrange.
+	size_t queuedAtSwap = 0;
 	for (int iter = 0; iter < 4; ++iter) {
 		auto r1 = engine.loadPreset("KITS/TEST CC0 RISERS.XML");
 		if (!r1.ok) {
@@ -603,7 +686,15 @@ int runF7ClusterLoadingSwapTest(const std::string& cardDir, const std::string& t
 		for (uint8_t note = 36; note < 40; ++note) {
 			engine.midi({0x90, note, 100});
 		}
-		engine.render(nullptr, static_cast<size_t>(32 * (iter + 1)));
+		// Step 8 frames at a time until a voice crosses into a new cluster and queues its lookahead (about every
+		// 8192 frames of a 16-bit stereo sample; the loader takes them within the next pass or so).
+		const size_t limitSteps = core::kSampleRate * 3 / 8;
+		for (size_t step = 0; step < limitSteps && engine.clusterLoadQueueDepth() == 0; ++step) {
+			engine.render(nullptr, 8 + static_cast<size_t>(iter));
+		}
+		const size_t queued = engine.clusterLoadQueueDepth();
+		std::fprintf(stderr, "iter %d: %zu clusters queued at the swap\n", iter, queued);
+		queuedAtSwap = std::max(queuedAtSwap, queued);
 		auto r2 = engine.loadPreset("SYNTHS/GENERATIVE/GEN Sine Sub.XML");
 		if (!r2.ok) {
 			std::fprintf(stderr, "swap away from risers kit failed: %s\n", r2.error.c_str());
@@ -611,8 +702,18 @@ int runF7ClusterLoadingSwapTest(const std::string& cardDir, const std::string& t
 		}
 		engine.render(nullptr, 256);
 	}
-	std::fprintf(stderr, "test_engine --test-f7-cluster: PASS (overruns=%llu)\n",
-	             static_cast<unsigned long long>(engine.dmaOverruns()));
+	if (queuedAtSwap == 0) {
+		std::fprintf(stderr, "FAIL: no cluster was still queued at any swap: the test never reaches "
+		                     "loadingQueue.erase(&cluster)\n");
+		return 1;
+	}
+	if (engine.clusterLoadQueueDepth() != 0) {
+		std::fprintf(stderr, "FAIL: %zu clusters still queued after swapping to a zero-sample synth\n",
+		             engine.clusterLoadQueueDepth());
+		return 1;
+	}
+	std::fprintf(stderr, "test_engine --test-f7-cluster: PASS (overruns=%llu, most queued at a swap=%zu)\n",
+	             static_cast<unsigned long long>(engine.dmaOverruns()), queuedAtSwap);
 	return engine.dmaOverruns() == 0 ? 0 : 1;
 }
 
@@ -657,7 +758,10 @@ int main(int argc, char** argv) {
 		}
 	}
 	else if (argc == 4 && std::strcmp(argv[1], "--load-all-twice") == 0) {
-		status = runLoadAllTwice(argv[2], argv[3]);
+		status = runLoadAll(argv[2], argv[3], 0);
+	}
+	else if (argc == 5 && std::strcmp(argv[1], "--load-many") == 0) {
+		status = runLoadAll(argv[2], argv[3], static_cast<size_t>(std::strtoul(argv[4], nullptr, 10)));
 	}
 	else if (argc == 4 && std::strcmp(argv[1], "--test-f7-grainfx") == 0) {
 		status = runF7GrainFxSwapTest(argv[2], argv[3]);
@@ -667,7 +771,7 @@ int main(int argc, char** argv) {
 	}
 	else {
 		std::fprintf(stderr, "usage: test_engine --unit-pure TMP | --unit-engine KIT_CARD TMP | "
-		                     "--test-freeze PACK TMP | --load-all-twice CARD CACHE | "
+		                     "--test-freeze PACK TMP | --load-all-twice CARD CACHE | --load-many CARD CACHE N | "
 		                     "--test-f7-grainfx CARD TMP | --test-f7-cluster CARD TMP\n");
 	}
 	std::fflush(nullptr);

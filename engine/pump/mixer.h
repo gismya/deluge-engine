@@ -1,0 +1,63 @@
+// The output mixer (E21, spec §3.8): sources add frames, the audio backend pulls the sum.
+// Portable C++: no firmware, protobuf or Apple headers.
+//
+// Frames are interleaved stereo int32 at 44.1 kHz, the format of the Deluge's SSI ring (top 24 bits are the DAC
+// word). The Engine's frames and a 24-bit WAV both convert to it exactly, so a capture of the mix is bit for bit what
+// the sources gave when only one source sounds.
+//
+// Who plugs in:
+// - E8 (real-time pump): the engine thread writes the firmware's frames into a FrameFifo (frame_fifo.h); a
+//   FifoSource added to the mixer drains it. The engine thread paces itself on FifoSource::framesTaken().
+// - E16 (Render player): the player is a Source that copies from a WAV decoded into memory before it is added, so
+//   render() never touches the disk. Switching A/B swaps the buffer it reads inside the player, not the source.
+#pragma once
+
+#include <atomic>
+#include <cstddef>
+#include <cstdint>
+
+namespace deluge::engine::pump {
+
+constexpr uint32_t kSampleRate = 44100;
+constexpr size_t kChannels = 2;
+
+// A source of frames for the mix. render() runs on the audio thread: it must not lock, allocate, do I/O or wait.
+class Source {
+public:
+	virtual ~Source() = default;
+	// Write exactly `frames` interleaved stereo frames to `out`, silence where the source has nothing.
+	virtual void render(int32_t* out, size_t frames) = 0;
+};
+
+class Mixer {
+public:
+	static constexpr size_t kMaxSources = 8;
+	// The largest block render() is asked for at once; pull() splits bigger requests.
+	static constexpr size_t kBlockFrames = 1024;
+
+	Mixer();
+	Mixer(const Mixer&) = delete;
+	Mixer& operator=(const Mixer&) = delete;
+
+	// Control thread. The caller keeps the source alive until removeSource() returns. False when every slot is
+	// taken or the source is already in the mix.
+	bool addSource(Source* source);
+	// Control thread. When this returns, the audio thread no longer calls the source, so it can be destroyed.
+	void removeSource(Source* source);
+
+	// Audio thread: the sum of every source, saturated to int32. With no source, silence.
+	void pull(int32_t* out, size_t frames);
+
+	// Frames pulled since construction: the backend's clock (spec §3.5 paces the engine thread on it).
+	uint64_t framesPulled() const { return framesPulled_.load(std::memory_order_acquire); }
+
+private:
+	std::atomic<Source*> slots_[kMaxSources];
+	// Odd while pull() runs. removeSource() waits for it to move on, so a pull that saw the source has finished.
+	std::atomic<uint64_t> pullEpoch_{0};
+	std::atomic<uint64_t> framesPulled_{0};
+	int32_t scratch_[kBlockFrames * kChannels];
+	int64_t sum_[kBlockFrames * kChannels];
+};
+
+} // namespace deluge::engine::pump

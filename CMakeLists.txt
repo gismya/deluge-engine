@@ -201,7 +201,8 @@ target_compile_options(engine_core_obj PRIVATE ${ENGINE_WARNINGS})
 
 add_library(engine_core STATIC
   engine/core/wav.cpp
-  engine/core/midi_input.cpp)
+  engine/core/midi_input.cpp
+  engine/core/test_script.cpp)
 set_target_properties(engine_core PROPERTIES CXX_STANDARD 23)
 target_include_directories(engine_core PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/engine")
 target_compile_options(engine_core PRIVATE ${ENGINE_WARNINGS} ${SAN_FLAGS})
@@ -268,12 +269,33 @@ target_include_directories(engine_server PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/eng
 target_compile_options(engine_server PRIVATE ${ENGINE_WARNINGS} ${SAN_FLAGS})
 target_link_libraries(engine_server PUBLIC engine_proto)
 
+# ---- Audio output (E21, spec §3.8): the mixer, the FIFO, the null and CoreAudio backends. Portable C++ except
+# coreaudio_output.cpp, the one file with Apple audio code (spec §3.5). No firmware flags: it never calls the firmware.
+add_library(engine_pump STATIC
+  engine/pump/mixer.cpp
+  engine/pump/frame_fifo.cpp
+  engine/pump/wav_capture.cpp
+  engine/pump/audio_output.cpp
+  engine/pump/coreaudio_output.cpp)
+set_target_properties(engine_pump PROPERTIES CXX_STANDARD 23)
+target_include_directories(engine_pump PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/engine")
+target_compile_options(engine_pump PRIVATE ${ENGINE_WARNINGS} ${SAN_FLAGS})
+target_link_libraries(engine_pump PUBLIC
+  "-framework AudioToolbox" "-framework CoreAudio" "-framework CoreFoundation")
+
+add_executable(test_pump tests/pump/test_pump.cpp)
+set_target_properties(test_pump PROPERTIES CXX_STANDARD 23)
+target_compile_options(test_pump PRIVATE ${ENGINE_WARNINGS} ${SAN_FLAGS})
+target_link_libraries(test_pump PRIVATE engine_pump)
+target_link_options(test_pump PRIVATE ${SAN_FLAGS})
+
 add_executable(deluge-engine
   engine/cli/main.cpp
-  engine/cli/render_cmd.cpp)
+  engine/cli/render_cmd.cpp
+  engine/cli/audio_cmd.cpp)
 set_target_properties(deluge-engine PROPERTIES CXX_STANDARD 23)
 target_compile_options(deluge-engine PRIVATE ${ENGINE_WARNINGS} ${SAN_FLAGS})
-target_link_libraries(deluge-engine PRIVATE engine_server engine_core)
+target_link_libraries(deluge-engine PRIVATE engine_server engine_core engine_pump)
 target_link_options(deluge-engine PRIVATE -Wl,-dead_strip ${SAN_FLAGS})
 
 add_executable(test_protocol_unit tests/protocol/test_protocol_unit.cpp)

@@ -8,7 +8,7 @@
 Steps, in order (each has a timeout, and the first failure stops the run):
   guards         the factory-content guard, the protobuf codegen check, the tool tests, the startup text-hash guard
   gui            Flutter pub get, analyze, widget/golden tests, and macOS app build in gui/
-  asan           configure and build build/asan (ASan + UBSan, -O1), check its includes, run platform, storage, smoke and protocol tests
+  asan           configure and build build/asan (ASan + UBSan, -O1), check its includes, run platform, storage, core, smoke, protocol and audio-output (pump) tests
   release        the same for build/release (-O2)
   pointer-keys   the firmware's PointerKeyTests (tests/unit/pointer_keys), built natively: 64-bit, which the
                  firmware's own CI never runs (it builds its tests -m32)
@@ -161,6 +161,8 @@ class Checker:
             f"{name}-smoke.log", TEST_TIMEOUT_S, env=env)
         run([self.proto_python(), "-m", "unittest", "discover", "-v", "-s", "tests/protocol", "-t", "."],
             f"{name}-protocol.log", TEST_TIMEOUT_S, env=env)
+        run([sys.executable, "-m", "unittest", "discover", "-v", "-s", "tests/pump", "-t", "."],
+            f"{name}-pump.log", TEST_TIMEOUT_S, env=env)
 
     def check_includes(self, build_dir):
         """No translation unit may read the firmware's own register headers: the generated host ones replace them
