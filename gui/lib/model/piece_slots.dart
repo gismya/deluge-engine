@@ -114,6 +114,23 @@ Map<String, String> picksOf(pb.Recipe recipe) => {
       laneKey(p.lane): p.path,
 };
 
+/// [notes] by the key of the row that plays them (`part:N` / `lane:N`), in
+/// their order. A note with no Part or lane is dropped.
+Map<String, List<pb.TimelineNote>> notesBySlot(
+  Iterable<pb.TimelineNote> notes,
+) {
+  final out = <String, List<pb.TimelineNote>>{};
+  for (final n in notes) {
+    final key = switch (n.whichTarget()) {
+      pb.TimelineNote_Target.part => partKey(n.part),
+      pb.TimelineNote_Target.lane => laneKey(n.lane),
+      pb.TimelineNote_Target.notSet => null,
+    };
+    if (key != null) (out[key] ??= []).add(n);
+  }
+  return out;
+}
+
 /// A Palette sound picked by weight, as a re-roll does (spec §6.3). Null for
 /// an empty Palette.
 String? rollByWeight(List<pb.PaletteEntry> palette, Random random) {

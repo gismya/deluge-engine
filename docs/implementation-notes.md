@@ -91,3 +91,10 @@ Scanned all 502 compiled firmware TUs (`src/deluge`, `src/OSLikeStuff`, `src/fat
 - **`tester.ensureVisible` scrolled the diff table so far that the first rows weren't built.** After it, `find.byKey('slot-row-part:0')` found nothing. Every target in the Piece tests is on screen at the sizes used, so the tests tap without it.
 - **File IO in widget tests is synchronous.** `testWidgets` runs in fake async, where `File.writeAsBytes` and friends never complete. `FileRenderFiles` and the `FakeBackend`'s `writeRenderFiles` use the `*Sync` calls, so the keep-rule tests can check the disk inside `testWidgets`.
 - **Render ids are `r1`, `r2`, … and name the files** (`r1.wav`, `r1.done.pb`). At start, the next number is one past the highest id in `state.json`, so a new Render never reuses a kept Render's files.
+
+## G4: Timeline tab
+
+- **The Piece test harness is shared.** `gui/test/piece_helper.dart` has `pumpPiece`, `PieceEnv` (`tap`, `tapMenu`, `sent`), `renderA` and `byKey`, used by `piece_test.dart` and `timeline_test.dart`. It opens with the picker open (the default), so a test of the closed picker taps `picker-close` first.
+- **The Timeline's list is lazy.** Rows outside the list and its cache extent aren't built, so `find.byKey('timeline-row-…')` finds nothing for them. `timeline_test.dart`'s `_rowShows` treats a missing row as not shown.
+- **The fake Sections and the fake tempo disagree.** `buildFakeSections` puts 32 bars in the Render (60 s, so 128 BPM), but the fake Recipe's tempo is 126 + Seed % 12 (135 for Seed 12345). The ruler's bar numbers come from the tempo, so in the goldens the Break starts on bar 26 and the Piece reads "34 bars". The real Engine's Sections and tempo come from the same Piece, so they agree.
+- **`notesBySlot` makes new lists**, so the note painters would repaint on every `Position` (10 a second while playing). `TimelineTab` keeps the result while the `RenderDone` it drew is the same object.

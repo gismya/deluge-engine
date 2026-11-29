@@ -6,6 +6,7 @@ import 'package:deluge_engine_gui/model/app_model.dart';
 import 'package:deluge_engine_gui/model/piece_slots.dart';
 import 'package:deluge_engine_gui/picker/picker.dart';
 import 'package:deluge_engine_gui/shell/folder_picker.dart';
+import 'package:deluge_engine_gui/timeline/timeline.dart';
 import 'package:deluge_engine_gui/ui/ui.dart';
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
@@ -64,6 +65,9 @@ class PieceScreen extends StatelessWidget {
               ? PieceTab.timeline
               : PieceTab.compare,
         ),
+        const SingleActivator(LogicalKeyboardKey.keyL): () {
+          if (model.hasCapability('play_live')) unawaited(model.toggleLive());
+        },
         const SingleActivator(LogicalKeyboardKey.arrowDown): () => _move(1),
         const SingleActivator(LogicalKeyboardKey.arrowUp): () => _move(-1),
         const SingleActivator(LogicalKeyboardKey.enter): () =>
@@ -91,7 +95,7 @@ class PieceScreen extends StatelessWidget {
                   pickerFlex: 4,
                   main: model.pieceTab == PieceTab.compare
                       ? CompareTab(model: model, onExport: _export)
-                      : const _TimelinePlaceholder(),
+                      : TimelineTab(model: model),
                   picker: open
                       ? PiecePicker(model: model, narrow: narrow)
                       : PickerClosed(
@@ -107,16 +111,6 @@ class PieceScreen extends StatelessWidget {
         },
       ),
     );
-  }
-}
-
-class _TimelinePlaceholder extends StatelessWidget {
-  const _TimelinePlaceholder();
-
-  @override
-  Widget build(BuildContext context) {
-    final t = AppTokens.of(context);
-    return Center(child: Text("The Timeline isn't built yet.", style: t.small));
   }
 }
 

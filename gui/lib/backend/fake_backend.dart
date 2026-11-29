@@ -55,6 +55,10 @@ class FakeBackend extends Backend {
   /// Warnings every `RenderDone` carries, as `gen_sound_missing` gives them.
   final List<String> renderWarnings = <String>[];
 
+  /// When `false`, `RenderDone` carries no notes, as a Render whose notes
+  /// couldn't be read (spec §6.2, source 3).
+  bool renderNotes = true;
+
   /// Optional per-channel errors returned by `SetSetup`.
   final Map<int, String> setupErrors = <int, String>{};
 
@@ -501,7 +505,9 @@ class FakeBackend extends Backend {
           recipe: rolledRecipe,
           sections: buildFakeSections(duration),
           peaks: buildFakePeaks(waveSeed),
-          notes: buildFakeNotes(genre, rolledRecipe.seed, duration),
+          notes: renderNotes
+              ? buildFakeNotes(genre, rolledRecipe.seed, duration)
+              : const <pb.TimelineNote>[],
           peakVoices: 8 + (rolledRecipe.seed % 10),
           warnings: renderWarnings,
         ),
