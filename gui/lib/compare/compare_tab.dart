@@ -417,7 +417,7 @@ class _DiffTable extends StatelessWidget {
                   t,
                   'A',
                   a == null ? 'Empty' : renderLabel(a.id),
-                  'reference',
+                  a == null ? '' : 'reference',
                 ),
               ),
               Expanded(

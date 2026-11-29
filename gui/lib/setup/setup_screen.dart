@@ -36,6 +36,10 @@ class SetupScreen extends StatelessWidget {
         heading: 'Channel $channel  ·  ${soundKind(current)}',
         current: current,
         onPick: (path) => unawaited(model.setBinding(channel, path)),
+        // With every other channel bound, the pick binds the 16th and an
+        // audition would find no channel free (spec §5).
+        auditionOnPick:
+            model.setupBindings.keys.where((c) => c != channel).length < 15,
         actions: [
           AppIconButton(
             Icons.backspace_outlined,
@@ -52,6 +56,10 @@ class SetupScreen extends StatelessWidget {
 }
 
 const double _menuMaxWidth = 240;
+
+/// The header width (less its padding) from which the device menus show
+/// their labels.
+const double _menuLabelWidth = 860;
 
 /// The header, the 4 × 4 grid of channel pads and the audition keyboard.
 class SetupPads extends StatelessWidget {
@@ -80,35 +88,45 @@ class SetupPads extends StatelessWidget {
           height: t.bar,
           color: t.bg1,
           padding: const EdgeInsets.symmetric(horizontal: 16),
-          child: Row(
-            children: [
-              Text('Setup', style: t.title),
-              const SizedBox(width: 12),
-              Expanded(
-                child: Text(
-                  '${model.setupBindings.length} of 16 MIDI channels play a preset',
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: t.small,
-                ),
-              ),
-              const SizedBox(width: 12),
-              ConstrainedBox(
-                constraints: const BoxConstraints(maxWidth: _menuMaxWidth),
-                child: AudioOutputMenu(
-                  key: const ValueKey('setup-audio-output'),
-                  model: model,
-                ),
-              ),
-              const SizedBox(width: 8),
-              ConstrainedBox(
-                constraints: const BoxConstraints(maxWidth: _menuMaxWidth),
-                child: MidiInputMenu(
-                  key: const ValueKey('setup-midi-input'),
-                  model: model,
-                ),
-              ),
-            ],
+          // Below 900 dp the menus drop their labels (their icons stay), so
+          // the summary has room.
+          child: LayoutBuilder(
+            builder: (context, box) {
+              final labels = box.maxWidth >= _menuLabelWidth;
+              return Row(
+                children: [
+                  Text('Setup', style: t.title),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: Text(
+                      '${model.setupBindings.length} of 16 MIDI channels play a preset',
+                      key: const ValueKey('setup-summary'),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: t.small,
+                    ),
+                  ),
+                  const SizedBox(width: 12),
+                  ConstrainedBox(
+                    constraints: const BoxConstraints(maxWidth: _menuMaxWidth),
+                    child: AudioOutputMenu(
+                      key: const ValueKey('setup-audio-output'),
+                      model: model,
+                      showLabel: labels,
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  ConstrainedBox(
+                    constraints: const BoxConstraints(maxWidth: _menuMaxWidth),
+                    child: MidiInputMenu(
+                      key: const ValueKey('setup-midi-input'),
+                      model: model,
+                      showLabel: labels,
+                    ),
+                  ),
+                ],
+              );
+            },
           ),
         ),
         const Hr(),

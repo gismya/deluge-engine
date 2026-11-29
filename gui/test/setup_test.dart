@@ -113,6 +113,30 @@ void main() {
     expect(env.model.toDocumentState().setupBindings[3], _syncBass);
   });
 
+  testWidgets('binding the 16th channel picks without an audition', (
+    tester,
+  ) async {
+    final env = await _pumpSetup(
+      tester,
+      bindings: {for (var c = 1; c <= 15; c++) c: _acid},
+    );
+    await tester.tap(_pad(16));
+    await tester.pump();
+    await tester.tap(_row(_syncBass));
+    await tester.pump();
+    await tester.pump();
+
+    expect(env.lastSetup()[16], _syncBass);
+    // Every channel is bound, so an audition could only fail.
+    expect(env.sent(pb.ToEngine_Kind.audition), isEmpty);
+    expect(env.model.lastError, isNull);
+    // The row's own play button still tries.
+    await tester.tap(_rowPlay(_syncBass));
+    await tester.pump();
+    expect(env.sent(pb.ToEngine_Kind.audition), hasLength(1));
+    await tester.pump(const Duration(seconds: 1));
+  });
+
   testWidgets('binds a Kit from the Kits tab', (tester) async {
     final env = await _pumpSetup(tester);
     await tester.tap(_pad(4));
@@ -382,13 +406,18 @@ void main() {
             ),
       );
       expect(blacks, findsWidgets);
+      var blackBottom = 0.0;
       for (final e in blacks.evaluate()) {
         final s = e.size!;
         expect(s.width, greaterThanOrEqualTo(48));
         expect(s.height, greaterThanOrEqualTo(48));
+        final box = e.renderObject! as RenderBox;
+        blackBottom = box.localToGlobal(Offset(0, s.height)).dy;
       }
-      final white = tester.getSize(find.byKey(const ValueKey('key-48')));
+      final white = tester.getRect(find.byKey(const ValueKey('key-48')));
       expect(white.width, greaterThanOrEqualTo(48));
+      // Below the black keys a white key keeps a 48 dp strip of its own.
+      expect(white.bottom - blackBottom, greaterThanOrEqualTo(48));
 
       // Pad clear buttons and row play buttons have 48 dp hit areas.
       for (final f in [

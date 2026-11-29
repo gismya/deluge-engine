@@ -131,7 +131,8 @@ class _AuditionKeyboardState extends State<AuditionKeyboard> {
         final bw = math.max(minBlack, math.min(w * 0.6, w - 8));
         final bh = math.max(
           minBlack,
-          math.min(widget.height * 0.6, widget.height - 24),
+          // White keys keep a 48 dp strip below the black ones (spec §8).
+          widget.height - AuditionKeyboard.minBlackWidth,
         );
         final whites = <int>[];
         for (var n = low; whites.length < count; n++) {
