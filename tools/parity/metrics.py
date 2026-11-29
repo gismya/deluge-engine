@@ -6,10 +6,14 @@ stored References) and compared later (`compare`). Per render:
 - **The notes** come from its script: each group of note-ons at one time is a note (a chord is one), held until its
   note-offs, and its segment runs until the next note's onset (or the end), so it includes the release.
 - **Onsets, aligned by envelope.** The first note's onset is the first 1 ms window at or above ONSET_DB (the lead-in
-  is silent). The script puts every other note at a known time after it, and each is then refined in a small range
-  (ONSET_SEARCH_MS) to the first 2 ms window that rises RISE_DB above the 5 ms before: each side processes a note-on
-  at its next render window, up to 128 samples later. Every feature is taken from the note's own onset, so two
-  renders are compared onset to onset whatever their start.
+  is silent), and the script puts every other note at a known time after it. That is a Reference's onsets, and it
+  keeps each note's attack envelope (ATTACK_MS of 10 ms Hann windows every 0.5 ms, from 20 ms before the onset:
+  shorter or square windows follow a low note's waveform, which moves with its phase). A render
+  analysed against a Reference (`analyse(..., align_to=ref)`) then moves each note's onset within ±MATCH_MS to where
+  its attack envelope best matches the Reference's (least squared dB difference, level removed; on a tie the onset
+  the script gives). Each side processes a note-on at its next render window, and a threshold on a slow attack or a
+  loud tail fires at different points on two renders; matching the whole attack does not. Every feature is taken
+  from the note's onset, so two renders are compared onset to onset whatever their start.
 - **Level:** the segment's RMS, both channels. **Stereo balance:** left energy over right, in dB. **RMS envelope:**
   one value per 10 ms window of the segment, each the RMS under a 20 ms Hann centred on its window. A plain 10 ms
   RMS of a steady C2 sine moves ±0.5 dB with the oscillator's phase (the window holds 1.3 periods), and phase is
@@ -66,10 +70,12 @@ ENV_SPAN = 2 * ENV_WINDOW  # the Hann under each 10 ms window spans 20 ms
 OFF_LEVEL_MS = 50  # the level at a note-off: the RMS of the 50 ms before it
 ONSET_WINDOW = RATE // 1000  # 1 ms
 ONSET_DB = -80.0  # the first note's onset: the first 1 ms window at or above this
-ONSET_SEARCH_MS = (-5, 15)  # a later note's onset, around where the script puts it
-RISE_WINDOW = RATE // 500  # 2 ms
-RISE_DB = 6.0
-TAIL_MS = 20  # longer than a period of the lowest note played (C1, 15 ms)
+ATTACK_SPAN = RATE // 100  # 10 ms Hann
+ATTACK_STEP = RATE // 2000  # 0.5 ms
+ATTACK_MS = (-20, 100)  # the attack envelope kept per note, around its onset
+MATCH_MS = 20  # a render's onsets move this far, at most, to match a Reference's attack
+MATCH_STEP = RATE // 4000  # 0.25 ms
+MATCH_TIE = 1e-3  # relative: a lag no better than this keeps the script's onset
 FFT_SIZE = 16384
 BANDS = tuple(1000.0 * 2.0 ** (k / 3.0) for k in range(-16, 14))  # 25 Hz .. 20 kHz
 PEAKS = 8
@@ -132,6 +138,12 @@ class Signal:
         self.n = len(left)
         self.pl, self.pr = dsp.prefix_power(left, right)
         self.hann_prefix = dsp.prefix_rotated(left, right, ENV_SPAN)
+        self.attack_prefix = dsp.prefix_rotated(left, right, ATTACK_SPAN)
+
+    def attack_db(self, centre):
+        energy, weight = dsp.hann_energy(self.pl, self.pr, self.attack_prefix, centre - ATTACK_SPAN // 2,
+                                         ATTACK_SPAN, 0, self.n)
+        return dsp.db_power(energy / weight) if weight > 0 else dsp.FLOOR_DB
 
     def hann_db(self, centre, lo=0, hi=None):
         """dB of the mean square of both channels under a Hann of ENV_SPAN centred on sample `centre`, only over
@@ -168,31 +180,45 @@ def first_onset(sig, near):
     return None
 
 
-def refine_onset(sig, nominal):
-    """A later note's onset: the first 2 ms window in ONSET_SEARCH_MS around `nominal` that rises RISE_DB above every
-    2 ms window of the TAIL_MS before the search (the last note's tail, whose waveform ripples), and reaches
-    ONSET_DB. `nominal` if none does (a slow attack, or a loud tail)."""
-    lo, hi = nominal + ms(ONSET_SEARCH_MS[0]), nominal + ms(ONSET_SEARCH_MS[1])
-    before = max(sig.db(s, s + RISE_WINDOW) for s in range(lo - ms(TAIL_MS), lo - RISE_WINDOW + 1, RISE_WINDOW // 4))
-    for s in range(max(0, lo), min(hi, sig.n - RISE_WINDOW)):
-        level = sig.db(s, s + RISE_WINDOW)
-        if level >= ONSET_DB and level >= before + RISE_DB:
-            return s
-    return nominal
+def attack(sig, onset):
+    """The attack envelope around `onset`: dB under a 10 ms Hann every 0.5 ms over ATTACK_MS, floored at
+    SILENT_DB."""
+    return [max(SILENT_DB, sig.attack_db(s))
+            for s in range(onset + ms(ATTACK_MS[0]), onset + ms(ATTACK_MS[1]), ATTACK_STEP)]
 
 
-def onsets(sig, notes):
-    """Each note's onset sample, aligned by envelope (see the module's docstring)."""
+def match_onset(sig, nominal, target):
+    """The onset within ±MATCH_MS of `nominal` whose attack envelope best matches `target` (a Reference's): least
+    squared difference once each side's mean is removed. `nominal` unless a lag beats it by more than MATCH_TIE."""
+    def cost(onset):
+        pairs = list(zip(target, attack(sig, onset)))
+        if not pairs:
+            return math.inf
+        shift = sum(t - e for t, e in pairs) / len(pairs)
+        return sum((t - e - shift) ** 2 for t, e in pairs)
+
+    base = cost(nominal)
+    best, best_cost = nominal, base
+    for lag in range(-ms(MATCH_MS), ms(MATCH_MS) + 1, MATCH_STEP):
+        c = cost(nominal + lag)
+        if c < best_cost:
+            best, best_cost = nominal + lag, c
+    return best if best_cost < base * (1 - MATCH_TIE) else nominal
+
+
+def onsets(sig, notes, align_to=None):
+    """Each note's onset sample (see the module's docstring): the script's times from the first onset, or, with
+    `align_to` (a Reference's features), each matched to that Reference's attack."""
     if not notes:
         return []
     start = ms(notes[0].on_ms)
     first = first_onset(sig, start)
     if first is None:
         first = start  # silent: nothing to align on
-    out = [first]
-    for note in notes[1:]:
-        out.append(refine_onset(sig, first + ms(note.on_ms - notes[0].on_ms)))
-    return out
+    nominal = [first + ms(note.on_ms - notes[0].on_ms) for note in notes]
+    if align_to is None:
+        return nominal
+    return [match_onset(sig, n, ref["attack_db"]) for n, ref in zip(nominal, align_to["notes"])]
 
 
 def spectrum(sig, a, b):
@@ -294,13 +320,16 @@ def release(sig, off, end, peak_db):
     return {"state": "beyond", "s": round((max(last, off) - off) / RATE, 5)}
 
 
-def analyse(wav, lines):
-    """The features of one render (a WAV path, or (left, right) scaled to full scale 1) of the script `lines`."""
+def analyse(wav, lines, align_to=None):
+    """The features of one render (a WAV path, or (left, right) scaled to full scale 1) of the script `lines`; with
+    `align_to` (the Reference's features), its onsets matched to the Reference's."""
     left, right = samples_of(wav) if not isinstance(wav, tuple) else wav
     sig = Signal(left, right)
     notes = notes_of(lines)
     out = []
-    for note, onset in zip(notes, onsets(sig, notes)):
+    if align_to is not None and len(align_to["notes"]) != len(notes):
+        raise ValueError(f"{len(notes)} notes against the Reference's {len(align_to['notes'])}: not the same script")
+    for note, onset in zip(notes, onsets(sig, notes, align_to)):
         end = onset + ms(note.end_ms - note.on_ms)
         off = onset + ms(note.off_ms - note.on_ms)
         env = [round(sig.hann_db(s + ENV_WINDOW // 2, onset, end), 3)
@@ -320,6 +349,7 @@ def analyse(wav, lines):
             "peaks": [list(p) for p in found],
             "prominence_db": prominence,
             "release": release(sig, off, end, max(env, default=dsp.FLOOR_DB)),
+            "attack_db": [round(v, 2) for v in attack(sig, onset)],
         })
     return {"notes": out, "frames": sig.n}
 

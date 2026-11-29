@@ -534,6 +534,32 @@ class SlotTest(unittest.TestCase):
         self.assertIn("parity delugemu slot", lines[1])
 
 
+class RunReferencesTest(unittest.TestCase):
+    def test_each_worker_runs_inside_a_slot(self):
+        held, ran = [], []
+
+        class Slots:
+            @staticmethod
+            @contextlib.contextmanager
+            def take(size, folder, out):
+                held.append(True)
+                yield
+                held.pop()
+
+        def worker(job_path, log_path, deadline):
+            ran.append(bool(held))
+            return 0
+
+        preset = driver.make_preset(SINE)
+        with tempfile.TemporaryDirectory() as tmp, \
+                mock.patch.object(driver, "slot_pool", return_value=Slots), \
+                mock.patch.object(driver, "run_worker", side_effect=worker):
+            driver.run_references([preset], cache_root=Path(tmp) / "c", commit="c", card_id="i", elf="e",
+                                  fw=FIRMWARE, sd_image="s", delugemu="d", qemu="q", instances=1,
+                                  scratch=Path(tmp) / "s", log=lambda _: None)
+        self.assertEqual(ran, [True])
+
+
 class WavTest(unittest.TestCase):
     def test_s32_dump_becomes_the_engines_24_bit_wav(self):
         import struct

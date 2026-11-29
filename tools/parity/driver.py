@@ -174,11 +174,11 @@ def run_references(presets, *, cache_root, commit, card_id, elf, fw, sd_image, d
         path.write_text(json.dumps(job, indent=1))
         jobs.append((path, job_dir / "worker.log", deadline))
 
-    pool = slot_pool(fw)
+    slots = slot_pool(fw)
 
     def work(item):
         path, log_path, deadline = item
-        return path, log_path, run_held(path, log_path, deadline, take=pool.take, log=log)
+        return path, log_path, run_held(path, log_path, deadline, take=slots.take, log=log)
 
     codes = []
     with concurrent.futures.ThreadPoolExecutor(len(jobs)) as pool:
