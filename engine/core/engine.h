@@ -113,6 +113,26 @@ public:
 
 	void setCallbacks(Callbacks callbacks);
 
+	// ---- Real time (E8, spec §3.8). The pump (engine/pump) drives these from the engine thread.
+
+	// Every frame the simulated DMA plays goes to `sink` as it plays, wherever the firmware is: inside render(), or
+	// inside a preset load that yields to the scheduler. A sink that blocks holds the virtual clock (it advances
+	// only as the firmware reads it), which is how the pump paces the firmware on the audio backend. With a sink,
+	// render() keeps no frames past its target for the next call. Empty: frames only go to render()'s buffer.
+	void setFrameSink(std::function<void(const int32_t* frame)> sink);
+
+	// Registers `task` with the firmware's scheduler as a repeating host task (the pump's command queue). The
+	// scheduler never starts it while sdRoutineLock is set or while a card read is in progress, and it is never
+	// re-entered: while it runs (a preset load yields to the scheduler) its turns are skipped. Registered on the
+	// first call only (an offline render never has it, so its scheduling stays as it was); later calls replace the
+	// function. Engine thread.
+	void setHostTask(std::function<void()> task);
+
+	// Reports a freeze with `code` (as FREEZE_WITH_ERROR does: code, what was loaded, a backtrace of the calling
+	// thread, then the onFreeze callback) and exits the process with status 70. Any thread: the pump's watchdog
+	// calls it with "HANG" while the engine thread is stuck.
+	[[noreturn]] static void freeze(std::string_view code);
+
 	// Inspection & metrics
 	double virtualSeconds() const;
 	uint64_t totalFramesRendered() const;

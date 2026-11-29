@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 
 import 'package:deluge_engine_gui/model/piece_slots.dart';
@@ -294,5 +295,37 @@ void main() {
     expect(byKey('picker-search'), findsNothing);
     expect(find.textContaining('plays a sample'), findsOneWidget);
     await tester.pump(const Duration(seconds: 1));
+  });
+
+  testWidgets('a render after a genre change shows its progress on A', (
+    tester,
+  ) async {
+    final env = await pumpPiece(
+      tester,
+      stepDelay: const Duration(milliseconds: 10),
+      autoRender: false,
+    );
+    await env.tap(byKey('piece-render'));
+    await tester.pump(const Duration(milliseconds: 15));
+    String role(String ab) =>
+        tester.widget<Text>(byKey('compare-role-$ab')).data!;
+    expect(role('A'), startsWith('Rendering…'));
+    expect(role('B'), isNot(startsWith('Rendering…')));
+    await tester.pump(const Duration(milliseconds: 200));
+    await env.settle();
+    await env.tap(byKey('piece-render')); // B
+    await tester.pump(const Duration(milliseconds: 15));
+    expect(role('A'), isNot(startsWith('Rendering…')));
+    expect(role('B'), startsWith('Rendering…'));
+    await tester.pump(const Duration(milliseconds: 200));
+    await env.settle();
+
+    unawaited(env.model.setGenre('techno-melodic'));
+    await tester.pump(const Duration(milliseconds: 15));
+    expect(env.model.rendering, isTrue);
+    expect(role('A'), startsWith('Rendering…'));
+    expect(role('B'), isNot(startsWith('Rendering…')));
+    await tester.pump(const Duration(seconds: 1));
+    await env.settle();
   });
 }

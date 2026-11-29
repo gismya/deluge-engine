@@ -24,10 +24,18 @@ class CompareTab extends StatelessWidget {
   Widget build(BuildContext context) => LayoutBuilder(
     builder: (context, box) {
       final warnings = model.activeRender?.warnings ?? const <String>[];
+      final voices = model.voiceWarningText([
+        for (final r in [model.slotA, model.slotB])
+          if (r != null && model.voicesOver(r.peakVoices)) (r.id, r.peakVoices),
+      ]);
       return Column(
         children: [
           _Hero(model: model, narrow: box.maxWidth < 900, onExport: onExport),
           const Hr(),
+          if (voices != null) ...[
+            _Strip(key: const ValueKey('compare-voice-warning'), text: voices),
+            const Hr(),
+          ],
           if (warnings.isNotEmpty) ...[
             _Warnings(warnings: warnings),
             const Hr(),
@@ -134,9 +142,11 @@ class _Hero extends StatelessWidget {
   }
 
   String _role(AppTokens t, String ab, RenderRecord? r) {
-    if (ab == 'A') return r == null ? 'Nothing rendered' : 'Reference';
     final progress = model.renderProgress;
-    if (progress != null) return 'Rendering… ${(100 * progress).round()}%';
+    if (progress != null && model.renderingInto == ab) {
+      return 'Rendering… ${(100 * progress).round()}%';
+    }
+    if (ab == 'A') return r == null ? 'Nothing rendered' : 'Reference';
     final failed = model.lastRenderFailure;
     if (failed != null) {
       return failed.freezeCode.isEmpty
@@ -153,7 +163,8 @@ class _Hero extends StatelessWidget {
     final role = _role(t, ab, r);
     final roleColor = ab == 'B' && model.lastRenderFailure != null
         ? t.err
-        : (ab == 'B' && (model.rendering || (r != null && model.bOutOfDate))
+        : (model.renderingInto == ab ||
+                  (ab == 'B' && r != null && model.bOutOfDate)
               ? t.accent
               : t.text3);
     return HoverBox(
@@ -189,6 +200,16 @@ class _Hero extends StatelessWidget {
                     overflow: TextOverflow.ellipsis,
                     style: t.cap.copyWith(color: roleColor),
                   ),
+                  if (r != null) ...[
+                    const SizedBox(height: 3),
+                    PeakVoices(
+                      key: ValueKey('compare-voices-$ab'),
+                      count: r.peakVoices,
+                      over: model.voicesOver(r.peakVoices),
+                      tooltip: 'Voices at its peak',
+                      compact: narrow,
+                    ),
+                  ],
                 ],
               ),
             ),
@@ -339,10 +360,23 @@ class _Warnings extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final t = AppTokens.of(context);
     final n = warnings.length;
-    return Container(
+    return _Strip(
       key: const ValueKey('compare-warnings'),
+      text: '$n warning${n == 1 ? '' : 's'}: ${warnings.join(' · ')}',
+    );
+  }
+}
+
+/// A warning line across the tab, under the hero.
+class _Strip extends StatelessWidget {
+  const _Strip({super.key, required this.text});
+  final String text;
+
+  @override
+  Widget build(BuildContext context) {
+    final t = AppTokens.of(context);
+    return Container(
       color: t.warn.withValues(alpha: 0.10),
       padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
       child: Row(
@@ -351,7 +385,7 @@ class _Warnings extends StatelessWidget {
           const SizedBox(width: 8),
           Expanded(
             child: Text(
-              '$n warning${n == 1 ? '' : 's'}: ${warnings.join(' · ')}',
+              text,
               maxLines: 2,
               overflow: TextOverflow.ellipsis,
               style: t.small.copyWith(color: t.text2),

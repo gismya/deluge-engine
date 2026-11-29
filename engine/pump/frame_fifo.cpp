@@ -12,7 +12,11 @@ FrameFifo::FrameFifo(size_t capacityFrames)
 }
 
 size_t FrameFifo::fill() const {
-	return static_cast<size_t>(head_.load(std::memory_order_acquire) - tail_.load(std::memory_order_acquire));
+	// Tail first: head only grows past it. Loading head first lets a third thread (a heartbeat reader) see a tail
+	// that moved past that head, and the difference wraps.
+	const uint64_t tail = tail_.load(std::memory_order_acquire);
+	const uint64_t head = head_.load(std::memory_order_acquire);
+	return static_cast<size_t>(head - tail);
 }
 
 size_t FrameFifo::write(const int32_t* frames, size_t count) {

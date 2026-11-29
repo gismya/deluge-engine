@@ -15,7 +15,12 @@ constexpr size_t kLoadedBufSize = 512;
 constexpr size_t kBacktraceBufSize = 8192;
 constexpr int kMaxFrames = 64;
 
-char gLoadedContext[kLoadedBufSize] = {};
+// What was loaded, written by the engine thread and read by handleFreeze, which the pump's watchdog calls from its
+// own thread (a HANG). A ring of snapshots behind an atomic index: a writer fills the next slot and then publishes it,
+// so a reader on another thread sees a whole name unless the engine thread loads four more presets while it reads.
+constexpr unsigned kLoadedSlots = 4;
+char gLoadedContext[kLoadedSlots][kLoadedBufSize] = {};
+std::atomic<unsigned> gLoadedSlot{0};
 deluge::engine::platform::FreezeCallbackFn gFreezeCallback = nullptr;
 std::atomic<bool> gInFreeze{false};
 
@@ -25,9 +30,11 @@ public:
 };
 
 const char* resolveLoadedContext() {
-	if (gLoadedContext[0] != '\0') {
-		return gLoadedContext;
+	const char* loaded = gLoadedContext[gLoadedSlot.load(std::memory_order_acquire)];
+	if (loaded[0] != '\0') {
+		return loaded;
 	}
+	// Only before the Engine sets a context (it always does at boot): firmware state, read on the freezing thread.
 	if (currentSong != nullptr && currentSong->name.getLength() > 0) {
 		return currentSong->name.get();
 	}
@@ -62,15 +69,13 @@ void formatBacktrace(char* out, size_t outSize) {
 namespace deluge::engine::platform {
 
 void setFreezeLoadedContext(const char* loaded) {
-	if (loaded == nullptr) {
-		gLoadedContext[0] = '\0';
-		return;
-	}
-	snprintf(gLoadedContext, sizeof(gLoadedContext), "%s", loaded);
+	const unsigned next = (gLoadedSlot.load(std::memory_order_relaxed) + 1) % kLoadedSlots;
+	snprintf(gLoadedContext[next], kLoadedBufSize, "%s", loaded != nullptr ? loaded : "");
+	gLoadedSlot.store(next, std::memory_order_release);
 }
 
 const char* freezeLoadedContext() {
-	return gLoadedContext;
+	return gLoadedContext[gLoadedSlot.load(std::memory_order_acquire)];
 }
 
 void setFreezeCallback(FreezeCallbackFn cb) {
@@ -85,6 +90,8 @@ void setFreezeCallback(FreezeCallbackFn cb) {
 		std::_Exit(kFreezeExitCode);
 	}
 
+	// From the watchdog's thread (a HANG), `loaded` is a published snapshot (above), and virtual_time is a plain
+	// read of the 64-bit clock the stuck engine thread owns: an aligned load on arm64, at worst a little stale.
 	const char* loaded = resolveLoadedContext();
 	static char bt[kBacktraceBufSize];
 	formatBacktrace(bt, sizeof(bt));

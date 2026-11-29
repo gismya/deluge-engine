@@ -1,6 +1,7 @@
 #include "pump/mixer.h"
 
 #include <algorithm>
+#include <cassert>
 #include <chrono>
 #include <cstring>
 #include <limits>
@@ -55,7 +56,8 @@ void Mixer::removeSource(Source* source) {
 }
 
 void Mixer::pull(int32_t* out, size_t frames) {
-	pullEpoch_.fetch_add(1); // odd: in a pull
+	[[maybe_unused]] const uint64_t before = pullEpoch_.fetch_add(1); // odd: in a pull
+	assert((before & 1u) == 0 && "two backends pull one Mixer at once; stop the old output first");
 	size_t done = 0;
 	while (done < frames) {
 		const size_t n = std::min(frames - done, kBlockFrames);

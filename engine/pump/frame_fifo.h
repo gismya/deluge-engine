@@ -23,7 +23,7 @@ public:
 
 	size_t capacity() const { return capacity_; }
 	// Frames waiting to be read. Exact on either side for its own end, a lower (producer) or upper (consumer) bound
-	// for the other.
+	// for the other. Safe from a third thread too (never more than the capacity).
 	size_t fill() const;
 
 	// Producer: writes up to `frames`, returns how many fit.

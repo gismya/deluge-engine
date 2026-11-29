@@ -15,6 +15,8 @@ Future<void> _pumpPiece(
   Size size, {
   required PieceTab tab,
   required bool pickerOpen,
+  int? voiceThreshold,
+  List<int> peakVoices = const [],
 }) async {
   tester.view.physicalSize = size;
   tester.view.devicePixelRatio = 1;
@@ -23,16 +25,17 @@ Future<void> _pumpPiece(
   final backend = FakeBackend(
     stepDelay: Duration.zero,
     capabilities: const ['setups', 'audition', 'pieces', 'render', 'play_live'],
-  );
+  )..nextPeakVoices.addAll(peakVoices);
   final model = AppModel(
     backend: backend,
     store: MemoryStateStore(
-      initial: const AppDocumentState(
+      initial: AppDocumentState(
         cardFolder: '~/Music/Deluge card',
         genreId: 'techno-acid',
         seed: 12345,
         autoRender: true,
-        picks: {
+        voiceWarningThreshold: voiceThreshold,
+        picks: const {
           'part:0': 'SYNTHS/165 Acid Arp.XML',
           'part:1': 'SYNTHS/139 Detuned Saw Pad.XML',
         },
@@ -91,5 +94,40 @@ void main() {
         });
       }
     }
+  }
+
+  // A over a threshold of 12, B under it.
+  for (final size in const [Size(1440, 900), Size(800, 1280)]) {
+    final tag = '${size.width.toInt()}x${size.height.toInt()}';
+    testWidgets('compare-voices-$tag', (tester) async {
+      await _pumpPiece(
+        tester,
+        size,
+        tab: PieceTab.compare,
+        pickerOpen: false,
+        voiceThreshold: 12,
+        peakVoices: [16, 9],
+      );
+      await expectLater(
+        find.byType(MaterialApp),
+        matchesGoldenFile('goldens/compare-voices-$tag.png'),
+      );
+    });
+
+    testWidgets('settings-$tag', (tester) async {
+      await _pumpPiece(
+        tester,
+        size,
+        tab: PieceTab.compare,
+        pickerOpen: false,
+        voiceThreshold: 12,
+      );
+      await tester.tap(find.byKey(const ValueKey('open-settings')));
+      await tester.pump();
+      await expectLater(
+        find.byType(MaterialApp),
+        matchesGoldenFile('goldens/settings-$tag.png'),
+      );
+    });
   }
 }

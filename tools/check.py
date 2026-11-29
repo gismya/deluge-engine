@@ -8,7 +8,7 @@
 Steps, in order (each has a timeout, and the first failure stops the run):
   guards         the factory-content guard, the protobuf codegen check, the tool tests, the startup text-hash guard
   gui            Flutter pub get, analyze, widget/golden tests, and macOS app build in gui/
-  asan           configure and build build/asan (ASan + UBSan, -O1), check its includes, run platform, storage, core, smoke, protocol and audio-output (pump) tests
+  asan           configure and build build/asan (ASan + UBSan, -O1), check its includes, run platform, storage, core, smoke, protocol and pump (audio output, real-time `play`) tests
   release        the same for build/release (-O2)
   pointer-keys   the firmware's PointerKeyTests (tests/unit/pointer_keys), built natively: 64-bit, which the
                  firmware's own CI never runs (it builds its tests -m32)

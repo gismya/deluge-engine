@@ -8,9 +8,12 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 
+# Any `<Framework/...>` include (Apple frameworks are capitalised; portable and firmware headers here are not, or are
+# quoted), the lowercase Apple system directories, and the Apple-only top-level headers.
 APPLE_HEADER = re.compile(
-    r'^\s*#\s*(?:include|import)\s*[<"]\s*(?:(?:AudioToolbox|AudioUnit|CoreAudio|CoreAudioTypes|CoreMIDI|CoreFoundation|'
-    r'Foundation|AppKit|IOKit|dispatch|mach|os|Security)/[^>"]*|Block\.h)[>"]', re.M)
+    r'^\s*#\s*(?:include|import)\s*(?:<\s*[A-Z]\w*/[^>]*>'
+    r'|[<"]\s*(?:(?:dispatch|mach|mach-o|os|objc|libkern|xpc|CoreFoundation|Foundation)/[^>"]*'
+    r'|Block\.h|TargetConditionals\.h|Availability\w*\.h)[>"])', re.M)
 # The files allowed to hold Apple code, relative to the repo root.
 ALLOWED = {
     "engine/pump/coreaudio_output.cpp",  # the CoreAudio backend (E21)
@@ -46,7 +49,14 @@ class AppleCodeGuardTests(unittest.TestCase):
         self.assertTrue(APPLE_HEADER.search('#include <dispatch/dispatch.h>\n'))
         self.assertTrue(APPLE_HEADER.search('#import <Foundation/Foundation.h>\n'))
         self.assertTrue(APPLE_HEADER.search('#include <Block.h>\n'))
+        for header in ("CoreServices/CoreServices.h", "AVFoundation/AVFoundation.h", "CoreGraphics/CoreGraphics.h",
+                       "Accelerate/Accelerate.h", "objc/runtime.h", "libkern/OSAtomic.h", "TargetConditionals.h",
+                       "Availability.h", "AvailabilityMacros.h", "mach/mach_time.h", "os/log.h"):
+            self.assertTrue(APPLE_HEADER.search(f'#include <{header}>\n'), header)
         self.assertFalse(APPLE_HEADER.search('#include <cstdio>\n'))
+        self.assertFalse(APPLE_HEADER.search('#include <sys/stat.h>\n'))
+        self.assertFalse(APPLE_HEADER.search('#include <google/protobuf/message.h>\n'))
+        self.assertFalse(APPLE_HEADER.search('#include "OSLikeStuff/scheduler_api.h"\n'))
         self.assertFalse(APPLE_HEADER.search('#include "os_like_stuff.h"\n'))
 
     def test_the_backend_really_is_where_the_apple_code_is(self):
