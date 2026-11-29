@@ -74,6 +74,8 @@ private:
 	void run() {
 		using Clock = std::chrono::steady_clock;
 		const size_t period = options_.periodFrames;
+		// Like a device's IO thread. If the OS refuses, the late-wake resync below still keeps the rate.
+		(void)makeThreadRealtime(period);
 		std::vector<int32_t> buf(period * kChannels);
 		Clock::time_point t0 = Clock::now();
 		uint64_t pulled = 0;

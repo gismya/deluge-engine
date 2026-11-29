@@ -1,5 +1,7 @@
 #include "pump/pump.h"
 
+#include "pump/audio_output.h"
+
 #include <algorithm>
 #include <bit>
 #include <cstring>
@@ -300,6 +302,12 @@ void Pump::engineThread() {
 	bootDone_.notify_all();
 	if (!ok) {
 		return;
+	}
+	// After the boot (minutes of card image and firmware init would only get the thread demoted): from here on it
+	// wakes on each backend pull and renders a little, the pattern the real-time class is for.
+	if (options_.realtimeEngineThread) {
+		std::string rtErr;
+		realtime_ = makeThreadRealtime(options_.runChunkFrames * 2, &rtErr);
 	}
 	while (!stopping_.load(std::memory_order_relaxed)) {
 		drainMidi();

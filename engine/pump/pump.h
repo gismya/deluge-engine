@@ -123,6 +123,9 @@ struct PumpOptions {
 	// it waits without one, a fallback.
 	std::chrono::microseconds waitPoll{5000};
 	Watchdog::Options watchdog;
+	// The engine thread runs in the OS's real-time class once booted (makeThreadRealtime), as a device's IO thread
+	// does, so a busy machine doesn't wake it later than the FIFO lasts.
+	bool realtimeEngineThread = true;
 	// Called once when the engine thread hangs: from the watchdog thread (no frame for watchdog.hangAfter while the
 	// backend asks), from start() (no frame while the FIFO fills), or from stop() (the engine thread doesn't finish
 	// within watchdog.hangAfter). The live Engine reports a freeze with code HANG and exits (core::Engine::freeze).
@@ -174,6 +177,8 @@ public:
 	uint64_t waitNanoseconds() const { return waitNs_.load(std::memory_order_relaxed); }
 	uint64_t maxWaitNanoseconds() const { return maxWaitNs_.load(std::memory_order_relaxed); }
 	bool hung() const { return hangReported_.load(); }
+	// Whether the engine thread got the real-time class (set once it has booted).
+	bool realtime() const { return realtime_.load(); }
 	const PumpOptions& options() const { return options_; }
 
 private:
@@ -209,6 +214,7 @@ private:
 	std::atomic<uint64_t> produced_{0};
 	std::atomic<uint64_t> midiDropped_{0};
 	std::atomic<bool> hangReported_{false};
+	std::atomic<bool> realtime_{false};
 	std::atomic<uint64_t> waitNs_{0};
 	std::atomic<uint64_t> maxWaitNs_{0};
 	bool inMix_ = false;

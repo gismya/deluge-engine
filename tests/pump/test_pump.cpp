@@ -484,21 +484,24 @@ void testPump() {
 	Mixer mixer;
 	FakeEngine engine;
 	PumpOptions options;
-	options.fifoTargetFrames = 512;
+	// 2048, not the default 512: CI's runner wakes threads tens of ms late (tests/pump/test_play.py), and this test's
+	// "backend" is a plain sleeping thread.
+	constexpr size_t kTarget = 2048;
+	options.fifoTargetFrames = kTarget;
 	Pump pump(engine, mixer, options);
 	std::string err;
 	CHECK(pump.start(&err));
 	// Started on a full FIFO, and waiting there: the firmware runs no further ahead than the target.
-	CHECK(pump.fifoFill() == 512);
+	CHECK(pump.fifoFill() == kTarget);
 	std::this_thread::sleep_for(std::chrono::milliseconds(20));
-	CHECK(pump.framesProduced() == 512);
+	CHECK(pump.framesProduced() == kTarget);
 
 	int64_t expect = 0;
 	bool inOrder = true;
 	CHECK(pullUntil(mixer, &expect, &inOrder, [&] { return mixer.framesPulled() >= 22050; }));
 	CHECK(inOrder);                          // every frame once, in order, no gap
 	CHECK(pump.underruns() == 0);
-	CHECK(engine.maxAhead.load() <= 512);    // paced on the frames taken (spec §3.5)
+	CHECK(engine.maxAhead.load() <= kTarget); // paced on the frames taken (spec §3.5)
 
 	// MIDI from the control side reaches the engine, on the engine thread.
 	const uint8_t on[3] = {0x90, 60, 100};
@@ -526,6 +529,66 @@ void testPump() {
 	int32_t buf[16 * 2];
 	mixer.pull(buf, 16); // out of the mix
 	CHECK(buf[0] == 0 && buf[31] == 0);
+}
+
+// Review round 1: a stuck engine thread can't hold stop() (or ~Pump) forever: after hangAfter it's a HANG, reported
+// once. Here onHang lets the thread go, so the join can finish; the live Engine exits in onHang instead.
+void testPumpStopGivesUpOnAStuckEngine() {
+	Mixer mixer;
+	FakeEngine engine;
+	std::atomic<int> hangs{0};
+	PumpOptions options;
+	options.watchdog.hangAfter = std::chrono::milliseconds(200);
+	options.watchdog.checkEvery = std::chrono::milliseconds(5);
+	options.onHang = [&] {
+		hangs++;
+		engine.stall = false;
+	};
+	{
+		Pump pump(engine, mixer, options);
+		std::string err;
+		CHECK(pump.start(&err));
+		engine.stall = true; // stuck, and nothing pulls: the watchdog sees no demand
+		std::this_thread::sleep_for(std::chrono::milliseconds(20));
+		const auto t0 = std::chrono::steady_clock::now();
+		pump.stop();
+		const auto took = std::chrono::steady_clock::now() - t0;
+		CHECK(hangs.load() == 1 && pump.hung());
+		CHECK(took >= std::chrono::milliseconds(190) && took < std::chrono::seconds(2));
+	}
+	{
+		// Stuck before the FIFO fills: start() fails with a HANG, and the destructor's stop() doesn't report again.
+		hangs = 0;
+		FakeEngine stuck;
+		stuck.stall = true;
+		PumpOptions o = options;
+		o.onHang = [&] {
+			hangs++;
+			stuck.stall = false;
+		};
+		Mixer m;
+		Pump pump(stuck, m, o);
+		std::string err;
+		CHECK(!pump.start(&err));
+		CHECK(err.find("no frame") != std::string::npos);
+		CHECK(hangs.load() == 1);
+	}
+	CHECK(hangs.load() == 1);
+}
+
+void testPumpCountsMidiTheEngineDrops() {
+	Mixer mixer;
+	FakeEngine engine;
+	engine.refuseMidi = true;
+	Pump pump(engine, mixer);
+	std::string err;
+	CHECK(pump.start(&err));
+	const uint8_t on[3] = {0x90, 60, 100};
+	CHECK(pump.pushMidi(on, 3)); // the queue took it; the firmware's input ring didn't
+	int64_t expect = 0;
+	bool inOrder = true;
+	CHECK(pullUntil(mixer, &expect, &inOrder, [&] { return pump.midiBytesDropped() == 3; }));
+	pump.stop();
 }
 
 // The ticket's watchdog test at the spec's numbers: the engine thread stalls under a pulling backend, and the HANG
@@ -584,6 +647,8 @@ int main(int argc, char** argv) {
 		testWatchdog();
 		testPumpBootFailure();
 		testPump();
+		testPumpStopGivesUpOnAStuckEngine();
+		testPumpCountsMidiTheEngineDrops();
 		if (failures == 0) {
 			std::printf("all passed\n");
 		}

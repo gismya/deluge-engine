@@ -31,8 +31,11 @@ namespace {
 
 std::atomic<bool> gInterrupted{false};
 
-void onSignal(int) {
+// The first SIGINT/SIGTERM asks play to stop; the handler then puts the default back, so a second one ends the process
+// even if stopping hangs.
+void onSignal(int sig) {
 	gInterrupted = true;
+	std::signal(sig, SIG_DFL);
 }
 
 bool parseNonNegative(const char* s, double* out) {
@@ -317,9 +320,9 @@ int cmdPlay(int argc, char** argv) {
 	// How busy the engine thread was while playing (1.0: it never waited, so it couldn't keep up), its longest wait for
 	// room in the FIFO (a pull wakes it; much longer than the backend's period means the OS woke it late), and how
 	// often the null backend's timer woke a period late (it then starts its schedule again).
-	std::fprintf(stderr, "play: engine_load=%.2f max_wait_ms=%.1f backend_late_wakes=%llu\n",
+	std::fprintf(stderr, "play: engine_load=%.2f max_wait_ms=%.1f backend_late_wakes=%llu realtime=%d\n",
 	             playWall > 0 ? 1.0 - waited / playWall : 0.0, static_cast<double>(pump.maxWaitNanoseconds()) * 1e-6,
-	             static_cast<unsigned long long>(output->lateWakes()));
+	             static_cast<unsigned long long>(output->lateWakes()), pump.realtime() ? 1 : 0);
 	std::fprintf(stderr,
 	             "play: done frames=%llu produced=%llu underruns=%llu underrun_frames=%llu midi_dropped=%llu "
 	             "dma_overruns=%llu peak_voices=%d\n",

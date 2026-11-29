@@ -93,6 +93,13 @@ private:
 	std::vector<OutputDevice> last_;
 };
 
+// Puts the calling thread in the OS's real-time class, as an audio device's own IO thread is: woken every
+// `periodFrames` (at 44.1 kHz) with up to half of that to compute. For the threads that feed a backend (the pump's
+// engine thread, the null backend's timer): at the default priority a busy machine can wake them tens of ms late,
+// longer than the FIFO lasts. False with `err` when the OS refuses; the thread runs on at its old priority.
+// (Apple code: implemented in coreaudio_output.cpp, spec §3.5.)
+bool makeThreadRealtime(size_t periodFrames, std::string* err = nullptr);
+
 // The null backend directly, for tests and for front ends that never want a device.
 std::unique_ptr<AudioOutput> makeNullOutput(Mixer& mixer, const OutputOptions& options);
 
