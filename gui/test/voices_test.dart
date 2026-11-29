@@ -147,6 +147,16 @@ void main() {
     expect(env.model.voiceWarningThreshold, 16);
   });
 
+  testWidgets('Done keeps a number typed without Enter', (tester) async {
+    final env = await pumpPiece(tester);
+    await env.tap(byKey('open-settings'));
+    await tester.enterText(byKey('settings-voice-threshold'), '14');
+    await env.settle();
+    await env.tap(byKey('settings-close'));
+    expect(find.byType(SettingsScreen), findsNothing);
+    expect(env.model.voiceWarningThreshold, 14);
+  });
+
   testWidgets('a bad entry leaves the threshold as it was', (tester) async {
     final env = await pumpPiece(tester, voiceThreshold: 12);
     await env.tap(byKey('open-settings'));

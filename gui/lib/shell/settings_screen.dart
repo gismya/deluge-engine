@@ -112,7 +112,10 @@ class _VoiceThresholdState extends State<_VoiceThreshold> {
     _sync();
   }
 
-  void _sync() => setState(() => _controller.text = _shown);
+  void _sync() {
+    if (!mounted) return;
+    setState(() => _controller.text = _shown);
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -176,6 +179,14 @@ class _VoiceThresholdState extends State<_VoiceThreshold> {
                           hintText: '—',
                           hintStyle: t.num.copyWith(color: t.text3),
                         ),
+                        // A whole number takes effect as it is typed, so
+                        // Done keeps it without Enter.
+                        onChanged: (v) {
+                          final n = int.tryParse(v);
+                          if (n != null && n >= 1) {
+                            model.setVoiceWarningThreshold(n);
+                          }
+                        },
                         onSubmitted: (_) => _commit(),
                       ),
                     ),
