@@ -1,0 +1,93 @@
+// Audio output backends (E21, spec §3.8): `--audio null|default|NAME`.
+// Portable header: no firmware, protobuf or Apple headers. The Apple code is all in coreaudio_output.cpp (spec §3.5).
+//
+// A backend pulls the Mixer (mixer.h) on its own thread: the null backend from a timer, CoreAudio from its render
+// callback. The front ends open one output for the process's life:
+//
+//   AudioSpec spec;  parseAudioSpec(arg, &spec, &err);
+//   Mixer mixer;     mixer.addSource(&fifoSource);           // E8;  E16 adds its player the same way
+//   auto out = openOutput(spec, mixer, options, &err);  out->start(&err);  ...  out->stop();
+#pragma once
+
+#include "pump/mixer.h"
+
+#include <cstdint>
+#include <functional>
+#include <memory>
+#include <string>
+#include <string_view>
+#include <vector>
+
+namespace deluge::engine::pump {
+
+struct AudioSpec {
+	enum class Kind { Null, Default, Named };
+	Kind kind = Kind::Null;
+	std::string name; // Named only: an output's name, or its UID
+};
+
+// `null` and `default` are keywords: a device named either is reached by its UID. Empty is an error.
+bool parseAudioSpec(std::string_view text, AudioSpec* out, std::string* err);
+std::string describe(const AudioSpec& spec);
+
+struct OutputOptions {
+	// Null backend: write every pulled frame to this 24-bit WAV (tests). Empty: drop them.
+	std::string capturePath;
+	// Null backend: frames per timer tick (a device's buffer size).
+	size_t periodFrames = 256;
+	// Errors after start(), from the backend's thread (a capture write failing, a device vanishing).
+	std::function<void(const std::string&)> onError;
+};
+
+class AudioOutput {
+public:
+	virtual ~AudioOutput() = default;
+	// Starts pulling the mixer. False with `err` set when the output can't start; nothing is pulled then.
+	virtual bool start(std::string* err) = 0;
+	// Stops pulling; when it returns the backend no longer calls the mixer. Idempotent. The destructor stops too.
+	virtual void stop() = 0;
+	// What is playing, for logs: "null", "null (capture PATH)", or the device's name.
+	virtual std::string description() const = 0;
+};
+
+// Makes the backend for `spec`. A Named spec that matches no output fails here, before any device is opened, with
+// the outputs there are in `err`. A capture path with anything but the null backend fails too.
+std::unique_ptr<AudioOutput> openOutput(const AudioSpec& spec, Mixer& mixer, const OutputOptions& options,
+                                        std::string* err);
+
+// ---- The list of outputs (CoreAudio). Reading it opens no device.
+
+struct OutputDevice {
+	std::string name;
+	std::string uid; // stable across reconnects; unique
+	bool isDefault = false;
+
+	bool operator==(const OutputDevice&) const = default;
+};
+
+std::vector<OutputDevice> listOutputs(std::string* err = nullptr);
+
+// Calls `onChange` with the new list, on a backend thread, whenever an output comes or goes or the system default
+// changes. Stops when the handle is destroyed; when the destructor returns, `onChange` is no longer running.
+class OutputWatch {
+public:
+	virtual ~OutputWatch() = default;
+};
+std::unique_ptr<OutputWatch> watchOutputs(std::function<void(const std::vector<OutputDevice>&)> onChange,
+                                          std::string* err = nullptr);
+
+// Remembers the last list and says whether a new one differs. CoreAudio sends several notifications for one
+// change (the device list, then the default), so the watch reports only real changes.
+class OutputListTracker {
+public:
+	bool update(const std::vector<OutputDevice>& list);
+
+private:
+	bool seen_ = false;
+	std::vector<OutputDevice> last_;
+};
+
+// The null backend directly, for tests and for front ends that never want a device.
+std::unique_ptr<AudioOutput> makeNullOutput(Mixer& mixer, const OutputOptions& options);
+
+} // namespace deluge::engine::pump
