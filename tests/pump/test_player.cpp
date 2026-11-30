@@ -286,6 +286,10 @@ void testPlayerCues() {
 	CHECK(out[90 * 2] < (1 << 30) && out[90 * 2] > out[99 * 2] && out[99 * 2] > 0);
 	CHECK(out[100 * 2] == 0 && out[119 * 2] == 0);
 	CHECK(player.status().ended && player.status().frame == 300);
+	// An empty file: ended at once, silence.
+	player.play(std::make_shared<Track>(), 0);
+	CHECK(pullFrames(mixer, 3) == std::vector<int32_t>(6, 0));
+	CHECK(player.status().ended && player.status().frame == 0);
 	mixer.removeSource(&player);
 }
 

@@ -72,8 +72,11 @@ void PlayerSource::render(int32_t* out, size_t frames) {
 		pos_ = c->start;
 	}
 	const size_t n = pos_ < c->end ? static_cast<size_t>(std::min<uint64_t>(frames, c->end - pos_)) : 0;
-	const int32_t* src = c->track->samples.data() + pos_ * kChannels;
-	if (pos_ + n <= c->fadeFrom) {
+	const int32_t* src = n > 0 ? c->track->samples.data() + pos_ * kChannels : nullptr;
+	if (n == 0) {
+		// nothing left of the cue (or an empty file)
+	}
+	else if (pos_ + n <= c->fadeFrom) {
 		std::memcpy(out, src, n * kChannels * sizeof(int32_t));
 	}
 	else {
