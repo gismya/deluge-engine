@@ -218,6 +218,7 @@ private:
 	bool sysexOpen_ = false;  // engine thread: midi_'s stream is inside a SysEx (posted_ waits until it ends)
 	std::chrono::steady_clock::time_point midiLastAt_; // engine thread: when midi_ last gave bytes
 	std::atomic<bool> midiLost_{false}; // pushMidi dropped bytes: the stream's SysEx state is unknown
+	bool pushCut_ = false; // pushMidi's thread: a push was dropped, so data bytes go until the next status byte
 	bool inputCut_ = false; // engine thread: midi_'s data bytes are dropped until its next status byte
 	CommandQueue commands_;
 	Watchdog watchdog_;

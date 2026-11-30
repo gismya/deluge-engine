@@ -5,6 +5,7 @@ DELUGE_SD_IMAGE fallback, nested access E259/E258 freezes, and concurrent multi-
 """
 
 import os
+import select
 import subprocess
 import tempfile
 import time
@@ -101,6 +102,9 @@ class StorageLayerTests(unittest.TestCase):
                 stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
             )
             try:
+                # A reader that hangs before READY fails the test after FREEZE_TIMEOUT_S (finally kills it), not never.
+                if not select.select([reader.stdout], [], [], FREEZE_TIMEOUT_S)[0]:
+                    self.fail(f"reader printed nothing within {FREEZE_TIMEOUT_S} s")
                 ready = reader.stdout.readline().strip()
                 if ready != "READY":
                     _, err_r = reader.communicate(timeout=FREEZE_TIMEOUT_S)

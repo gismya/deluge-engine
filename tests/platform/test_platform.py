@@ -43,6 +43,13 @@ class PlatformLayerTests(unittest.TestCase):
             self.assertNotEqual(r.returncode, 0, mode + ": " + r.stderr)
             self.assertIn("AddressSanitizer", r.stderr, mode)
 
+    def test_a_gma_double_free_aborts_in_every_build(self):
+        # E22 review: without ASan a second free queued the block twice in its class's FIFO, and two later
+        # allocations shared it. Now a freed block's class word holds a sentinel and the second free aborts.
+        r = run_tool("--gma-double-free")
+        self.assertNotEqual(r.returncode, 0, r.stderr)
+        self.assertNotIn("not caught", r.stderr)
+
     def test_real_wall_clock_pacing(self):
         r = run_tool("--pace-real", timeout=FREEZE_TIMEOUT_S)
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)

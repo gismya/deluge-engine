@@ -7,6 +7,7 @@
 //   --freeze-s002                 triggers real firmware String S002 freeze and expects exit 70
 //   --gma-addresses               prints the low 32 bits of a fixed sequence of GMA blocks (the same on every run)
 //   --gma-overflow | --gma-use-after-free  touches a GMA block wrongly (ASan must report it)
+//   --gma-double-free             frees a GMA block twice (aborts in every build, not only under ASan)
 #include "OSLikeStuff/scheduler_api.h"
 #include "OSLikeStuff/timers_interrupts/clock_type.h"
 #include "definitions.h"
@@ -624,6 +625,15 @@ int main(int argc, char** argv) {
 			gma.dealloc(const_cast<char*>(p));
 			p[0] = 1;
 		}
+		std::fprintf(stderr, "not caught\n");
+		std::fflush(nullptr);
+		std::_Exit(0);
+	}
+	if (std::strcmp(mode, "--gma-double-free") == 0) {
+		auto& gma = GeneralMemoryAllocator::get();
+		void* p = gma.alloc(100, false, false, nullptr);
+		gma.dealloc(p);
+		gma.dealloc(p);
 		std::fprintf(stderr, "not caught\n");
 		std::fflush(nullptr);
 		std::_Exit(0);

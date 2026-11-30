@@ -194,6 +194,25 @@ class RepoSectionTest(unittest.TestCase):
         with mock.patch.object(songfx, "PIECE_GENRES", ("dub", "house")):
             self.assertIn("(dub and house,", songfx._pieces_line(pieces))
 
+    def test_the_pieces_line_gives_each_genres_seeds(self):
+        # E26 review: one Seed list for every genre read as if each genre played them all. Group the genres by the
+        # Seeds they played (the set, not a verdict: decision #11).
+        _, pieces = self.local()
+        data = json.loads(pieces.read_text())
+        data["pieces"].append({"genre": "psytrance-classic", "seed": 5, "status": "pass", "error": "",
+                               "checks": {k: {"status": "pass"} for k in ("recipe", "notes", "levels")}})
+        data["meta"]["seeds"] = [5, 7]
+        pieces.write_text(json.dumps(data))
+        line = songfx._pieces_line(pieces)
+        self.assertIn("Seed 7 for techno-dub and dub, Seed 5 for psytrance-classic,", line)
+        self.assertNotIn("Seeds 5, 7", line)
+
+    def test_the_pieces_seeds_come_from_the_config_without_rows(self):
+        pieces = self.dir / "empty.json"
+        pieces.write_text(json.dumps({"meta": {}, "pieces": []}))
+        self.assertIn("Seeds 7 and 12345 for techno-dub and dub, Seed 5 for psytrance-classic,",
+                      songfx._pieces_line(pieces))
+
     def test_a_pack_restore_keeps_the_not_judged_lines(self):
         # E26: `store` (the pack/ tier) rewrites parity/report.md and then the Song FX section: the pack/ synths with a
         # send that lack samples keep their "not judged here" lines, as `songfx` writes them.
