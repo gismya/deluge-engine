@@ -25,6 +25,9 @@ struct ServeLiveOptions {
 	// firmware on the engine thread (code TEST), or stalls the engine thread so the watchdog reports HANG. -1: off.
 	int testFreezeNote = -1;
 	int testStallNote = -1;
+	// `serve --fifo FRAMES` (tests): the pump's FIFO target (spec §3.8's default 512). CI's macOS runner wakes threads
+	// up to ~28 ms late, longer than 512 frames last (docs/implementation-notes.md, E8).
+	size_t fifoTargetFrames = 512;
 };
 
 class ServeLive final : public server::LiveFirmware {
@@ -42,6 +45,9 @@ public:
 	bool note(const uint8_t bytes[3]) override;
 	server::LiveStats stats() override;
 	void stop() override;
+	// After boot: one line of how the live firmware kept up since it booted (engine load, the longest wait for room
+	// in the FIFO, underruns, real-time class), for serve's log at exit. Empty when it never booted.
+	std::string summary() const;
 
 private:
 	pump::Mixer& mixer_;
@@ -55,6 +61,8 @@ private:
 	std::atomic<int32_t> voices_{0};
 	std::mutex statsMutex_;
 	std::chrono::steady_clock::time_point statsAt_;
+	std::chrono::steady_clock::time_point bootedAt_;
+	uint64_t bootedWaitNs_ = 0;
 	uint64_t statsWaitNs_ = 0;
 };
 

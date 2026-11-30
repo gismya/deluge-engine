@@ -69,6 +69,7 @@ server::BootResult ServeLive::boot(const std::string& cardFolder, std::string* e
 		return true;
 	});
 	pump::PumpOptions options;
+	options.fifoTargetFrames = options_.fifoTargetFrames;
 	options.onHang = [] { pump::LiveEngine::reportHang(); };
 	pump_ = std::make_unique<pump::Pump>(*live_, mixer_, options);
 	if (!pump_->start(err)) {
@@ -82,6 +83,8 @@ server::BootResult ServeLive::boot(const std::string& cardFolder, std::string* e
 		std::lock_guard<std::mutex> lock(statsMutex_);
 		statsAt_ = std::chrono::steady_clock::now();
 		statsWaitNs_ = pump_->waitNanoseconds();
+		bootedAt_ = statsAt_;
+		bootedWaitNs_ = statsWaitNs_;
 	}
 	running_.store(pump_.get(), std::memory_order_release);
 	return server::BootResult::Ok;
@@ -182,6 +185,22 @@ server::LiveStats ServeLive::stats() {
 	statsAt_ = now;
 	statsWaitNs_ = waited;
 	return s;
+}
+
+std::string ServeLive::summary() const {
+	if (!pump_ || !engine_.isBooted()) {
+		return "";
+	}
+	const double wall = std::chrono::duration<double>(std::chrono::steady_clock::now() - bootedAt_).count();
+	const double waited = static_cast<double>(pump_->waitNanoseconds() - bootedWaitNs_) * 1e-9;
+	char line[256];
+	std::snprintf(line, sizeof line,
+	              "engine_load=%.2f max_wait_ms=%.1f underruns=%llu underrun_frames=%llu realtime=%d fifo=%zu",
+	              wall > 0 ? 1.0 - waited / wall : 0.0, static_cast<double>(pump_->maxWaitNanoseconds()) * 1e-6,
+	              static_cast<unsigned long long>(pump_->underruns()),
+	              static_cast<unsigned long long>(pump_->underrunFrames()), pump_->realtime() ? 1 : 0,
+	              options_.fifoTargetFrames);
+	return line;
 }
 
 void ServeLive::stop() {

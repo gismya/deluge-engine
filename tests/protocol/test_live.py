@@ -221,12 +221,18 @@ class LiveServeTests(unittest.TestCase):
 
     def test_a_render_does_not_interrupt_held_notes(self):
         """Ticket #28: a Render started while a note sounds doesn't interrupt it: no dropout in the captured output
-        while it renders, and (release build) no underrun."""
+        while it renders, and (release build) no underrun.
+
+        The FIFO is the spec's 512 frames (11.6 ms) here, and 2048 on GitHub's macOS runner, as E8's no-underrun test
+        (docs/implementation-notes.md): the runner's VM wakes threads up to ~28 ms late with the CPU idle, which no
+        512-frame FIFO survives. serve's exit line (engine_load, max_wait_ms, backend_late_wakes) is printed to tell
+        such a wake from the Render's load."""
         sys.path.insert(0, str(ROOT / "tests/protocol"))
         import test_pieces  # noqa: E402  (its CC0 picks)
         capture = self.tmp / "live.wav"
         wav = self.tmp / "render.wav"
-        with Live(self.tmp, "--capture", str(capture)) as live:
+        fifo = "2048" if os.environ.get("GITHUB_ACTIONS") else "512"
+        with Live(self.tmp, "--capture", str(capture), "--fifo", fifo) as live:
             live.set_card()
             self.assertEqual(live.apply((1, SINE)), [(1, True, "")])
             live.send(note(1, 36, True))
@@ -241,6 +247,8 @@ class LiveServeTests(unittest.TestCase):
             live.send(note(1, 36, False))
             live.heartbeats_until(lambda h: h.voices == 0, timeout=30)
             beats = [m.heartbeat for m in live.seen if kind(m) == "heartbeat"]
+            self.assertEqual(live.client.shutdown(timeout=20.0), 0)
+            stats = [line for line in live.stderr().splitlines() if line.startswith("serve: live:")]
         left = read_wav24_left(capture)
         loud = [i for i in range(0, len(left), 64) if abs(left[i]) > 256]
         self.assertTrue(loud, "the held note never sounded")
@@ -252,7 +260,9 @@ class LiveServeTests(unittest.TestCase):
                  if max(abs(x) for x in left[i:i + win]) < 256]
         self.assertEqual(quiet, [], f"silent windows at {[round(i / 44100, 3) for i in quiet[:10]]} s")
         underruns = beats[-1].underruns
-        print(f"render {render_s:.1f} s beside a held note: underruns {underruns}, held {(last - first) / 44100:.1f} s")
+        print(f"render {render_s:.1f} s beside a held note: underruns {underruns}, held {(last - first) / 44100:.1f} s; "
+              + (stats[0] if stats else "no stats line"))
+        self.assertTrue(stats, "serve printed no live stats line")
         if not sanitized():
             self.assertEqual(underruns, 0)
 

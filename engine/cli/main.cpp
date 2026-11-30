@@ -77,7 +77,8 @@ void printUsage() {
 	             "      \"Deluge Engine\" (--midi-virtual-name), until SetDevices names some; --no-midi: none.\n"
 	             "      A SetCard naming another card once the firmware runs ends serve with status 75 (restart).\n"
 	             "      test options: --test-worker-arg ARG (repeatable), --test-list-arg ARG (repeatable),\n"
-	             "      --worker-stall-s S (default 60), --test-freeze-note N, --test-stall-note N (a Note on with\n"
+	             "      --worker-stall-s S (default 60), --fifo FRAMES (the live FIFO target, default 512),\n"
+	             "      --test-freeze-note N, --test-stall-note N (a Note on with\n"
 	             "      that number freezes the firmware with code TEST, or stalls the engine thread: HANG)\n");
 	deluge::engine::cli::printListUsage();
 	deluge::engine::cli::printRenderUsage();
@@ -170,6 +171,16 @@ int cmdServe(int argc, char** argv) {
 			}
 			midiVirtualName = argv[++i];
 		}
+		else if (std::strcmp(arg, "--fifo") == 0) {
+			char* end = nullptr;
+			const long n = i + 1 < argc ? std::strtol(argv[i + 1], &end, 10) : -1;
+			if (i + 1 >= argc || *end != '\0' || n < 128 || n > 3072) {
+				std::fprintf(stderr, "serve: --fifo takes 128-3072 frames\n");
+				return 2;
+			}
+			++i;
+			liveOptions.fifoTargetFrames = static_cast<size_t>(n);
+		}
 		else if (std::strcmp(arg, "--test-freeze-note") == 0 || std::strcmp(arg, "--test-stall-note") == 0) {
 			char* end = nullptr;
 			const long n = i + 1 < argc ? std::strtol(argv[i + 1], &end, 10) : -1;
@@ -254,6 +265,11 @@ int cmdServe(int argc, char** argv) {
 	};
 	deluge::engine::server::LiveHandler handler(live, std::move(liveConfig), playerHandler);
 	const int status = deluge::engine::server::runServer(config, handler);
+	const std::string summary = live.summary();
+	if (!summary.empty()) {
+		std::fprintf(stderr, "serve: live: %s backend_late_wakes=%llu\n", summary.c_str(),
+		             static_cast<unsigned long long>(outputs.lateWakes()));
+	}
 	// EX_TEMPFAIL: the GUI restarts the Engine (spec §7.7) and sends the card again to the new one.
 	return status == 0 && restart.load() ? 75 : status;
 }

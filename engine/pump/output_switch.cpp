@@ -113,6 +113,11 @@ std::string OutputSwitch::outputsChanged(const std::vector<OutputDevice>& list) 
 	return "";
 }
 
+uint64_t OutputSwitch::lateWakes() const {
+	std::lock_guard<std::mutex> lock(mutex_);
+	return out_ ? out_->lateWakes() : 0;
+}
+
 bool OutputSwitch::running() const {
 	std::lock_guard<std::mutex> lock(mutex_);
 	return out_ != nullptr;

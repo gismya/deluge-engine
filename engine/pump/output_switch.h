@@ -46,6 +46,8 @@ public:
 
 	bool pinnedToNull() const { return pinned_; }
 	bool running() const;
+	// The playing backend's late timer wakes (AudioOutput::lateWakes; the null backend's), for logs.
+	uint64_t lateWakes() const;
 	AudioSpec chosen() const;
 	AudioSpec active() const;
 	std::string description() const;
