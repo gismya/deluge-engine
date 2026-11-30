@@ -2,6 +2,7 @@
 
 #include "pump/audio_output.h"
 #include "pump/frame_fifo.h"
+#include "pump/midi_in.h"
 
 #include <atomic>
 #include <cerrno>
@@ -67,7 +68,8 @@ void printAudioUsage() {
 	std::fprintf(stderr,
 	             "  deluge-engine tone [--audio null|default|NAME] [--capture WAV] [--seconds S] [--freq HZ]\n"
 	             "                     [--amplitude A] [--via-fifo]\n"
-	             "  deluge-engine outputs\n");
+	             "  deluge-engine outputs\n"
+	             "  deluge-engine midi-inputs      the MIDI inputs, NAME<TAB>UNIQUE_ID (names for --midi-in)\n");
 }
 
 int cmdTone(int argc, char** argv) {
@@ -252,6 +254,27 @@ int cmdOutputs(int argc, char** argv) {
 	}
 	for (const OutputDevice& d : outputs) {
 		std::printf("%s\t%s%s\n", d.name.c_str(), d.uid.c_str(), d.isDefault ? "\tdefault" : "");
+	}
+	return 0;
+}
+
+int cmdMidiInputs(int argc, char** argv) {
+	if (argc > 0) {
+		if (std::strcmp(argv[0], "--help") == 0 || std::strcmp(argv[0], "-h") == 0) {
+			printAudioUsage();
+			return 0;
+		}
+		std::fprintf(stderr, "midi-inputs: unknown option: %s\n", argv[0]);
+		return 2;
+	}
+	std::string err;
+	const std::vector<MidiInputDevice> inputs = listMidiInputs(&err);
+	if (!err.empty()) {
+		std::fprintf(stderr, "midi-inputs: %s\n", err.c_str());
+		return 1;
+	}
+	for (const MidiInputDevice& d : inputs) {
+		std::printf("%s\t%d\n", d.name.c_str(), static_cast<int>(d.uniqueId));
 	}
 	return 0;
 }

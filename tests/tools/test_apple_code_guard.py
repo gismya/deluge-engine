@@ -61,6 +61,7 @@ class AppleCodeGuardTests(unittest.TestCase):
 
     def test_the_backend_really_is_where_the_apple_code_is(self):
         self.assertIn("engine/pump/coreaudio_output.cpp", apple_includes(ROOT))
+        self.assertIn("engine/pump/coremidi_input.cpp", apple_includes(ROOT))
 
 
 if __name__ == "__main__":

@@ -9,7 +9,7 @@ Steps, in order (each has a timeout, and the first failure stops the run):
   guards         the factory-content guard, the protobuf codegen check, the tool tests, the startup text-hash guard
   gui            Flutter pub get, analyze, widget/golden tests, and macOS app build in gui/
   asan           configure and build build/asan (ASan + UBSan, -O1), check its includes, run platform, storage, core,
-                 smoke, protocol, pump (audio output, real-time `play`), setup (Setups and the audition:
+                 smoke, protocol, pump (audio output, real-time `play`, MIDI input), setup (Setups and the audition:
                  `render --setup`, `play --setup`) and piece (`render --piece`, the probe route) tests
   release        the same for build/release (-O2)
   gui-e2e        the GUI's integration test (gui/integration_test/): builds the app with build/release's Engine inside
@@ -27,6 +27,7 @@ toolchain (firmware/toolchain/current, or ~/source/deluge-generative/toolchain/c
 
 import argparse
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -74,6 +75,21 @@ def find_tool(name, subdir):
     return None
 
 
+def skipped_tests(log_text):
+    """The tests a unittest log says were skipped, each with its reason, so a passing step still shows what didn't
+    run (the CoreMIDI tests skip where CoreMIDI can't be reached). With -v a test that has a docstring puts its name
+    on one line and `... skipped 'why'` on the next."""
+    out = []
+    prev = ""
+    for line in log_text.splitlines():
+        if " ... skipped " in line:
+            head, reason = line.split(" ... skipped ", 1)
+            name = head if re.match(r"\w+ \(\S+\)$", head) else prev
+            out.append(f"{name.split(' (')[0].strip()}: {reason.strip()}")
+        prev = line
+    return out
+
+
 def run(cmd, log, timeout, cwd=ROOT, env=None):
     LOGS.mkdir(parents=True, exist_ok=True)
     path = LOGS / log
@@ -91,6 +107,8 @@ def run(cmd, log, timeout, cwd=ROOT, env=None):
         raise StepFailed(f"{log}: exit {r.returncode} after {time.monotonic() - t0:.0f} s (log: {path})\n"
                          + "\n".join("    " + line for line in tail))
     print(f"  ok  {log} ({time.monotonic() - t0:.0f} s)")
+    for skipped in skipped_tests(path.read_text(errors="replace")):
+        print(f"      skipped {skipped}")
 
 
 class Checker:

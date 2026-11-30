@@ -1,7 +1,8 @@
 // `deluge-engine play` (E8, spec §3.8, §3.9): boots the Engine on the pump's engine thread, loads a preset, and plays
-// it in real time through `--audio`. `--midi-file`/`--notes` feed timed MIDI bytes through the pump's MIDI queue, the
-// way the CoreMIDI callback will (E9): each event is pushed when the backend has taken its frame, so it reaches the
-// firmware as live input does, with the same latency.
+// it in real time through `--audio`. `--midi-in all|NAME` (E9) connects CoreMIDI inputs and the virtual input
+// "Deluge Engine": the CoreMIDI callback pushes their bytes onto the pump's MIDI queue. `--midi-file`/`--notes` feed
+// timed MIDI bytes through the same queue: each event is pushed when the backend has taken its frame, so it reaches
+// the firmware as live input does, with the same latency.
 #include "cli/play_cmd.h"
 #include "cli/setup_cli.h"
 
@@ -9,6 +10,7 @@
 #include "core/midi_input.h"
 #include "pump/audio_output.h"
 #include "pump/live_engine.h"
+#include "pump/midi_in.h"
 #include "pump/pump.h"
 
 #include <atomic>
@@ -20,6 +22,7 @@
 #include <cstdlib>
 #include <cstring>
 #include <memory>
+#include <optional>
 #include <string>
 #include <thread>
 
@@ -62,6 +65,14 @@ bool parseFrames(const char* s, size_t* out) {
 	return true;
 }
 
+std::string inputNames(const std::vector<pump::MidiInputDevice>& inputs) {
+	std::string out;
+	for (const pump::MidiInputDevice& d : inputs) {
+		out += (out.empty() ? "'" : ", '") + d.name + "'";
+	}
+	return out.empty() ? "none" : out;
+}
+
 uint64_t secondsToFrames(double s) {
 	return static_cast<uint64_t>(std::llround(s * static_cast<double>(core::kSampleRate)));
 }
@@ -72,10 +83,12 @@ void printPlayUsage() {
 	std::fprintf(stderr,
 	             "  deluge-engine play --card FOLDER (--preset PATH | --setup \"1=SYNTHS/A.XML,10=KITS/B.XML\")\n"
 	             "                     [--audio null|default|NAME] [--capture WAV]\n"
-	             "                     [--midi-file FILE.mid | --notes LIST] [--lead-in S] [--tail S] [--seconds S]\n"
-	             "                     [--card-image FILE] [--card-cache DIR] [--fifo FRAMES] [--period FRAMES]\n"
-	             "                     [--test-stall-at S]\n"
+	             "                     [--midi-in all|NAME ... | --midi-file FILE.mid | --notes LIST] [--lead-in S]\n"
+	             "                     [--tail S] [--seconds S] [--card-image FILE] [--card-cache DIR] [--fifo FRAMES]\n"
+	             "                     [--period FRAMES] [--midi-virtual-name NAME] [--test-stall-at S]\n"
 	             "      real time; without --midi-file, --notes or --seconds it plays until interrupted.\n"
+	             "      --midi-in: every MIDI input (all) or the named ones (repeat it; names from `midi-inputs`),\n"
+	             "      plus a virtual input other apps send to, \"Deluge Engine\" (or --midi-virtual-name).\n"
 	             "      --capture and --period: the null backend's file and buffer size. --test-stall-at: the\n"
 	             "      watchdog's test, stalls the engine thread S seconds in (expect a HANG freeze, exit 70)\n");
 }
@@ -89,6 +102,8 @@ int cmdPlay(int argc, char** argv) {
 	std::string midiPath;
 	std::string notesSpec;
 	std::string audioArg = "null";
+	std::optional<pump::MidiInputSelection> midiIn;
+	std::string midiVirtualName(pump::kVirtualInputName);
 	std::string capturePath;
 	double leadInSec = 0.5;
 	double tailSec = 1.0;
@@ -155,6 +170,17 @@ int cmdPlay(int argc, char** argv) {
 		else if (std::strcmp(arg, "--notes") == 0) {
 			ok = text(arg, &notesSpec);
 		}
+		else if (std::strcmp(arg, "--midi-in") == 0) {
+			const char* v = value(arg);
+			std::string midiErr;
+			ok = v != nullptr && pump::parseMidiInSpec(v, &midiIn, &midiErr);
+			if (v != nullptr && !ok) {
+				std::fprintf(stderr, "play: %s\n", midiErr.c_str());
+			}
+		}
+		else if (std::strcmp(arg, "--midi-virtual-name") == 0) {
+			ok = text(arg, &midiVirtualName);
+		}
 		else if (std::strcmp(arg, "--audio") == 0) {
 			ok = text(arg, &audioArg);
 		}
@@ -211,6 +237,11 @@ int cmdPlay(int argc, char** argv) {
 		std::fprintf(stderr, "play: give --midi-file or --notes, not both\n");
 		return 2;
 	}
+	// The pump's MIDI queue has one producer: the CoreMIDI callback, or the file feeder.
+	if (midiIn.has_value() && (!midiPath.empty() || !notesSpec.empty())) {
+		std::fprintf(stderr, "play: give --midi-in or --midi-file/--notes, not both\n");
+		return 2;
+	}
 	const char* envImage = std::getenv("DELUGE_SD_IMAGE");
 	if (cardFolder.empty() && cardImage.empty() && (envImage == nullptr || envImage[0] == '\0')) {
 		std::fprintf(stderr, "play: --card FOLDER (or --card-image / DELUGE_SD_IMAGE) is required\n");
@@ -246,6 +277,20 @@ int cmdPlay(int argc, char** argv) {
 	if (!output) {
 		std::fprintf(stderr, "play: %s\n", err.c_str());
 		return 1;
+	}
+	if (midiIn.has_value()) {
+		const std::vector<pump::MidiInputDevice> inputs = pump::listMidiInputs(&err);
+		if (!err.empty()) {
+			std::fprintf(stderr, "play: MIDI input: %s\n", err.c_str());
+			return 1;
+		}
+		const pump::SelectionMatch match = pump::matchSelection(*midiIn, inputs);
+		if (!match.missing.empty()) {
+			std::fprintf(stderr, "play: no MIDI input named %s; the inputs are: %s\n",
+			             describe(pump::MidiInputSelection{false, match.missing}).c_str(),
+			             inputNames(inputs).c_str());
+			return 1;
+		}
 	}
 
 	core::Engine engine;
@@ -285,8 +330,35 @@ int cmdPlay(int argc, char** argv) {
 		std::fprintf(stderr, "play: %s\n", err.c_str());
 		return 1;
 	}
+	// Bytes that arrive before the output starts wait in the pump's queue; the engine thread drains it as it plays.
+	pump::PumpMidiSink midiSink(pump);
+	std::unique_ptr<pump::MidiInput> midiInput;
+	if (midiIn.has_value()) {
+		pump::MidiInputOptions midiOptions;
+		midiOptions.virtualName = midiVirtualName;
+		midiOptions.onInputsChanged = [](const std::vector<pump::MidiInputDevice>& list) {
+			std::fprintf(stderr, "play: MIDI inputs changed: %s\n", inputNames(list).c_str());
+		};
+		midiInput = pump::openMidiInput(midiSink, midiOptions, &err);
+		if (!midiInput) {
+			std::fprintf(stderr, "play: MIDI input: %s\n", err.c_str());
+			pump.stop();
+			return 1;
+		}
+		const std::vector<std::string> missing = midiInput->select(*midiIn);
+		if (!missing.empty()) { // went between the check above and now; connected if it comes back
+			std::fprintf(stderr, "play: MIDI input %s has gone\n",
+			             describe(pump::MidiInputSelection{false, missing}).c_str());
+		}
+		// The MIDI test waits for this line before it sends.
+		std::fprintf(stderr, "play: MIDI in: virtual input '%s' ready; %s; connected: %s\n",
+		             midiInput->virtualName().c_str(), describe(*midiIn).c_str(),
+		             inputNames(midiInput->connected()).c_str());
+		std::fflush(stderr);
+	}
 	if (!output->start(&err)) {
 		std::fprintf(stderr, "play: %s\n", err.c_str());
+		midiInput.reset();
 		pump.stop();
 		return 1;
 	}
@@ -337,6 +409,10 @@ int cmdPlay(int argc, char** argv) {
 	const double playWall = std::chrono::duration<double>(std::chrono::steady_clock::now() - playStart).count();
 	const double waited = static_cast<double>(pump.waitNanoseconds() - waitAtStart) * 1e-9;
 	output->stop();
+	// Before the pump: when it returns, the CoreMIDI callback no longer pushes.
+	const uint64_t midiReceived = midiInput ? midiInput->bytesReceived() : 0;
+	const uint64_t midiInDropped = midiInput ? midiInput->bytesDropped() : 0;
+	midiInput.reset();
 	pump.stop();
 	// How busy the engine thread was while playing (1.0: it never waited, so it couldn't keep up), its longest wait for
 	// room in the FIFO (a pull wakes it; much longer than the backend's period means the OS woke it late), and how
@@ -353,6 +429,10 @@ int cmdPlay(int argc, char** argv) {
 	             static_cast<unsigned long long>(pump.underrunFrames()),
 	             static_cast<unsigned long long>(pump.midiBytesDropped()),
 	             static_cast<unsigned long long>(engine.dmaOverruns()), engine.peakVoiceCount());
+	if (midiIn.has_value()) {
+		std::fprintf(stderr, "play: midi_in received=%llu dropped=%llu\n", static_cast<unsigned long long>(midiReceived),
+		             static_cast<unsigned long long>(midiInDropped));
+	}
 	return outputFailed.load() ? 1 : 0;
 }
 
