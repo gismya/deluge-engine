@@ -1,0 +1,212 @@
+// `serve`'s live firmware (E12, spec §3.8, §5, §7.3, §7.4, §7.7): SetCard boots it, SetSetup, Note, Audition of a
+// preset, the MIDI half of SetDevices; SetupApplied, MidiActivity, the MIDI half of Devices, Freeze, and the live
+// numbers in Heartbeat. Capabilities `setups` and `audition`.
+//
+// - SetCard goes on to `next` (the PiecesHandler's helper builds the image and sends CardStatus, Catalog and Genres)
+//   and boots the firmware on that card on the live thread. Both build the same card image; its build lock makes one
+//   wait for the other. The firmware boots once per process (it is all globals): a SetCard naming another card once
+//   it has booted gets ErrorReply{set_card} and calls LiveConfig::onRestart (serve stops and exits 75, and the GUI
+//   restarts it, spec §7.7, then sends the new card again). Folders are compared as real paths: a trailing slash or a
+//   symlink to the same folder is the same card. A boot that fails before the firmware starts (a missing folder) is
+//   tried again on the next SetCard; one that fails after it started restarts serve the same way.
+// - SetSetup and preset Auditions run on the live thread, one at a time, in the order they came: each is posted to the
+//   engine thread (the pump's command queue, whose guard never starts one inside another, spec §3.8) and waited for.
+//   The protocol thread never waits on the firmware, so Heartbeat goes on during a long load (spec §7.7).
+// - Note goes to the firmware as MIDI bytes at once (LiveFirmware::note: the pump's second MIDI queue, so it never
+//   breaks the MIDI input's single producer).
+// - MIDI in: every input until SetDevices names some (spec §7.4), plus the virtual input. MidiActivity for a channel
+//   whose channel-voice messages the firmware's MIDI queues took (from the inputs or Note; none before it runs), at
+//   most one per channel per activityInterval.
+// - Devices.midi_inputs: the list at connect, then each change; through the DevicesReporter, which the PlayerHandler
+//   fills with the outputs.
+// - A firmware freeze or a HANG: Freeze{code, message, loaded} just before the process exits with status 70.
+//
+// Portable: no firmware or Apple headers. The firmware is behind LiveFirmware (serve: engine/cli/serve_live.cpp).
+#pragma once
+
+#include "pump/midi_in.h"
+#include "server/devices.h"
+#include "server/handler.h"
+
+#include <array>
+#include <atomic>
+#include <chrono>
+#include <condition_variable>
+#include <cstdint>
+#include <deque>
+#include <functional>
+#include <memory>
+#include <mutex>
+#include <optional>
+#include <string>
+#include <thread>
+#include <vector>
+
+namespace deluge::engine::server {
+
+struct LiveBinding {
+	uint32_t channel = 0; // 1 to 16
+	std::string path;
+};
+
+struct LiveBindingResult {
+	uint32_t channel = 0;
+	bool ok = false;
+	std::string error; // why it failed; or, when ok, a missing sample it plays without
+};
+
+struct LiveStats {
+	uint32_t voices = 0;
+	float cpuLoad = 0.0f; // the engine thread's busy share of wall time since the last call, 0 to 1
+	uint64_t underruns = 0;
+};
+
+struct LiveFreeze {
+	std::string code; // the firmware's code (E380 ...), or HANG
+	std::string message;
+	std::string loaded;
+};
+
+enum class BootResult {
+	Ok,
+	Failed,        // before the firmware started (no card image, say): a later SetCard tries again
+	FailedForGood, // once the firmware had started: it can't boot again in this process, so serve must restart
+};
+
+// MidiActivity's rate limit (spec §7.4: at most 10 a second per channel), apart from its clock so it can be tested
+// with made-up times. One thread.
+class ActivityThrottle {
+public:
+	using Clock = std::chrono::steady_clock;
+	explicit ActivityThrottle(std::chrono::milliseconds interval) : interval_(interval) {}
+	// `seen`: the channels (a bit each, 0-based) with MIDI since the last call. Returns the channels to report now:
+	// each at most once per interval; one seen too soon waits for a later call (it isn't lost).
+	uint32_t take(uint32_t seen, Clock::time_point now);
+
+private:
+	std::chrono::milliseconds interval_;
+	std::array<Clock::time_point, 16> lastSent_{};
+	std::array<bool, 16> everSent_{};
+	uint32_t pending_ = 0;
+};
+
+// The firmware running in real time (serve: core::Engine on the pump's engine thread, in the output's mixer).
+class LiveFirmware {
+public:
+	virtual ~LiveFirmware() = default;
+	// Set before boot. Called on the freezing thread (the engine thread, or the watchdog's for a HANG) just before the
+	// process exits with status 70.
+	virtual void setOnFreeze(std::function<void(const LiveFreeze&)> onFreeze) = 0;
+	// Boots on `cardFolder` and starts playing into the mix. Blocks (the card image may build). The firmware boots
+	// once per process: after Ok or FailedForGood, never again.
+	virtual BootResult boot(const std::string& cardFolder, std::string* err) = 0;
+	// After boot. Run on the engine thread one at a time; `done` is called there with the outcome. It must only hand
+	// the outcome on (no I/O, no waiting).
+	virtual void setSetup(const std::vector<LiveBinding>& bindings,
+	                      std::function<void(std::vector<LiveBindingResult>)> done) = 0;
+	virtual void audition(const std::string& path, uint8_t note, uint8_t velocity, uint32_t ms,
+	                      std::function<void(bool ok, std::string error)> done) = 0;
+	// After boot. The MIDI input's bytes, from its receive thread (one producer; real-time safe). False: dropped.
+	virtual bool midiIn(const uint8_t* bytes, size_t len) = 0;
+	// After boot. One Note message as 3 MIDI bytes, from the protocol thread. False: dropped.
+	virtual bool note(const uint8_t bytes[3]) = 0;
+	// After boot, from the protocol thread.
+	virtual LiveStats stats() = 0;
+	// Stops the firmware playing (after boot, or not booted: nothing). Idempotent.
+	virtual void stop() = 0;
+};
+
+struct LiveConfig {
+	// The MIDI input backend (serve: pump::openMidiInput and pump::listMidiInputs). Empty: no MIDI input.
+	std::function<std::unique_ptr<pump::MidiInput>(pump::MidiSink&, const pump::MidiInputOptions&, std::string*)>
+	    openMidi;
+	std::function<std::vector<pump::MidiInputDevice>(std::string*)> listMidi;
+	std::string midiVirtualName = std::string(pump::kVirtualInputName);
+	// Shared with the PlayerHandler, which reports the outputs and starts it on connect. Null: one of its own.
+	std::shared_ptr<DevicesReporter> devices;
+	// Spec §7.4: MidiActivity at most 10 a second per channel.
+	std::chrono::milliseconds activityInterval{100};
+	// An Audition of a preset with ms 0 plays its note this long. (A .wav with ms 0 plays to its end: PlayerHandler.)
+	uint32_t defaultAuditionMs = 1000;
+	// The firmware can't play what the client asks without a new process: a SetCard naming another card once it has
+	// booted, or a boot that failed after the firmware started. serve stops and exits 75, for a restart. Called from
+	// the protocol thread or the live thread.
+	std::function<void()> onRestart;
+};
+
+class LiveHandler : public RequestHandler {
+public:
+	LiveHandler(LiveFirmware& firmware, LiveConfig config, RequestHandler& next);
+	~LiveHandler() override;
+
+	// Whether this handler takes `msg` itself (SetCard and SetDevices it also passes on).
+	static bool takes(const proto::ToEngine& msg);
+
+	std::vector<std::string> capabilities() const override;
+	HeartbeatStats heartbeatStats() const override;
+	void onConnect(MessageSender& sender) override;
+	void handle(const proto::ToEngine& msg, MessageSender& sender) override;
+	// Closes the MIDI input, waits for the live thread's command, stops the firmware, then `next`'s onShutdown.
+	// Idempotent. A first boot still building a big card image can't be stopped: Shutdown waits for it (the GUI kills
+	// an Engine that doesn't exit within its shutdown timeout).
+	void onShutdown() override;
+
+	bool booted() const { return booted_.load(); }
+
+private:
+	class InputSink : public pump::MidiSink {
+	public:
+		explicit InputSink(LiveHandler& owner) : owner_(owner) {}
+		bool push(const uint8_t* bytes, size_t len) override;
+
+	private:
+		LiveHandler& owner_;
+	};
+	using Job = std::function<void()>;
+
+	void setCard(const proto::ToEngine& msg, MessageSender& sender);
+	void note(const proto::Note& msg, MessageSender& sender);
+	void setDevices(const proto::SetDevices& msg, MessageSender& sender);
+	void enqueue(Job job);
+	void runJobs();
+	void boot();
+	void runSetup(const std::vector<LiveBinding>& bindings);
+	void runAudition(const std::string& path, uint8_t note, uint8_t velocity, uint32_t ms);
+	void runReports();
+	// Real-time safe: notes which channels' messages `bytes` holds.
+	void markActivity(const uint8_t* bytes, size_t len);
+	void send(const proto::FromEngine& msg);
+	void stopThreads();
+
+	LiveFirmware& firmware_;
+	LiveConfig config_;
+	RequestHandler& next_;
+	InputSink sink_{*this};
+	std::atomic<MessageSender*> sender_{nullptr};
+	std::atomic<bool> booted_{false};
+	std::atomic<uint32_t> activity_{0}; // a bit per channel (0-based)
+
+	// The live thread: boot, SetSetup and Audition, one at a time.
+	std::mutex jobsMutex_;
+	std::condition_variable jobsCv_;
+	std::deque<Job> jobs_;
+	bool stopping_ = false;
+	std::optional<std::string> cardWanted_; // the card the next boot takes (the latest SetCard before it starts)
+	bool bootStarted_ = false;              // a boot has started or succeeded (failures clear it: a SetCard retries)
+	std::string bootedCard_;
+	std::string bootError_;
+	std::thread liveThread_;
+
+	// The report thread: MidiActivity, and Devices after a MIDI input change (handed over from CoreMIDI's thread).
+	std::mutex reportMutex_;
+	std::condition_variable reportCv_;
+	bool reportStopping_ = false;
+	std::optional<std::vector<std::string>> inputsChanged_;
+	std::thread reportThread_;
+
+	std::unique_ptr<pump::MidiInput> midi_; // protocol thread only
+	std::string midiError_;
+	bool shutDown_ = false;
+};
+
+} // namespace deluge::engine::server

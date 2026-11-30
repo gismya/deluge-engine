@@ -1,0 +1,69 @@
+// serve's live firmware (E12, spec §3.8): core::Engine on the pump's engine thread, playing into serve's Mixer
+// beside the Render player. The LiveHandler (engine/server) drives it through server::LiveFirmware; this is the one
+// place serve meets the firmware.
+#pragma once
+
+#include "core/engine.h"
+#include "pump/live_engine.h"
+#include "pump/mixer.h"
+#include "pump/pump.h"
+#include "server/live_handler.h"
+
+#include <atomic>
+#include <chrono>
+#include <cstdint>
+#include <functional>
+#include <memory>
+#include <mutex>
+#include <string>
+
+namespace deluge::engine::cli {
+
+struct ServeLiveOptions {
+	std::string cardCacheDir; // `serve --card-cache`
+	// Tests (`serve --test-freeze-note N`, `--test-stall-note N`): a Note on with this note number freezes the
+	// firmware on the engine thread (code TEST), or stalls the engine thread so the watchdog reports HANG. -1: off.
+	int testFreezeNote = -1;
+	int testStallNote = -1;
+	// `serve --fifo FRAMES` (tests): the pump's FIFO target (spec §3.8's default 512). CI's macOS runner wakes threads
+	// up to ~28 ms late, longer than 512 frames last (docs/implementation-notes.md, E8).
+	size_t fifoTargetFrames = 512;
+};
+
+class ServeLive final : public server::LiveFirmware {
+public:
+	ServeLive(pump::Mixer& mixer, ServeLiveOptions options);
+	~ServeLive() override;
+
+	void setOnFreeze(std::function<void(const server::LiveFreeze&)> onFreeze) override;
+	server::BootResult boot(const std::string& cardFolder, std::string* err) override;
+	void setSetup(const std::vector<server::LiveBinding>& bindings,
+	              std::function<void(std::vector<server::LiveBindingResult>)> done) override;
+	void audition(const std::string& path, uint8_t note, uint8_t velocity, uint32_t ms,
+	              std::function<void(bool ok, std::string error)> done) override;
+	bool midiIn(const uint8_t* bytes, size_t len) override;
+	bool note(const uint8_t bytes[3]) override;
+	server::LiveStats stats() override;
+	void stop() override;
+	// After boot: one line of how the live firmware kept up since it booted (engine load, the longest wait for room
+	// in the FIFO, underruns, real-time class), for serve's log at exit. Empty when it never booted.
+	std::string summary() const;
+
+private:
+	pump::Mixer& mixer_;
+	ServeLiveOptions options_;
+	core::Engine engine_;
+	std::unique_ptr<pump::LiveEngine> live_;
+	std::unique_ptr<pump::Pump> pump_;
+	std::atomic<pump::Pump*> running_{nullptr}; // set once booted, cleared by stop()
+	std::mutex freezeMutex_;
+	std::function<void(const server::LiveFreeze&)> onFreeze_;
+	std::atomic<int32_t> voices_{0};
+	std::mutex statsMutex_;
+	std::chrono::steady_clock::time_point statsAt_;
+	std::chrono::steady_clock::time_point bootedAt_;
+	uint64_t bootedWaitNs_ = 0;
+	uint64_t statsWaitNs_ = 0;
+};
+
+} // namespace deluge::engine::cli

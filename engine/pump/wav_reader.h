@@ -6,6 +6,7 @@
 // (resampled linearly to 44.1 kHz, which is enough for an audition).
 #pragma once
 
+#include <atomic>
 #include <cstddef>
 #include <cstdint>
 #include <string>
@@ -23,8 +24,9 @@ struct WavAudio {
 };
 
 // False with `err` set when the file can't be read or isn't a WAV this reads. A data chunk cut short (a file still
-// being written) gives the whole frames there are.
-bool readWavFile(const std::string& path, WavAudio* out, std::string* err);
+// being written) gives the whole frames there are. `cancel`, when given and set, ends the read early (false, "cancelled"):
+// a shutdown doesn't wait for a 20-minute Render to load.
+bool readWavFile(const std::string& path, WavAudio* out, std::string* err, const std::atomic<bool>* cancel = nullptr);
 
 // The same from bytes in memory (tests).
 bool decodeWav(const uint8_t* bytes, size_t size, WavAudio* out, std::string* err);

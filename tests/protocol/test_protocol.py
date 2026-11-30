@@ -38,7 +38,8 @@ def unit_binary():
 
 class ProtocolUnitTests(unittest.TestCase):
     def test_cpp_unit_suite(self):
-        r = subprocess.run([str(unit_binary())], capture_output=True, text=True, timeout=TIMEOUT_S)
+        # 0.3 s normally; the limit is generous because a loaded machine once stalled it past 20 s.
+        r = subprocess.run([str(unit_binary())], capture_output=True, text=True, timeout=120)
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
 
 
@@ -51,7 +52,7 @@ class ProtocolServeTests(unittest.TestCase):
             self.assertEqual(hello.protocol_version, 1)
             self.assertTrue(hello.engine_version, "engine_version should be non-empty")
             self.assertTrue(hello.firmware_commit, "firmware_commit should be non-empty")
-            self.assertEqual(list(hello.capabilities), ["pieces", "render"])  # E15
+            self.assertEqual(list(hello.capabilities), ["pieces", "render", "setups", "audition"])  # E15, E12
 
             # E16: Devices goes out right after Hello (spec §7.4).
             first = client.recv(timeout=5.0)
@@ -81,10 +82,8 @@ class ProtocolServeTests(unittest.TestCase):
             self.assertFalse(Path(client.socket_path).exists(), "serve should unlink its socket on clean shutdown")
 
     def test_unimplemented_messages_reply_with_error_naming_command(self):
+        # set_setup, audition and note are E12's (tests/protocol/test_live.py).
         cases = [
-            ("set_setup", engine_pb2.ToEngine(set_setup=engine_pb2.SetSetup())),
-            ("audition", engine_pb2.ToEngine(audition=engine_pb2.Audition(path="SYNTHS/A.XML", note=60, velocity=100, ms=200))),
-            ("note", engine_pb2.ToEngine(note=engine_pb2.Note(channel=1, note=60, velocity=100, on=True))),
             ("play_piece", engine_pb2.ToEngine(play_piece=engine_pb2.PlayPiece())),
             ("stop_piece", engine_pb2.ToEngine(stop_piece=engine_pb2.StopPiece())),
         ]
@@ -102,8 +101,12 @@ class ProtocolServeTests(unittest.TestCase):
         with engine_client.EngineClient(engine_binary(), audio="null", trace=True) as client:
             client.send(engine_pb2.ToEngine(set_setup=engine_pb2.SetSetup(
                 bindings=[engine_pb2.SetupBinding(channel=1, path="SYNTHS/trace-card.XML")])))
+            # No card yet: the binding fails (E12).
+            reply, _ = client.recv_until(lambda m: m.WhichOneof("kind") == "setup_applied", timeout=5.0)
+            self.assertFalse(reply.setup_applied.results[0].ok)
+            client.send(engine_pb2.ToEngine(play_piece=engine_pb2.PlayPiece()))
             reply, _ = client.recv_until(lambda m: m.WhichOneof("kind") == "error", timeout=5.0)
-            self.assertEqual(reply.error.command, "set_setup")
+            self.assertEqual(reply.error.command, "play_piece")
             # Wait for at least one heartbeat so trace output includes it.
             hb, _ = client.recv_until(lambda m: m.WhichOneof("kind") == "heartbeat", timeout=5.0)
             self.assertEqual(hb.WhichOneof("kind"), "heartbeat")
@@ -114,6 +117,7 @@ class ProtocolServeTests(unittest.TestCase):
             self.assertIn("protocol_version: 1", stderr)
             self.assertIn("set_setup {", stderr)
             self.assertIn("SYNTHS/trace-card.XML", stderr)
+            self.assertIn("setup_applied {", stderr)
             self.assertIn("error {", stderr)
             self.assertIn("heartbeat {", stderr)
             self.assertIn("shutdown {", stderr)
@@ -151,6 +155,22 @@ class ProtocolServeTests(unittest.TestCase):
                 if proc.poll() is None:
                     proc.kill()
                     proc.wait(timeout=5.0)
+
+    def test_client_gone_mid_frame_ends_serve_cleanly(self):
+        """A client that dies halfway through a frame (its header and part of the payload sent): serve treats it as a
+        disconnect, runs its shutdown and exits 0, with no socket file left."""
+        client = engine_client.EngineClient(engine_binary(), audio="null")
+        client.start()
+        try:
+            frame = engine_client.encode_frame(engine_pb2.ToEngine(set_card=engine_pb2.SetCard(folder="/x" * 50)))
+            client.sock.sendall(frame[: len(frame) // 2])
+            client.sock.close()
+            client.sock = None
+            rc = client.proc.wait(timeout=10.0)
+            self.assertEqual(rc, 0, client.stderr_text())
+            self.assertFalse(Path(client.socket_path).exists())
+        finally:
+            client.close()
 
     def test_cli_usage_errors(self):
         r = subprocess.run([str(engine_binary()), "serve"], capture_output=True, text=True, timeout=TIMEOUT_S)

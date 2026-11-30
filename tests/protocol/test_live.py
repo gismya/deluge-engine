@@ -1,0 +1,363 @@
+"""The firmware live in `serve` (E12, spec §5, §7.3, §7.4, §7.7).
+
+`deluge-engine serve --audio null` on the CC0 pack/ card, driven by tools/engine_client.py: SetCard boots the live
+firmware, SetSetup answers SetupApplied, Note plays and shows as MidiActivity and voices in Heartbeat, preset
+Audition, a forced freeze and a stalled engine thread arrive as Freeze before exit 70, a Render doesn't interrupt held
+notes, a restart gives the same state, and MIDI from the virtual input.
+
+    DELUGE_ENGINE_BUILD=build/release python3 -m unittest tests/protocol/test_live.py
+
+Every Engine run has a timeout. Nothing here reads the factory card, and nothing plays to a speaker.
+"""
+
+import os
+import subprocess
+import sys
+import tempfile
+import time
+import unittest
+import uuid
+import wave
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(ROOT / "tools"))
+
+import engine_client  # noqa: E402
+from proto_gen import engine_pb2 as pb  # noqa: E402
+
+FIRMWARE = Path(os.environ.get("DELUGE_FIRMWARE_DIR", ROOT / "firmware"))  # tools/check.py --firmware-dir
+PACK = FIRMWARE / "pack"
+CARD_TIMEOUT_S = 120
+STEP_TIMEOUT_S = 60
+RENDER_TIMEOUT_S = 240
+SINE = "SYNTHS/GENERATIVE/GEN Sine Sub.XML"  # CC0 (firmware/pack/LICENSES.md)
+DUB = "SYNTHS/GENERATIVE/GEN Dub Sub.XML"
+MELODICA = "SYNTHS/GENERATIVE/GEN Melodica.XML"
+FREEZE_NOTE = 1
+STALL_NOTE = 2
+
+
+def build_dir():
+    return Path(os.environ.get("DELUGE_ENGINE_BUILD", ROOT / "build/release"))
+
+
+def engine_binary():
+    return build_dir() / "deluge-engine"
+
+
+def sanitized():
+    return "asan" in build_dir().name
+
+
+def kind(msg):
+    return msg.WhichOneof("kind")
+
+
+def note(channel, number, on, velocity=100):
+    return pb.ToEngine(note=pb.Note(channel=channel, note=number, velocity=velocity, on=on))
+
+
+def setup(*bindings):
+    return pb.ToEngine(set_setup=pb.SetSetup(bindings=[pb.SetupBinding(channel=c, path=p) for c, p in bindings]))
+
+
+def read_wav24_left(path):
+    with wave.open(str(path), "rb") as w:
+        raw = w.readframes(w.getnframes())
+    return [int.from_bytes(raw[i:i + 3], "little", signed=True) for i in range(0, len(raw), 6)]
+
+
+class Live:
+    """A serve on pack/ with its own card cache and socket; every message it sends is kept in `seen`."""
+
+    def __init__(self, tmp, *extra):
+        self.tmp = Path(tmp)
+        # connect_timeout: a limit, not a speed (a loaded machine took over 5 s to start serve once).
+        self.client = engine_client.EngineClient(
+            engine_binary(), audio="null", connect_timeout=30.0,
+            extra_args=["--card-cache", str(self.tmp / "cache"), "--no-midi", *extra])
+        self.seen = []
+
+    def __enter__(self):
+        self.client.start()
+        return self
+
+    def __exit__(self, *exc):
+        try:
+            if self.client.proc is not None and self.client.proc.poll() is None and self.client.sock is not None:
+                self.client.shutdown(timeout=20.0)
+        finally:
+            self.client.close()
+        return False
+
+    def send(self, msg):
+        self.client.send(msg)
+
+    def recv_until(self, predicate, timeout=STEP_TIMEOUT_S):
+        deadline = time.monotonic() + timeout
+        while True:
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                raise TimeoutError("timed out; last messages: " + ", ".join(kind(m) for m in self.seen[-12:]))
+            msg = self.client.recv(timeout=remaining)
+            self.seen.append(msg)
+            if predicate(msg):
+                return msg
+
+    def set_card(self, folder=PACK):
+        self.send(pb.ToEngine(set_card=pb.SetCard(folder=str(folder))))
+        return self.recv_until(lambda m: kind(m) == "genres" or (
+            kind(m) == "card_status" and m.card_status.WhichOneof("state") == "error"), timeout=CARD_TIMEOUT_S)
+
+    def apply(self, *bindings, timeout=STEP_TIMEOUT_S):
+        """SetSetup; returns SetupApplied's results as (channel, ok, error)."""
+        self.send(setup(*bindings))
+        applied = self.recv_until(lambda m: kind(m) == "setup_applied", timeout=timeout)
+        return [(r.channel, r.ok, r.error) for r in applied.setup_applied.results]
+
+    def heartbeats_until(self, predicate, timeout=30):  # a limit, not a speed (ASan on CI's VM)
+        return self.recv_until(lambda m: kind(m) == "heartbeat" and predicate(m.heartbeat), timeout=timeout)
+
+    def stderr(self):
+        return self.client.stderr_text()
+
+
+class LiveUnitTests(unittest.TestCase):
+    def test_cpp_unit_suite(self):
+        """tests/protocol/test_live_unit.cpp: the LiveHandler against a fake firmware and MIDI input."""
+        r = subprocess.run([str(build_dir() / "test_live_unit")], capture_output=True, text=True, timeout=120)
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+
+
+class LiveServeTests(unittest.TestCase):
+    def setUp(self):
+        self._tmp = tempfile.TemporaryDirectory(prefix="deluge-e12-")
+        self.tmp = Path(self._tmp.name)
+
+    def tearDown(self):
+        self._tmp.cleanup()
+
+    def test_setup_of_three_notes_activity_and_voices(self):
+        """Ticket #28: the pack/ card, a Setup of three presets, Notes; MidiActivity and voices above 0 on --audio null.
+        Then a Setup with one bad path gets one error and two oks."""
+        with Live(self.tmp) as live:
+            self.assertEqual(list(live.client.hello.capabilities), ["pieces", "render", "setups", "audition"])
+            # Before the card, a Note can't play.
+            live.send(note(1, 48, True))
+            reply = live.recv_until(lambda m: kind(m) == "error")
+            self.assertEqual(reply.error.command, "note")
+
+            card = live.set_card()
+            self.assertEqual(kind(card), "genres")
+            results = live.apply((1, SINE), (2, DUB), (3, MELODICA))
+            self.assertEqual(results, [(1, True, ""), (2, True, ""), (3, True, "")], live.stderr()[-3000:])
+            for ch in (1, 2, 3):
+                live.send(note(ch, 48 + ch, True))
+            channels = set()
+            live.recv_until(lambda m: kind(m) == "midi_activity" and (channels.add(m.midi_activity.channel)
+                                                                       or channels >= {1, 2, 3}))
+            hb = live.heartbeats_until(lambda h: h.voices > 0)
+            self.assertGreaterEqual(hb.heartbeat.voices, 3)
+            self.assertGreaterEqual(hb.heartbeat.cpu_load, 0.0)
+            self.assertLessEqual(hb.heartbeat.cpu_load, 1.0)
+            for ch in (1, 2, 3):
+                live.send(note(ch, 48 + ch, False))
+            live.heartbeats_until(lambda h: h.voices == 0, timeout=30)
+
+            bad = "SYNTHS/GENERATIVE/NO SUCH PRESET.XML"
+            results = live.apply((1, SINE), (2, bad), (3, MELODICA))
+            self.assertEqual([(c, ok) for c, ok, _ in results], [(1, True), (2, False), (3, True)])
+            self.assertIn("not found", results[1][2])
+            self.assertEqual(results[0][2] + results[2][2], "")
+            # Unbound now (it failed): a Note on channel 2 plays nothing.
+            live.send(note(2, 50, True))
+            time.sleep(0.5)
+            live.send(pb.ToEngine(set_setup=pb.SetSetup()))  # empty: everything released
+            self.assertEqual(live.recv_until(lambda m: kind(m) == "setup_applied").setup_applied.results, [])
+            errors = [m for m in live.seen if kind(m) == "error"]
+            self.assertEqual([e.error.command for e in errors], ["note"], errors)
+
+    def test_audition_of_a_preset(self):
+        """A preset Audition plays beside the Setup; one that doesn't load, or with all 16 channels bound, answers
+        ErrorReply{audition}."""
+        with Live(self.tmp) as live:
+            live.set_card()
+            self.assertEqual(live.apply((1, SINE)), [(1, True, "")])
+            live.send(pb.ToEngine(audition=pb.Audition(path=DUB, note=48, velocity=100, ms=1500)))
+            live.heartbeats_until(lambda h: h.voices > 0, timeout=30)
+            live.send(pb.ToEngine(audition=pb.Audition(path="SYNTHS/NO SUCH.XML", note=48, velocity=100, ms=100)))
+            reply = live.recv_until(lambda m: kind(m) == "error")
+            self.assertEqual(reply.error.command, "audition")
+            self.assertIn("not found", reply.error.message)
+            results = live.apply(*[(c, SINE) for c in range(1, 17)], timeout=CARD_TIMEOUT_S)
+            self.assertTrue(all(ok for _, ok, _ in results), results)
+            live.send(pb.ToEngine(audition=pb.Audition(path=DUB, note=48, velocity=100, ms=100)))
+            reply = live.recv_until(lambda m: kind(m) == "error")
+            self.assertEqual(reply.error.command, "audition")
+            self.assertIn("all 16 channels", reply.error.message)
+
+    def test_forced_freeze_arrives_as_freeze_then_exit_70(self):
+        with Live(self.tmp, "--test-freeze-note", str(FREEZE_NOTE)) as live:
+            live.set_card()
+            self.assertEqual(live.apply((1, SINE)), [(1, True, "")])
+            live.send(note(1, FREEZE_NOTE, True))
+            freeze = live.recv_until(lambda m: kind(m) == "freeze", timeout=20)
+            self.assertEqual(freeze.freeze.code, "TEST")
+            self.assertIn("1=" + SINE, freeze.freeze.loaded)
+            self.assertEqual(live.client.proc.wait(timeout=20), 70)
+
+    def test_stalled_engine_thread_arrives_as_hang_then_exit_70(self):
+        with Live(self.tmp, "--test-stall-note", str(STALL_NOTE)) as live:
+            live.set_card()
+            self.assertEqual(live.apply((1, SINE)), [(1, True, "")])
+            t0 = time.monotonic()
+            live.send(note(1, STALL_NOTE, True))
+            freeze = live.recv_until(lambda m: kind(m) == "freeze", timeout=20)
+            self.assertEqual(freeze.freeze.code, "HANG")
+            self.assertLess(time.monotonic() - t0, 10)
+            # The protocol thread sent Heartbeat while the engine thread was stuck (spec §7.7).
+            self.assertIn("heartbeat", [kind(m) for m in live.seen[-20:]])
+            self.assertEqual(live.client.proc.wait(timeout=20), 70)
+
+    def test_a_render_does_not_interrupt_held_notes(self):
+        """Ticket #28: a Render started while a note sounds doesn't interrupt it: no dropout in the captured output
+        while it renders, and (release build) no underrun.
+
+        The FIFO is the spec's 512 frames (11.6 ms) here, and 2048 on GitHub's macOS runner, as E8's no-underrun test
+        (docs/implementation-notes.md): the runner's VM wakes threads up to ~28 ms late with the CPU idle, which no
+        512-frame FIFO survives. serve's exit line (engine_load, max_wait_ms, backend_late_wakes) is printed to tell
+        such a wake from the Render's load."""
+        sys.path.insert(0, str(ROOT / "tests/protocol"))
+        import test_pieces  # noqa: E402  (its CC0 picks)
+        capture = self.tmp / "live.wav"
+        wav = self.tmp / "render.wav"
+        fifo = "2048" if os.environ.get("GITHUB_ACTIONS") else "512"
+        with Live(self.tmp, "--capture", str(capture), "--fifo", fifo) as live:
+            live.set_card()
+            self.assertEqual(live.apply((1, SINE)), [(1, True, "")])
+            live.send(note(1, 36, True))
+            live.heartbeats_until(lambda h: h.voices > 0)
+            time.sleep(0.5)
+            t0 = time.monotonic()
+            live.send(test_pieces.render_request("r1", wav, length=20.0))
+            done = live.recv_until(lambda m: kind(m) in ("render_done", "render_failed"), timeout=RENDER_TIMEOUT_S)
+            render_s = time.monotonic() - t0
+            self.assertEqual(kind(done), "render_done", done)
+            time.sleep(0.5)
+            live.send(note(1, 36, False))
+            live.heartbeats_until(lambda h: h.voices == 0, timeout=30)
+            beats = [m.heartbeat for m in live.seen if kind(m) == "heartbeat"]
+            self.assertEqual(live.client.shutdown(timeout=20.0), 0)
+            stats = [line for line in live.stderr().splitlines() if line.startswith("serve: live:")]
+        left = read_wav24_left(capture)
+        loud = [i for i in range(0, len(left), 64) if abs(left[i]) > 256]
+        self.assertTrue(loud, "the held note never sounded")
+        first, last = loud[0], loud[-1]
+        # The note was on 0.5 s (wall) before the RenderPiece and 0.5 s after RenderDone. The null backend's clock can
+        # fall behind the wall by its late wakes (CI: 2, under 25 ms each), far inside that margin.
+        self.assertGreater((last - first) / 44100, render_s, "the note didn't sound for the whole render")
+        # A dropout: a 10 ms window with nothing above -90 dBFS inside the held note.
+        win = 441
+        quiet = [i for i in range(first + 4410, last - 4410 - win, win)
+                 if max(abs(x) for x in left[i:i + win]) < 256]
+        self.assertEqual(quiet, [], f"silent windows at {[round(i / 44100, 3) for i in quiet[:10]]} s")
+        underruns = beats[-1].underruns
+        print(f"render {render_s:.1f} s beside a held note: underruns {underruns}, held {(last - first) / 44100:.1f} s; "
+              + (stats[0] if stats else "no stats line"))
+        self.assertTrue(stats, "serve printed no live stats line")
+        if not sanitized():
+            self.assertEqual(underruns, 0)
+
+    def test_same_messages_after_a_restart_give_the_same_state(self):
+        """Ticket #28: the Engine killed and started again; the same messages give the same replies."""
+        def session():
+            with Live(self.tmp) as live:
+                live.set_card()
+                applied = live.apply((1, SINE), (2, "SYNTHS/NO SUCH.XML"), (10, DUB))
+                catalog = next(m.catalog for m in live.seen if kind(m) == "catalog")
+                live.send(note(1, 40, True))
+                # MidiActivity comes from the report thread up to ~100 ms after the Note: wait for it, so both runs
+                # have it before the kill.
+                live.recv_until(lambda m: kind(m) == "midi_activity" and m.midi_activity.channel == 1)
+                live.heartbeats_until(lambda h: h.voices > 0)
+                live.client.proc.kill()  # no Shutdown: a crash
+                live.client.proc.wait(timeout=10)
+                kinds = [kind(m) for m in live.seen if kind(m) not in ("heartbeat", "devices", "card_status")]
+                return applied, [(s.path, s.name) for s in catalog.synths], kinds
+
+        first = session()
+        second = session()
+        self.assertEqual(first[0], second[0])
+        self.assertEqual(first[0][1][:2], (2, False))
+        self.assertEqual(first[1], second[1])
+        self.assertEqual(first[2], second[2])
+
+    def test_a_failed_first_boot_is_tried_again_on_the_next_card(self):
+        """Review round 1: SetCard on a folder that isn't there fails before the firmware starts, so the next SetCard
+        boots it (a GUI whose saved card folder moved, then the user picks the right one)."""
+        with Live(self.tmp) as live:
+            live.send(pb.ToEngine(set_card=pb.SetCard(folder=str(self.tmp / "no such card"))))
+            # Both answer: the live firmware's boot (ErrorReply) and the list helper (CardStatus error), in any order.
+            got = {}
+            while len(got) < 2:
+                m = live.recv_until(lambda m: kind(m) == "error" or (
+                    kind(m) == "card_status" and m.card_status.WhichOneof("state") == "error"), timeout=CARD_TIMEOUT_S)
+                got["live" if kind(m) == "error" else "helper"] = m
+            self.assertEqual(got["live"].error.command, "set_card")
+            self.assertEqual(kind(live.set_card()), "genres")
+            self.assertEqual(live.apply((1, SINE)), [(1, True, "")], live.stderr()[-3000:])
+            self.assertEqual(live.client.proc.poll(), None)
+
+    def test_another_card_once_booted_restarts(self):
+        """The firmware boots once per process: a SetCard naming another card once it runs ends serve with status 75
+        (EX_TEMPFAIL), after an ErrorReply{set_card}; the GUI restarts it (spec §7.7)."""
+        other = self.tmp / "other-card"
+        other.mkdir()
+        with Live(self.tmp) as live:
+            live.set_card()
+            self.assertEqual(live.apply((1, SINE)), [(1, True, "")])
+            live.send(pb.ToEngine(set_card=pb.SetCard(folder=str(PACK))))  # the same card: fine
+            live.recv_until(lambda m: kind(m) == "genres", timeout=CARD_TIMEOUT_S)
+            live.send(pb.ToEngine(set_card=pb.SetCard(folder=str(other))))
+            reply = live.recv_until(lambda m: kind(m) == "error")
+            self.assertEqual(reply.error.command, "set_card")
+            self.assertIn("restarts", reply.error.message)
+            self.assertEqual(live.client.proc.wait(timeout=20), 75)
+
+
+class LiveMidiTests(unittest.TestCase):
+    def test_virtual_input_plays_and_shows_activity(self):
+        """MIDI sent to serve's virtual input plays the Setup and shows as MidiActivity; Devices lists the inputs."""
+        name = f"deluge-engine test serve {uuid.uuid4().hex[:8]}"
+        with tempfile.TemporaryDirectory(prefix="deluge-e12-midi-") as tmp:
+            client = engine_client.EngineClient(
+                engine_binary(), audio="null", connect_timeout=30.0,
+                extra_args=["--card-cache", str(Path(tmp) / "cache"), "--midi-virtual-name", name])
+            with client:
+                live = Live.__new__(Live)
+                live.client, live.seen, live.tmp = client, [], Path(tmp)
+                devices = live.recv_until(lambda m: kind(m) == "devices", timeout=10)
+                if "MIDI in unavailable" in client.stderr_text():
+                    raise unittest.SkipTest("CoreMIDI can't be reached here: " + client.stderr_text().strip())
+                self.assertIsNotNone(devices.devices.midi_inputs)
+                live.set_card()
+                self.assertEqual(live.apply((1, SINE)), [(1, True, "")])
+                on = subprocess.run([str(build_dir() / "test_midi_in"), "--send", name, "90", "3C", "64"],
+                                    capture_output=True, text=True, timeout=30)
+                self.assertEqual(on.returncode, 0, on.stdout + on.stderr)
+                activity = live.recv_until(lambda m: kind(m) == "midi_activity", timeout=10)
+                self.assertEqual(activity.midi_activity.channel, 1)
+                live.heartbeats_until(lambda h: h.voices > 0)
+                off = subprocess.run([str(build_dir() / "test_midi_in"), "--send", name, "80", "3C", "00"],
+                                     capture_output=True, text=True, timeout=30)
+                self.assertEqual(off.returncode, 0, off.stdout + off.stderr)
+                # A name that isn't there: an error now, it connects when it appears.
+                live.send(pb.ToEngine(set_devices=pb.SetDevices(midi_inputs=["no such input " + name])))
+                reply = live.recv_until(lambda m: kind(m) == "error")
+                self.assertEqual(reply.error.command, "set_devices")
+                client.shutdown(timeout=20)
+
+
+if __name__ == "__main__":
+    unittest.main()
