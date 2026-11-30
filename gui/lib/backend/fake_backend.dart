@@ -52,6 +52,17 @@ class FakeBackend extends Backend {
   /// id replaced by the request's) instead of `RenderDone`.
   pb.RenderFailed? nextRenderFailure;
 
+  /// When `true`, a render waits after its progress until [releaseRender]
+  /// names it, so a test can finish renders in any order.
+  bool holdRenders = false;
+  final Map<String, Completer<void>> _heldRenders = <String, Completer<void>>{};
+
+  /// Ids of the renders [holdRenders] holds, oldest first.
+  List<String> get heldRenderIds => List<String>.unmodifiable(_heldRenders.keys);
+
+  /// Lets held render [id] finish.
+  void releaseRender(String id) => _heldRenders.remove(id)?.complete();
+
   /// Warnings every `RenderDone` carries, as `gen_sound_missing` gives them.
   final List<String> renderWarnings = <String>[];
 
@@ -219,6 +230,12 @@ class FakeBackend extends Backend {
   }
 
   /// Emits a `MidiActivity` frame for [channel], as MIDI input on it would.
+  /// Sends a `Position` of [wavPath], as the player does while it plays and
+  /// once more at the end of a Render (spec §6.5).
+  void emitPosition(String wavPath, double timeS) {
+    _emit(pb.FromEngine(position: pb.Position(wavPath: wavPath, timeS: timeS)));
+  }
+
   void emitMidiActivity(int channel) {
     if (_status != BackendStatus.running) return;
     _emit(pb.FromEngine(midiActivity: pb.MidiActivity(channel: channel)));
@@ -470,6 +487,12 @@ class FakeBackend extends Backend {
       }
     }
 
+    if (holdRenders) {
+      final gate = Completer<void>();
+      _heldRenders[req.id] = gate;
+      await gate.future;
+    }
+
     if (_disposed ||
         _status != BackendStatus.running ||
         _cancelledRenders.contains(req.id)) {
@@ -603,6 +626,9 @@ class FakeBackend extends Backend {
   Future<void> dispose() async {
     if (_disposed) return;
     _disposed = true;
+    for (final id in _heldRenders.keys.toList()) {
+      releaseRender(id);
+    }
     _heartbeatTimer?.cancel();
     _restartTimer?.cancel();
     await _events.close();

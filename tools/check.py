@@ -12,6 +12,9 @@ Steps, in order (each has a timeout, and the first failure stops the run):
                  smoke, protocol, pump (audio output, real-time `play`), setup (Setups and the audition:
                  `render --setup`, `play --setup`) and piece (`render --piece`, the probe route) tests
   release        the same for build/release (-O2)
+  gui-e2e        the GUI's integration test (gui/integration_test/): builds the app with build/release's Engine inside
+                 and drives the Piece flow on a card folder of pack/'s CC0 files, `--audio null` (G5). Needs the
+                 release step's build; it opens a window
   pointer-keys   the firmware's PointerKeyTests (tests/unit/pointer_keys), built natively: 64-bit, which the
                  firmware's own CI never runs (it builds its tests -m32)
 
@@ -33,6 +36,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 LOGS = ROOT / "build/check"
 sys.path.insert(0, str(ROOT / "tools"))
+import cc0_card  # noqa: E402
 import proto_env  # noqa: E402
 
 CONFIGURE_TIMEOUT_S = 900  # the first configure clones argon and etl
@@ -41,6 +45,7 @@ TEST_TIMEOUT_S = 900
 GUI_ANALYZE_TIMEOUT_S = 300
 GUI_TEST_TIMEOUT_S = 600
 GUI_BUILD_TIMEOUT_S = 900
+GUI_E2E_TIMEOUT_S = 1200
 
 FACTORY_SUFFIXES = (".wav", ".img")
 
@@ -148,6 +153,41 @@ class Checker:
         run([flutter, "build", "macos", "--no-pub"], "gui-build-macos.log", GUI_BUILD_TIMEOUT_S,
             cwd=gui_dir, env=self.env)
 
+    def gui_e2e(self):
+        flutter = self.require_flutter()
+        build_dir = ROOT / "build/release"
+        if not (build_dir / "deluge-engine").exists():
+            raise StepFailed(f"gui-e2e: no Engine at {build_dir}/deluge-engine (run the release step first)")
+        card = ROOT / "build/e2e/card"
+        cc0_card.make_card(self.firmware_dir / "pack", card)
+        print(f"  ok  CC0 card folder ({card})")
+        gui_dir = ROOT / "gui"
+        # gui/macos/embed_engine.sh copies the Engine from DELUGE_ENGINE_BUILD into the bundle.
+        env = dict(self.env, DELUGE_ENGINE_BUILD=str(build_dir))
+        env.pop("DELUGE_ENGINE_BIN", None)  # the test must start the Engine in the bundle
+        run([flutter, "pub", "get"], "gui-e2e-pub-get.log", GUI_ANALYZE_TIMEOUT_S, cwd=gui_dir, env=env)
+        try:
+            run([flutter, "test", "--no-pub", "integration_test", "-d", "macos", f"--dart-define=DELUGE_E2E_CARD={card}"],
+                "gui-e2e.log", GUI_E2E_TIMEOUT_S, cwd=gui_dir, env=env)
+        finally:
+            left = self.sweep_bundle_engines(gui_dir)
+        if left:
+            raise StepFailed(f"gui-e2e: Engines left running after the test (killed): {left}")
+
+    @staticmethod
+    def sweep_bundle_engines(gui_dir):
+        """An Engine the test app started must exit with it. Kills any still running from the test build's bundle
+        and returns their pids."""
+        bundle = str(gui_dir / "build/macos/Build/Products/Debug/Deluge Engine.app/Contents/MacOS/deluge-engine")
+        out = subprocess.run(["pgrep", "-f", bundle], capture_output=True, text=True).stdout.split()
+        pids = [int(p) for p in out if p.isdigit() and int(p) != os.getpid()]
+        for pid in pids:
+            try:
+                os.kill(pid, 9)
+            except ProcessLookupError:
+                pass
+        return pids
+
     def engine(self, name, cmake_args):
         build_dir = ROOT / "build" / name
         run([self.require_cmake(), "-S", ROOT, "-B", build_dir, *self.generator(),
@@ -207,6 +247,7 @@ STEPS = {
     "gui": lambda c: c.gui(),
     "asan": lambda c: c.engine("asan", ["-DCMAKE_BUILD_TYPE=Debug", "-DDELUGE_SANITIZE=ON"]),
     "release": lambda c: c.engine("release", ["-DCMAKE_BUILD_TYPE=Release", "-DDELUGE_SANITIZE=OFF"]),
+    "gui-e2e": lambda c: c.gui_e2e(),
     "pointer-keys": lambda c: c.pointer_keys(),
 }
 

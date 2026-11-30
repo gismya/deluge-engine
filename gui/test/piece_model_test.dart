@@ -258,6 +258,85 @@ void main() {
       expect(env.model.slotAId, isNull);
     });
 
+    test('the last Position at a Render\'s end stops play', () async {
+      final env = await _start();
+      await env.model.renderB();
+      await pumpEventQueue();
+      final a = env.model.slotADone!;
+      await env.model.togglePlay();
+      await pumpEventQueue();
+      expect(env.model.playingWavPath, a.wavPath);
+
+      env.backend.emitPosition(a.wavPath, a.durationS - 0.1);
+      await pumpEventQueue();
+      expect(env.model.playingWavPath, a.wavPath);
+
+      // The Engine sends one last Position at the length (spec §6.5).
+      env.backend.emitPosition(a.wavPath, a.durationS);
+      await pumpEventQueue();
+      expect(env.model.playingWavPath, isNull);
+      expect(env.sent(pb.ToEngine_Kind.stop), hasLength(1));
+
+      // The next play starts over from the top.
+      await env.model.togglePlay();
+      await pumpEventQueue();
+      final play = env.sent(pb.ToEngine_Kind.play).last.play;
+      expect(play.wavPath, a.wavPath);
+      expect(play.positionS, 0);
+      expect(env.model.playingWavPath, a.wavPath);
+    });
+
+    test('a failed render shows on the slot it was meant for', () async {
+      final backend = FakeBackend(stepDelay: Duration.zero)
+        ..nextRenderFailure = pb.RenderFailed(error: 'boom');
+      final env = await _start(backend: backend);
+      await env.model.renderB(); // meant for A: there is no A
+      await pumpEventQueue();
+      expect(env.model.lastRenderFailure, isNotNull);
+      expect(env.model.lastRenderFailureSlot, 'A');
+
+      await env.model.renderB(); // A
+      await pumpEventQueue();
+      expect(env.model.lastRenderFailure, isNull);
+      expect(env.model.lastRenderFailureSlot, isNull);
+      backend.nextRenderFailure = pb.RenderFailed(error: 'boom');
+      await env.model.renderB(); // meant for B
+      await pumpEventQueue();
+      expect(env.model.lastRenderFailureSlot, 'B');
+    });
+
+    test('the newest render of the working Piece wins B', () async {
+      final backend = FakeBackend(stepDelay: Duration.zero);
+      final env = await _start(backend: backend);
+      await env.model.renderB(); // A
+      await pumpEventQueue();
+      final a = env.model.slotAId!;
+
+      backend.holdRenders = true;
+      await env.model.renderB(); // manual: not cancelled by a pick
+      await pumpEventQueue();
+      env.model.setAutoRender(true);
+      env.model.setPick('part:1', _other(env.model, 'part:1'));
+      await pumpEventQueue();
+      final ids = env
+          .sent(pb.ToEngine_Kind.renderPiece)
+          .map((m) => m.renderPiece.id)
+          .toList();
+      final manual = ids[ids.length - 2];
+      final auto = ids.last;
+      expect(backend.heldRenderIds, [manual, auto]);
+
+      backend.releaseRender(auto);
+      await pumpEventQueue();
+      expect(env.model.slotBId, auto);
+      backend.releaseRender(manual);
+      await pumpEventQueue();
+      expect(env.model.slotAId, a);
+      expect(env.model.slotBId, auto, reason: 'an older render lands late');
+      expect(env.model.renders.map((r) => r.id), contains(manual));
+      expect(env.model.rendering, isFalse);
+    });
+
     test('warnings from RenderDone reach the status line', () async {
       final backend = FakeBackend(stepDelay: Duration.zero)
         ..renderWarnings.add('Missing SAMPLES/FX/Riser.wav');

@@ -481,7 +481,7 @@ Piece Parity is local only. CI checks that a Piece on `pack/` content renders th
   - the real-time path on the null backend, driven by injected MIDI bytes
   - the protocol, driven by `tools/engine_client.py` over the socket
   - a Piece with every pick set to `pack/` content, rendered twice and compared bit for bit
-- **GUI job:** install Flutter with `subosito/flutter-action`, pinned to one version. Run `flutter analyze` and `flutter test`. The `integration_test`s against the real Engine run once G5 lands.
+- **GUI job:** install Flutter with `subosito/flutter-action`, pinned to one version. Run `flutter analyze` and `flutter test`. The `integration_test`s against the real Engine run in the release job, after its build (`tools/check.py` step `gui-e2e`).
 - Every test has a timeout, and a freeze aborts the run.
 - A nightly canary builds against the tip of the firmware's `generative` branch and opens an issue labelled `needs-triage` when it fails. The orchestrator doesn't act on canary issues.
 - **One check script,** `tools/check.py`, runs everything CI runs. Agents run it before pushing. E1 creates it, and each ticket adds its tests to it.

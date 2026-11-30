@@ -462,7 +462,8 @@ class _RendersStrip extends StatelessWidget {
     if (model.slotA == null) return 'Nothing rendered yet';
     if (a == null) return 'A is another genre';
     if (b == null) return 'Render B to compare';
-    if (b.recipe.genre != model.activeGenre?.id) return 'B is another genre';
+    // B of another genre can't get here: a Render of a new genre lands in A
+    // and clears B, so A would be the other genre and return above.
     final bPicks = picksOf(b.recipe);
     final diff = differingSlots(model.slots, a, bPicks);
     if (diff.isEmpty) return 'A and B use the same Sound picks';

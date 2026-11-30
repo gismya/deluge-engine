@@ -179,11 +179,14 @@ class _VoiceThresholdState extends State<_VoiceThreshold> {
                           hintText: '—',
                           hintStyle: t.num.copyWith(color: t.text3),
                         ),
-                        // A whole number takes effect as it is typed, so
-                        // Done keeps it without Enter.
+                        // A whole number takes effect as it is typed, and
+                        // an emptied field clears it, so Done keeps what
+                        // the field shows without Enter.
                         onChanged: (v) {
                           final n = int.tryParse(v);
-                          if (n != null && n >= 1) {
+                          if (v.trim().isEmpty) {
+                            model.setVoiceWarningThreshold(null);
+                          } else if (n != null && n >= 1) {
                             model.setVoiceWarningThreshold(n);
                           }
                         },
