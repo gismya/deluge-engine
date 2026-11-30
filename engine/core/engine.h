@@ -12,6 +12,7 @@
 #include <memory>
 #include <string>
 #include <string_view>
+#include <vector>
 
 namespace deluge::engine::core {
 
@@ -62,6 +63,57 @@ struct PresetLoadResult {
 	PresetKind kind = PresetKind::Synth;
 	std::string path;
 	int32_t drumCount = 0; // for Kits: number of drums in the loaded Kit
+};
+
+// ---- Perform (E14, spec §6): the Current Recipe as host code reads it from the firmware.
+constexpr int32_t kNumMacros = 4; // Energy, Density, Complexity, Motion
+
+struct RecipeLanePick {
+	int32_t lane = 0;  // the firmware's Lane order (0 to 14), as `next recipe lane L` takes it
+	std::string name;  // KICK, CLOSED HAT ...
+	std::string pick;  // the card path, or empty: nothing to load
+};
+
+struct RecipePartPick {
+	int32_t index = 0;  // roster index, as `next recipe part P` takes it
+	std::string name;   // the genre's name for the part (BASS, DRUMS ...)
+	std::string role;   // drums, bass, chords, pad, lead, fx
+	std::string pick;   // synth parts: the preset's card path, or empty
+	std::vector<RecipeLanePick> lanes; // Drums and FX parts: their lanes in the genre's order
+};
+
+struct CurrentRecipeInfo {
+	bool exists = false;
+	std::string genre; // stable name (techno-dub)
+	uint32_t seed = 0;
+	int32_t tempoHundredths = 0;
+	int32_t keyRoot = 0; // pitch class, 0 = C
+	int32_t scale = 0;   // the firmware's Scale enum value, as `next recipe scale` takes it
+	std::string scaleName; // kebab case (harmonic-minor), as gen_emu.py names them
+	int32_t swing = 0;
+	int32_t swingInterval = 0;
+	int32_t macros[kNumMacros] = {}; // OLED points, 0 to 50
+	std::vector<RecipePartPick> parts;
+};
+
+// One note of a Piece (spec §6.2's notes per Part and lane), from Perform's own log replayed as Capture replays it.
+constexpr int32_t kTicksPerBeat = 96; // the Generator's ticks: 24 a 16th
+
+struct PieceNote {
+	int32_t part = 0;  // roster index
+	int32_t lane = -1; // the firmware's Lane order for a Drums or FX lane; -1 on a pitched part
+	int32_t tick = 0;  // from the Piece's step 0 (gen_start)
+	int32_t lengthTicks = 0;
+	double seconds = 0.0;       // from the song's tempo map (swing not applied)
+	double lengthSeconds = 0.0;
+	uint8_t pitch = 0;  // MIDI note
+	uint8_t velocity = 0;
+};
+
+struct PieceNotesInfo {
+	bool ok = false;
+	std::string error;
+	std::vector<PieceNote> notes; // by part, lane, tick
 };
 
 enum class TestLineStatus {
@@ -133,8 +185,23 @@ public:
 	// calls it with "HANG" while the engine thread is stuck.
 	[[noreturn]] static void freeze(std::string_view code);
 
+	// ---- Perform (E14, spec §6). Engine thread.
+
+	// The firmware's Current Recipe: facts, macros, seed and every Part's and lane's Sound pick (rolled ones too).
+	CurrentRecipeInfo currentRecipe() const;
+	// Every playable genre's stable name, in the firmware's order (parents, which never play, left out).
+	std::vector<std::string> genreNames() const;
+	// Whether the firmware's transport (internal or external clock) is running.
+	bool transportPlaying() const;
+	// Perform's current piece replayed from its log, as Capture replays it, into notes. Only once the transport has
+	// stopped: it closes the card log's files (cardLog.finish()), so Perform logs nothing more after it.
+	PieceNotesInfo pieceNotes();
+
 	// Inspection & metrics
 	double virtualSeconds() const;
+	// The firmware scheduler's clock (getSystemTime(), which stamps test events "S.SSSS: ...") minus virtualSeconds(),
+	// read once at boot: an event's stamp minus this is the virtual time it was sent at.
+	double schedulerClockOffset() const;
 	uint64_t totalFramesRendered() const;
 	uint64_t dmaOverruns() const;
 	int32_t voiceCount() const;

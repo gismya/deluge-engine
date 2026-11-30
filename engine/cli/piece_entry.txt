@@ -1,0 +1,58 @@
+# The test-port lines `deluge-engine render --piece` sends after the "next recipe" lines (spec §6.2 step 3): from boot
+# (transport stopped, the blank song's synth clip) to Perform, stopped. Written from the firmware's
+# scripts/generative/perform_open.txt, perform_pick_acid.txt and perform_confirm.txt (which perform_next_recipe.txt
+# includes), without their expects: the firmware's own waits space the presses, and the Engine waits for
+# gen_perform_entered and gen_next_recipe taken itself. Built into the binary at compile time.
+#
+# The entry picks ACID TECHNO by name, as gen_emu.py capture and perform_next_recipe.txt do: Perform enters on the
+# "next recipe" lines' Recipe, whatever genre the menu picked, so these lines don't change with the genre. A pin move
+# that changes the menus fails the Piece tests (tests/piece).
+
+# SHIFT+SONG from the clip goes to Song view
+button SHIFT down
+wait 100
+button SESSION_VIEW down
+wait 100
+button SESSION_VIEW up
+wait 100
+button SHIFT up
+wait 1500
+
+# SHIFT+SONG in Song view opens GENERATIVE over it
+button SHIFT down
+wait 100
+button SESSION_VIEW down
+wait 100
+button SESSION_VIEW up
+wait 100
+button SHIFT up
+wait 500
+
+# PERFORM (SELECT push) opens PERFORM FROM
+button 4 3 down
+wait 50
+button 4 3 up
+wait 500
+
+# GENRE ▸ (the row above FILE..., the last), then TECHNO ▸ and ACID by name, which asks DISCARD SONG?
+encoder 3 5
+encoder 3 -1
+button 4 3 down
+wait 50
+button 4 3 up
+wait 300
+pick genre techno-acid
+button 4 3 down
+wait 50
+button 4 3 up
+wait 300
+pick genre techno-acid
+button 4 3 down
+wait 50
+button 4 3 up
+wait 500
+
+# OK at DISCARD SONG? enters Perform: it builds the song and swaps it in stopped
+button 4 3 down
+wait 50
+button 4 3 up
