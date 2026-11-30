@@ -514,7 +514,7 @@ class LiveMidiTests(unittest.TestCase):
                 extra_args=["--card-cache", str(Path(tmp) / "cache"), "--midi-virtual-name", name])
             with client:
                 live = Live.__new__(Live)
-                live.client, live.seen, live.tmp = client, [], Path(tmp)
+                live.client, live.seen, live.times, live.tmp = client, [], [], Path(tmp)
                 devices = live.recv_until(lambda m: kind(m) == "devices", timeout=10)
                 if "MIDI in unavailable" in client.stderr_text():
                     raise unittest.SkipTest("CoreMIDI can't be reached here: " + client.stderr_text().strip())
