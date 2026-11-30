@@ -2406,6 +2406,8 @@ class PaletteEntry extends $pb.GeneratedMessage {
   @$pb.TagNumber(1)
   void clearPath() => $_clearField(1);
 
+  /// Relative roll weight; share = weight / sum(weights). A synth part's: its Palette table's weight. A lane's: how many
+  /// of 1000 fixed-entropy rolls of the firmware's own sound roll picked it on this card (E15).
   @$pb.TagNumber(2)
   $core.int get weight => $_getIZ(1);
   @$pb.TagNumber(2)

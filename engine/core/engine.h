@@ -106,6 +106,34 @@ struct PieceNotesInfo {
 	std::vector<PieceNote> notes; // by part, lane, tick
 };
 
+// ---- Genres and Palettes (E15, spec §6.3), as host code reads them from the firmware's tables.
+struct PaletteSound {
+	std::string path;    // card path of a preset or sample
+	uint32_t weight = 0; // its share of re-rolls is weight / the Palette's total
+};
+
+struct GenreLaneListing {
+	int32_t lane = 0; // the firmware's Lane order (0 to 14)
+	std::string name; // KICK, CLOSED HAT ...
+	std::vector<PaletteSound> palette;
+};
+
+struct GenrePartListing {
+	int32_t index = 0; // roster index
+	std::string name;  // the genre's name for the part (BASS, DRUMS ...)
+	std::string role;  // drums, bass, chords, pad, lead, fx
+	std::vector<PaletteSound> palette;    // synth parts
+	std::vector<GenreLaneListing> lanes; // Drums and FX parts
+};
+
+struct GenreListing {
+	std::string name;        // stable name (techno-dub), as Recipe.genre takes it
+	std::string displayName; // the firmware's full name (DUB TECHNO)
+	std::vector<GenrePartListing> parts; // roster order
+};
+
+constexpr int32_t kDefaultLaneRolls = 1000;
+
 enum class TestLineStatus {
 	Queued,
 	QueueFull,
@@ -181,6 +209,13 @@ public:
 	CurrentRecipeInfo currentRecipe() const;
 	// Every playable genre's stable name, in the firmware's order (parents, which never play, left out).
 	std::vector<std::string> genreNames() const;
+	// Every playable genre with its Parts in roster order, their lanes and Palettes (spec §6.3), with the card's
+	// Palette override files read as a genre pick reads them. A synth part's Palette is its table's entries with their
+	// weights. A lane's is what the firmware's own rollSounds() picks over this card in `laneRolls` rolls of fixed
+	// entropies: each file (or FX preset) it picked, weighted by how often (a lane's roll goes through the genre's drum
+	// kits, tags and folders, so no table lists its files). Outside Perform only: it stages each genre's override. False
+	// on a card error, with why.
+	bool genres(std::vector<GenreListing>* out, std::string* error, int32_t laneRolls = kDefaultLaneRolls);
 	// Whether the firmware's transport (internal or external clock) is running.
 	bool transportPlaying() const;
 	// Perform's current piece replayed from its log, as Capture replays it, into notes. Only once the transport has

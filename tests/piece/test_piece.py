@@ -154,8 +154,8 @@ class PieceRenderTest(unittest.TestCase):
         self.assertGreaterEqual(len(sections), 2, sections)
         self.assertEqual(sections[0]["name"], "INTRO")
         self.assertEqual(sections[0]["bar"], 0)
-        self.assertLess(sections[0]["seconds"], 0.01)
-        times = [s["seconds"] for s in sections]
+        self.assertLess(sections[0]["time_s"], 0.01)
+        times = [s["time_s"] for s in sections]
         self.assertEqual(times, sorted(times))
         self.assertTrue(all(0 <= t < LENGTH_S for t in times))
         self.assertGreater(sections[1]["bar"], 0)
@@ -164,6 +164,7 @@ class PieceRenderTest(unittest.TestCase):
         self.assertGreater(res["peak_voices"], 0)
         self.assertEqual(res["dma_overruns"], 0)
         self.assertEqual(res["frames"], int(LENGTH_S * 44100))
+        self.assertEqual(res["duration_s"], LENGTH_S)
 
 
     def test_reports_notes_per_part_and_lane_from_performs_log(self):
@@ -226,6 +227,17 @@ class PieceFailureTest(unittest.TestCase):
         self.assertEqual(r.returncode, 70, r.stderr[-2000:])
         self.assertIn("FREEZE_WITH_ERROR TEST", r.stderr)
         self.assertFalse(out.exists())
+        self.assertFalse(Path(str(out) + ".part").exists(), "a freeze left the WAV's .part file")
+        self.assertFalse(out.with_suffix(".json").exists())
+
+    def test_the_optional_recipe_fields_are_played(self):
+        out = self.dir / "fields.wav"
+        r = render_piece(self.cache, out, "--macros", "10,20,30,40", "--tempo", "123.5", "--key", "4", "--scale", "1",
+                         "--swing", "-5", length=2, picks={})
+        self.assertEqual(r.returncode, 0, r.stderr[-2000:])
+        recipe = json.loads(out.with_suffix(".json").read_text())["recipe"]
+        self.assertEqual(recipe["macros"], {"energy": 10, "density": 20, "complexity": 30, "motion": 40})
+        self.assertEqual((recipe["tempo"], recipe["key"], recipe["scale"], recipe["swing"]), (123.5, 4, 1, -5))
 
     def test_rolled_picks_on_a_card_without_them_warn(self):
         out = self.dir / "rolled.wav"
@@ -244,6 +256,14 @@ class PieceFailureTest(unittest.TestCase):
             (["--genre", "no-such-genre"], "unknown genre"),
             (["--pick", "part:x=Y"], "--pick takes"),
             (["--pick", "slot:1=Y"], "--pick takes"),
+            (["--pick", "part:7=Y"], "--pick takes"),
+            (["--pick", "lane:15=Y"], "--pick takes"),
+            (["--macros", "1,2,3"], "--macros"),
+            (["--macros", "1,2,3,51"], "--macros"),
+            (["--tempo", "9.99"], "--tempo"),
+            (["--key", "12"], "--key"),
+            (["--scale", "12"], "--scale"),
+            (["--swing", "50"], "--swing"),
             (["--length", "0"], "--length"),
             (["--length", "1201"], "--length"),
             (["--seed", "-1"], "--seed"),
@@ -262,7 +282,8 @@ class PieceFailureTest(unittest.TestCase):
 
     def test_a_pick_the_test_port_refuses_fails(self):
         out = self.dir / "refused.wav"
-        r = render_piece(self.cache, out, length=1, picks={("part", 40): "SYNTHS/X.XML"})
+        # Within the option's bounds, but longer than a Sound pick holds: the test port refuses the line.
+        r = render_piece(self.cache, out, length=1, picks={("part", 6): "SYNTHS/" + "X" * 300 + ".XML"})
         self.assertEqual(r.returncode, 1, r.stderr[-1000:])
         self.assertIn("refused", r.stderr)
         self.assertFalse(out.exists())

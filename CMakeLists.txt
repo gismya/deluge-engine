@@ -270,7 +270,9 @@ target_link_libraries(engine_proto PUBLIC protobuf::libprotobuf)
 add_library(engine_server STATIC
   engine/server/framing.cpp
   engine/server/handler.cpp
-  engine/server/server.cpp)
+  engine/server/server.cpp
+  engine/server/render_messages.cpp
+  engine/server/pieces_handler.cpp)
 set_target_properties(engine_server PROPERTIES CXX_STANDARD 23)
 target_include_directories(engine_server PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/engine" "${GEN}")
 target_compile_options(engine_server PRIVATE ${ENGINE_WARNINGS} ${SAN_FLAGS})
@@ -308,6 +310,7 @@ add_executable(deluge-engine
   engine/cli/main.cpp
   engine/cli/render_cmd.cpp
   engine/cli/piece_cmd.cpp
+  engine/cli/list_cmd.cpp
   engine/cli/probe_cmd.cpp
   engine/cli/audio_cmd.cpp
   engine/cli/play_cmd.cpp)

@@ -1,0 +1,398 @@
+// `serve`'s card and Piece commands (E15). See pieces_handler.h.
+#include "server/pieces_handler.h"
+
+#include "server/framing.h"
+#include "server/render_messages.h"
+
+#include <algorithm>
+#include <atomic>
+#include <cerrno>
+#include <csignal>
+#include <cstdio>
+#include <cstring>
+#include <fcntl.h>
+#include <poll.h>
+#include <spawn.h>
+#include <sys/wait.h>
+#include <unistd.h>
+
+extern char** environ;
+
+namespace deluge::engine::server {
+
+struct PiecesHandler::Child {
+	pid_t pid = -1;
+	int fd = -1;                    // the child's stdout
+	std::atomic<bool> killed{false}; // serve killed it (cancelled, superseded, shutting down)
+	void kill() {
+		killed = true;
+		if (pid > 0) {
+			::kill(pid, SIGKILL);
+		}
+	}
+};
+
+struct PiecesHandler::RenderJob {
+	std::string id;
+	std::string wavPath;
+	std::vector<std::string> args;
+	Child child;
+	bool cancelled = false; // guarded by mutex_
+};
+
+namespace {
+
+// Starts `binary args...` with stdin from /dev/null, stdout to a pipe (returned in child->fd) and stderr shared with
+// serve's log. SIGPIPE, SIGINT and SIGTERM go back to their defaults, so a child whose serve died dies on its next
+// frame.
+bool spawnChild(const std::string& binary, const std::vector<std::string>& args, pid_t* pid, int* fd,
+                std::string* error) {
+	int fds[2];
+	if (::pipe(fds) != 0) {
+		*error = std::string("pipe: ") + std::strerror(errno);
+		return false;
+	}
+	::fcntl(fds[0], F_SETFD, FD_CLOEXEC);
+	::fcntl(fds[1], F_SETFD, FD_CLOEXEC);
+	posix_spawn_file_actions_t actions;
+	posix_spawn_file_actions_init(&actions);
+	posix_spawn_file_actions_addopen(&actions, STDIN_FILENO, "/dev/null", O_RDONLY, 0);
+	posix_spawn_file_actions_adddup2(&actions, fds[1], STDOUT_FILENO);
+	posix_spawnattr_t attr;
+	posix_spawnattr_init(&attr);
+	sigset_t defaults;
+	sigemptyset(&defaults);
+	sigaddset(&defaults, SIGPIPE);
+	sigaddset(&defaults, SIGINT);
+	sigaddset(&defaults, SIGTERM);
+	posix_spawnattr_setsigdefault(&attr, &defaults);
+	sigset_t mask;
+	sigemptyset(&mask);
+	posix_spawnattr_setsigmask(&attr, &mask);
+	posix_spawnattr_setflags(&attr, POSIX_SPAWN_SETSIGDEF | POSIX_SPAWN_SETSIGMASK);
+
+	std::vector<char*> argv;
+	argv.push_back(const_cast<char*>(binary.c_str()));
+	for (const std::string& a : args) {
+		argv.push_back(const_cast<char*>(a.c_str()));
+	}
+	argv.push_back(nullptr);
+	const int rc = ::posix_spawn(pid, binary.c_str(), &actions, &attr, argv.data(), environ);
+	posix_spawn_file_actions_destroy(&actions);
+	posix_spawnattr_destroy(&attr);
+	::close(fds[1]);
+	if (rc != 0) {
+		::close(fds[0]);
+		*error = "cannot start " + binary + ": " + std::strerror(rc);
+		return false;
+	}
+	*fd = fds[0];
+	return true;
+}
+
+enum class ReadEnd { Eof, Stalled };
+
+// Reads frames from `fd` until it closes, or until nothing arrives for `stall`.
+template <typename OnFrame>
+ReadEnd readFrames(int fd, std::chrono::milliseconds stall, OnFrame onFrame) {
+	for (;;) {
+		struct pollfd p {fd, POLLIN, 0};
+		const int n = ::poll(&p, 1, static_cast<int>(stall.count()));
+		if (n < 0 && errno == EINTR) {
+			continue;
+		}
+		if (n == 0) {
+			return ReadEnd::Stalled;
+		}
+		proto::FromEngine msg;
+		if (n < 0 || readProtoFrame(fd, msg) != ReadStatus::Ok) {
+			return ReadEnd::Eof;
+		}
+		onFrame(msg);
+	}
+}
+
+// Waits for the child to exit without reaping it, so its pid can't be reused while serve might still kill it.
+void waitExit(pid_t pid) {
+	siginfo_t info;
+	while (::waitid(P_PID, static_cast<id_t>(pid), &info, WEXITED | WNOWAIT) < 0 && errno == EINTR) {
+	}
+}
+
+// Reaps an exited child (after waitExit()).
+int reap(pid_t pid) {
+	int status = 0;
+	while (::waitpid(pid, &status, 0) < 0 && errno == EINTR) {
+	}
+	return status;
+}
+
+std::string describeExit(int status) {
+	if (WIFEXITED(status)) {
+		return "exited with status " + std::to_string(WEXITSTATUS(status));
+	}
+	if (WIFSIGNALED(status)) {
+		return std::string("was killed by signal ") + std::to_string(WTERMSIG(status));
+	}
+	return "ended";
+}
+
+proto::FromEngine cardError(const std::string& text) {
+	proto::FromEngine msg;
+	msg.mutable_card_status()->mutable_error()->set_text(text);
+	return msg;
+}
+
+} // namespace
+
+PiecesHandler::PiecesHandler(PiecesConfig config) : config_(std::move(config)), cardFolder_(config_.cardFolder) {}
+
+PiecesHandler::~PiecesHandler() {
+	onShutdown();
+}
+
+void PiecesHandler::handle(const proto::ToEngine& msg, MessageSender& sender) {
+	joinFinished();
+	switch (msg.kind_case()) {
+	case proto::ToEngine::kSetCard:
+		setCard(msg.set_card(), sender);
+		return;
+	case proto::ToEngine::kRenderPiece:
+		renderPiece(msg.render_piece(), sender);
+		return;
+	case proto::ToEngine::kCancelRender:
+		cancelRender(msg.cancel_render(), sender);
+		return;
+	default:
+		RequestHandler::handle(msg, sender);
+	}
+}
+
+void PiecesHandler::setCard(const proto::SetCard& msg, MessageSender& sender) {
+	if (msg.folder().empty()) {
+		sender.send(cardError("SetCard needs a folder"));
+		return;
+	}
+	std::lock_guard<std::mutex> lock(mutex_);
+	if (stopping_) {
+		return;
+	}
+	if (list_) {
+		list_->kill(); // a newer card wins: the old helper's thread sends nothing more
+	}
+	cardFolder_ = msg.folder();
+	auto child = std::make_shared<Child>();
+	std::vector<std::string> args = {"list", "--card", cardFolder_};
+	if (!config_.cardCacheDir.empty()) {
+		args.insert(args.end(), {"--card-cache", config_.cardCacheDir});
+	}
+	args.insert(args.end(), config_.listExtraArgs.begin(), config_.listExtraArgs.end());
+	std::string error;
+	if (!spawnChild(config_.binary, args, &child->pid, &child->fd, &error)) {
+		list_.reset();
+		sender.send(cardError(error));
+		return;
+	}
+	list_ = child;
+	threads_.emplace_back([this, child, s = &sender] { runList(child, s); });
+}
+
+void PiecesHandler::runList(std::shared_ptr<Child> child, MessageSender* sender) {
+	proto::FromEngine catalog;
+	proto::FromEngine genres;
+	std::string error;
+	// The helper sends nothing while it boots and reads the genres: give it longer than a worker's chunk.
+	const ReadEnd end = readFrames(child->fd, config_.stallTimeout * 3, [&](proto::FromEngine& m) {
+		if (m.has_card_status()) {
+			if (m.card_status().has_error()) {
+				error = m.card_status().error().text();
+			}
+			else if (m.card_status().has_progress() && !child->killed) {
+				sender->send(m);
+			}
+		}
+		else if (m.has_catalog()) {
+			catalog = std::move(m);
+		}
+		else if (m.has_genres()) {
+			genres = std::move(m);
+		}
+	});
+	const bool stalled = end == ReadEnd::Stalled;
+	if (stalled) {
+		std::lock_guard<std::mutex> lock(mutex_);
+		::kill(child->pid, SIGKILL);
+	}
+	::close(child->fd);
+	waitExit(child->pid);
+
+	std::lock_guard<std::mutex> lock(mutex_);
+	const int status = reap(child->pid);
+	child->pid = -1;
+	if (!child->killed && !stopping_) {
+		if (WIFEXITED(status) && WEXITSTATUS(status) == 0 && catalog.has_catalog() && genres.has_genres()) {
+			proto::FromEngine ready;
+			ready.mutable_card_status()->mutable_ready();
+			sender->send(ready);
+			sender->send(catalog);
+			sender->send(genres);
+		}
+		else {
+			sender->send(cardError(!error.empty() ? error
+			                       : stalled      ? "the card helper stopped making progress"
+			                                      : "the card helper " + describeExit(status)));
+		}
+	}
+	if (list_ == child) {
+		list_.reset();
+	}
+	finished_.push_back(std::this_thread::get_id());
+}
+
+void PiecesHandler::renderPiece(const proto::RenderPiece& msg, MessageSender& sender) {
+	std::lock_guard<std::mutex> lock(mutex_);
+	if (stopping_) {
+		return;
+	}
+	auto same = [&](const std::shared_ptr<RenderJob>& j) { return j->id == msg.id(); };
+	if (!msg.id().empty()
+	    && (std::any_of(queue_.begin(), queue_.end(), same) || std::any_of(running_.begin(), running_.end(), same))) {
+		sender.send(makeErrorReply("render_piece", "a render with id '" + msg.id() + "' is already running"));
+		return;
+	}
+	auto job = std::make_shared<RenderJob>();
+	job->id = msg.id();
+	job->wavPath = msg.wav_path();
+	WorkerSetup setup{cardFolder_, config_.cardCacheDir, config_.workerExtraArgs};
+	std::string error;
+	if (!workerArgs(msg, setup, &job->args, &error)) {
+		sender.send(renderFailedMessage(msg.id(), error, ""));
+		return;
+	}
+	queue_.push_back(std::move(job));
+	startQueuedLocked(sender);
+}
+
+void PiecesHandler::startQueuedLocked(MessageSender& sender) {
+	while (!stopping_ && running_.size() < config_.maxWorkers && !queue_.empty()) {
+		std::shared_ptr<RenderJob> job = queue_.front();
+		queue_.pop_front();
+		std::string error;
+		if (!spawnChild(config_.binary, job->args, &job->child.pid, &job->child.fd, &error)) {
+			sender.send(renderFailedMessage(job->id, error, ""));
+			continue;
+		}
+		running_.push_back(job);
+		threads_.emplace_back([this, job, s = &sender] { runRender(job, s); });
+	}
+}
+
+void PiecesHandler::runRender(std::shared_ptr<RenderJob> job, MessageSender* sender) {
+	proto::FromEngine terminal;
+	const ReadEnd end = readFrames(job->child.fd, config_.stallTimeout, [&](proto::FromEngine& m) {
+		if (m.has_render_progress() && m.render_progress().id() == job->id) {
+			std::lock_guard<std::mutex> lock(mutex_);
+			if (!job->cancelled && !stopping_) {
+				sender->send(m);
+			}
+		}
+		else if ((m.has_render_done() && m.render_done().id() == job->id)
+		         || (m.has_render_failed() && m.render_failed().id() == job->id)) {
+			terminal = std::move(m);
+		}
+	});
+	const bool stalled = end == ReadEnd::Stalled;
+	if (stalled) {
+		std::lock_guard<std::mutex> lock(mutex_);
+		::kill(job->child.pid, SIGKILL);
+	}
+	::close(job->child.fd);
+	waitExit(job->child.pid);
+
+	std::lock_guard<std::mutex> lock(mutex_);
+	const int status = reap(job->child.pid);
+	job->child.pid = -1;
+	::unlink((job->wavPath + ".part").c_str()); // the worker is gone: its .part file is never needed
+	running_.remove(job);
+	if (!stopping_) {
+		if (job->cancelled) {
+			if (terminal.has_render_done()) {
+				::unlink(job->wavPath.c_str()); // finished, but its RenderDone was never sent: nobody owns it
+			}
+			sender->send(renderFailedMessage(job->id, "cancelled", ""));
+		}
+		else if (stalled) {
+			sender->send(renderFailedMessage(
+			    job->id,
+			    "the render worker made no progress for " + std::to_string(config_.stallTimeout.count() / 1000)
+			        + " s and was stopped",
+			    "HANG"));
+		}
+		else if (terminal.has_render_done() || terminal.has_render_failed()) {
+			sender->send(terminal);
+		}
+		else {
+			const bool froze = WIFEXITED(status) && WEXITSTATUS(status) == 70;
+			sender->send(renderFailedMessage(job->id, "the render worker " + describeExit(status),
+			                                 froze ? "UNKNOWN" : ""));
+		}
+		startQueuedLocked(*sender);
+	}
+	finished_.push_back(std::this_thread::get_id());
+}
+
+void PiecesHandler::cancelRender(const proto::CancelRender& msg, MessageSender& sender) {
+	std::lock_guard<std::mutex> lock(mutex_);
+	auto same = [&](const std::shared_ptr<RenderJob>& j) { return j->id == msg.id(); };
+	if (auto it = std::find_if(queue_.begin(), queue_.end(), same); it != queue_.end()) {
+		queue_.erase(it);
+		sender.send(renderFailedMessage(msg.id(), "cancelled", ""));
+		return;
+	}
+	if (auto it = std::find_if(running_.begin(), running_.end(), same); it != running_.end()) {
+		(*it)->cancelled = true;
+		(*it)->child.kill(); // its thread removes the files and reports once the worker is gone
+		return;
+	}
+	sender.send(makeErrorReply("cancel_render", "no render with id '" + msg.id() + "'"));
+}
+
+void PiecesHandler::joinFinished() {
+	std::list<std::thread> done;
+	{
+		std::lock_guard<std::mutex> lock(mutex_);
+		for (const std::thread::id& id : finished_) {
+			auto it = std::find_if(threads_.begin(), threads_.end(), [&](const std::thread& t) { return t.get_id() == id; });
+			if (it != threads_.end()) {
+				done.splice(done.end(), threads_, it);
+			}
+		}
+		finished_.clear();
+	}
+	for (std::thread& t : done) {
+		t.join(); // it has finished, or is returning
+	}
+}
+
+void PiecesHandler::onShutdown() {
+	std::list<std::thread> threads;
+	{
+		std::lock_guard<std::mutex> lock(mutex_);
+		stopping_ = true;
+		queue_.clear();
+		for (const std::shared_ptr<RenderJob>& job : running_) {
+			job->child.kill();
+		}
+		if (list_) {
+			list_->kill();
+		}
+		// With stopping_ set, no thread starts another: the list is complete.
+		threads.swap(threads_);
+		finished_.clear();
+	}
+	for (std::thread& t : threads) {
+		t.join();
+	}
+}
+
+} // namespace deluge::engine::server

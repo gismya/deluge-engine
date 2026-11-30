@@ -360,6 +360,27 @@ void testPieceHelpers() {
 	request.entropy = 9;
 	lines = core::pieceRecipeLines(request);
 	CHECK(lines.size() == 5 && lines[2] == "next recipe entropy 9");
+	// The optional fields (spec 6.1, 7.5), after the entropy and before the picks.
+	request.macros[0] = 20;
+	request.macros[3] = 0;
+	request.tempoHundredths = 12450;
+	request.key = 11;
+	request.scale = 1;
+	request.swing = -3;
+	lines = core::pieceRecipeLines(request);
+	CHECK(lines.size() == 11 && lines[3] == "next recipe macro 0 20" && lines[4] == "next recipe macro 3 0"
+	      && lines[5] == "next recipe tempo 12450" && lines[6] == "next recipe key 11" && lines[7] == "next recipe scale 1"
+	      && lines[8] == "next recipe swing -3" && lines[9].rfind("next recipe part 3 ", 0) == 0);
+	CHECK(core::pieceResultJson(request, core::PieceResult{}).find(
+	          "\"energy\": 20, \"motion\": 0, \"tempo\": 124.50, \"key\": 11, \"scale\": 1, \"swing\": -3, \"seconds\"")
+	      != std::string::npos);
+	request.macros[0].reset();
+	request.macros[3].reset();
+	request.tempoHundredths.reset();
+	request.key.reset();
+	request.scale.reset();
+	request.swing.reset();
+	request.entropy.reset();
 
 	// gen_sound events, against the genre's part and lane names (which hold spaces).
 	const core::CurrentRecipeInfo recipe = pieceRecipeFixture();
@@ -392,7 +413,8 @@ void testPieceHelpers() {
 	CHECK(json.find("[0.0000, 0.5000]") != std::string::npos);
 	CHECK(json.find("-0.0000") == std::string::npos);
 	CHECK(json.find("\"SYNTHS/\\\"q\\\"\\\\x.XML\"") != std::string::npos);
-	CHECK(json.find("\"name\": \"GROOVE\", \"occurrence\": 0, \"bar\": 8, \"seconds\": 16.410256") != std::string::npos);
+	CHECK(json.find("\"name\": \"GROOVE\", \"occurrence\": 0, \"bar\": 8, \"time_s\": 16.410256") != std::string::npos);
+	CHECK(json.find("\"duration_s\": 10.000000,") != std::string::npos);
 	CHECK(json.find("\"notes\": {\"source\": \"none\"") != std::string::npos);
 }
 

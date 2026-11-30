@@ -111,7 +111,7 @@ message Shutdown {}
 
 message SoundPick {
   oneof target {
-    uint32 part = 1; // roster index (0..5)
+    uint32 part = 1; // roster index (0..6: the firmware has 7 Parts, kMaxParts)
     uint32 lane = 2; // firmware Lane index (0..14)
   }
   string path = 3; // card path to preset or sample
@@ -204,7 +204,9 @@ message Catalog {
 
 message PaletteEntry {
   string path = 1;   // card path to preset or sample
-  uint32 weight = 2; // relative roll weight; share = weight / sum(weights)
+  // Relative roll weight; share = weight / sum(weights). A synth part's: its Palette table's weight. A lane's: how many
+  // of 1000 fixed-entropy rolls of the firmware's own sound roll picked it on this card (E15).
+  uint32 weight = 2;
 }
 
 message LaneInfo {
@@ -214,7 +216,7 @@ message LaneInfo {
 }
 
 message PartInfo {
-  uint32 index = 1; // roster index (0..5)
+  uint32 index = 1; // roster index (0..6: the firmware has 7 Parts, kMaxParts)
   string name = 2;  // part name, e.g. "DRUMS", "BASS", "FX"
   string role = 3;  // role name, e.g. "Drums", "Bass", "Chords", "Pad", "Lead", "FX"
   repeated PaletteEntry palette = 4;
@@ -281,7 +283,7 @@ message PeakPair {
 
 message TimelineNote {
   oneof target {
-    uint32 part = 1; // roster index (0..5)
+    uint32 part = 1; // roster index (0..6: the firmware has 7 Parts, kMaxParts)
     uint32 lane = 2; // firmware Lane index (0..14)
   }
   double start_s = 3;
@@ -304,7 +306,7 @@ message RenderDone {
 
 message RenderFailed {
   string id = 1;
-  string error = 2;
+  string error = 2; // "cancelled" after CancelRender, once the render's files are gone
   string freeze_code = 3; // empty if not caused by a firmware freeze
 }
 

@@ -275,6 +275,8 @@ int runServer(const ServerConfig& config, RequestHandler& handler) {
 		std::fprintf(stderr, "serve: socket() failed: %s\n", std::strerror(errno));
 		return 1;
 	}
+	// Close-on-exec: a render worker or `list` helper (E15) must not hold the socket open after serve exits.
+	::fcntl(listenFd.get(), F_SETFD, FD_CLOEXEC);
 
 	addr.sun_family = AF_UNIX;
 	std::memcpy(addr.sun_path, config.socketPath.c_str(), config.socketPath.size() + 1);
@@ -297,6 +299,7 @@ int runServer(const ServerConfig& config, RequestHandler& handler) {
 	while (!gStopRequested.load(std::memory_order_relaxed)) {
 		clientRaw = ::accept(listenFd.get(), nullptr, nullptr);
 		if (clientRaw >= 0) {
+			::fcntl(clientRaw, F_SETFD, FD_CLOEXEC);
 			break;
 		}
 		if (errno == EINTR) {

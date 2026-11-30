@@ -1,0 +1,77 @@
+// `serve`'s card and Piece commands (E15, spec §6.3, §6.4, §7.4, §7.5): SetCard, RenderPiece and CancelRender.
+//
+// Both run in child processes of the same binary, so serve itself never runs the firmware for them:
+// - SetCard starts `deluge-engine list --card FOLDER`, which builds the card image (its CardStatus progress frames are
+//   passed on), boots, and writes Catalog and Genres. When it exits 0, serve sends CardStatus ready, Catalog, Genres;
+//   otherwise CardStatus error. A newer SetCard stops an older one's helper.
+// - RenderPiece starts a render worker, `deluge-engine render --piece --frames ID`, at most `maxWorkers` at once, the
+//   rest queued in order. Its RenderProgress frames are passed on as they come; its RenderDone or RenderFailed once it
+//   has exited. A worker that exits without either (a crash) or sends nothing for `stallTimeout` (a hang: it is
+//   killed) becomes RenderFailed, with freeze_code HANG for the hang. After every worker, serve removes
+//   `<wav_path>.part`.
+// - CancelRender drops a queued render or kills its worker, removes `<wav_path>.part` (and the WAV if the worker had
+//   finished it but serve hadn't sent its RenderDone), then sends RenderFailed{error: "cancelled"}.
+// The Engine never lists, keeps or deletes Renders otherwise (spec §6.5).
+#pragma once
+
+#include "server/handler.h"
+
+#include <chrono>
+#include <condition_variable>
+#include <cstdint>
+#include <deque>
+#include <list>
+#include <memory>
+#include <mutex>
+#include <string>
+#include <sys/types.h>
+#include <thread>
+#include <vector>
+
+namespace deluge::engine::server {
+
+struct PiecesConfig {
+	std::string binary;       // this executable: workers and the list helper are the same binary
+	std::string cardFolder;   // `serve --card`: the card renders use until a SetCard
+	std::string cardCacheDir; // `serve --card-cache`: passed to every child; empty for the default
+	std::vector<std::string> workerExtraArgs; // `serve --test-worker-arg`: test options for every worker
+	std::vector<std::string> listExtraArgs;   // `serve --test-list-arg`: options for the list helper
+	size_t maxWorkers = 2;                    // spec §6.4
+	std::chrono::milliseconds stallTimeout{60000};
+};
+
+class PiecesHandler : public RequestHandler {
+public:
+	explicit PiecesHandler(PiecesConfig config);
+	~PiecesHandler() override;
+
+	std::vector<std::string> capabilities() const override { return {"pieces", "render"}; }
+	void handle(const proto::ToEngine& msg, MessageSender& sender) override;
+	// Kills every child, waits for their threads, removes their .part files.
+	void onShutdown() override;
+
+private:
+	struct Child;
+	struct RenderJob;
+
+	void setCard(const proto::SetCard& msg, MessageSender& sender);
+	void renderPiece(const proto::RenderPiece& msg, MessageSender& sender);
+	void cancelRender(const proto::CancelRender& msg, MessageSender& sender);
+	// Starts queued renders while fewer than maxWorkers run. Holds mutex_.
+	void startQueuedLocked(MessageSender& sender);
+	void runRender(std::shared_ptr<RenderJob> job, MessageSender* sender);
+	void runList(std::shared_ptr<Child> child, MessageSender* sender);
+	void joinFinished();
+
+	PiecesConfig config_;
+	std::mutex mutex_;
+	std::string cardFolder_;
+	std::deque<std::shared_ptr<RenderJob>> queue_;
+	std::list<std::shared_ptr<RenderJob>> running_;
+	std::shared_ptr<Child> list_;
+	std::list<std::thread> threads_;
+	std::vector<std::thread::id> finished_;
+	bool stopping_ = false;
+};
+
+} // namespace deluge::engine::server
