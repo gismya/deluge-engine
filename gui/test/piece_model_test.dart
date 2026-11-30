@@ -286,6 +286,23 @@ void main() {
       expect(env.model.playingWavPath, a.wavPath);
     });
 
+    test('a Position just short of the length (within 1 ms) also ends play: the next play starts at 0', () async {
+      final env = await _start();
+      await env.model.renderB();
+      await pumpEventQueue();
+      final a = env.model.slotADone!;
+      await env.model.togglePlay();
+      await pumpEventQueue();
+
+      env.backend.emitPosition(a.wavPath, a.durationS - 0.0005);
+      await pumpEventQueue();
+      expect(env.model.playingWavPath, isNull);
+
+      await env.model.togglePlay();
+      await pumpEventQueue();
+      expect(env.sent(pb.ToEngine_Kind.play).last.play.positionS, 0);
+    });
+
     test('a failed render shows on the slot it was meant for', () async {
       final backend = FakeBackend(stepDelay: Duration.zero)
         ..nextRenderFailure = pb.RenderFailed(error: 'boom');

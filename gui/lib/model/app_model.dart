@@ -22,6 +22,9 @@ enum CardState { unselected, building, ready, error }
 /// How long an [AppModel.auditionSound] plays, in milliseconds.
 const int kAuditionMs = 600;
 
+/// A Position this close to a Render's length is its end (spec §6.5).
+const double _kEndToleranceS = 1e-3;
+
 /// The note an Audition plays when none is given: the first drum of a Kit
 /// (note 36, spec §5), middle C otherwise.
 int defaultAuditionNote(String path) =>
@@ -62,6 +65,18 @@ class AppModel extends ChangeNotifier {
   String? _versionMismatchMessage;
   String? _lastError;
   String _statusMessage = 'Starting Engine…';
+
+  /// A restart the Engine asked for (exit 75, spec §7.7) is under way.
+  bool _restartPlanned = false;
+
+  /// The card folder this Engine was sent first: it boots its firmware on it,
+  /// and another card means a restart (exit 75). Null until one is sent, and
+  /// again after a set_card error that no restart explains.
+  String? _engineCard;
+
+  /// A card change was sent that the Engine answers with
+  /// `ErrorReply{set_card}` and a planned restart; that reply isn't an error.
+  bool _cardChangeRestart = false;
 
   // ---- Card & Backend-supplied lists (spec §7.3, §7.4) ----
   String? _cardFolder;
@@ -124,6 +139,10 @@ class AppModel extends ChangeNotifier {
   String? get versionMismatchMessage => _versionMismatchMessage;
   String? get lastError => _lastError;
   String get statusMessage => _statusMessage;
+
+  /// The Engine is restarting because it asked to (a card change once its
+  /// firmware booted), not because it failed: no freeze to show (spec §7.7).
+  bool get restartPlanned => _restartPlanned;
 
   bool hasCapability(String cap) =>
       _hello?.capabilities.contains(cap) ?? false;
@@ -348,6 +367,8 @@ class AppModel extends ChangeNotifier {
     if (event.freeze != null) {
       _lastFreeze = event.freeze;
     }
+    _restartPlanned = event.planned && event.status == BackendStatus.restarting;
+    if (event.status != BackendStatus.running) _engineCard = null;
 
     switch (event.status) {
       case BackendStatus.starting:
@@ -355,7 +376,10 @@ class AppModel extends ChangeNotifier {
       case BackendStatus.running:
         _hello = backend.hello;
         _versionMismatchMessage = null;
-        if (event.isRestart) {
+        _cardChangeRestart = false;
+        if (event.planned) {
+          _statusMessage = 'Engine restarted. Loading the card…';
+        } else if (event.isRestart) {
           _statusMessage = 'Engine restarted. Restoring card and Setup…';
         } else {
           _statusMessage =
@@ -369,10 +393,15 @@ class AppModel extends ChangeNotifier {
         _livePlaying = false;
         _activeRenders.clear();
         _dropPendingRenders();
-        final code = _lastFreeze?.code ?? 'unknown';
-        _lastError = 'Engine froze: ${_lastFreeze?.summary ?? code}';
-        _statusMessage =
-            'Engine froze ($code). Restarting and reloading your Setup…';
+        if (event.planned) {
+          // serve exited 75 to boot again on another card: not a failure.
+          _statusMessage = 'Restarting the Engine to load the card…';
+        } else {
+          final code = _lastFreeze?.code ?? 'unknown';
+          _lastError = 'Engine froze: ${_lastFreeze?.summary ?? code}';
+          _statusMessage =
+              'Engine froze ($code). Restarting and reloading your Setup…';
+        }
       case BackendStatus.crashed:
         _endAudition();
         _voices = 0;
@@ -415,6 +444,7 @@ class AppModel extends ChangeNotifier {
         _cardProgressTotal = 0;
         _cardError = null;
         notifyListeners();
+        _engineCard = folder;
         await backend.setCard(folder);
       }
     } catch (e) {
@@ -447,6 +477,7 @@ class AppModel extends ChangeNotifier {
           case pb.CardStatus_State.ready:
             _cardState = CardState.ready;
             _cardError = null;
+            _cardChangeRestart = false; // the Engine took the card as it is
             _statusMessage = 'Engine ready';
             if (_setupBindings.isNotEmpty) {
               unawaited(_sendCurrentSetup());
@@ -515,13 +546,23 @@ class AppModel extends ChangeNotifier {
           // The player sends one last Position at the length and then stays
           // quiet (spec §6.5): play has ended.
           final length = _durationOf(_playingWavPath!);
-          if (length != null && msg.position.timeS >= length - 1e-3) {
+          if (length != null && msg.position.timeS >= length - _kEndToleranceS) {
             _playingWavPath = null;
             _statusMessage = 'Stopped at the end';
             unawaited(backend.stopPlayback().catchError((Object _) {}));
           }
         }
       case pb.FromEngine_Kind.error:
+        if (msg.error.command == 'set_card' &&
+            (_cardChangeRestart || _restartPlanned)) {
+          // The Engine restarts to play the new card (exit 75): expected.
+          _statusMessage = 'Restarting the Engine to load the card…';
+          break;
+        }
+        // A set_card error no restart explains: the firmware didn't start (a
+        // boot that fails before it starts leaves serve up, and the next
+        // SetCard boots again), so the next card isn't a change that restarts.
+        if (msg.error.command == 'set_card') _engineCard = null;
         _lastError = '${msg.error.command}: ${msg.error.message}';
         _statusMessage = _lastError!;
         if (msg.error.command == 'audition') _endAudition();
@@ -549,6 +590,9 @@ class AppModel extends ChangeNotifier {
 
     await saveDocumentState();
     if (_backendStatus == BackendStatus.running) {
+      final booted = _engineCard;
+      _cardChangeRestart = booted != null && booted != trimmed;
+      _engineCard ??= trimmed;
       try {
         await backend.setCard(trimmed);
       } catch (e) {
@@ -1084,7 +1128,7 @@ class AppModel extends ChangeNotifier {
     final r = activeRender;
     if (r == null) return;
     var at = _playheadPositionS;
-    if (at >= r.durationS) at = 0;
+    if (at >= r.durationS - _kEndToleranceS) at = 0; // ended: from the top
     _livePlaying = false;
     await _play(r.wavPath, at);
   }
@@ -1214,6 +1258,7 @@ class AppModel extends ChangeNotifier {
         'underruns': _underruns,
         'lastFreeze': _lastFreeze?.toJson(),
         'lastError': _lastError,
+        'restartPlanned': _restartPlanned,
         'statusMessage': _statusMessage,
         'cardFolder': _cardFolder,
         'cardState': _cardState.name,
