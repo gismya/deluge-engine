@@ -409,7 +409,7 @@ class StoredCheckTest(unittest.TestCase):
         self.assertEqual(r.checks["levels"]["status"], "pass")
         reasons = r.checks["levels"]["reasons"]
         self.assertTrue(any("lost 516 frames" in reason for reason in reasons))
-        self.assertIn("silence put back (E29): the Reference's 516 frames at 5 s, in 4 s window 2", reasons)
+        self.assertIn("silence put back (E29): the Reference's 516 frames at 5 s (in 4 s window 2)", reasons)
         self.assertEqual(r.status, "pass")
 
     def test_a_check_that_stops_running_is_a_regression(self):
@@ -653,9 +653,10 @@ class SilenceTest(unittest.TestCase):
                          [("reference", [2]), ("reference", [3, 4]), ("other", [1])])
         self.assertEqual(details["gaps"][1]["tail"], [["break", 8.0, 1], ["break", 8.0, 2]])
         lines = piece.gap_reasons(details)
-        self.assertEqual(lines[0], "silence put back (E29): the Reference's 1500 frames at 5 s, in 4 s window 2")
-        self.assertIn("in 4 s windows 3, 4 and tail windows 1, 2 after the break at 8 s", lines[1])
-        self.assertEqual(lines[2], "silence put back (E29): the other's 600 frames at 1 s, in 4 s window 1")
+        self.assertEqual(lines, ["silence put back (E29): the Reference's 1500 frames at 5 s (in 4 s window 2); "
+                                 "1500 frames at 11.99 s (in 4 s windows 3, 4 and tail windows 1, 2 after the break "
+                                 "at 8 s)",
+                                 "silence put back (E29): the other's 600 frames at 1 s (in 4 s window 1)"])
 
     def test_a_gap_in_the_other_is_named_in_the_references_time(self):
         ref = tone(10.0)
@@ -683,9 +684,10 @@ class SilenceTest(unittest.TestCase):
         self.assertEqual(r.details["calibration"]["lag_ms"], 0)
         self.assertEqual(r.checks["levels"]["status"], "pass", r.checks["levels"]["reasons"])
         reasons = r.checks["levels"]["reasons"]
-        self.assertIn("the Reference's 1500 frames at 5 s, in 4 s window 2", " ".join(reasons))
-        self.assertIn("twin vs Reference: silence put back (E29): the twin's 1600 frames at 10.5 s, in 4 s window 3",
-                      reasons)
+        self.assertIn("silence put back (E29): the Reference's 1500 frames at 5 s (in 4 s window 2); 1500 frames at "
+                      "10 s (in 4 s window 3)", reasons)
+        self.assertIn("twin vs Reference: silence put back (E29): the twin's 1400 frames at 5.5 s (in 4 s window 2); "
+                      "1600 frames at 10.5 s (in 4 s window 3)", reasons)
         self.assertFalse(any("edge" in reason for reason in reasons))
 
     def test_a_reference_captured_before_the_measurement_is_captured_again(self):

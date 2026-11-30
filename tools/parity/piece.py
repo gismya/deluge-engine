@@ -405,8 +405,9 @@ def _numbers(values):
 
 
 def gap_reasons(details, other="other"):
-    """Report lines naming the windows that hold silence put back (E29), one per gap of details["gaps"]."""
-    out = []
+    """Report lines naming the windows that hold silence put back (E29): one line per side, every gap on it (the
+    report keeps a check's first 12 reasons)."""
+    sides = {}
     for g in details.get("gaps") or []:
         where = []
         if g["windows"]:
@@ -416,10 +417,11 @@ def gap_reasons(details, other="other"):
             events.setdefault((kind, seconds), []).append(j)
         where += [f"tail window{'s' if len(js) > 1 else ''} {_numbers(js)} after the {kind} at {seconds:g} s"
                   for (kind, seconds), js in events.items()]
-        name = "the Reference's" if g["side"] == "reference" else f"the {other}'s"
-        out.append(f"silence put back (E29): {name} {g['frames']} frames at {g['seconds']:g} s, "
-                   + ("in " + " and ".join(where) if where else "outside the judged windows"))
-    return out
+        sides.setdefault(g["side"], []).append(f"{g['frames']} frames at {g['seconds']:g} s ("
+                                               + ("in " + " and ".join(where) if where else "outside the judged windows")
+                                               + ")")
+    return [f"silence put back (E29): {'the Reference' if side == 'reference' else 'the ' + other}'s " + "; ".join(gs)
+            for side, gs in sides.items()]
 
 
 def over(worst, scale=1.0):
