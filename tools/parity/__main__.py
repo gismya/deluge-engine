@@ -131,6 +131,11 @@ def store_pack(args):
     if r.error or "levels" not in r.checks:
         print("nothing stored: the pack Piece wasn't judged")
         return 1
+    failed = [c for c in piece.IDENTITY_CHECKS if r.checks.get(c, {}).get("status") == "fail"]
+    if failed:
+        print("nothing stored: check " + " and ".join(str(("recipe", "notes").index(c) + 1) for c in failed)
+              + " fails (a different Recipe or different notes is a bug, never a known failure to store)")
+        return 1
     fw = firmware.firmware_dir()
     commit = firmware.commit(fw)
     ref = piece.cached(piece.PACK_PIECE, Path(args.cache), commit, driver.card_identity(args.sd_image), 0)
