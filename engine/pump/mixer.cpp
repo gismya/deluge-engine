@@ -46,6 +46,10 @@ void Mixer::removeSource(Source* source) {
 	}
 	// A pull that started before the slot was cleared may still be inside source->render(). Every pull that starts
 	// after this point sees the empty slot (seq_cst on both sides), so waiting for the epoch to move is enough.
+	waitForPull();
+}
+
+void Mixer::waitForPull() const {
 	const uint64_t epoch = pullEpoch_.load();
 	if ((epoch & 1u) == 0) {
 		return;

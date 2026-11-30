@@ -1,7 +1,7 @@
 // deluge-engine CLI entrypoint (spec §3.9, §7.1).
 //
 // Subcommands:
-//   serve  --socket PATH [--audio null|default|NAME] [--card FOLDER] [--card-cache DIR] [--trace]
+//   serve  --socket PATH [--audio null|default|NAME] [--capture WAV] [--card FOLDER] [--card-cache DIR] [--trace]
 //   render --card FOLDER --preset PATH (--midi FILE.mid | --notes LIST) --out WAV [--audio null]
 //   tone [--audio null|default|NAME] [--capture WAV] ...   a test tone through the audio output (E21)
 //   outputs                                                the audio outputs, one per line (E21)
@@ -16,7 +16,11 @@
 #include "cli/render_cmd.h"
 #include "engine_version.h"
 #include "server/handler.h"
+#include "pump/audio_output.h"
+#include "pump/mixer.h"
+#include "pump/output_switch.h"
 #include "server/pieces_handler.h"
+#include "server/player_handler.h"
 #include "server/server.h"
 
 #include <cstdio>
@@ -59,8 +63,9 @@ std::string resolveSelf(const char* argv0) {
 void printUsage() {
 	std::fprintf(stderr,
 	             "usage:\n"
-	             "  deluge-engine serve --socket PATH [--audio null|default|NAME] [--card FOLDER] [--card-cache DIR]\n"
-	             "                      [--trace]\n"
+	             "  deluge-engine serve --socket PATH [--audio null|default|NAME] [--capture WAV] [--card FOLDER]\n"
+	             "                      [--card-cache DIR] [--trace]\n"
+	             "      --capture WAV: with --audio null, every frame the player plays goes to WAV (tests)\n"
 	             "      test options: --test-worker-arg ARG (repeatable), --test-list-arg ARG (repeatable),\n"
 	             "      --worker-stall-s S (default 60)\n");
 	deluge::engine::cli::printListUsage();
@@ -76,6 +81,7 @@ int cmdServe(int argc, char** argv) {
 	config.firmwareCommit = DELUGE_FIRMWARE_COMMIT;
 	deluge::engine::server::PiecesConfig pieces;
 	pieces.binary = gSelfPath;
+	deluge::engine::pump::OutputOptions outputOptions;
 
 	for (int i = 0; i < argc; ++i) {
 		const char* arg = argv[i];
@@ -96,6 +102,13 @@ int cmdServe(int argc, char** argv) {
 				std::fprintf(stderr, "serve: --audio value must not be empty\n");
 				return 2;
 			}
+		}
+		else if (std::strcmp(arg, "--capture") == 0) {
+			if (i + 1 >= argc || argv[i + 1][0] == '\0') {
+				std::fprintf(stderr, "serve: --capture requires a WAV path\n");
+				return 2;
+			}
+			outputOptions.capturePath = argv[++i];
 		}
 		else if (std::strcmp(arg, "--card") == 0) {
 			if (i + 1 >= argc) {
@@ -148,8 +161,41 @@ int cmdServe(int argc, char** argv) {
 		return 2;
 	}
 
+	namespace pump = deluge::engine::pump;
+	pump::AudioSpec spec;
+	std::string err;
+	if (!pump::parseAudioSpec(config.audioDevice, &spec, &err)) {
+		std::fprintf(stderr, "serve: %s\n", err.c_str());
+		return 2;
+	}
+	if (!outputOptions.capturePath.empty() && spec.kind != pump::AudioSpec::Kind::Null) {
+		std::fprintf(stderr, "serve: --capture needs --audio null\n");
+		return 2;
+	}
+
+	// The player (E16) plays into this mixer; E12 adds the live Engine's FIFO source to it.
+	pump::Mixer mixer;
+	outputOptions.onError = [](const std::string& e) { std::fprintf(stderr, "serve: audio output: %s\n", e.c_str()); };
+	pump::OutputSwitch outputs(spec, [&](const pump::AudioSpec& s, std::string* e) {
+		return pump::openOutput(s, mixer, outputOptions, e);
+	});
+	if (!outputs.start(&err)) {
+		// Renders still work without sound; Play and Audition say why they can't.
+		std::fprintf(stderr, "serve: audio output %s failed: %s\n", pump::describe(spec).c_str(), err.c_str());
+	}
+	else {
+		std::fprintf(stderr, "serve: audio output: %s\n", outputs.description().c_str());
+	}
+
 	pieces.cardFolder = config.cardFolder;
-	deluge::engine::server::PiecesHandler handler(std::move(pieces));
+	deluge::engine::server::PiecesHandler piecesHandler(std::move(pieces));
+	deluge::engine::server::PlayerConfig player;
+	player.cardFolder = [&piecesHandler] { return piecesHandler.cardFolder(); };
+	player.listOutputs = [] { return pump::listOutputs(); };
+	player.watchOutputs = [](std::function<void(const std::vector<pump::OutputDevice>&)> onChange) {
+		return pump::watchOutputs(std::move(onChange));
+	};
+	deluge::engine::server::PlayerHandler handler(mixer, outputs, std::move(player), piecesHandler);
 	return deluge::engine::server::runServer(config, handler);
 }
 

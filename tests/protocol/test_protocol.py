@@ -53,6 +53,10 @@ class ProtocolServeTests(unittest.TestCase):
             self.assertTrue(hello.firmware_commit, "firmware_commit should be non-empty")
             self.assertEqual(list(hello.capabilities), ["pieces", "render"])  # E15
 
+            # E16: Devices goes out right after Hello (spec §7.4).
+            first = client.recv(timeout=5.0)
+            self.assertEqual(first.WhichOneof("kind"), "devices")
+
             heartbeats = []
             deadline = time.monotonic() + 2.1
             while time.monotonic() < deadline:
@@ -81,17 +85,14 @@ class ProtocolServeTests(unittest.TestCase):
             ("set_setup", engine_pb2.ToEngine(set_setup=engine_pb2.SetSetup())),
             ("audition", engine_pb2.ToEngine(audition=engine_pb2.Audition(path="SYNTHS/A.XML", note=60, velocity=100, ms=200))),
             ("note", engine_pb2.ToEngine(note=engine_pb2.Note(channel=1, note=60, velocity=100, on=True))),
-            ("set_devices", engine_pb2.ToEngine(set_devices=engine_pb2.SetDevices())),
-            ("play", engine_pb2.ToEngine(play=engine_pb2.Play(wav_path="/tmp/x.wav", position_s=0.0))),
-            ("seek", engine_pb2.ToEngine(seek=engine_pb2.Seek(position_s=1.0))),
-            ("stop", engine_pb2.ToEngine(stop=engine_pb2.Stop())),
             ("play_piece", engine_pb2.ToEngine(play_piece=engine_pb2.PlayPiece())),
             ("stop_piece", engine_pb2.ToEngine(stop_piece=engine_pb2.StopPiece())),
         ]
         with engine_client.EngineClient(engine_binary(), audio="null") as client:
             for name, req in cases:
                 client.send(req)
-                reply, _ = client.recv_until(lambda m: m.WhichOneof("kind") != "heartbeat", timeout=5.0)
+                reply, _ = client.recv_until(lambda m: m.WhichOneof("kind") not in ("heartbeat", "devices"),
+                                             timeout=5.0)
                 self.assertEqual(reply.WhichOneof("kind"), "error", f"{name} got {reply}")
                 self.assertEqual(reply.error.command, name)
                 self.assertIn(name, reply.error.message.lower())
@@ -137,7 +138,7 @@ class ProtocolServeTests(unittest.TestCase):
                     # Expect an ErrorReply or clean disconnect, never a crash/signal.
                     try:
                         msg = engine_client.read_frame(sock, engine_pb2.FromEngine, timeout=5.0)
-                        while msg.WhichOneof("kind") == "heartbeat":
+                        while msg.WhichOneof("kind") in ("heartbeat", "devices"):
                             msg = engine_client.read_frame(sock, engine_pb2.FromEngine, timeout=5.0)
                         self.assertEqual(msg.WhichOneof("kind"), "error")
                     except EOFError:

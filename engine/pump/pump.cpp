@@ -249,7 +249,9 @@ void Pump::deliver(const int32_t* frame) {
 		}
 		drainMidi();
 		const auto t0 = std::chrono::steady_clock::now();
-		(void)room_.try_acquire_for(options_.waitPoll);
+		// Untimed: Apple's libc++ implements try_acquire_for as a poll with sleeps, a timer by another name. Every
+		// pull releases (as do pushMidi and stop()), so the wait always ends.
+		room_.acquire();
 		const uint64_t slept = static_cast<uint64_t>(
 		    std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::steady_clock::now() - t0).count());
 		waitNs_.fetch_add(slept, std::memory_order_relaxed);

@@ -119,6 +119,7 @@ int serveClientFd(int clientFd, const ServerConfig& config, RequestHandler& hand
 		handler.onShutdown();
 		return 0;
 	}
+	handler.onConnect(sender);
 
 	const auto interval = std::max(config.heartbeatInterval, std::chrono::milliseconds(1));
 	auto nextHeartbeat = std::chrono::steady_clock::now() + interval;
