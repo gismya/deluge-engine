@@ -440,9 +440,12 @@ class LivePieceTests(unittest.TestCase):
         piece_db = windows_db(piece, 44100)
         quiet = [i for i, db in enumerate(piece_db) if db < -60.0]
         self.assertEqual(quiet, [], f"silent seconds in the Piece: {quiet} ({[round(d, 1) for d in piece_db]})")
-        # The Setup's note: the last sound of the capture, after a quiet stretch (the 2 s before it).
+        # The Setup's note: the last sound of the capture, after a quiet stretch (the 2 s before it). A note that
+        # starts in a tenth's last few ms leaves that tenth between -60 and -40 dB (its attack), so the first tenth
+        # above -40 may follow the quiet one or that partial one (E27: 1 in 18 note alignments missed otherwise).
         tenths = windows_db(left, 4410)
-        onset = max(i for i in range(1, len(tenths)) if tenths[i] > -40.0 and tenths[i - 1] < -60.0)
+        onset = max(i for i in range(1, len(tenths)) if tenths[i] > -40.0
+                    and (tenths[i - 1] < -60.0 or (i >= 2 and tenths[i - 1] <= -40.0 and tenths[i - 2] < -60.0)))
         self.assertGreater(onset * 4410, loud[0] + 20 * 44100, "no quiet stretch and note after the Piece")
         held = tenths[onset:onset + 8]
         self.assertTrue(all(db > -40.0 for db in held), f"the Setup's note didn't sound: {[round(d, 1) for d in held]}")
