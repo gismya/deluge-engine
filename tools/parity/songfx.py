@@ -9,12 +9,18 @@
     parity/references/songfx/ and gated in CI like the pack/ smoke tier (tier.SONGFX_KNOWN, parity/songfx-report.md);
   - factory (local only): the FACTORY_EACH largest reverb sends among the card's numbered synths, then the
     FACTORY_EACH largest delay sends among the rest (factory_picks()). Their report stays out of the repo.
-- **Pieces that lean on delay and sidechain.** Dub techno (its stab echoes from a dotted-8th delay with delay
-  Throws) and Dub (delay and reverb Throws and drop-outs are its motion), Seeds 7 and 12345, rolled picks, long enough
-  (PIECE_SECONDS) that each reaches its first Break (and Dub its first Drop: dub techno's Reference runs dire there). Piece Parity's three checks, plus the tail windows
-  (piece.level_check()): the level per 4 s window in the 8 s after each Drop or Break starts, where the FX tail is
-  most exposed. The CC0 pack Piece (techno-dub Seed 7, 30 s) ends before its first Groove, so it has no Drop or Break
-  and CI has no tail window to gate.
+- **Pieces that lean on delay and sidechain.** Dub techno (its stab echoes from a dotted-8th delay with delay Throws)
+  and Dub (delay and reverb Throws and drop-outs are its motion), Seeds 7 and 12345; and Psytrance (E26), whose Bass
+  ducks under the Kick, Seed 5 (PIECE_SEEDS). Rolled picks, long enough (PIECE_SECONDS) that each reaches its first
+  Break, and Dub its first Drop. Piece Parity's three checks, plus the tail windows (piece.level_check()): the level per
+  4 s window in the 8 s after each Drop or Break starts, where the FX tail is most exposed. The CC0 pack Piece
+  (techno-dub Seed 7, 30 s) ends before its first Groove, so it has no Drop or Break and CI has no tail window to gate.
+- **The sidechain (E26).** A Piece's sidechain is heard only through a pick with a sidechain -> volume cable: the Kick
+  always sends to it at full (the firmware's perform_song.cpp), and the song reverb's AUTO ducking follows the sound
+  with the most reverb only when that sound has such a cable. Among the genres' palettes, psytrance-classic's Bass
+  leans on it (GEN Psy Roll Bass, its only pick while pack/ is there); one Dub Bass has a cable too small to matter.
+  Most Seeds' captures of that genre run dire at a section start, so its Piece is the one Seed of those E26 tried that
+  reaches a Break with a Reference (docs/implementation-notes.md, E26).
 
 parity/report.md gets a "Song FX" section: the pack/ presets' names and verdicts, and counts only for the factory
 presets and the Pieces (decision #11). Nothing here plays audio.
@@ -30,9 +36,12 @@ SENDS = {"reverb": "reverbAmount", "delay": "delayFeedback"}
 CLEAR_SEND = 14.0  # on the Deluge's 0..50 display scale: a send at or above this is clear
 FACTORY_EACH = 3  # factory presets picked by the largest reverb send, then as many by the largest delay send
 # Seconds per genre, from the Engine's sections at Seeds 7 and 12345 (firmware 775637caf): Dub's 240 s hold its first
-# Break and first Drop, each with its 8 s. Dub techno's delugemu capture ran dire from its first Drop on (spec §9.5
-# refuses such a Reference), so its 128 s hold its first Break and its 8 s and stop before the Drop.
-PIECE_SECONDS = {"techno-dub": 128.0, "dub": 240.0}
+# Break and first Drop, each with its 8 s. Dub techno's 128 s hold its first Break and its 8 s and stop before its
+# Drop: a delugemu capture of that Drop ran dire (spec §9.5 refuses such a Reference), and E26 found no Seed or length
+# that avoids it (docs/implementation-notes.md, E26). Psytrance (E26, the sidechain): Seed 5 alone, whose first Break
+# comes before its first Drop; its 144 s hold that Break and its 8 s, and its capture is a Reference spec §9.5 takes.
+PIECE_SECONDS = {"techno-dub": 128.0, "dub": 240.0, "psytrance-classic": 144.0}
+PIECE_SEEDS = {"psytrance-classic": (5,)}  # a genre not named here plays piece.SEEDS
 PIECE_GENRES = tuple(PIECE_SECONDS)
 
 REPORT_ROOT = tier.REPORT_ROOT / "songfx"  # the local preset report (factory names: never in the repo)
@@ -88,7 +97,7 @@ def factory_presets(card):
 
 
 def pieces():
-    return [piece.Piece(g, s, PIECE_SECONDS[g]) for g in PIECE_GENRES for s in piece.SEEDS]
+    return [piece.Piece(g, s, PIECE_SECONDS[g]) for g in PIECE_GENRES for s in PIECE_SEEDS.get(g, piece.SEEDS)]
 
 
 # ---- parity/report.md's Song FX section
@@ -150,9 +159,10 @@ def _pieces_line(path):
     tail_over = sum(1 for p in rows if (p.get("engine") or {}).get("tail") is not None
                     and p["engine"]["tail"] > piece.TOLERANCES["tail"])
     commit = (meta.get("firmware_commit") or "unknown")[:9]
-    return (f"{PIECES_LINE} ({_genre_text(PIECE_GENRES)}, the genres that lean on the song FX; Seeds "
+    return (f"{PIECES_LINE} ({_genre_text(PIECE_GENRES)}, the genres that lean on delay Throws or the sidechain; Seeds "
             f"{', '.join(str(s) for s in meta.get('seeds', piece.SEEDS))}, "
-            f"{piece.seconds_text(meta.get('seconds', piece.SECONDS))} s, rolled picks, the factory card; run locally, the report stays out of the repo): {len(rows)} Pieces: "
+            f"{piece.seconds_text(meta.get('seconds', piece.SECONDS))} s, rolled picks, the factory card; run locally, "
+            f"the report stays out of the repo): {len(rows)} Pieces: "
             f"{_counts([p.get('status') for p in rows])}; {len(events)} Drops or Breaks with {len(windows)} tail "
             f"windows (4 s each, the {piece.TAIL_S:g} s after each starts; tolerance "
             f"{piece.TOLERANCES['tail']:g} dB); {tail_over} over tolerance on the tail metric; firmware {commit}.")

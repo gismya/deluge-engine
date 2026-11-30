@@ -180,8 +180,8 @@ def run_songfx(args):
         labels = {p.card_path: "pack" for p in pack}
         labels.update({p.card_path: "factory" for p in factory})
         results, _ = run_check(pack + factory, args, "songfx", labels=labels, listen=not args.no_listen,
-                               notes=[tier.SONGFX_NOTE, tier.REPEATABILITY_NOTE], known=tier.load_known(tier.SONGFX_KNOWN),
-                               known_path=tier.SONGFX_KNOWN)
+                               notes=[tier.SONGFX_NOTE, tier.REPEATABILITY_NOTE],
+                               known=tier.load_known(tier.SONGFX_KNOWN), known_path=tier.SONGFX_KNOWN)
         code |= verdict(results)
     if not args.presets_only:
         results = piece.run(songfx.pieces(), engine=args.engine, jobs=args.jobs, sd_image=args.sd_image,
