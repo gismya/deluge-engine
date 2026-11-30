@@ -24,8 +24,10 @@ jobs:
         include:
           - name: asan (ASan + UBSan, -O1)
             steps: guards,asan,pointer-keys
-          - name: release (-O2)
-            steps: release
+          # The GUI's integration test (G5) drives the app with this job's release Engine inside its bundle.
+          - name: release (-O2) and the GUI's integration test
+            steps: release,gui-e2e
+            flutter: true
     steps:
       - uses: actions/checkout@v4
         with:
@@ -35,6 +37,13 @@ jobs:
         uses: dart-lang/setup-dart@v1
         with:
           sdk: '3.14.0'
+      - name: Flutter
+        if: matrix.flutter
+        uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          flutter-version: '3.50.1'
+          cache: true
       - name: Tools
         run: |
           sudo xcode-select -s /Applications/Xcode_26.6.app
