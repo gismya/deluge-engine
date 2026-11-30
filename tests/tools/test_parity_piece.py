@@ -627,7 +627,9 @@ class SilenceTest(unittest.TestCase):
         self.assertEqual(list(out[4408:4414]), [4409.0, 4410.0, 0.0, 0.0, 4411.0, 4412.0])
         self.assertEqual(list(out[44098:44106]), [44097.0, 44098.0, 0.0, 0.0, 0.0, 44099.0, 44100.0, 44101.0])
         self.assertEqual(out[-1], ramp[-6], "the frames pushed past the end are dropped")
-        self.assertEqual(piece_reference.lost_gaps([[0.0, 512]]), [(0, 512)], "never before the file")
+        self.assertEqual(piece_reference.lost_gaps([[0.1, 512]]), [(2205, 512)])
+        # A step ending at or before PLAY (Piece time 0, where the WAV starts) lost frames before the file: nothing.
+        self.assertEqual(piece_reference.lost_gaps([[0.0, 512], [-0.3, 128], [1.05, 3]]), [(44100, 3)])
 
     def test_nothing_lost_or_not_measured_leaves_the_audio_as_it_is(self):
         a = tone(1.0)
@@ -698,6 +700,26 @@ class SilenceTest(unittest.TestCase):
         self.assertIn("twin vs Reference: silence put back (E29): the twin's 1400 frames at 5.5 s (in 4 s window 2); "
                       "1600 frames at 10.5 s (in 4 s window 3)", reasons)
         self.assertFalse(any("edge" in reason for reason in reasons))
+
+    def test_a_twin_or_reference_that_lost_nothing_is_judged(self):
+        # dump_lost [] (a clean capture): no reason line, and never "not run" from the analysis.
+        engine = tone(9.0)
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp = Path(tmp)
+            paths = {k: tmp / f"{k}.wav" for k in ("ref", "twin", "engine")}
+            for k in paths:
+                write_wav24(paths[k], engine)
+            for ref_lost, twin_lost in (([[5.05, 500]], []), ([], [[5.05, 500]]), ([], [])):
+                ref_meta = {"recipe_file": FIRMWARE_RECIPE, "events": [], "dump_lost": ref_lost}
+                with mock.patch.object(piece, "check_notes", return_value=("pass", [])):
+                    r = piece._analyse_job((piece.PACK_PIECE, paths["ref"], ref_meta, paths["twin"], paths["engine"],
+                                            ENGINE_RECIPE, [], "render", str(tmp), None, None,
+                                            {"dump_lost": twin_lost}))
+                self.assertFalse(r.error, (ref_lost, twin_lost))
+                self.assertIn("levels", r.checks)
+                reasons = r.checks["levels"]["reasons"]
+                self.assertEqual(any(x.startswith("twin: delugemu") for x in reasons), bool(twin_lost), reasons)
+                self.assertEqual(any(x.startswith("delugemu") for x in reasons), bool(ref_lost), reasons)
 
     def test_a_reference_captured_before_the_measurement_is_captured_again(self):
         p = piece.Piece("techno-dub", 7)

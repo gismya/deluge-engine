@@ -743,12 +743,16 @@ def analyse(piece, ref_wav, ref_meta, twin_wav, engine_wav, engine_recipe, engin
     reasons += unjudged_reasons(r.details["engine"])
     if r.details["engine"]["at_edge"]:
         reasons.append(f"alignment at the edge of ±{ALIGN_MS} ms: the files may sit further apart")
-    reasons.append(dump_lost_reason(ref_meta))
+    line = dump_lost_reason(ref_meta)  # None: the capture lost nothing
+    if line:
+        reasons.append(line)
     reasons += gap_reasons(r.details["engine"])
     if twin_wav is not None:
-        reasons.append("twin: " + dump_lost_reason(twin_meta))
+        line = dump_lost_reason(twin_meta)
+        if line:
+            reasons.append("twin: " + line)
         reasons += ["twin vs Reference: " + line for line in gap_reasons(r.details["calibration"], other="twin")]
-    r.checks["levels"] = {"status": status, "reasons": [line for line in reasons if line and line != "twin: "]}
+    r.checks["levels"] = {"status": status, "reasons": reasons}
     return r
 
 
@@ -1147,10 +1151,12 @@ def stored_check(engine, out_dir, path=PACK_STORED, card_cache=None, fw=None, re
     r.calibration = stored["calibration"] or {}
     status, reasons = judge(r.engine, stored["calibration"])
     # The stored levels are the Reference's with its losses put back (E29): name the windows holding them.
-    reasons.append(dump_lost_reason(stored))
+    line = dump_lost_reason(stored)  # None: the stored Reference lost nothing
+    if line:
+        reasons.append(line)
     gaps = [("reference", g, f) for g, f in lost_gaps(stored.get("dump_lost") or [], RATE)]
     reasons += gap_reasons({"gaps": gap_windows(gaps, r0, n, tail)})
-    r.checks["levels"] = {"status": status, "reasons": [line for line in reasons if line]}
+    r.checks["levels"] = {"status": status, "reasons": reasons}
     regressions = []
     for n_check, check in enumerate(("recipe", "notes", "levels"), 1):
         now = r.checks.get(check, {}).get("status", "not run")

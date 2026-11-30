@@ -121,8 +121,11 @@ def lost_gaps(lost, rate=RATE):
     """Where each recorded loss (`dump_lost`: [[Piece seconds, frames]]) goes back, as [(first frame, frames)] on the
     firmware's timeline (Piece time: the Reference with its earlier losses put back), in order. A loss is recorded at
     the end of the run_to step whose dump fell short (LOSS_STEP_S, to the 0.1 s it's rounded to); it goes back in
-    that step's middle, so at most about 0.1 s of audio around it sits its frames early or late."""
-    return sorted((max(0, int(round((seconds - LOSS_STEP_S / 2) * rate))), int(frames)) for seconds, frames in lost)
+    that step's middle, so at most about 0.1 s of audio around it sits its frames early or late. A loss recorded at
+    or before 0 s (a step that ended by PLAY, where the WAV starts) lost frames before the file: it has no place in
+    it and is left out, rather than shifting the whole file."""
+    return sorted((int(round((seconds - LOSS_STEP_S / 2) * rate)), int(frames)) for seconds, frames in lost
+                  if seconds > 0)
 
 
 def put_back(samples, gaps):
