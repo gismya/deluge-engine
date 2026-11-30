@@ -310,6 +310,13 @@ target_compile_options(test_player PRIVATE ${ENGINE_WARNINGS} ${SAN_FLAGS})
 target_link_libraries(test_player PRIVATE engine_pump)
 target_link_options(test_player PRIVATE ${SAN_FLAGS})
 
+# Setups (E11): the Engine API with the pump's command queue.
+add_executable(test_setup tests/setup/test_setup.cpp)
+set_target_properties(test_setup PROPERTIES CXX_STANDARD 23)
+target_compile_options(test_setup PRIVATE ${ENGINE_WARNINGS} ${SAN_FLAGS})
+target_link_libraries(test_setup PRIVATE engine_core engine_pump)
+target_link_options(test_setup PRIVATE -Wl,-dead_strip ${SAN_FLAGS})
+
 # ---- The live Engine behind the pump (E8): core::Engine as a PumpEngine. Kept apart so engine_pump and test_pump
 # never link the firmware.
 add_library(engine_live STATIC engine/pump/live_engine.cpp)

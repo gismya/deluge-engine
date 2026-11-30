@@ -35,6 +35,10 @@ struct SetupRenderOptions {
 	double leadInSeconds = 0.1;
 	size_t totalFrames = 0;
 	std::string outPath;
+	// >= 0: the WAV starts once the firmware's audio sample timer reaches this (frames before are dropped), so renders
+	// of Setups that take different times to load start at the same time since boot (free-running oscillators and
+	// LFOs then meet their notes at the same phase, as render --script's --start-sample does for Parity).
+	int64_t startSample = -1;
 };
 
 // Boots, makes the Setup, then renders the MIDI (lead-in first) with the timed commands to a 24-bit WAV. Every frame

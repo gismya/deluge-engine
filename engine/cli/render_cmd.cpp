@@ -185,6 +185,7 @@ void printRenderUsage() {
 	             "  deluge-engine render --card FOLDER --setup \"1=SYNTHS/A.XML,10=KITS/B.XML\" (--midi FILE.mid | --notes LIST)\n"
 	             "                       --out WAV [--setup-at S:SPEC]... [--audition-at S:NOTE:VEL:MS:PATH]...\n"
 	             "                       [--card-image FILE] [--card-cache DIR] [--lead-in S] [--tail S] [--duration S]\n"
+	             "                       [--start-sample N]\n"
 	             "      a Setup (spec 5): each channel's MIDI plays the preset bound to it, a Kit's first row on note 36.\n"
 	             "      --setup-at, --audition-at: change the Setup, or audition a preset, S seconds into the WAV\n"
 	             "  deluge-engine render --card FOLDER --script FILE --out WAV [--card-image FILE] [--card-cache DIR]\n"
@@ -457,6 +458,7 @@ int cmdRender(int argc, char** argv) {
 		options.leadInSeconds = leadInSec;
 		options.totalFrames = totalFrames;
 		options.outPath = outPath;
+		options.startSample = startSample;
 		return renderSetup(options);
 	}
 

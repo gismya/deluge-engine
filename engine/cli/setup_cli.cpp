@@ -131,6 +131,19 @@ int renderSetup(const SetupRenderOptions& options) {
 		return 1;
 	}
 
+	if (options.startSample >= 0) {
+		const uint32_t target = static_cast<uint32_t>(options.startSample);
+		if (static_cast<int32_t>(engine.audioSampleTimer() - target) > 0) {
+			std::fprintf(stderr, "render: --start-sample %u is behind the Engine's sample timer %u after the setup\n",
+			             target, engine.audioSampleTimer());
+			return 1;
+		}
+		while (static_cast<int32_t>(engine.audioSampleTimer() - target) < 0) {
+			engine.render(nullptr, std::min<uint32_t>(target - engine.audioSampleTimer(), 64));
+		}
+	}
+	std::fprintf(stderr, "start sample: %u\n", engine.audioSampleTimer());
+
 	// Every frame from here on, those a command's load plays too, in the order the firmware plays them.
 	const size_t total = options.totalFrames;
 	std::vector<int32_t> audio;
