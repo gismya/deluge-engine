@@ -341,6 +341,15 @@ class ReportTest(unittest.TestCase):
         self.assertIn("check 3: not judged, under the 40 dB floor: band 40-80 Hz differs 4 dB", reasons)
         self.assertNotIn("dub seed 12345", reasons)
 
+    def test_the_repo_counts_keep_the_blank_line_before_the_next_section(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "report.md"
+            path.write_text(f"# R\n\n## Pieces\n\n{piece.REPORT_BEGIN}\n\n- old\n\n{piece.REPORT_END}\n\n## Song FX\n\nx\n")
+            piece.update_repo_report(path, ["new"])
+            piece.update_repo_report(path, ["new"])
+            self.assertEqual(path.read_text(), f"# R\n\n## Pieces\n\n{piece.REPORT_BEGIN}\n\n- new\n\n"
+                                               f"{piece.REPORT_END}\n\n## Song FX\n\nx\n")
+
     def test_the_results_round_trip_as_json(self):
         data = json.loads(json.dumps([r.summary() for r in self.results()]))
         self.assertEqual([d["status"] for d in data], ["pass", "fail", "not run"])
