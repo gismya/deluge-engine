@@ -8,6 +8,7 @@ import os
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 from tests.tools.test_parity_metrics import SYNTH, synth
 from tools.parity import driver, metrics, tier
@@ -71,6 +72,44 @@ class FinishTest(unittest.TestCase):
         r.engine_error = "Engine exit 1: boom"
         r = tier.finish(r, self.ref, [None, None], CLEAN, log=lambda _: None)
         self.assertEqual((r.status, r.reasons), ("not run", ["Engine exit 1: boom"]))
+
+
+class SampleClockTest(unittest.TestCase):
+    """Seam S8: the Engine's render --script prints its play lines' events; its stamps go in the result, and a
+    render with a line late on the sample clock is refused."""
+
+    def run_renders(self, stderr):
+        def fake(preset, engine, dst, scratch, card_cache, ticks_per_read=None, start_sample=None):
+            return 0, stderr, 0.1
+
+        stamps, windows = [], []
+        with mock.patch.object(driver, "run_engine", side_effect=fake):
+            wavs, error = tier.engine_renders(driver.make_preset(SINE), engine="x", out="/tmp", scratch="/tmp",
+                                              card_cache=None, start_sample=1000, windows=windows, stamps=stamps)
+        return wavs, error, stamps
+
+    def test_the_engines_stamps_are_read_from_its_play_events(self):
+        err = ("preset_loaded type=synth\nrender windows: 10 renders, mean 8.5 samples\n"
+               "play event: sample_timer sample=23050\nwrote x: 1 frames (24-bit), overruns 0\n")
+        self.assertEqual(driver.play_events(err), ["sample_timer sample=23050"])
+        wavs, error, stamps = self.run_renders(err)
+        self.assertEqual(stamps, [23050, 23050])
+        self.assertEqual(error, "")
+        self.assertTrue(all(wavs))
+
+    def test_a_line_late_on_the_sample_clock_refuses_the_render(self):
+        err = "play event: sample_timer sample=23050\nplay event: sample_late due=67150 at=67158\n"
+        wavs, error, _ = self.run_renders(err)
+        self.assertEqual(wavs, [None, None])
+        self.assertIn("sample_late due=67150 at=67158", error)
+
+    def test_the_report_says_how_far_the_engines_stamps_are(self):
+        results = [tier.Result(f"SYNTHS/{n}.XML", "synth", "c", stamps={"reference": 23050, "engine": [e, e + 40]})
+                   for n, e in (("A", 23050), ("B", 23058), ("C", 23062))]
+        note = tier.stamp_note(results)
+        self.assertEqual(len(note), 1)
+        self.assertIn("1 of 3 presets exact; range 0 to 12 samples, median 8", note[0])
+        self.assertEqual(tier.stamp_note([tier.Result("SYNTHS/A.XML", "synth", "c")]), [])
 
 
 class FactorySummaryTest(unittest.TestCase):

@@ -158,6 +158,7 @@ int renderScript(core::Engine& engine, const core::TestScript& script, const std
 	std::vector<int32_t> audio(frames * core::kChannels);
 	engine.resetPeakVoiceCount();
 	const core::RenderWindows windowsBefore = engine.renderWindows();
+	const size_t playEvents = events.size();
 	for (const std::string& line : script.playLines) {
 		if (!injectLine(engine, line)) {
 			return 1;
@@ -165,6 +166,11 @@ int renderScript(core::Engine& engine, const core::TestScript& script, const std
 	}
 	engine.render(audio.data(), frames);
 	writeWindowSummary(windowsBefore, engine.renderWindows());
+	// The play lines' own events (seam S8's "sample_timer sample=N" for "report sample", "sample_late ..."): Parity
+	// reads the Engine's stamps from these, as it reads delugemu's from its test port.
+	for (size_t i = playEvents; i < events.size(); ++i) {
+		std::fprintf(stderr, "play event: %s\n", events[i].c_str());
+	}
 
 	std::string wavErr;
 	if (!core::writeWav24(outPath, audio.data(), frames, core::kSampleRate, &wavErr)) {

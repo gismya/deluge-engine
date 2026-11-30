@@ -81,7 +81,8 @@ class Result:
     lines: list = None  # its script
     engine_error: str = ""  # why the first Engine render failed, if it did
     excluded: str = ""  # why the preset can't be judged in this tier at all (not run, and not a failure)
-    start_sample: int = None  # the Reference's audio sample timer as its play lines went in
+    start_sample: int = None  # the Reference's audio sample timer where the sample clock took its first play line
+    stamps: dict = None  # "report sample" stamps: {"reference": n, "engine": [n per window size]} (seam S8)
     stored_status: str = None  # the verdict when its Reference was stored (the CI tier's baseline)
     known: dict = None  # its parity/known-failures.json entry, if it is a known failure
     regression: list = field(default_factory=list)  # why the gate fails it (gate())
@@ -93,7 +94,7 @@ class Result:
     def summary(self):
         out = {k: getattr(self, k) for k in ("preset", "kind", "card", "status", "reasons", "engine", "calibration",
                                              "window", "notes", "wavs", "label", "excluded", "stored_status", "known",
-                                             "regression", "render_windows")}
+                                             "regression", "render_windows", "start_sample", "stamps")}
         return json.loads(json.dumps(out, default=_json_default))
 
 
@@ -149,23 +150,32 @@ def finish(result, reference, engine_wavs, calibration_features=None, log=print)
     return result
 
 
-def engine_renders(preset, *, engine, out, scratch, card_cache, start_sample=None, windows=None):
+def engine_renders(preset, *, engine, out, scratch, card_cache, start_sample=None, windows=None, stamps=None):
     """The Engine at both window sizes, from the Reference's `start_sample`: ([wav or None, wav or None], first
-    error or ""). Each render's mean window in samples goes in `windows` (a list), when given."""
+    error or ""). Each render's mean window in samples goes in `windows` (a list), and its "report sample" stamp in
+    `stamps` (a list), when given. A render where a line ran late on the sample clock (sample_late) is refused."""
     wavs, error = [], ""
     for ticks in driver.WINDOW_TICKS_PER_READ:
         dst = Path(out) / f"{driver.safe_name(preset)}.engine-t{ticks}.wav"
         code, err, _wall = driver.run_engine(preset, engine, dst, scratch, card_cache, ticks_per_read=ticks,
                                              start_sample=start_sample)
         lost = driver.overruns(err) if code == 0 else 0
+        events = driver.play_events(err) if code == 0 else []
+        late = scripts.late_lines(events)
         if windows is not None:
             windows.append(driver.window_mean(err) if code == 0 else None)
-        if code == 0 and not lost:
+        if stamps is not None:
+            stamps.append(scripts.stamp(events))
+        if code == 0 and not lost and not late:
             wavs.append(str(dst))
-        elif code == 0:
+        elif code == 0 and lost:
             wavs.append(None)
             error = error or (f"Engine render at --ticks-per-read {ticks} had {lost} DMA overruns: audio no window "
                               "rendered was captured")
+        elif code == 0:
+            wavs.append(None)
+            error = error or (f"Engine render at --ticks-per-read {ticks}: a line ran late on the sample clock ("
+                              + "; ".join(late[:3]) + ")")
         else:
             wavs.append(None)
             if not error:
@@ -236,9 +246,11 @@ def check(presets, *, out, jobs, sd_image, delugemu, qemu, engine, cache_root, c
                 twin_features = metrics.analyse(cal["reference_wav"], twin.lines, align_to=reference)
             result.start_sample = ref.get("start_sample")
             result.render_windows = {"delugemu": ref.get("render_window"), "engine": []}
+            result.stamps = {"reference": ref.get("stamp"), "engine": []}
             wavs, result.engine_error = engine_renders(preset, engine=engine, out=out, scratch=scratch,
                                                        card_cache=card_cache, start_sample=result.start_sample,
-                                                       windows=result.render_windows["engine"])
+                                                       windows=result.render_windows["engine"],
+                                                       stamps=result.stamps["engine"])
             if wavs[0]:
                 result.wavs["engine"] = wavs[0]
             results.append(finish(result, reference, wavs, twin_features, log=log))
@@ -410,6 +422,7 @@ def store(results, presets, commit, folder=PACK_REFS, known_path=None, accept=()
             "calibration": _finite(result.calibration),
             "engine": {m: rounded(v) for m, v in (result.engine or {}).items()},
             "start_sample": result.start_sample,
+            "stamp": (result.stamps or {}).get("reference"),
             "status": result.status,
             "features": result.features,
         }
@@ -462,8 +475,11 @@ def stored_check(presets, *, engine, out, folder=PACK_REFS, known_path=None, car
                                       f"the Engine is built from {commit[:9]}")
             result.stored_status = data.get("status")
             result.known = known.get(preset.card_path)
+            result.start_sample = data.get("start_sample")
+            result.stamps = {"reference": data.get("stamp"), "engine": []}
             wavs, result.engine_error = engine_renders(preset, engine=engine, out=out, scratch=scratch,
-                                                       card_cache=card_cache, start_sample=data.get("start_sample"))
+                                                       card_cache=card_cache, start_sample=result.start_sample,
+                                                       stamps=result.stamps["engine"])
             if wavs[0]:
                 result.wavs["engine"] = wavs[0]
             results.append(finish(result, data["features"], wavs, _unfinite(data["calibration"]), log=log))
@@ -516,15 +532,34 @@ def _cell(worst, m):
 
 
 REPEATABILITY_NOTE = (
-    "References repeat to the byte since script v9: twelve renders of one preset, four alone and eight with four "
-    "delugemu instances running, gave the same WAV. Each test-port request is in the firmware's receive ring before "
-    "the emulator runs on, each reply is read in the link step it went out in, and every exchange's steps are "
-    "counted: a Reference where one took more than it should is refused and rendered again. Until script v8 a "
-    "Reference was one draw of several (its start sample moved by up to 21 ms from run to run, which moved some "
-    "presets' numbers by several dB or cents), so numbers stored before v9 aren't comparable with these. The start "
-    "sample is read as the first play line is queued; it can be early by the time the firmware takes to start the "
-    "line, until a firmware seam stamps that moment.")
+    "A Reference repeats to the byte for the same job: the same card clone (it holds every file of the job's "
+    "presets, so a preset rendered in another job boots from another card) and the same script; each preset has a "
+    "boot of its own. Twelve renders of one preset in one job, four alone and eight with four delugemu instances "
+    "running, gave the same WAV (script v9). The same preset in another job can start on another sample (243118 "
+    "against 243103 in E7's check), so a free-running LFO meets the notes elsewhere. Each test-port request is in the "
+    "firmware's receive ring before the emulator runs on, each reply is read in the link step it went out in, and "
+    "every exchange's steps are counted: a Reference where one took more than it should is refused and rendered "
+    "again. Since script v10 the session holds the test port's sample clock (seam S8): the play lines run at the "
+    "start of a render window, each wait lasts exactly its ms * 44.1 samples on both sides, and the \"report "
+    "sample\" line after the lead-in stamps the sample the first note starts on, so the start sample (the stamp less "
+    "the lead-in) is exact. A Reference with a clocked line late, or play lines still going in at the stamp, is "
+    "refused. Numbers stored before v10 aren't comparable with these.")
 
+
+def stamp_note(results):
+    """One line on the sample clock's stamps: how far the Engine's first note started from the Reference's (the
+    Engine plays from the Reference's start sample but reaches it only at a render window's end), or [] without
+    stamps."""
+    gaps = [r.stamps["engine"][0] - r.stamps["reference"] for r in results
+            if r.stamps and r.stamps.get("reference") is not None and r.stamps.get("engine")
+            and r.stamps["engine"][0] is not None]
+    if not gaps:
+        return []
+    exact = sum(1 for g in gaps if g == 0)
+    return [f"Sample clock stamps (the sample each side's first note starts on), Engine at its default window less "
+            f"the Reference: {exact} of {len(gaps)} presets exact; range {min(gaps)} to {max(gaps)} samples, median "
+            f"{sorted(gaps)[len(gaps) // 2]}. The Engine starts its lead-in on the first render window boundary at or "
+            "after the Reference's start sample."]
 
 
 FACTORY_RESULTS = REPORT_ROOT / "full" / "results.json"
@@ -612,6 +647,7 @@ def report(results, *, title, path, presets, meta=None, notes=(), known=None):
         lines += ["", "## Not judged in this tier", ""]
         lines += [f"- **{r.preset}**: {r.excluded}" for r in excluded]
     questions = tolerance_questions(results) + window_questions(results)
+    notes = list(notes) + stamp_note(results)
     if questions or notes:
         lines += ["", "## Notes and questions for the user", ""]
         lines += [f"- {n}" for n in notes]

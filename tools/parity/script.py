@@ -6,6 +6,11 @@ lines between them. Both sides run the same text: delugemu through the DIN test 
 route (`deluge-engine render --script`). The audio starts when the first line after the load goes in and lasts as
 long as the waits after it.
 
+The session holds the test port's sample clock (seam S8, "hold sample_clock"): the audio routine takes the play
+lines at the start of a render window, a "wait" lasts exactly ms * 44.1 samples (rounded half up, wait_samples()),
+and the "report sample" after the lead-in sends "sample_timer sample=N", the sample the first note starts on (the
+stamp). Both sides send theirs, so a capture knows its notes to the sample.
+
 Note names follow the Deluge's display, where C3 is MIDI note 60 (as preset_emu.py's NOTE).
 """
 
@@ -25,7 +30,9 @@ from pathlib import Path
 #    between injects whenever 50 ms have passed), so no span from the capture's start goes unmeasured.
 # 9: every exchange's reply read in its own step (a 5 ms read missed about half: References didn't repeat), the play
 #    lines at a virtual time set by the load's ms=, and the start sample read with the first play line.
-SCRIPT_VERSION = 9
+# 10: the sample clock (seam S8): "hold sample_clock" in the session, "report sample" after the lead-in, and the start
+#    sample from that stamp (exact) rather than from a state read as the first play line was queued.
+SCRIPT_VERSION = 10
 
 FOLLOW_ON, FOLLOW_OFF = 0x9F, 0x8F  # MIDI follow's channel A under "hold midi_setup": channel 16
 VELOCITY = 100
@@ -34,7 +41,9 @@ KIT_ROOT = 36  # the drum "hold midi_setup" puts on note 36 is the Kit's first
 LEAD_IN_MS = 500  # silence before the first note: the onset aligner needs a quiet floor
 CALIBRATION_SHIFT_MS = 37  # spec §9.1: the second Reference starts 37 ms later (its own cache entry)
 RELEASE_MS = 1500
-SESSION_LINES = ("hold midi_setup",)  # once per boot, before any script
+SESSION_LINES = ("hold midi_setup", "hold sample_clock")  # once per boot, before any script
+REPORT_SAMPLE = "report sample"  # seam S8: "sample_timer sample=N", the sample the next midi line starts its note on
+SAMPLE_RATE = 44100
 
 NOTE_NAMES = {"C": 0, "D": 2, "E": 4, "F": 5, "G": 7, "A": 9, "B": 11}
 
@@ -62,7 +71,7 @@ def midi_line(status, note, velocity):
 
 
 def synth_lines(lead_in_ms=LEAD_IN_MS):
-    lines = [f"wait {lead_in_ms}"]
+    lines = [f"wait {lead_in_ms}", REPORT_SAMPLE]
     for names, held_ms in SYNTH_STEPS:
         notes = [note_number(n) for n in names]
         lines += [midi_line(FOLLOW_ON, n, VELOCITY) for n in notes]
@@ -73,7 +82,7 @@ def synth_lines(lead_in_ms=LEAD_IN_MS):
 
 
 def kit_lines(drums, lead_in_ms=LEAD_IN_MS):
-    lines = [f"wait {lead_in_ms}"]
+    lines = [f"wait {lead_in_ms}", REPORT_SAMPLE]
     for i in range(drums):
         note = KIT_ROOT + i
         lines += [midi_line(FOLLOW_ON, note, VELOCITY), f"wait {KIT_HOLD_MS}",
@@ -114,6 +123,40 @@ def build(kind, card_path, preset_bytes=None, calibration=False):
 def played_ms(lines):
     """Virtual milliseconds the lines after the load take: the length of the capture."""
     return sum(int(line.split()[1]) for line in lines if line.startswith("wait "))
+
+
+def wait_samples(ms):
+    """The samples a "wait MS" lasts under the sample clock: ms * 44.1, rounded half up (test_port.cpp,
+    startSampleWait())."""
+    return (ms * (SAMPLE_RATE // 100) + 5) // 10
+
+
+def lead_in_samples(lines):
+    """The samples from the first play line being taken to the stamp: the waits before "report sample"."""
+    play = play_lines(lines)
+    if REPORT_SAMPLE not in play:
+        raise ValueError("the script has no \"report sample\" line")
+    return sum(wait_samples(int(line.split()[1])) for line in play[:play.index(REPORT_SAMPLE)]
+               if line.startswith("wait "))
+
+
+EVENT_TIME = re.compile(r"^\d+(?:\.\d+)?: ")  # delugemu's events start with their time stamp
+STAMP = re.compile(r"\bsample_timer sample=(\d+)\b")
+
+
+def stamp(events):
+    """The sample of the first "sample_timer sample=N" event in `events` (test-port event lines, with or without
+    delugemu's time stamp), or None."""
+    for line in events:
+        m = STAMP.search(EVENT_TIME.sub("", line, count=1))
+        if m:
+            return int(m.group(1))
+    return None
+
+
+def late_lines(events):
+    """The "sample_late due=N at=N" events in `events`: a clocked line ran after its wait's due sample."""
+    return [EVENT_TIME.sub("", line, count=1) for line in events if "sample_late " in line]
 
 
 def play_lines(script):

@@ -87,6 +87,37 @@ class ScriptTest(unittest.TestCase):
         self.assertEqual(len([n for _, s, n in notes_of(script.build("kit", "KITS/K.XML", b"<kit"))
                               if s == 0x9F]), 8)
 
+    def test_the_session_holds_the_sample_clock_and_the_lead_in_reports_its_end(self):
+        """Seam S8: under "hold sample_clock" the play lines run at render-window starts, waits last ms * 44.1
+        samples, and "report sample" right after the lead-in stamps the sample the first note starts on."""
+        self.assertIn("hold sample_clock", script.SESSION_LINES)
+        for kind in ("synth", "kit"):
+            for calibration in (False, True):
+                play = script.play_lines(script.build(kind, f"{kind.upper()}S/X.XML", calibration=calibration))
+                lead = script.LEAD_IN_MS + (script.CALIBRATION_SHIFT_MS if calibration else 0)
+                self.assertEqual(play[:3], [f"wait {lead}", "report sample", play[2]])
+                self.assertTrue(play[2].startswith("midi 9f "), play[2])
+                self.assertEqual(script.lead_in_samples(["load synth A"] + play), script.wait_samples(lead))
+        with self.assertRaises(ValueError):
+            script.lead_in_samples(["load synth A", "wait 500"])
+
+    def test_wait_samples_round_half_up_as_the_firmware_does(self):
+        self.assertEqual(script.wait_samples(500), 22050)
+        self.assertEqual(script.wait_samples(537), 23682)  # 23681.7
+        self.assertEqual(script.wait_samples(5), 221)  # 220.5
+        self.assertEqual(script.wait_samples(1), 44)  # 44.1
+        self.assertEqual(script.wait_samples(0), 0)
+
+    def test_stamps_and_late_lines_are_read_from_either_sides_events(self):
+        delugemu = ["12.5000: preset_loaded type=synth ms=40", "13.1000: sample_timer sample=578815",
+                    "14.0000: sample_late due=600865 at=600873"]
+        engine = ["sample_timer sample=91234"]
+        self.assertEqual(script.stamp(delugemu), 578815)
+        self.assertEqual(script.stamp(engine), 91234)
+        self.assertIsNone(script.stamp(["preset_loaded type=synth"]))
+        self.assertEqual(script.late_lines(delugemu), ["sample_late due=600865 at=600873"])
+        self.assertEqual(script.late_lines(engine), [])
+
     def test_kind_from_card_path(self):
         self.assertEqual(script.preset_kind("KITS/000 TR-808.XML"), "kit")
         self.assertEqual(script.preset_kind("/kits/x.xml"), "kit")
@@ -219,7 +250,8 @@ class ReferenceTest(unittest.TestCase):
     PRESET = {"card_path": "SYNTHS/A.XML", "kind": "synth", "key": "k", "script": script.build("synth", "SYNTHS/A.XML")}
 
     def test_direness_above_zero_is_refused(self):
-        ok = reference.reference_meta(self.PRESET, "preset_loaded type=synth", 100, 0, 1, 9.0, 3.0, 0)
+        ok = reference.reference_meta(self.PRESET, "preset_loaded type=synth", 100, 0, 1, 9.0, 3.0, 0,
+                                      clock={"stamp": 50000, "late": []})
         self.assertTrue(ok["ok"])
         self.assertEqual(ok["audio_seconds"], 9.0)
         bad = reference.reference_meta(self.PRESET, "preset_loaded type=synth", 100, 1, 1, 9.0, None, 1)
@@ -301,7 +333,8 @@ class RunBootTest(unittest.TestCase):
                 if "b.XML" in lines[0]:
                     raise TimeoutError("no reply to the test port's state request")
                 return {"event": "preset_loaded type=synth", "pcm": b"\1" * 8 * 100, "direness": 0, "voices": 1,
-                        "gap_ms": 60, "settle_ms": 100, "start_sample": 1000,
+                        "gap_ms": 60, "settle_ms": 100, "start_sample": 1000, "stamp": 23050, "late": [],
+                        "queued_sample": 990, "queued_by": 1500,
                         "exchanges": {"count": 20, "max_steps": 1, "late": []}}
 
             FakeEmu.closed = 0
@@ -342,6 +375,7 @@ class ClockEmu:
 
     def __init__(self):
         self.t = 0
+        self.port = SimpleNamespace(events=[], pump=lambda seconds: None)
 
     def run_to(self, ns):
         self.t = max(self.t, ns)
@@ -435,26 +469,27 @@ class DirenessSamplingTest(unittest.TestCase):
             return {"cpu_direness": direness(len(requests)), "voices": 2,
                     "sample_timer": 44100 * e.t // 1_000_000_000}
 
-        def inject(_probe, _gen, e, _line, _exchanges):
+        def inject(_probe, _gen, e, _lines, _exchanges):
             e.t += inject_ms * ClockGenEmu.MS
 
         mods = (None, None, ClockGenEmu, None)
         with mock.patch.object(reference, "stepped_state", side_effect=state), \
                 mock.patch.object(reference, "stepped_start", side_effect=state), \
-                mock.patch.object(reference, "stepped_inject", side_effect=inject), \
+                mock.patch.object(reference, "stepped_injects", side_effect=inject), \
                 mock.patch.object(reference, "load", return_value="preset_loaded type=synth ms=5"):
             got = reference.capture(mods, emu, script.build("synth", "SYNTHS/A.XML"))
         self.last = got
         return requests[1:], got["direness"], got["gap_ms"]  # the first asks for the start sample
 
     def test_the_start_sample_and_the_injects_are_inside_the_sampling(self):
-        """The play lines' injects take ~10 ms each (~150 ms for a script): no span from the start sample's request
-        through them may go unmeasured, and the start sample's own reply counts."""
+        """The play lines' injects take a step or more per batch: no span from the start sample's request through
+        them may go unmeasured, and the start sample's own reply counts."""
         lines = script.play_lines(script.build("synth", "SYNTHS/A.XML"))
-        self.assertGreater(len(lines) * 12, reference.DIRENESS_HOLD_MS, "the injects alone outlast a spike")
-        _, direness, gap = self.run_capture(lambda n: 10, inject_ms=12)
+        batches = -(-(len(lines) - 1) // reference.PLAY_BATCH)
+        self.assertGreater(batches * 70, reference.DIRENESS_HOLD_MS, "slow injects alone outlast a spike")
+        _, direness, gap = self.run_capture(lambda n: 10, inject_ms=70)
         self.assertLessEqual(gap, reference.DIRENESS_HOLD_MS)
-        _, direness, _ = self.run_capture(lambda n: 10, inject_ms=12, direness=lambda n: 1 if n == 1 else 0)
+        _, direness, _ = self.run_capture(lambda n: 10, inject_ms=70, direness=lambda n: 1 if n == 1 else 0)
         self.assertEqual(direness, 1, "the start sample's reply is a sample")
 
     def test_requests_sit_on_a_fixed_grid_whatever_the_reply_takes(self):
@@ -501,6 +536,7 @@ class LinkEmu(ClockEmu):
         super().__init__()
         self.latency_s, self.reply_ms, self.load_ms, self.event_lag = latency_s, reply_ms, load_ms, event_lag
         self.deliver_polls = deliver_polls  # ring reads before QEMU's main loop takes a datagram
+        self.lead_in = None  # the stamp "report sample" sends: where the first wait ends
         self.crda = 0x20001000  # the MIDI receive ring's write position
         self.in_flight = []  # [ring reads left, msg]
         self.sent = []  # (virtual ns, what) as each request reached the firmware
@@ -574,6 +610,10 @@ class LinkEmu(ClockEmu):
             return
         line = bytes(msg[8:-1]).decode()
         self.sent.append((self.t, line))
+        if line.startswith("wait ") and self.lead_in is None:  # the sample clock takes it 7 samples after queuing
+            self.lead_in = 44100 * self.t // 1_000_000_000 + 7 + script.wait_samples(int(line.split()[1]))
+        elif line == "report sample":
+            self.pending_events.append([self.t, 0, f"{self.t / 1e9:.4f}: sample_timer sample={self.lead_in}"])
         out = self.t + self.reply_ms("inject") * ClockGenEmu.MS
         self.outbox.append((out, hdr + [FakeProbe.STATUS_REPLY, seq, FakeProbe.QUEUED, 0xF7]))
         if line.startswith("load "):
@@ -652,6 +692,66 @@ class ExchangeTest(unittest.TestCase):
             self.assertEqual(got["exchanges"]["late"], [])
             runs.append((emu.sent, got["start_sample"]))
         self.assertEqual(runs[0], runs[1])
+
+    def test_play_lines_go_in_a_batch_to_an_exchange(self):
+        emu, exchanges = LinkEmu(), reference.Exchanges()
+        lines = [f"midi 9f {36 + i:02x} 64" for i in range(5)]
+        reference.stepped_injects(FakeProbe, LinkGenEmu, emu, lines, exchanges)
+        self.assertEqual(emu.sent, [(0, line) for line in lines], "all reach the firmware at one virtual time")
+        self.assertEqual(exchanges.summary(), {"count": 1, "max_steps": 1, "late": []})
+        emu = LinkEmu()
+        with mock.patch.object(reference, "settle", return_value=100):
+            got = reference.capture(self.MODS, emu, script.build("kit", "KITS/K.XML"))
+        self.assertEqual(got["late"], [])
+        kit_lines = script.play_lines(script.build("kit", "KITS/K.XML"))
+        self.assertEqual([w for _, w in emu.sent if not w.startswith("load") and w != "state"], kit_lines)
+        self.assertLess(got["queued_by"], got["stamp"] - script.wait_samples(300), "a Kit's 35 lines are in well "
+                                                                                   "before the lead-in ends")
+
+    def test_the_start_sample_is_the_stamp_less_the_lead_in(self):
+        """Seam S8: the stamp is the sample the first note starts on, so the lead-in's first sample is exactly the
+        stamp less the lead-in's samples; the state read as the first line was queued is early by the take."""
+        emu = LinkEmu()
+        lines = script.build("synth", "SYNTHS/A.XML")
+        with mock.patch.object(reference, "settle", return_value=100):
+            got = reference.capture(self.MODS, emu, lines)
+        self.assertEqual(got["stamp"], emu.lead_in)
+        self.assertEqual(got["start_sample"], emu.lead_in - script.wait_samples(script.LEAD_IN_MS))
+        queued = next(t for t, what in emu.sent if what == f"wait {script.LEAD_IN_MS}")
+        self.assertEqual(got["start_sample"], 44100 * queued // 1_000_000_000 + 7, "the fake takes it 7 samples late")
+        self.assertLess(got["queued_by"], got["stamp"])
+        self.assertEqual(got["late"], [])
+        preset = {"card_path": "SYNTHS/A.XML", "kind": "synth", "key": "k", "script": lines}
+        meta = reference.reference_meta(preset, got["event"], 100, 0, 1, 9.0, None, 0, gap_ms=60,
+                                        start_sample=got["start_sample"], clock=got)
+        self.assertTrue(meta["ok"], meta.get("error"))
+        self.assertEqual(meta["stamp"], got["stamp"])
+
+    def test_a_capture_off_the_sample_clock_is_refused(self):
+        lines = script.build("synth", "SYNTHS/A.XML")
+        preset = {"card_path": "SYNTHS/A.XML", "kind": "synth", "key": "k", "script": lines}
+        good = {"stamp": 50000, "late": [], "queued_sample": 20000, "queued_by": 25000}
+        cases = {
+            "no sample_timer stamp": dict(good, stamp=None),
+            "ran after its wait's due sample": dict(good, late=["sample_late due=72050 at=72058"]),
+            "still going in": dict(good, queued_by=50000),
+        }
+        for why, clock in cases.items():
+            meta = reference.reference_meta(preset, "preset_loaded type=synth", 100, 0, 1, 9.0, None, 0, gap_ms=60,
+                                            clock=clock)
+            self.assertFalse(meta["ok"], why)
+            self.assertIn(why, meta["error"])
+            self.assertTrue(meta["error"].startswith("sample clock:"), meta["error"])
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "a.json"
+            path.write_text(json.dumps(meta))
+            self.assertTrue(reference.late_exchange(path), "a late line is a host hiccup: rendered once more")
+        meta = reference.reference_meta(preset, "preset_loaded type=synth", 100, 0, 1, 9.0, None, 0, gap_ms=60,
+                                        clock=good)
+        self.assertTrue(meta["ok"], meta.get("error"))
+        old = {"card_path": "SYNTHS/A.XML", "kind": "synth", "key": "k", "script": ["load synth A", "wait 500"]}
+        self.assertTrue(reference.reference_meta(old, "preset_loaded type=synth", 100, 0, 1, 9.0, None, 0,
+                                                 gap_ms=60)["ok"], "a script without the clock needs no stamp")
 
     def test_the_firmware_render_window_is_read_from_its_ram(self):
         """delugemu's render window (E6 left it unknown): TestPort::renderTiming's samples and render-time histogram,
