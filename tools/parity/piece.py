@@ -63,15 +63,19 @@ SECONDS = 60.0
 TWIN_DELAY_MS = 500  # spec §9.3: the calibration twin's entry, 0.5 s of virtual time later
 RATE = dsp.RATE
 
-TOLERANCES = {"rms": 1.0, "window": 1.5, "band": 1.5, "balance": 1.0}  # spec §9.3, dB
+# Spec §9.3, dB. "tail" (E18, song FX): the 4 s windows in the TAIL_S after a Drop or a Break starts, where the FX
+# tail is most exposed; they are 4 s windows, held to the 4 s window's tolerance.
+TOLERANCES = {"rms": 1.0, "window": 1.5, "band": 1.5, "balance": 1.0, "tail": 1.5}
 METRICS = tuple(TOLERANCES)
-LABELS = {"rms": "RMS (dB)", "window": "4 s window (dB)", "band": "octave band (dB)", "balance": "balance (dB)"}
+LABELS = {"rms": "RMS (dB)", "window": "4 s window (dB)", "band": "octave band (dB)", "balance": "balance (dB)",
+          "tail": "tail window (dB)"}
 ENV_SPAN = RATE // 100  # 10 ms energy windows ...
 ENV_HOP_MS = 1  # ... one every 1 ms
 ENV_FLOOR_DB = -100.0  # envelope values below this count as this (silence doesn't steer the alignment)
 ALIGN_MS = 50  # spec §9.3: ±50 ms
 WINDOW_S = 4.0
 MIN_WINDOW_S = 2.0  # a last window shorter than this isn't judged
+TAIL_S = 8.0  # E18: the tail windows cover this much after a Drop or a Break starts (two 4 s windows)
 FFT_SIZE = 8192
 BAND_EDGES = tuple(40.0 * 2 ** k for k in range(9)) + (20000.0,)  # 40, 80 ... 10240, 20000 Hz: 9 octave bands
 DYNAMIC_RANGE_DB = 40.0
@@ -81,8 +85,8 @@ REPORT_ROOT = Path.home() / ".cache" / "deluge-engine" / "parity" / "pieces"
 LISTEN_ROOT = Path.home() / ".cache" / "deluge-engine" / "listening" / "pieces"
 CACHE_ROOT = driver.CACHE_ROOT
 FACTORY_CARD = Path.home() / "source" / "delugemu-sd" / "sdcard"
-RENDER = Path.home() / ".cache" / "deluge-engine" / "wt-E17" / "build" / "tests" / "spec" / "generator" / "Debug" / \
-    "generator_render"
+# generator_render for check 2: the one tools/check.py's piece-parity step builds from the pinned firmware.
+RENDER = driver.ROOT / "build" / "firmware-tests" / "spec" / "generator" / "generator_render"
 CAPTURE_TIMEOUT_S = 900  # one capture: boot, entry, 60 s of audio (20-70 s of wall time), the save
 ENGINE_TIMEOUT_S = 300
 CHECK_TIMEOUT_S = 600
@@ -237,37 +241,117 @@ def band_name(i):
     return f"{BAND_EDGES[i]:g}-{BAND_EDGES[i + 1]:g} Hz"
 
 
+def _tail_pairs(details):
+    """[(event, window index, Reference dB, other dB)] of a level_check's tail windows."""
+    return [(e, j, a, b) for e in details.get("tail") or [] for j, (a, b) in enumerate(zip(e["reference"], e["other"]))]
+
+
+def _tail_floor(details):
+    """The level a tail window must reach on either side to be judged: DYNAMIC_RANGE_DB under the loudest 4 s or tail
+    window (either side), and above SILENT_DB, as for the 4 s windows."""
+    values = details["reference"]["windows"] + details["other"]["windows"]
+    values += [v for _, _, a, b in _tail_pairs(details) for v in (a, b)]
+    return max(max(values, default=SILENT_DB) - DYNAMIC_RANGE_DB, SILENT_DB)
+
+
+def tail_metric(tail, details):
+    """The tail windows' metric: the largest |difference| among the judged ones (None: none is)."""
+    details = dict(details, tail=tail)
+    floor = _tail_floor(details)
+    diffs = [abs(a - b) for _, _, a, b in _tail_pairs(details) if max(a, b) > SILENT_DB and max(a, b) >= floor]
+    return round(max(diffs), 4) if diffs else None
+
+
 def unjudged_reasons(details):
-    """Report lines for unjudged_over() among a level_check's windows and bands."""
+    """Report lines for unjudged_over() among a level_check's windows, bands and tail windows."""
     a, b = details["reference"], details["other"]
     out = [f"not judged, under the {DYNAMIC_RANGE_DB:g} dB floor: 4 s window {i + 1} differs {d:g} dB "
            f"(> {TOLERANCES['window']:g})" for i, d in unjudged_over(a["windows"], b["windows"], TOLERANCES["window"])]
     out += [f"not judged, under the {DYNAMIC_RANGE_DB:g} dB floor: band {band_name(i)} differs {d:g} dB "
             f"(> {TOLERANCES['band']:g}; Reference {a['bands'][i]:g}, other {b['bands'][i]:g} dBFS)"
             for i, d in unjudged_over(a["bands"], b["bands"], TOLERANCES["band"])]
+    if details.get("tail"):
+        floor = _tail_floor(details)
+        out += [f"not judged, under the {DYNAMIC_RANGE_DB:g} dB floor: tail window {j + 1} after the {e['kind']} at "
+                f"{e['seconds']:g} s differs {round(abs(ra - ob), 4):g} dB (> {TOLERANCES['tail']:g})"
+                for e, j, ra, ob in _tail_pairs(details)
+                if not (max(ra, ob) > SILENT_DB and max(ra, ob) >= floor) and abs(ra - ob) > TOLERANCES["tail"]]
     return out
 
 
 def compare(ref, other):
-    """The metrics of spec §9.3's table between two level features: each a dB difference (None: not judged)."""
+    """The metrics of spec §9.3's table between two level features: each a dB difference (None: not judged). The tail
+    windows aren't level features: level_check() adds "tail"."""
     return {
         "rms": round(abs(ref["rms"] - other["rms"]), 4),
         "window": _judged_max(ref["windows"], other["windows"]),
         "band": _judged_max(ref["bands"], other["bands"]),
         "balance": (round(abs(ref["balance"] - other["balance"]), 4)
                     if ref["balance"] is not None and other["balance"] is not None else None),
+        "tail": None,
     }
 
 
-def level_check(ref, other):
-    """Aligns `other` to `ref` and compares their levels: (metrics, details)."""
+# ---- the tail windows (E18, song FX)
+
+def tail_events(sections):
+    """[(kind, seconds)] where the FX tail is most exposed, from the Engine's sections ({"name", "time_s"}, in Piece
+    order): each Break's start ("break"), and each Drop ("drop": a Groove that starts after a Build, spec §9.1 of the
+    generative spec)."""
+    out = []
+    for prev, cur in zip([None] + list(sections), sections):
+        if cur["name"] == "BREAK":
+            out.append(("break", cur["time_s"]))
+        elif cur["name"] == "GROOVE" and prev is not None and prev["name"] == "BUILD":
+            out.append(("drop", cur["time_s"]))
+    return out
+
+
+def result_tail_events(path):
+    """tail_events() of an Engine result file (`render --piece --result`), [] if there is none. The Engine's sections
+    are in its render's time (from gen_start, sample 0 of its WAV)."""
+    path = Path(path) if path else None
+    if path is None or not path.exists():
+        return []
+    return tail_events(json.loads(path.read_text()).get("sections") or [])
+
+
+def tail_levels(audio, start, end):
+    """dB of each 4 s window in the TAIL_S from `start`, stopping at `end`; a window shorter than MIN_WINDOW_S isn't
+    judged."""
+    out = []
+    w = int(WINDOW_S * RATE)
+    stop = min(start + int(TAIL_S * RATE), end)
+    for s in range(start, stop, w):
+        e = min(s + w, stop)
+        if e - s < MIN_WINDOW_S * RATE:
+            break
+        wl, wr = audio.energy(s, e)
+        out.append(round(dsp.db_power((wl + wr) / (2.0 * (e - s))), 4))
+    return out
+
+
+def level_check(ref, other, events=(), on="reference"):
+    """Aligns `other` to `ref` and compares their levels: (metrics, details). `events` ([(kind, seconds)]: Drops and
+    Breaks) adds the tail windows, the TAIL_S after each (details["tail"], each event's time in the Reference's);
+    `on` says whose time the events are in ("other": the Engine's own sections, moved by the alignment)."""
     lag_ms, corr = align(envelope(ref), envelope(other))
     lag = int(round(lag_ms * RATE / 1000.0))
     r0, o0, n = overlap(ref, other, lag)
     a, b = levels(ref, r0, n), levels(other, o0, n)
+    tail = []
+    for kind, seconds in events:
+        off = int(round(seconds * RATE)) - (o0 if on == "other" else r0)
+        if not 0 <= off < n:
+            continue
+        rt, ot = tail_levels(ref, r0 + off, r0 + n), tail_levels(other, o0 + off, o0 + n)
+        if rt:
+            tail.append({"kind": kind, "seconds": round((r0 + off) / RATE, 3), "reference": rt, "other": ot})
     details = {"lag_ms": lag_ms, "correlation": round(corr, 4), "seconds": round(n / RATE, 3), "reference": a,
-               "other": b, "at_edge": abs(lag_ms) == ALIGN_MS}
-    return compare(a, b), details
+               "other": b, "at_edge": abs(lag_ms) == ALIGN_MS, "tail": tail}
+    out = compare(a, b)
+    out["tail"] = tail_metric(tail, details)
+    return out, details
 
 
 def over(worst, scale=1.0):
@@ -558,8 +642,11 @@ class PieceResult:
                 "details": self.details, "error": self.error}
 
 
-def analyse(piece, ref_wav, ref_meta, twin_wav, engine_wav, engine_recipe, engine_evts, render, scratch, fw=None):
-    """All three checks of one Piece from its renders (any of the twin's may be None). Returns a PieceResult."""
+def analyse(piece, ref_wav, ref_meta, twin_wav, engine_wav, engine_recipe, engine_evts, render, scratch, fw=None,
+            engine_result=None):
+    """All three checks of one Piece from its renders (any of the twin's may be None). `engine_result`: the Engine's
+    result file, whose sections place the tail windows (its Drops and Breaks; none: no tail window). Returns a
+    PieceResult."""
     r = PieceResult(piece.genre, piece.seed)
     r.wavs = {"reference": str(ref_wav), "engine": str(engine_wav)}
     r.checks["recipe"] = dict(zip(("status", "reasons"), check_recipe(engine_recipe, engine_evts, ref_meta)))
@@ -570,10 +657,13 @@ def analyse(piece, ref_wav, ref_meta, twin_wav, engine_wav, engine_recipe, engin
         reasons = reasons + [f"the Reference fails gen_emu.py check too ({ref_status}): not the Engine's alone"]
     r.checks["notes"] = {"status": status, "reasons": reasons}
     ref = read_audio(ref_wav)
-    r.engine, r.details["engine"] = level_check(ref, read_audio(engine_wav))
+    r.engine, r.details["engine"] = level_check(ref, read_audio(engine_wav), result_tail_events(engine_result),
+                                                on="other")
     cal = None
     if twin_wav is not None:
-        cal, r.details["calibration"] = level_check(ref, read_audio(twin_wav))
+        # The twin's tail windows at the Reference's times of the Engine's events (the same Recipe, check 1).
+        events = [(e["kind"], e["seconds"]) for e in r.details["engine"]["tail"]]
+        cal, r.details["calibration"] = level_check(ref, read_audio(twin_wav), events)
         r.calibration = cal
     status, reasons = judge(r.engine, cal)
     reasons += unjudged_reasons(r.details["engine"])
@@ -635,6 +725,11 @@ def _count_text(counter):
     return ", ".join(f"{counter.get(s, 0)} {s}" for s in ("pass", "fail", "listen", "not run"))
 
 
+def seconds_text(v):
+    """A Piece set's length for a report: one number, or the lengths of a set whose genres differ ("128/240")."""
+    return "/".join(f"{s:g}" for s in v) if isinstance(v, (list, tuple)) else f"{v:g}"
+
+
 def report(results, path, meta):
     """The local Markdown report: counts, a table per Piece (verdict per check, the level metrics, self-variation),
     then the reasons, worst first. Factory content: never inside the repo."""
@@ -645,7 +740,7 @@ def report(results, path, meta):
     lines = [f"# Piece Parity report (spec §9.3)", "",
              f"Written {datetime.date.today().isoformat()} by `python3 -m tools.parity pieces`. Firmware: "
              f"`{meta.get('firmware_commit', '?')}`. {len(results)} Pieces: {meta.get('genres', '?')} genres x Seeds "
-             f"{', '.join(str(s) for s in meta.get('seeds', SEEDS))}, {meta.get('seconds', SECONDS):g} s, rolled "
+             f"{', '.join(str(s) for s in meta.get('seeds', SEEDS))}, {seconds_text(meta.get('seconds', SECONDS))} s, rolled "
              "picks, the plain factory card.", "",
              f"Status: {_count_text(c['pieces'])}.", "",
              f"Check 1 (same Recipe): {_count_text(c['recipe'])}. Check 2 (same notes): {_count_text(c['notes'])}. "
@@ -663,6 +758,18 @@ def report(results, path, meta):
         lines.append(f"| {r.name} | {r.status} | " + " | ".join(r.checks.get(k, {}).get("status", "not run")
                                                                for k in ("recipe", "notes", "levels"))
                      + " | " + " | ".join(cells) + f" | {noisy or '-'} | {'-' if lag is None else lag} |")
+    tails = [r for r in results if r.details.get("engine", {}).get("tail")]
+    if tails:
+        lines += ["", f"## Tail windows (E18): the {TAIL_S:g} s after each Drop or Break starts", "",
+                  "Each 4 s window's level (dBFS), Reference / Engine / twin, at the Engine's Drops and Breaks moved to "
+                  "the Reference's time by the alignment.", ""]
+        for r in tails:
+            twin = {e["seconds"]: e for e in r.details.get("calibration", {}).get("tail") or []}
+            for e in r.details["engine"]["tail"]:
+                cells = [f"{a:.2f} / {b:.2f}" + (f" / {twin[e['seconds']]['other'][j]:.2f}" if e["seconds"] in twin
+                                             and j < len(twin[e["seconds"]]["other"]) else "")
+                         for j, (a, b) in enumerate(zip(e["reference"], e["other"]))]
+                lines.append(f"- **{r.name}**, {e['kind']} at {e['seconds']:g} s: " + "; ".join(cells))
     lines += ["", "## Reasons, worst first", ""]
     for r in sorted(results, key=lambda r: (-RANK[r.status], -r.badness(), r.name)):
         # A passing Piece is listed only for its reasons (the "not judged" lines under the floor: the one case where
@@ -704,9 +811,17 @@ def summary_lines(path=REPORT_ROOT / "results.json"):
     commit = (meta.get("firmware_commit") or "unknown")[:9]
     return [f"Piece tier (spec §9.3), run locally on the factory card (its report stays out of the repo): "
             f"{len(pieces)} Pieces ({meta.get('genres', '?')} genres x {len(meta.get('seeds', SEEDS))} Seeds, "
-            f"{meta.get('seconds', SECONDS):g} s): {_count_text(c['pieces'])}; check 1 (Recipe) "
+            f"{seconds_text(meta.get('seconds', SECONDS))} s): {_count_text(c['pieces'])}; check 1 (Recipe) "
             f"{_count_text(c['recipe'])}; check 2 (notes) {_count_text(c['notes'])}; check 3 (levels) "
             f"{_count_text(c['levels'])}; firmware {commit}."]
+
+
+def previous_lines(text):
+    """The lines of the Pieces block in a report's text (before it was rewritten), [] if it has none."""
+    if REPORT_BEGIN not in text or REPORT_END not in text:
+        return []
+    block = text.split(REPORT_BEGIN, 1)[1].split(REPORT_END, 1)[0]
+    return [line[2:] for line in block.splitlines() if line.startswith("- ")]
 
 
 def update_repo_report(path, lines):
@@ -766,7 +881,7 @@ def run(pieces, *, engine, jobs, sd_image=driver.SD_IMAGE, delugemu=driver.DELUG
                 twin_errors[p.name] = refusal(twin_meta)
             jobs_in.append((p, ref[0], ref[1], twin[0] if twin else None, wav,
                             recipe.read_text() if recipe.exists() else "", engine_events(err), render,
-                            str(Path(scratch) / "check"), fw))
+                            str(Path(scratch) / "check"), fw, _result))
         engine_s = time.monotonic() - t0
         t0 = time.monotonic()
         with concurrent.futures.ProcessPoolExecutor(max(1, min(jobs, 4))) as pool:
@@ -778,8 +893,10 @@ def run(pieces, *, engine, jobs, sd_image=driver.SD_IMAGE, delugemu=driver.DELUG
                 results.append(r)
         analyse_s = time.monotonic() - t0
     results.sort(key=lambda r: (r.genre, r.seed))
+    lengths = sorted({p.seconds for p in pieces}) or [SECONDS]  # one number, or a list when genres differ (E18)
     meta = {"firmware_commit": commit, "genres": len({p.genre for p in pieces}),
-            "seeds": sorted({p.seed for p in pieces}), "seconds": pieces[0].seconds if pieces else SECONDS,
+            "seeds": sorted({p.seed for p in pieces}),
+            "seconds": lengths[0] if len(lengths) == 1 else lengths,
             "references_captured": made, "wall_seconds": {"references": round(ref_s), "engine": round(engine_s),
                                                           "analysis": round(analyse_s)},
             "render": str(render), "notes": NOTES}
@@ -871,6 +988,7 @@ def stored_entry(result, piece, ref_meta, commit, fw=None):
         "checks": {k: v["status"] for k, v in result.checks.items()},
         "recipe_file": ref_meta["recipe_file"], "sound_lines": sounds,
         "lag_ms": details["lag_ms"], "seconds_judged": details["seconds"], "reference": details["reference"],
+        "tail": [{k: e[k] for k in ("kind", "seconds", "reference")} for e in details.get("tail") or []],
         "calibration": {k: rounded(v) for k, v in result.calibration.items()} if result.calibration else None,
         "engine": {k: rounded(v) for k, v in result.engine.items()},
     }
@@ -916,10 +1034,18 @@ def stored_check(engine, out_dir, path=PACK_STORED, card_cache=None, fw=None, re
         return r, [r.error]
     engine_levels = levels(audio, o0, n)
     r.engine = compare(stored["reference"], engine_levels)
+    # The tail windows (E18) at the stored Reference's Drops and Breaks; a Piece stored with none has none.
+    r0 = max(0, -lag)
+    tail = []
+    for e in stored.get("tail") or []:
+        start = o0 + int(round(e["seconds"] * RATE)) - r0
+        tail.append(dict(e, other=tail_levels(audio, start, o0 + n)))
+    r.details["engine"] = {"lag_ms": stored["lag_ms"], "reference": stored["reference"], "other": engine_levels,
+                           "tail": tail}
+    r.engine["tail"] = tail_metric(tail, r.details["engine"])
     r.calibration = stored["calibration"] or {}
     status, reasons = judge(r.engine, stored["calibration"])
     r.checks["levels"] = {"status": status, "reasons": reasons}
-    r.details["engine"] = {"lag_ms": stored["lag_ms"], "reference": stored["reference"], "other": engine_levels}
     regressions = []
     for n_check, check in enumerate(("recipe", "notes", "levels"), 1):
         now = r.checks.get(check, {}).get("status", "not run")

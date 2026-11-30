@@ -1,6 +1,7 @@
 """The smoke Parity tier in CI (spec §9.1, §11): every pack/ synth's Engine renders, at both host window sizes,
-against the metric References stored in parity/references/pack/ (numbers only; no delugemu), and the DX7 test card's
-(tests/fixtures/dx7-card, E20) against parity/references/dx7/. CC0 content only.
+against the metric References stored in parity/references/pack/ (numbers only; no delugemu), the DX7 test card's
+(tests/fixtures/dx7-card, E20) against parity/references/dx7/, and the pack/ synths with a reverb or delay send with
+a 4 s tail (song FX, E18) against parity/references/songfx/. CC0 content only.
 It fails on a regression: a preset that does worse than when its Reference was stored, a metric over tolerance that
 parity/known-failures.json doesn't name for it, or a named one now larger than listed. A known failure stays failed
 in the report (listed for E7), at its tolerance.
@@ -18,7 +19,8 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 # 26 pack/ synths and 6 DX7 synths, two Engine renders and three analyses each: the whole tests/smoke folder took
-# 107 s on CI's ASan build before the DX7 synths (44 s for this test on a local release build with them).
+# 107 s on CI's ASan build before the DX7 synths (44 s for this test on a local release build with them). The song
+# FX set adds 7 pack/ synths at 11.5 s of audio each.
 # Under tools/check.py's TEST_TIMEOUT_S (900 s) for that folder, so this test's own timeout fires first.
 TIMEOUT_S = 600
 
@@ -33,11 +35,12 @@ class ParitySmokeTierTest(unittest.TestCase):
             r = subprocess.run([sys.executable, "-m", "tools.parity", "smoke", "--engine", str(engine_binary()),
                                 "--out", tmp, "--card-cache", str(Path(tmp) / "cards")],
                                cwd=ROOT, capture_output=True, text=True, timeout=TIMEOUT_S)
-            for report in (Path(tmp, "report.md"), Path(tmp, "dx7", "report.md")):
+            for report in (Path(tmp, "report.md"), Path(tmp, "dx7", "report.md"), Path(tmp, "songfx", "report.md")):
                 sys.stderr.write(report.read_text() if report.exists() else f"(no {report.relative_to(tmp)})\n")
             self.assertEqual(r.returncode, 0, r.stdout[-4000:] + r.stderr[-4000:])
             for out, refs, known_file in ((Path(tmp), "pack", "known-failures.json"),
-                                          (Path(tmp, "dx7"), "dx7", "dx7-known-failures.json")):
+                                          (Path(tmp, "dx7"), "dx7", "dx7-known-failures.json"),
+                                          (Path(tmp, "songfx"), "songfx", "songfx-known-failures.json")):
                 with self.subTest(refs):
                     self.check_set(out, refs, known_file)
 

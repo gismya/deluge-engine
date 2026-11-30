@@ -75,6 +75,7 @@ class Preset:
     script_hash: str
     calibration: bool = False
     timings: dict = field(default_factory=dict)
+    tail_ms: int = None  # the wait after the last note-off when not the script's RELEASE_MS (the song FX tier)
 
     @property
     def name(self):
@@ -111,8 +112,9 @@ def card_root_of(path):
     raise ValueError(f"{path} is not under a SYNTHS or KITS folder: pass --card")
 
 
-def make_preset(path, card=None, calibration=False):
-    """The Preset for a preset file; `calibration`: its calibration twin, whose script starts 37 ms later."""
+def make_preset(path, card=None, calibration=False, tail_ms=None):
+    """The Preset for a preset file; `calibration`: its calibration twin, whose script starts 37 ms later;
+    `tail_ms`: the wait after its last note-off (scripts.build())."""
     path = Path(path).resolve()
     root = Path(card).resolve() if card else card_root_of(path)
     try:
@@ -121,9 +123,15 @@ def make_preset(path, card=None, calibration=False):
         raise ValueError(f"{path} is not on the card {root}") from None
     kind = scripts.preset_kind(card_path)
     files = scripts.preset_files(root, card_path)
-    lines = scripts.build(kind, card_path, path.read_bytes(), calibration=calibration)
+    lines = scripts.build(kind, card_path, path.read_bytes(), calibration=calibration, tail_ms=tail_ms)
     return Preset(root, card_path, kind, files, lines, scripts.preset_hash(files), scripts.script_hash(lines),
-                  calibration=calibration)
+                  calibration=calibration, tail_ms=tail_ms)
+
+
+def twin(preset):
+    """The calibration twin of `preset`: the same script (tail included), its notes 37 ms later."""
+    return make_preset(Path(preset.card_root) / preset.card_path, preset.card_root, calibration=True,
+                       tail_ms=preset.tail_ms)
 
 
 def card_presets(card, kinds=("SYNTHS", "KITS")):
