@@ -677,8 +677,10 @@ void testPumpPostMidiWaitsForAnOpenSysEx() {
 	pump.stop();
 }
 
-// Review round 2: a SysEx whose end never comes (a lost F7 piece, an input unplugged mid-dump) holds Notes only for
-// PumpOptions::sysexHoldLimit of input silence; a push the queue dropped ends the hold at once.
+// Review rounds 2-3: a SysEx whose end never comes (a lost F7 piece, an input unplugged mid-dump) holds Notes only for
+// PumpOptions::sysexHoldLimit of input silence. Once the hold has ended without its F7, the rest of that SysEx (data
+// bytes) never reaches the firmware: after the Note's status byte the parser would read them as Note Ons by running
+// status. The next status byte from the input (its F7, or any message) ends the cut.
 void testPumpPostMidiHoldEnds() {
 	Mixer mixer;
 	FakeEngine engine;
@@ -689,25 +691,64 @@ void testPumpPostMidiHoldEnds() {
 	CHECK(pump.start(&err));
 	const uint8_t open[3] = {0xF0, 0x7D, 0x01};
 	const uint8_t note[3] = {0x91, 60, 100};
+	const uint8_t rest[4] = {0x02, 0x03, 0x04, 0x05};
+	const uint8_t end[1] = {0xF7};
+	const auto t0 = std::chrono::steady_clock::now();
 	CHECK(pump.pushMidi(open, 3));
 	int64_t expect = 0;
 	bool inOrder = true;
 	CHECK(pullUntil(mixer, &expect, &inOrder, [&] { return engine.midiCount() == 3; }));
-	const auto t0 = std::chrono::steady_clock::now();
 	CHECK(pump.postMidi(note, 3));
 	CHECK(pullUntil(mixer, &expect, &inOrder, [&] { return engine.midiCount() == 6; }));
 	const auto held = std::chrono::steady_clock::now() - t0;
-	CHECK(held >= options.sysexHoldLimit - std::chrono::milliseconds(5) && held < std::chrono::seconds(1));
+	CHECK(held >= options.sysexHoldLimit && held < std::chrono::seconds(1));
+	const uint64_t droppedBefore = pump.midiBytesDropped();
+	CHECK(pump.pushMidi(rest, 4));
+	CHECK(pump.pushMidi(end, 1));
+	CHECK(pullUntil(mixer, &expect, &inOrder, [&] { return engine.midiCount() == 7; }));
+	const uint8_t on[3] = {0x92, 64, 90}; // the next message plays as usual
+	CHECK(pump.pushMidi(on, 3));
+	CHECK(pullUntil(mixer, &expect, &inOrder, [&] { return engine.midiCount() == 10; }));
+	{
+		std::lock_guard<std::mutex> lock(engine.mutex);
+		const std::vector<uint8_t> want = {0xF0, 0x7D, 0x01, 0x91, 60, 100, 0xF7, 0x92, 64, 90};
+		CHECK(engine.midiBytes == want);
+	}
+	CHECK(pump.midiBytesDropped() == droppedBefore + 4);
+	pump.stop();
+}
 
-	// A drop: the input's stream lost bytes, maybe the F7, so nothing is held.
+// Review rounds 2-3: a push the input's queue dropped (maybe the F7) ends the hold at once, however long the limit,
+// and cuts the input's stream the same way.
+void testPumpDroppedPushEndsTheHold() {
+	Mixer mixer;
+	FakeEngine engine;
+	PumpOptions options;
+	options.fifoTargetFrames = 2048;
+	options.sysexHoldLimit = std::chrono::seconds(10);
+	Pump pump(engine, mixer, options);
+	std::string err;
+	CHECK(pump.start(&err));
+	const uint8_t open[3] = {0xF0, 0x7D, 0x01};
+	const uint8_t note[3] = {0x91, 60, 100};
 	CHECK(pump.pushMidi(open, 3));
-	CHECK(pullUntil(mixer, &expect, &inOrder, [&] { return engine.midiCount() == 9; }));
+	int64_t expect = 0;
+	bool inOrder = true;
+	CHECK(pullUntil(mixer, &expect, &inOrder, [&] { return engine.midiCount() == 3; }));
 	std::vector<uint8_t> big(8192, 0x01);
 	CHECK(!pump.pushMidi(big.data(), big.size())); // more than the queue holds: dropped
 	const auto t1 = std::chrono::steady_clock::now();
 	CHECK(pump.postMidi(note, 3));
-	CHECK(pullUntil(mixer, &expect, &inOrder, [&] { return engine.midiCount() == 12; }));
-	CHECK(std::chrono::steady_clock::now() - t1 < options.sysexHoldLimit);
+	CHECK(pullUntil(mixer, &expect, &inOrder, [&] { return engine.midiCount() == 6; }));
+	CHECK(std::chrono::steady_clock::now() - t1 < std::chrono::seconds(2));
+	const uint8_t tail[3] = {0x05, 0x06, 0xF7};
+	CHECK(pump.pushMidi(tail, 3));
+	CHECK(pullUntil(mixer, &expect, &inOrder, [&] { return engine.midiCount() == 7; }));
+	{
+		std::lock_guard<std::mutex> lock(engine.mutex);
+		const std::vector<uint8_t> want = {0xF0, 0x7D, 0x01, 0x91, 60, 100, 0xF7};
+		CHECK(engine.midiBytes == want);
+	}
 	pump.stop();
 }
 
@@ -772,6 +813,7 @@ int main(int argc, char** argv) {
 		testPumpPostMidiFromASecondProducer();
 		testPumpPostMidiWaitsForAnOpenSysEx();
 		testPumpPostMidiHoldEnds();
+		testPumpDroppedPushEndsTheHold();
 		if (failures == 0) {
 			std::printf("all passed\n");
 		}

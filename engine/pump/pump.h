@@ -120,8 +120,8 @@ struct PumpOptions {
 	size_t fifoCapacityFrames = 4096; // room past the target, for a backend that takes big buffers
 	size_t runChunkFrames = 128;      // frames per PumpEngine::run() call (one SSI ring)
 	// postMidi's bytes wait while the MIDI input's stream is inside a SysEx, but no longer than this with nothing new
-	// from the input: an F7 can be lost (a dropped push, an input gone mid-dump). A posted status byte ends the open
-	// SysEx in the firmware's parser.
+	// from the input: an F7 can be lost (a dropped push, an input gone mid-dump). Then the rest of that SysEx (its data
+	// bytes, until the input's next status byte) is dropped, so it never follows a posted Note as running status.
 	std::chrono::milliseconds sysexHoldLimit{50};
 	Watchdog::Options watchdog;
 	// The engine thread runs in the OS's real-time class once booted (makeThreadRealtime), as a device's IO thread
@@ -173,7 +173,8 @@ public:
 	uint64_t framesTaken() const { return source_.framesTaken(); }
 	uint64_t underruns() const { return source_.underruns(); }
 	uint64_t underrunFrames() const { return source_.underrunFrames(); }
-	// MIDI bytes lost: the queue was full (pushMidi), or the firmware's DIN input ring was (PumpEngine::midi).
+	// MIDI bytes lost: the queue was full (pushMidi), the firmware's DIN input ring was (PumpEngine::midi), or they
+	// were the rest of an input message cut by a drop or an abandoned SysEx (drainMidi).
 	uint64_t midiBytesDropped() const { return midiDropped_.load(); }
 	size_t fifoFill() const { return fifo_.fill(); }
 	// The engine thread's wall time asleep waiting for room in the FIFO, and its longest single wait (a backend pull
@@ -217,6 +218,7 @@ private:
 	bool sysexOpen_ = false;  // engine thread: midi_'s stream is inside a SysEx (posted_ waits until it ends)
 	std::chrono::steady_clock::time_point midiLastAt_; // engine thread: when midi_ last gave bytes
 	std::atomic<bool> midiLost_{false}; // pushMidi dropped bytes: the stream's SysEx state is unknown
+	bool inputCut_ = false; // engine thread: midi_'s data bytes are dropped until its next status byte
 	CommandQueue commands_;
 	Watchdog watchdog_;
 	std::thread thread_;

@@ -291,40 +291,57 @@ void Pump::runCommand() {
 void Pump::drainMidi() {
 	// Each queue is drained to empty before the other is read. A push is a whole message, so a pop that empties a queue
 	// ends on a message boundary (except inside a SysEx): the firmware's parser never sees one queue's bytes inside the
-	// other's message. A SysEx from the MIDI input comes in pieces (one push each), so posted_ waits while one is open,
-	// but only for sysexHoldLimit of silence from the input, and not at all once a push was dropped: its F7 may never
-	// come. Running status needs nothing: CoreMIDI's messages (UMP made into bytes) and posted ones always carry their
-	// status byte.
+	// other's message. Running status needs nothing: CoreMIDI's messages (UMP made into bytes) and posted ones always
+	// carry their status byte.
+	//
+	// A SysEx from the MIDI input comes in pieces (one push each), so posted_ waits while one is open, but only for
+	// sysexHoldLimit of silence from the input: its F7 may never come. When the input's stream is cut (the hold ended
+	// without the F7, or pushMidi dropped bytes, maybe the F7 or the start of a message), its data bytes are dropped
+	// until its next status byte. Otherwise the rest of a cut SysEx would follow a posted Note's status byte, and the
+	// firmware's parser would read it as Note Ons by running status. Real-time bytes always go through.
+	if (midiLost_.exchange(false, std::memory_order_acq_rel)) {
+		inputCut_ = true;
+		sysexOpen_ = false;
+	}
 	uint8_t bytes[256];
-	for (MidiQueue* q : {&midi_, &posted_}) {
-		if (q == &posted_ && sysexOpen_) {
-			if (midiLost_.exchange(false, std::memory_order_acq_rel)
-			    || std::chrono::steady_clock::now() - midiLastAt_ >= options_.sysexHoldLimit) {
-				sysexOpen_ = false;
+	size_t n;
+	while ((n = midi_.pop(bytes, sizeof bytes)) > 0) {
+		midiLastAt_ = std::chrono::steady_clock::now();
+		size_t kept = 0;
+		for (size_t i = 0; i < n; ++i) {
+			const uint8_t b = bytes[i];
+			if (b < 0x80 && inputCut_) {
+				continue;
 			}
-			else {
-				break;
+			if (b >= 0x80 && b < 0xF8) {
+				inputCut_ = false;
+				sysexOpen_ = b == 0xF0; // F7, or any status but real time, ends a SysEx
 			}
+			bytes[kept++] = b;
 		}
-		size_t n;
-		while ((n = q->pop(bytes, sizeof bytes)) > 0) {
-			if (q == &midi_) {
-				midiLastAt_ = std::chrono::steady_clock::now();
-				for (size_t i = 0; i < n; ++i) {
-					if (bytes[i] == 0xF0) {
-						sysexOpen_ = true;
-					}
-					else if (bytes[i] >= 0x80 && bytes[i] < 0xF8) {
-						sysexOpen_ = false; // F7, or any status but real time, ends it
-					}
-				}
-			}
-			if (!engine_.midi(bytes, n)) {
-				midiDropped_.fetch_add(n);
-			}
-			if (n < sizeof bytes) {
-				break; // emptied: a boundary
-			}
+		if (kept < n) {
+			midiDropped_.fetch_add(n - kept);
+		}
+		if (kept > 0 && !engine_.midi(bytes, kept)) {
+			midiDropped_.fetch_add(kept);
+		}
+		if (n < sizeof bytes) {
+			break; // emptied: a boundary
+		}
+	}
+	if (sysexOpen_) {
+		if (std::chrono::steady_clock::now() - midiLastAt_ < options_.sysexHoldLimit) {
+			return; // posted_ waits for the SysEx's end
+		}
+		sysexOpen_ = false; // given up on its F7: the rest of it is cut
+		inputCut_ = true;
+	}
+	while ((n = posted_.pop(bytes, sizeof bytes)) > 0) {
+		if (!engine_.midi(bytes, n)) {
+			midiDropped_.fetch_add(n);
+		}
+		if (n < sizeof bytes) {
+			break;
 		}
 	}
 }
