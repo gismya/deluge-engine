@@ -954,13 +954,33 @@ const ErrorReply$json = {
   '2': [
     {'1': 'command', '3': 1, '4': 1, '5': 9, '10': 'command'},
     {'1': 'message', '3': 2, '4': 1, '5': 9, '10': 'message'},
+    {
+      '1': 'reason',
+      '3': 3,
+      '4': 1,
+      '5': 14,
+      '6': '.deluge.engine.proto.ErrorReply.Reason',
+      '10': 'reason'
+    },
+  ],
+  '4': [ErrorReply_Reason$json],
+};
+
+@$core.Deprecated('Use errorReplyDescriptor instead')
+const ErrorReply_Reason$json = {
+  '1': 'Reason',
+  '2': [
+    {'1': 'REASON_UNSPECIFIED', '2': 0},
+    {'1': 'REASON_CARD_RESTART', '2': 1},
   ],
 };
 
 /// Descriptor for `ErrorReply`. Decode as a `google.protobuf.DescriptorProto`.
 final $typed_data.Uint8List errorReplyDescriptor = $convert.base64Decode(
     'CgpFcnJvclJlcGx5EhgKB2NvbW1hbmQYASABKAlSB2NvbW1hbmQSGAoHbWVzc2FnZRgCIAEoCV'
-    'IHbWVzc2FnZQ==');
+    'IHbWVzc2FnZRI+CgZyZWFzb24YAyABKA4yJi5kZWx1Z2UuZW5naW5lLnByb3RvLkVycm9yUmVw'
+    'bHkuUmVhc29uUgZyZWFzb24iOQoGUmVhc29uEhYKElJFQVNPTl9VTlNQRUNJRklFRBAAEhcKE1'
+    'JFQVNPTl9DQVJEX1JFU1RBUlQQAQ==');
 
 @$core.Deprecated('Use renderProgressDescriptor instead')
 const RenderProgress$json = {

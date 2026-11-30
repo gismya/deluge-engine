@@ -329,7 +329,7 @@ Engine to GUI:
 | `MidiActivity` | `channel`, at most 10 a second per channel |
 | `Devices` | `audio_outputs[]`, `midi_inputs[]`, sent at start and when they change |
 | `Freeze` | `code, message, loaded`, sent just before the Engine exits |
-| `ErrorReply` | `command, message`, sent when a command isn't supported or fails outside a dedicated reply (e.g. unimplemented command, full audition channels, missing WAV during playback) |
+| `ErrorReply` | `command, message, reason`, sent when a command isn't supported or fails outside a dedicated reply (e.g. unimplemented command, full audition channels, missing WAV during playback). `reason` is `UNSPECIFIED` (an error the GUI shows) or `CARD_RESTART` (§7.7); `message` is for humans and the GUI never parses it |
 
 ### 7.5 Messages: Pieces and Renders
 
@@ -364,7 +364,7 @@ A ticket may add fields to a message. A new kind of message is a spec change. Du
 - The Engine's protocol thread sends `Heartbeat`, not the engine thread. So building a card image or loading a large preset doesn't look like a hang. It goes on sending them while the Engine stops (after `Shutdown`, or for a restart), until the socket closes: stopping waits for a boot in progress, card image build included. The watchdog (§3.8) turns a stuck engine thread into a `Freeze` with code `HANG`.
 - The GUI restarts the Engine when the process exits without a `Shutdown`, when it receives `Freeze`, or after 2 s without a `Heartbeat`. After a restart it sends the card, the Setup and the devices again.
 - After 3 restarts within a minute the GUI stops restarting. It shows the last freeze code and a Restart button.
-- **Exit 75 is a planned restart, not a failure.** The firmware boots once per process, so `serve` sends `ErrorReply{set_card}` and exits with status 75 (EX_TEMPFAIL) when a `SetCard` names another card once its firmware booted, or when a boot failed after the firmware started. The GUI restarts the Engine and sends the card, the Setup and the devices again, as after a freeze, but shows no freeze, no `EXIT(75)` and no error for a card change it asked for, and the restart doesn't count toward the 3 in a minute. A 6th exit 75 within a minute (a boot that fails every time) counts as a failure named `EXIT(75)`. The GUI tells 75 from other exits by the process's status: the Engine closes its socket just before it exits, so the GUI waits up to 1 s for the status before calling a closed socket `DISCONNECT`.
+- **Exit 75 is a planned restart, not a failure.** The firmware boots once per process, so `serve` sends `ErrorReply{set_card}` and exits with status 75 (EX_TEMPFAIL) when a `SetCard` names another card once its firmware booted (that reply has `reason: CARD_RESTART`), or when a boot failed after the firmware started (`reason: UNSPECIFIED`: the failure shows). The GUI restarts the Engine and sends the card, the Setup and the devices again, as after a freeze, but shows no freeze, no `EXIT(75)` and no error for a card change it asked for, and the restart doesn't count toward the 3 in a minute. A 6th exit 75 within a minute (a boot that fails every time) counts as a failure named `EXIT(75)`. The GUI tells 75 from other exits by the process's status: the Engine closes its socket just before it exits, so the GUI waits up to 1 s for the status before calling a closed socket `DISCONNECT`.
 - The status bar shows each freeze's code and what was loaded.
 
 ### 7.8 Room for a real Deluge

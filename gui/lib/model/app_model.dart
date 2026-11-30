@@ -69,14 +69,6 @@ class AppModel extends ChangeNotifier {
   /// A restart the Engine asked for (exit 75, spec §7.7) is under way.
   bool _restartPlanned = false;
 
-  /// The card folders sent to this Engine since it started. serve answers a
-  /// SetCard naming another card than the one its firmware booted on with
-  /// `ErrorReply{set_card}` "…; it restarts to play FOLDER" and exits 75
-  /// (`engine/server/live_handler.cpp`). That reply, for a card sent here, is
-  /// part of a planned restart, not an error. Any other set_card error
-  /// shows, whatever was sent before it arrived.
-  final Set<String> _cardsSent = <String>{};
-
   // ---- Card & Backend-supplied lists (spec §7.3, §7.4) ----
   String? _cardFolder;
   CardState _cardState = CardState.unselected;
@@ -367,7 +359,6 @@ class AppModel extends ChangeNotifier {
       _lastFreeze = event.freeze;
     }
     _restartPlanned = event.planned && event.status == BackendStatus.restarting;
-    if (event.status != BackendStatus.running) _cardsSent.clear();
 
     switch (event.status) {
       case BackendStatus.starting:
@@ -442,7 +433,6 @@ class AppModel extends ChangeNotifier {
         _cardProgressTotal = 0;
         _cardError = null;
         notifyListeners();
-        _cardsSent.add(folder);
         await backend.setCard(folder);
       }
     } catch (e) {
@@ -552,8 +542,10 @@ class AppModel extends ChangeNotifier {
         }
       case pb.FromEngine_Kind.error:
         if (msg.error.command == 'set_card' &&
-            (_restartPlanned || _isRestartReply(msg.error.message))) {
-          // The Engine restarts to play the new card (exit 75): expected.
+            (_restartPlanned ||
+                msg.error.reason == pb.ErrorReply_Reason.REASON_CARD_RESTART)) {
+          // serve exits 75 to play the card this app sent it (spec §7.7):
+          // expected. Any other set_card error shows.
           _statusMessage = 'Restarting the Engine to load the card…';
           break;
         }
@@ -567,11 +559,6 @@ class AppModel extends ChangeNotifier {
     }
     notifyListeners();
   }
-
-  /// Whether [message] is serve's reply to a card change it restarts for,
-  /// naming a card sent to this Engine (see [_cardsSent]).
-  bool _isRestartReply(String message) =>
-      _cardsSent.any((f) => message.endsWith('; it restarts to play $f'));
 
   // ---- Document & View Actions ----
 
@@ -589,7 +576,6 @@ class AppModel extends ChangeNotifier {
 
     await saveDocumentState();
     if (_backendStatus == BackendStatus.running) {
-      _cardsSent.add(trimmed);
       try {
         await backend.setCard(trimmed);
       } catch (e) {
@@ -1033,6 +1019,7 @@ class AppModel extends ChangeNotifier {
 
     final b = slotBDone;
     var landed = true;
+    String? filled = slot;
     if (slot == 'A') {
       _slotAId = done.id;
       if (b != null &&
@@ -1053,9 +1040,16 @@ class AppModel extends ChangeNotifier {
       // manual render that a later auto-render overtook). It stays in the
       // list.
       landed = false;
+      filled = null;
     } else {
       _slotBId = done.id;
       _ab = 'B';
+    }
+    // A good Render fills the slot, so it no longer reads as failed (the
+    // render meant for A failed, then B's landed in A). The failure stays on
+    // the status line.
+    if (filled != null && _lastRenderFailureSlot == filled) {
+      _lastRenderFailureSlot = null;
     }
     if (landed && _playingWavPath != null) {
       unawaited(_play(done.wavPath, _playheadPositionS));

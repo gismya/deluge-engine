@@ -259,8 +259,14 @@ message Freeze {
 }
 
 message ErrorReply {
+  // What the reply means for the GUI, so it never has to read `message` (spec §7.7).
+  enum Reason {
+    REASON_UNSPECIFIED = 0;  // an error: the GUI shows it
+    REASON_CARD_RESTART = 1; // SetCard named another card than the booted one; serve exits 75 to play it
+  }
   string command = 1; // ToEngine field name (e.g. "set_card") or subsystem ("play")
   string message = 2; // human-readable error explanation
+  Reason reason = 3;
 }
 
 // ---- Engine -> GUI: Pieces and Renders (spec §7.5) ----

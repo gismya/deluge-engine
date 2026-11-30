@@ -436,6 +436,28 @@ void main() {
       expect(env.model.slotBId, isNotNull);
     });
 
+    test('A fails, then B lands in A', () async {
+      final backend = FakeBackend(stepDelay: Duration.zero)
+        ..holdRenders = true;
+      final env = await _start(backend: backend);
+      await env.model.renderB(); // meant for A
+      await env.model.renderB(); // meant for B
+      await pumpEventQueue();
+      final [first, second] = backend.heldRenderIds;
+      backend.nextRenderFailure = pb.RenderFailed(error: 'boom');
+      backend.releaseRender(first);
+      await pumpEventQueue();
+      expect(env.model.lastRenderFailureSlot, 'A');
+
+      backend.releaseRender(second);
+      await pumpEventQueue();
+      expect(env.model.slotAId, second);
+      expect(env.model.slotBId, isNull);
+      // A holds a good Render: it doesn't read as failed.
+      expect(env.model.lastRenderFailureSlot, isNull);
+      expect(env.model.lastRenderFailure, isNotNull);
+    });
+
     test('a late A selected while empty takes over playback', () async {
       final backend = FakeBackend(stepDelay: Duration.zero)
         ..holdRenders = true;
