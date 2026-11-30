@@ -112,6 +112,7 @@ class AppModel extends ChangeNotifier {
   int _nextRenderNumber = 1;
   final Map<String, _RenderRequest> _pendingRenders = <String, _RenderRequest>{};
   pb.RenderFailed? _lastRenderFailure;
+  String? _lastRenderFailureSlot;
 
   // ---- Getters ----
   BackendStatus get backendStatus => _backendStatus;
@@ -194,6 +195,9 @@ class AppModel extends ChangeNotifier {
   /// The last render that failed, until the next render starts.
   pb.RenderFailed? get lastRenderFailure => _lastRenderFailure;
 
+  /// The slot ('A' or 'B') [lastRenderFailure] was meant for.
+  String? get lastRenderFailureSlot => _lastRenderFailureSlot;
+
   /// The rows of the Piece's genre.
   List<PieceSlot> get slots => slotsOf(activeGenre);
 
@@ -249,10 +253,16 @@ class AppModel extends ChangeNotifier {
   /// when none runs.
   String? get renderingInto {
     if (_pendingRenders.isEmpty) return null;
-    final genre = _pendingRenders.values.last.genre;
+    return _slotFor(_pendingRenders.keys.last);
+  }
+
+  /// The slot pending render [id] fills when it lands, as [_onRenderDone]
+  /// chooses.
+  String _slotFor(String id) {
+    final genre = _pendingRenders[id]!.genre;
     if (slotADone?.recipe.genre == genre) return 'B';
-    final older = _pendingRenders.values.toList()..removeLast();
-    return older.any((r) => r.genre == genre) ? 'B' : 'A';
+    final older = _pendingRenders.entries.takeWhile((e) => e.key != id);
+    return older.any((e) => e.value.genre == genre) ? 'B' : 'A';
   }
 
   /// The newest pending render's progress, 0 to 1, or null when none runs.
@@ -488,7 +498,9 @@ class AppModel extends ChangeNotifier {
       case pb.FromEngine_Kind.renderFailed:
         final rf = msg.renderFailed;
         _activeRenders.remove(rf.id);
-        if (_pendingRenders.remove(rf.id) != null) {
+        if (_pendingRenders.containsKey(rf.id)) {
+          _lastRenderFailureSlot = _slotFor(rf.id);
+          _pendingRenders.remove(rf.id);
           _lastRenderFailure = rf;
           final code = rf.freezeCode.isNotEmpty ? ' (${rf.freezeCode})' : '';
           _lastError = 'Render failed$code: ${rf.error}';
@@ -500,6 +512,14 @@ class AppModel extends ChangeNotifier {
         if (_playingWavPath != null &&
             msg.position.wavPath == _playingWavPath) {
           _playheadPositionS = msg.position.timeS;
+          // The player sends one last Position at the length and then stays
+          // quiet (spec §6.5): play has ended.
+          final length = _durationOf(_playingWavPath!);
+          if (length != null && msg.position.timeS >= length - 1e-3) {
+            _playingWavPath = null;
+            _statusMessage = 'Stopped at the end';
+            unawaited(backend.stopPlayback().catchError((Object _) {}));
+          }
         }
       case pb.FromEngine_Kind.error:
         _lastError = '${msg.error.command}: ${msg.error.message}';
@@ -869,6 +889,7 @@ class AppModel extends ChangeNotifier {
     _pendingRenders[id] = _RenderRequest(auto: auto, genre: genre.id);
     _activeRenders[id] = pb.RenderProgress(id: id, totalS: _lengthSeconds.toDouble());
     _lastRenderFailure = null;
+    _lastRenderFailureSlot = null;
     _statusMessage = 'Rendering $_lengthSeconds s of ${genre.name}, seed $_seed…';
     notifyListeners();
     try {
@@ -941,15 +962,24 @@ class AppModel extends ChangeNotifier {
     }
 
     final a = slotADone;
+    final b = slotBDone;
+    var landed = true;
     if (a == null || a.recipe.genre != done.recipe.genre) {
       _slotAId = done.id;
       _slotBId = null;
       _ab = 'A';
+    } else if (b != null &&
+        b.recipe.genre == done.recipe.genre &&
+        _renderNumber(b.id) > _renderNumber(done.id)) {
+      // A newer render of this Piece is B already: this one lands late (a
+      // manual render that a later auto-render overtook). It stays in the
+      // list.
+      landed = false;
     } else {
       _slotBId = done.id;
       _ab = 'B';
     }
-    if (_playingWavPath != null) {
+    if (landed && _playingWavPath != null) {
       unawaited(_play(done.wavPath, _playheadPositionS));
     }
 
@@ -986,6 +1016,17 @@ class AppModel extends ChangeNotifier {
       if (_slotAId == r.id) _slotAId = null;
       if (_slotBId == r.id) _slotBId = null;
     }
+  }
+
+  static int _renderNumber(String id) =>
+      int.tryParse(id.startsWith('r') ? id.substring(1) : '') ?? 0;
+
+  /// The length of the Render whose WAV is [wavPath], if it is known.
+  double? _durationOf(String wavPath) {
+    for (final r in _renders) {
+      if (r.wavPath == wavPath) return r.durationS;
+    }
+    return null;
   }
 
   void _loadRenderDetails() {

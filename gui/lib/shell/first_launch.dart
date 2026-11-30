@@ -151,6 +151,7 @@ class _FirstLaunchCardScreenState extends State<FirstLaunchCardScreen> {
                   ],
                   AppButton(
                     'Choose card folder…',
+                    key: const ValueKey('first-launch-choose'),
                     icon: Icons.folder_open_rounded,
                     kind: BtnKind.primary,
                     onTap: widget.onPickFolder,
