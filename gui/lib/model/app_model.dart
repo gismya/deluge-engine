@@ -974,7 +974,8 @@ class AppModel extends ChangeNotifier {
 
   /// Moves B to A when B has no A of its genre and no older render of its
   /// genre is still to land in A: the render meant for A failed or was
-  /// cancelled after B finished.
+  /// cancelled after B finished. A then holds a good Render, so it no
+  /// longer reads as failed (the failure stays on the status line).
   void _promoteLoneB() {
     final b = slotBDone;
     if (b == null) return;
@@ -988,6 +989,7 @@ class AppModel extends ChangeNotifier {
     _slotAId = _slotBId;
     _slotBId = null;
     _ab = 'A';
+    if (_lastRenderFailureSlot == 'A') _lastRenderFailureSlot = null;
     _saveDocumentStateInBackground();
   }
 
@@ -1036,9 +1038,10 @@ class AppModel extends ChangeNotifier {
       if (b != null &&
           b.recipe.genre == done.recipe.genre &&
           _renderNumber(b.id) > _renderNumber(done.id)) {
-        // A newer render landed in B first: it stays B and stays selected,
-        // and this one fills A quietly.
-        landed = false;
+        // A newer render landed in B first: it stays B, and this one fills
+        // A quietly while B is the selected slot. With A selected (empty,
+        // so B played on), A takes over playback.
+        landed = _ab == 'A';
       } else {
         _slotBId = null;
         _ab = 'A';

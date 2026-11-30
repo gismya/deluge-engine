@@ -12,10 +12,12 @@ import 'golden_helper.dart';
 import 'piece_helper.dart';
 
 /// The app's minimum content size, the Flutter view without the title bar
-/// (`contentMinSize` in `MainFlutterWindow.swift`), and the small sizes G7
-/// met on CI runners.
+/// (`contentMinSize` in `MainFlutterWindow.swift`).
+const _minSize = Size(640, 560);
+
+/// The minimum, and the small sizes G7 met on CI runners.
 const _sizes = [
-  Size(640, 560),
+  _minSize,
   Size(640, 720),
   Size(900, 600),
   Size(1024, 640),
@@ -187,9 +189,9 @@ void main() {
     });
   }
 
-  test('the macOS window\'s content minimum is the smallest size tested', () {
+  test('the macOS window\'s content minimum is the minimum tested', () {
     final swift = File('macos/Runner/MainFlutterWindow.swift').readAsStringSync();
-    final min = _sizes.first;
+    const min = _minSize;
     expect(
       swift,
       contains(
