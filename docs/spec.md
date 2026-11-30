@@ -259,7 +259,7 @@ If a table can't be read from host code without a firmware change, add a getter 
 
 - The live Engine starts one worker process per `RenderPiece`. At most two run at once. More wait in a queue.
 - A worker's stdout carries its progress and result as protocol frames. The live Engine passes them on.
-- A worker writes to `<path>.part` and renames it when the render is done. `CancelRender` kills the worker and removes the `.part` file. Then the Engine sends `RenderFailed{id, error: "cancelled"}`.
+- A worker writes to `<path>.part` and renames it when the render is done. `CancelRender` kills the worker and removes the `.part` file. Then the Engine sends `RenderFailed{id, error: "cancelled"}`. A `CancelRender` for a render that has already finished gets no reply.
 - Live sound never stops for a render, and A and B render in parallel.
 
 ### 6.5 Playing and keeping Renders
