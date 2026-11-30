@@ -13,6 +13,9 @@ Steps, in order (each has a timeout, and the first failure stops the run):
   pointer-keys   the firmware's PointerKeyTests (tests/unit/pointer_keys), built natively: 64-bit, which the
                  firmware's own CI never runs (it builds its tests -m32)
 
+Not a step: tools/piece_stress.py renders the piece tests' Piece 50 times or more under load and checks every run gives
+the same bytes (E22). It takes minutes; run it when a change could touch determinism (the allocator, the scheduler).
+
 Logs go to build/check/. Needs cmake (3.25+) and, if found, ninja. When they aren't on PATH, the firmware's dbt
 toolchain (firmware/toolchain/current, or ~/source/deluge-generative/toolchain/current) is used.
 """
