@@ -7,7 +7,12 @@ bool LiveEngine::boot(Pump& pump, std::string* err) {
 		return false;
 	}
 	engine_.setFrameSink([&pump](const int32_t* frame) { pump.deliver(frame); });
-	engine_.setHostTask([&pump] { pump.runCommand(); });
+	engine_.setHostTask([this, &pump] {
+		pump.runCommand();
+		if (onTurn_) {
+			onTurn_();
+		}
+	});
 	return true;
 }
 

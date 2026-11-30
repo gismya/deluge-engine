@@ -22,6 +22,80 @@ bool fail(std::string* error, const std::string& why) {
 
 } // namespace
 
+bool pieceRequestFromRecipe(const proto::Recipe& recipe, core::PieceRequest* out, std::string* error) {
+	if (recipe.genre().empty()) {
+		return fail(error, "the Recipe needs a genre");
+	}
+	core::PieceRequest r;
+	r.genre = recipe.genre();
+	r.seed = recipe.seed();
+	if (recipe.has_entropy()) {
+		r.entropy = recipe.entropy();
+	}
+	if (recipe.macros_size() != 0) {
+		if (recipe.macros_size() != core::kNumMacros) {
+			return fail(error, "macros takes 4 values (Energy, Density, Complexity, Motion) or none");
+		}
+		for (int32_t m = 0; m < core::kNumMacros; ++m) {
+			const int32_t v = recipe.macros(m);
+			if (v < 0 || v > core::kPieceMacroPoints) {
+				return fail(error, "a macro takes 0 to 50");
+			}
+			r.macros[m] = v;
+		}
+	}
+	if (recipe.has_tempo()) {
+		const double hundredths = std::round(recipe.tempo() * 100.0);
+		if (!std::isfinite(hundredths) || hundredths < core::kPieceMinTempo || hundredths > core::kPieceMaxTempo) {
+			return fail(error, "tempo takes 10 to 999 BPM");
+		}
+		r.tempoHundredths = static_cast<int32_t>(hundredths);
+	}
+	if (recipe.has_key()) {
+		if (recipe.key() > 11) {
+			return fail(error, "key takes a pitch class, 0 to 11");
+		}
+		r.key = static_cast<int32_t>(recipe.key());
+	}
+	if (recipe.has_scale()) {
+		if (recipe.scale() >= static_cast<uint32_t>(core::kPieceScales)) {
+			return fail(error, "scale takes 0 to 11");
+		}
+		r.scale = static_cast<int32_t>(recipe.scale());
+	}
+	if (recipe.has_swing()) {
+		if (recipe.swing() < -core::kPieceMaxSwing || recipe.swing() > core::kPieceMaxSwing) {
+			return fail(error, "swing takes -49 to 49");
+		}
+		r.swing = recipe.swing();
+	}
+	for (const proto::SoundPick& pick : recipe.picks()) {
+		core::PiecePick p;
+		if (pick.has_part()) {
+			if (pick.part() >= static_cast<uint32_t>(core::kPieceParts)) {
+				return fail(error, "a pick's part takes a roster index, 0 to 6");
+			}
+			p.index = static_cast<int32_t>(pick.part());
+		}
+		else if (pick.has_lane()) {
+			if (pick.lane() >= static_cast<uint32_t>(core::kPieceLanes)) {
+				return fail(error, "a pick's lane takes 0 to 14");
+			}
+			p.lane = true;
+			p.index = static_cast<int32_t>(pick.lane());
+		}
+		else {
+			return fail(error, "a pick names neither a part nor a lane");
+		}
+		if (!pick.path().empty()) {
+			p.path = pick.path();
+			r.picks.push_back(std::move(p));
+		}
+	}
+	*out = std::move(r);
+	return true;
+}
+
 bool workerArgs(const proto::RenderPiece& request, const WorkerSetup& setup, std::vector<std::string>* args,
                 std::string* error) {
 	if (request.id().empty()) {
@@ -30,8 +104,7 @@ bool workerArgs(const proto::RenderPiece& request, const WorkerSetup& setup, std
 	if (request.wav_path().empty()) {
 		return fail(error, "RenderPiece needs a wav_path");
 	}
-	const proto::Recipe& recipe = request.recipe();
-	if (recipe.genre().empty()) {
+	if (request.recipe().genre().empty()) {
 		return fail(error, "the Recipe needs a genre");
 	}
 	double length = request.length_s();
@@ -44,75 +117,42 @@ bool workerArgs(const proto::RenderPiece& request, const WorkerSetup& setup, std
 	if (setup.cardFolder.empty()) {
 		return fail(error, "no card: send SetCard first");
 	}
+	core::PieceRequest piece;
+	if (!pieceRequestFromRecipe(request.recipe(), &piece, error)) {
+		return false;
+	}
 
 	std::vector<std::string> a = {"render", "--piece", "--frames", request.id(), "--audio", "null",
 	                              "--card", setup.cardFolder};
 	if (!setup.cardCacheDir.empty()) {
 		a.insert(a.end(), {"--card-cache", setup.cardCacheDir});
 	}
-	a.insert(a.end(), {"--genre", recipe.genre(), "--seed", std::to_string(recipe.seed())});
-	if (recipe.has_entropy()) {
-		a.insert(a.end(), {"--entropy", std::to_string(recipe.entropy())});
+	a.insert(a.end(), {"--genre", piece.genre, "--seed", std::to_string(piece.seed)});
+	if (piece.entropy) {
+		a.insert(a.end(), {"--entropy", std::to_string(*piece.entropy)});
 	}
-	if (recipe.macros_size() != 0) {
-		if (recipe.macros_size() != core::kNumMacros) {
-			return fail(error, "macros takes 4 values (Energy, Density, Complexity, Motion) or none");
-		}
+	if (piece.macros[0]) {
 		std::string list;
 		for (int32_t m = 0; m < core::kNumMacros; ++m) {
-			const int32_t v = recipe.macros(m);
-			if (v < 0 || v > core::kPieceMacroPoints) {
-				return fail(error, "a macro takes 0 to 50");
-			}
-			list += (m ? "," : "") + std::to_string(v);
+			list += (m ? "," : "") + std::to_string(*piece.macros[m]);
 		}
 		a.insert(a.end(), {"--macros", list});
 	}
-	if (recipe.has_tempo()) {
-		const double hundredths = std::round(recipe.tempo() * 100.0);
-		if (!std::isfinite(hundredths) || hundredths < core::kPieceMinTempo || hundredths > core::kPieceMaxTempo) {
-			return fail(error, "tempo takes 10 to 999 BPM");
-		}
-		a.insert(a.end(), {"--tempo", number(hundredths / 100.0, 2)});
+	if (piece.tempoHundredths) {
+		a.insert(a.end(), {"--tempo", number(*piece.tempoHundredths / 100.0, 2)});
 	}
-	if (recipe.has_key()) {
-		if (recipe.key() > 11) {
-			return fail(error, "key takes a pitch class, 0 to 11");
-		}
-		a.insert(a.end(), {"--key", std::to_string(recipe.key())});
+	if (piece.key) {
+		a.insert(a.end(), {"--key", std::to_string(*piece.key)});
 	}
-	if (recipe.has_scale()) {
-		if (recipe.scale() >= static_cast<uint32_t>(core::kPieceScales)) {
-			return fail(error, "scale takes 0 to 11");
-		}
-		a.insert(a.end(), {"--scale", std::to_string(recipe.scale())});
+	if (piece.scale) {
+		a.insert(a.end(), {"--scale", std::to_string(*piece.scale)});
 	}
-	if (recipe.has_swing()) {
-		if (recipe.swing() < -core::kPieceMaxSwing || recipe.swing() > core::kPieceMaxSwing) {
-			return fail(error, "swing takes -49 to 49");
-		}
-		a.insert(a.end(), {"--swing", std::to_string(recipe.swing())});
+	if (piece.swing) {
+		a.insert(a.end(), {"--swing", std::to_string(*piece.swing)});
 	}
-	for (const proto::SoundPick& pick : recipe.picks()) {
-		std::string target;
-		if (pick.has_part()) {
-			if (pick.part() >= static_cast<uint32_t>(core::kPieceParts)) {
-				return fail(error, "a pick's part takes a roster index, 0 to 6");
-			}
-			target = "part:" + std::to_string(pick.part());
-		}
-		else if (pick.has_lane()) {
-			if (pick.lane() >= static_cast<uint32_t>(core::kPieceLanes)) {
-				return fail(error, "a pick's lane takes 0 to 14");
-			}
-			target = "lane:" + std::to_string(pick.lane());
-		}
-		else {
-			return fail(error, "a pick names neither a part nor a lane");
-		}
-		if (!pick.path().empty()) {
-			a.insert(a.end(), {"--pick", target + "=" + pick.path()});
-		}
+	for (const core::PiecePick& pick : piece.picks) {
+		a.insert(a.end(), {"--pick", std::string(pick.lane ? "lane:" : "part:") + std::to_string(pick.index) + "="
+		                                 + pick.path});
 	}
 	a.insert(a.end(), {"--length", number(length, 6), "--out", request.wav_path()});
 	a.insert(a.end(), setup.extraArgs.begin(), setup.extraArgs.end());

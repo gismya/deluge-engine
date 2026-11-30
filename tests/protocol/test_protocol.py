@@ -52,7 +52,8 @@ class ProtocolServeTests(unittest.TestCase):
             self.assertEqual(hello.protocol_version, 1)
             self.assertTrue(hello.engine_version, "engine_version should be non-empty")
             self.assertTrue(hello.firmware_commit, "firmware_commit should be non-empty")
-            self.assertEqual(list(hello.capabilities), ["pieces", "render", "setups", "audition"])  # E15, E12
+            # E15, E12, E19
+            self.assertEqual(list(hello.capabilities), ["pieces", "render", "setups", "audition", "play_live"])
 
             # E16: Devices goes out right after Hello (spec §7.4).
             first = client.recv(timeout=5.0)
@@ -81,20 +82,24 @@ class ProtocolServeTests(unittest.TestCase):
             self.assertEqual(rc, 0, client.stderr_text())
             self.assertFalse(Path(client.socket_path).exists(), "serve should unlink its socket on clean shutdown")
 
-    def test_unimplemented_messages_reply_with_error_naming_command(self):
-        # set_setup, audition and note are E12's (tests/protocol/test_live.py).
+    def test_pieces_live_before_a_card(self):
+        # Every message is implemented now (E19 was the last); set_setup, audition, note, play_piece and stop_piece
+        # are tested with a card in tests/protocol/test_live.py. Before a card: PlayPiece answers ErrorReply{play_piece}
+        # (a bad Recipe at once, a good one because nothing runs), StopPiece with no Piece answers nothing.
         cases = [
-            ("play_piece", engine_pb2.ToEngine(play_piece=engine_pb2.PlayPiece())),
-            ("stop_piece", engine_pb2.ToEngine(stop_piece=engine_pb2.StopPiece())),
+            (engine_pb2.ToEngine(play_piece=engine_pb2.PlayPiece()), "the recipe needs a genre"),
+            (engine_pb2.ToEngine(play_piece=engine_pb2.PlayPiece(recipe=engine_pb2.Recipe(genre="techno-dub"))),
+             "send setcard first"),
         ]
         with engine_client.EngineClient(engine_binary(), audio="null") as client:
-            for name, req in cases:
+            client.send(engine_pb2.ToEngine(stop_piece=engine_pb2.StopPiece()))
+            for req, text in cases:
                 client.send(req)
                 reply, _ = client.recv_until(lambda m: m.WhichOneof("kind") not in ("heartbeat", "devices"),
                                              timeout=5.0)
-                self.assertEqual(reply.WhichOneof("kind"), "error", f"{name} got {reply}")
-                self.assertEqual(reply.error.command, name)
-                self.assertIn(name, reply.error.message.lower())
+                self.assertEqual(reply.WhichOneof("kind"), "error", f"{req} got {reply}")
+                self.assertEqual(reply.error.command, "play_piece")
+                self.assertIn(text, reply.error.message.lower())
             self.assertEqual(client.shutdown(timeout=5.0), 0)
 
     def test_trace_logs_messages_in_protobuf_text_format(self):

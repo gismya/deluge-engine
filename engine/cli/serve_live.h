@@ -4,6 +4,7 @@
 #pragma once
 
 #include "core/engine.h"
+#include "core/live_piece.h"
 #include "pump/live_engine.h"
 #include "pump/mixer.h"
 #include "pump/pump.h"
@@ -44,6 +45,8 @@ public:
 	              std::function<void(std::vector<server::LiveBindingResult>)> done) override;
 	void audition(const std::string& path, uint8_t note, uint8_t velocity, uint32_t ms,
 	              std::function<void(bool ok, std::string error)> done) override;
+	void playPiece(const core::PieceRequest& piece, std::function<void(bool ok, std::string error)> done) override;
+	void leavePiece(std::function<void(bool ok, std::string error)> done) override;
 	bool midiIn(const uint8_t* bytes, size_t len) override;
 	bool note(const uint8_t bytes[3]) override;
 	server::LiveStats stats() override;
@@ -62,6 +65,9 @@ private:
 	std::mutex freezeMutex_;
 	std::function<void(const server::LiveFreeze&)> onFreeze_;
 	std::atomic<int32_t> voices_{0};
+	// Engine thread only (E19): the live Piece, moved on at each host-task turn, and who waits for its start or leave.
+	core::LivePiece piece_{engine_};
+	std::function<void(bool ok, std::string error)> pieceDone_;
 	std::mutex statsMutex_;
 	std::chrono::steady_clock::time_point statsAt_;
 	std::chrono::steady_clock::time_point bootedAt_;

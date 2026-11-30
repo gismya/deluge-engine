@@ -18,6 +18,7 @@ wait 100
 button SHIFT up
 wait 1500
 
+#@ song-view: the live Engine's entry starts here (E19): Setup mode and a left Perform are in Song view already
 # SHIFT+SONG in Song view opens GENERATIVE over it
 button SHIFT down
 wait 100

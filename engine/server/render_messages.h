@@ -18,6 +18,11 @@ struct WorkerSetup {
 	std::vector<std::string> extraArgs; // `serve --test-worker-arg`: test options appended to every worker
 };
 
+// `recipe` (spec §7.5) as the Piece it asks for, or false with why: no genre, macros that aren't 4 values of 0 to 50, a
+// pick with no Part or lane, one out of range, or a field outside the firmware's range. A pick with an empty path is
+// left out (the Part or lane rolls). The length and the entry text are the caller's.
+bool pieceRequestFromRecipe(const proto::Recipe& recipe, core::PieceRequest* out, std::string* error);
+
 // The arguments after the binary's name for `request`, or false with why (an empty id, genre or wav_path, a length
 // outside 0 to 1200 s, macros that aren't 4 values of 0 to 50, a pick with no Part or lane, one out of range, or a
 // field outside the firmware's range). A length of 0 means the default 60 s; a pick with an empty path is left out.

@@ -16,7 +16,10 @@ public:
 	// flow into the pump only after it returns true.
 	using Setup = std::function<bool(core::Engine& engine, std::string* err)>;
 
-	LiveEngine(core::Engine& engine, Setup setup) : engine_(engine), setup_(std::move(setup)) {}
+	// `onTurn` (may be empty) runs on the engine thread at each turn of the firmware's host task, after the command
+	// queue's (never inside a command, nor inside another turn): serve's live Piece moves on there (E19).
+	LiveEngine(core::Engine& engine, Setup setup, std::function<void()> onTurn = {})
+	    : engine_(engine), setup_(std::move(setup)), onTurn_(std::move(onTurn)) {}
 
 	bool boot(Pump& pump, std::string* err) override;
 	void run(size_t frames) override;
@@ -28,6 +31,7 @@ public:
 private:
 	core::Engine& engine_;
 	Setup setup_;
+	std::function<void()> onTurn_;
 };
 
 } // namespace deluge::engine::pump

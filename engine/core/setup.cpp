@@ -582,6 +582,52 @@ AuditionResult Engine::audition(std::string_view pathIn, uint8_t note, uint8_t v
 	return result;
 }
 
+bool Engine::unloadSetup(std::string_view loaded, std::string* error) {
+	auto refuse = [error](const char* why) {
+		if (error != nullptr) {
+			*error = why;
+		}
+		return false;
+	};
+	if (!isBooted()) {
+		return refuse("engine is not booted");
+	}
+	if (g.busy) {
+		return refuse("busy: a Setup change or audition is running");
+	}
+	if (sdRoutineLock) {
+		return refuse("busy: the card routine is running");
+	}
+	{
+		BusyScope busy;
+		// Every preset of the Setup, the audition and the ones still retiring: their notes stop now (no tails), and
+		// each is freed as a binding's change frees it. A Kit yields once per row while it lets go of its drums.
+		std::vector<std::pair<Instrument*, InstrumentClip*>> all;
+		for (Bound& b : g.bound) {
+			if (b.instrument != nullptr) {
+				all.emplace_back(b.instrument, b.clip);
+			}
+		}
+		if (g.audition.instrument != nullptr) {
+			all.emplace_back(g.audition.instrument, g.audition.clip);
+		}
+		for (const Retiring& r : g.retiring) {
+			all.emplace_back(r.instrument, r.clip);
+		}
+		for (const auto& [instrument, clip] : all) {
+			instrument->midiInput.clear(); // nothing plays them while the others are freed
+		}
+		for (const auto& [instrument, clip] : all) {
+			freeLinked(instrument, clip);
+		}
+	}
+	// Not Setup mode any more: the next setSetup or audition enters it again (it frees whatever clips the song has
+	// then, and puts session view back as the root UI). MIDI follow stays off.
+	g = State{};
+	plat::setFreezeLoadedContext(std::string(loaded).c_str());
+	return true;
+}
+
 SetupState Engine::setupState() const {
 	SetupState s;
 	s.active = g.active;

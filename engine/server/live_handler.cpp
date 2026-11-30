@@ -1,6 +1,8 @@
 // `serve`'s live firmware (E12). See live_handler.h.
 #include "server/live_handler.h"
 
+#include "server/render_messages.h"
+
 #include <algorithm>
 #include <cctype>
 #include <climits>
@@ -107,6 +109,8 @@ bool LiveHandler::takes(const proto::ToEngine& msg) {
 	case proto::ToEngine::kSetSetup:
 	case proto::ToEngine::kNote:
 	case proto::ToEngine::kSetDevices:
+	case proto::ToEngine::kPlayPiece:
+	case proto::ToEngine::kStopPiece:
 		return true;
 	case proto::ToEngine::kAudition:
 		return !endsWithWav(msg.audition().path());
@@ -119,6 +123,7 @@ std::vector<std::string> LiveHandler::capabilities() const {
 	std::vector<std::string> caps = next_.capabilities();
 	caps.emplace_back("setups");
 	caps.emplace_back("audition");
+	caps.emplace_back("play_live");
 	return caps;
 }
 
@@ -179,6 +184,19 @@ void LiveHandler::handle(const proto::ToEngine& msg, MessageSender& sender) {
 	}
 	case proto::ToEngine::kNote:
 		note(msg.note(), sender);
+		return;
+	case proto::ToEngine::kPlayPiece: {
+		core::PieceRequest piece;
+		std::string error;
+		if (!pieceRequestFromRecipe(msg.play_piece().recipe(), &piece, &error)) {
+			sender.send(makeErrorReply("play_piece", error));
+			return;
+		}
+		enqueue([this, piece = std::move(piece)] { runPlayPiece(piece); });
+		return;
+	}
+	case proto::ToEngine::kStopPiece:
+		enqueue([this] { runStopPiece(); });
 		return;
 	case proto::ToEngine::kSetDevices:
 		setDevices(msg.set_devices(), sender);
@@ -341,7 +359,6 @@ void LiveHandler::boot() {
 }
 
 void LiveHandler::runSetup(const std::vector<LiveBinding>& bindings) {
-	std::vector<LiveBindingResult> results;
 	if (!booted_.load(std::memory_order_acquire)) {
 		std::string why;
 		{
@@ -349,32 +366,111 @@ void LiveHandler::runSetup(const std::vector<LiveBinding>& bindings) {
 			why = bootError_.empty() ? "the live Engine isn't running: send SetCard first"
 			                         : "the live Engine didn't start: " + bootError_;
 		}
+		proto::FromEngine out;
+		auto* applied = out.mutable_setup_applied();
 		for (const LiveBinding& b : bindings) {
-			results.push_back({b.channel, false, why});
+			auto* item = applied->add_results();
+			item->set_channel(b.channel);
+			item->set_ok(false);
+			item->set_error(why);
+		}
+		send(out);
+		return;
+	}
+	setup_ = bindings;
+	if (piece_) {
+		return; // it loads when the Piece stops, and SetupApplied comes then
+	}
+	applySetup(bindings);
+}
+
+template <typename T>
+bool LiveHandler::await(const std::shared_ptr<T>& outcome) {
+	std::unique_lock<std::mutex> wait(outcome->mutex);
+	while (!outcome->value) {
+		outcome->cv.wait_for(wait, std::chrono::milliseconds(50));
+		std::lock_guard<std::mutex> lock(jobsMutex_);
+		if (stopping_) {
+			return false; // shutting down: the engine thread may never get to it
 		}
 	}
-	else {
-		auto outcome = std::make_shared<Outcome<std::vector<LiveBindingResult>>>();
-		firmware_.setSetup(bindings, [outcome](std::vector<LiveBindingResult> r) { outcome->set(std::move(r)); });
-		std::unique_lock<std::mutex> wait(outcome->mutex);
-		while (!outcome->value) {
-			outcome->cv.wait_for(wait, std::chrono::milliseconds(50));
-			std::lock_guard<std::mutex> lock(jobsMutex_);
-			if (stopping_) {
-				return; // shutting down: the engine thread may never get to it
-			}
-		}
-		results = std::move(*outcome->value);
+	return true;
+}
+
+bool LiveHandler::applySetup(const std::vector<LiveBinding>& bindings) {
+	auto outcome = std::make_shared<Outcome<std::vector<LiveBindingResult>>>();
+	firmware_.setSetup(bindings, [outcome](std::vector<LiveBindingResult> r) { outcome->set(std::move(r)); });
+	if (!await(outcome)) {
+		return false;
 	}
 	proto::FromEngine out;
 	auto* applied = out.mutable_setup_applied();
-	for (const LiveBindingResult& r : results) {
+	for (const LiveBindingResult& r : *outcome->value) {
 		auto* item = applied->add_results();
 		item->set_channel(r.channel);
 		item->set_ok(r.ok);
 		item->set_error(r.error);
 	}
 	send(out);
+	return true;
+}
+
+void LiveHandler::runPlayPiece(const core::PieceRequest& piece) {
+	if (!booted_.load(std::memory_order_acquire)) {
+		send(makeErrorReply("play_piece", "the live Engine isn't running: send SetCard first"));
+		return;
+	}
+	using Result = Outcome<std::pair<bool, std::string>>;
+	if (piece_) {
+		// Another Piece: the one playing leaves first (the Setup stays unloaded).
+		auto left = std::make_shared<Result>();
+		firmware_.leavePiece([left](bool ok, std::string err) { left->set({ok, std::move(err)}); });
+		if (!await(left)) {
+			return;
+		}
+		if (!left->value->first) {
+			send(makeErrorReply("play_piece", "the Piece playing couldn't leave Perform: " + left->value->second));
+			return;
+		}
+	}
+	piece_ = true;
+	std::fprintf(stderr, "serve: live Piece: %s seed %u\n", piece.genre.c_str(), piece.seed);
+	auto played = std::make_shared<Result>();
+	firmware_.playPiece(piece, [played](bool ok, std::string err) { played->set({ok, std::move(err)}); });
+	if (!await(played)) {
+		return;
+	}
+	if (played->value->first) {
+		std::fprintf(stderr, "serve: live Piece: playing\n");
+		return;
+	}
+	std::fprintf(stderr, "serve: live Piece: failed: %s\n", played->value->second.c_str());
+	send(makeErrorReply("play_piece", played->value->second));
+	leaveAndReloadSetup(); // the Setup comes back
+}
+
+void LiveHandler::runStopPiece() {
+	if (!piece_) {
+		return; // nothing plays: nothing to stop
+	}
+	leaveAndReloadSetup();
+}
+
+bool LiveHandler::leaveAndReloadSetup() {
+	auto left = std::make_shared<Outcome<std::pair<bool, std::string>>>();
+	firmware_.leavePiece([left](bool ok, std::string err) { left->set({ok, std::move(err)}); });
+	if (!await(left)) {
+		return false;
+	}
+	if (!left->value->first) {
+		// Still in Perform: loading the Setup would put presets into the Piece's song. A later StopPiece tries again.
+		std::fprintf(stderr, "serve: live Piece: leaving failed: %s\n", left->value->second.c_str());
+		send(makeErrorReply("stop_piece", "the Piece couldn't leave Perform: " + left->value->second));
+		return true;
+	}
+	piece_ = false;
+	std::fprintf(stderr, "serve: live Piece: left; the Setup loads again\n");
+	return applySetup(setup_);
 }
 
 void LiveHandler::runAudition(const std::string& path, uint8_t noteNumber, uint8_t velocity, uint32_t ms) {
@@ -382,16 +478,15 @@ void LiveHandler::runAudition(const std::string& path, uint8_t noteNumber, uint8
 		send(makeErrorReply("audition", "the live Engine isn't running: send SetCard first"));
 		return;
 	}
+	if (piece_) {
+		send(makeErrorReply("audition", "a Piece plays live: stop it to audition a preset"));
+		return;
+	}
 	auto outcome = std::make_shared<Outcome<std::pair<bool, std::string>>>();
 	firmware_.audition(path, noteNumber, velocity, ms,
 	                   [outcome](bool ok, std::string err) { outcome->set({ok, std::move(err)}); });
-	std::unique_lock<std::mutex> wait(outcome->mutex);
-	while (!outcome->value) {
-		outcome->cv.wait_for(wait, std::chrono::milliseconds(50));
-		std::lock_guard<std::mutex> lock(jobsMutex_);
-		if (stopping_) {
-			return;
-		}
+	if (!await(outcome)) {
+		return;
 	}
 	if (!outcome->value->first) {
 		send(makeErrorReply("audition", outcome->value->second));

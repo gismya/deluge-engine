@@ -7,9 +7,10 @@
 //
 //   flutter test integration_test -d macos --dart-define=DELUGE_E2E_CARD=$PWD/../build/e2e/card
 //
-// It chooses the folder, picks a genre (that renders A), changes one pick and renders B, plays and switches A/B,
-// then kills the Engine and sees the app restart it and play again. The Engine never opens a real output: the
-// Backend passes `--audio null`, which also pins the null output against SetDevices (E16).
+// It chooses the folder, picks a genre (that renders A), changes one pick and renders B, plays and switches A/B, plays
+// the Piece live and then a Render over it (E19), then kills the Engine and sees the app restart it and play again.
+// The Engine never opens a real output: the Backend passes `--audio null`, which also pins the null output against
+// SetDevices (E16).
 import 'dart:io';
 
 import 'package:deluge_engine_gui/backend/backend.dart';
@@ -223,6 +224,29 @@ void main() {
       expect(model.playingWavPath, b.wavPath);
       await tap(byKey('compare-play'));
       expect(model.playingWavPath, isNull);
+
+      // Play the Piece live (E19): the Engine unloads the Setup and plays it in Perform, so its voices rise. Playing
+      // a Render stops it (StopPiece first), and the Engine loads the Setup again.
+      expect(model.hasCapability('play_live'), isTrue);
+      expect(model.voices, 0);
+      await tap(byKey('piece-live'));
+      expect(model.livePlaying, isTrue);
+      await waitFor('the live Piece to play', () => model.voices > 0, seconds: 60);
+      final beforeRender = model.playheadPositionS;
+      await tap(byKey('compare-play'));
+      expect(model.livePlaying, isFalse);
+      expect(model.playingWavPath, b.wavPath);
+      await waitFor(
+        'B to play after the live Piece',
+        () => model.playheadPositionS > beforeRender + 1.0,
+        seconds: 20,
+      );
+      await waitFor('the live Piece to stop', () => model.voices == 0, seconds: 30);
+      await tap(byKey('compare-play'));
+      expect(model.livePlaying, isFalse);
+      for (final command in ['play_piece', 'stop_piece']) {
+        expect(model.lastError ?? '', isNot(startsWith(command)));
+      }
 
       // Kill the Engine: the app restarts it, sends the card again and plays again.
       final first = backend.activeProcessPid!;
