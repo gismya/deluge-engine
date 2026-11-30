@@ -289,11 +289,26 @@ void Pump::runCommand() {
 
 void Pump::drainMidi() {
 	// Each queue is drained to empty before the other is read. A push is a whole message, so a pop that empties a queue
-	// ends on a message boundary: the firmware's parser never sees one queue's bytes inside the other's message.
+	// ends on a message boundary: the firmware's parser never sees one queue's bytes inside the other's message. A
+	// SysEx from the MIDI input comes in pieces (one push each), so posted_ waits while one is open. Running status
+	// needs nothing: CoreMIDI's messages (UMP made into bytes) and posted ones always carry their status byte.
 	uint8_t bytes[256];
 	for (MidiQueue* q : {&midi_, &posted_}) {
+		if (q == &posted_ && sysexOpen_) {
+			break;
+		}
 		size_t n;
 		while ((n = q->pop(bytes, sizeof bytes)) > 0) {
+			if (q == &midi_) {
+				for (size_t i = 0; i < n; ++i) {
+					if (bytes[i] == 0xF0) {
+						sysexOpen_ = true;
+					}
+					else if (bytes[i] >= 0x80 && bytes[i] < 0xF8) {
+						sysexOpen_ = false; // F7, or any status but real time, ends it
+					}
+				}
+			}
 			if (!engine_.midi(bytes, n)) {
 				midiDropped_.fetch_add(n);
 			}

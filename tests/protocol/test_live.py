@@ -264,6 +264,9 @@ class LiveServeTests(unittest.TestCase):
                 applied = live.apply((1, SINE), (2, "SYNTHS/NO SUCH.XML"), (10, DUB))
                 catalog = next(m.catalog for m in live.seen if kind(m) == "catalog")
                 live.send(note(1, 40, True))
+                # MidiActivity comes from the report thread up to ~100 ms after the Note: wait for it, so both runs
+                # have it before the kill.
+                live.recv_until(lambda m: kind(m) == "midi_activity" and m.midi_activity.channel == 1)
                 live.heartbeats_until(lambda h: h.voices > 0)
                 live.client.proc.kill()  # no Shutdown: a crash
                 live.client.proc.wait(timeout=10)
@@ -276,6 +279,22 @@ class LiveServeTests(unittest.TestCase):
         self.assertEqual(first[0][1][:2], (2, False))
         self.assertEqual(first[1], second[1])
         self.assertEqual(first[2], second[2])
+
+    def test_a_failed_first_boot_is_tried_again_on_the_next_card(self):
+        """Review round 1: SetCard on a folder that isn't there fails before the firmware starts, so the next SetCard
+        boots it (a GUI whose saved card folder moved, then the user picks the right one)."""
+        with Live(self.tmp) as live:
+            live.send(pb.ToEngine(set_card=pb.SetCard(folder=str(self.tmp / "no such card"))))
+            # Both answer: the live firmware's boot (ErrorReply) and the list helper (CardStatus error), in any order.
+            got = {}
+            while len(got) < 2:
+                m = live.recv_until(lambda m: kind(m) == "error" or (
+                    kind(m) == "card_status" and m.card_status.WhichOneof("state") == "error"), timeout=CARD_TIMEOUT_S)
+                got["live" if kind(m) == "error" else "helper"] = m
+            self.assertEqual(got["live"].error.command, "set_card")
+            self.assertEqual(kind(live.set_card()), "genres")
+            self.assertEqual(live.apply((1, SINE)), [(1, True, "")], live.stderr()[-3000:])
+            self.assertEqual(live.client.proc.poll(), None)
 
     def test_another_card_once_booted_restarts(self):
         """The firmware boots once per process: a SetCard naming another card once it runs ends serve with status 75

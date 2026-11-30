@@ -13,7 +13,9 @@
 #include <functional>
 #include <mutex>
 #include <string>
+#include <sys/stat.h>
 #include <thread>
+#include <unistd.h>
 #include <vector>
 
 namespace srv = deluge::engine::server;
@@ -121,14 +123,18 @@ public:
 	}
 
 	void setOnFreeze(std::function<void(const srv::LiveFreeze&)> f) override { onFreeze = std::move(f); }
-	bool boot(const std::string& card, std::string* err) override {
+	srv::BootResult boot(const std::string& card, std::string* err) override {
 		std::lock_guard<std::mutex> lock(mutex_);
 		boots.push_back(card);
+		if (failForGood) {
+			*err = "failed after the firmware started";
+			return srv::BootResult::FailedForGood;
+		}
 		if (failBoot) {
 			*err = "no such card";
-			return false;
+			return srv::BootResult::Failed;
 		}
-		return true;
+		return srv::BootResult::Ok;
 	}
 	void setSetup(const std::vector<srv::LiveBinding>& bindings,
 	              std::function<void(std::vector<srv::LiveBindingResult>)> done) override {
@@ -187,7 +193,8 @@ public:
 	}
 
 	std::function<void(const srv::LiveFreeze&)> onFreeze;
-	bool failBoot = false;
+	std::atomic<bool> failBoot{false};
+	std::atomic<bool> failForGood{false};
 	std::vector<std::string> boots;
 	std::vector<uint8_t> midi;
 	std::vector<uint8_t> notes;
@@ -255,13 +262,13 @@ struct Rig {
 	RecordingSender sender;
 	std::vector<pump::MidiInputDevice> inputs{{"Keys", 11}, {"Pads", 22}};
 	FakeMidiInput* midi = nullptr;
-	int cardChanges = 0;
+	std::atomic<int> cardChanges{0};
 	std::unique_ptr<srv::LiveHandler> handler;
 
 	explicit Rig(bool withMidi = true) {
 		srv::LiveConfig config;
 		config.devices = next.devices;
-		config.onCardChange = [this] { ++cardChanges; };
+		config.onRestart = [this] { ++cardChanges; };
 		if (withMidi) {
 			config.listMidi = [this](std::string*) { return inputs; };
 			config.openMidi = [this](pump::MidiSink& sink, const pump::MidiInputOptions& o, std::string*) {
@@ -333,6 +340,12 @@ void testCapabilitiesAndBeforeTheCard() {
 	CHECK(rig.sender.waitFor(epb::FromEngine::kError, &msg, &at));
 	CHECK(msg.error().command() == "note");
 	CHECK(rig.firmware.get(&FakeFirmware::notes).empty() && rig.firmware.ran().empty());
+	// MidiActivity says MIDI reached the firmware: nothing before it runs, from a Note or from an input.
+	const uint8_t on[3] = {0x90, 60, 100};
+	CHECK(!rig.midi->sink.push(on, 3));
+	std::this_thread::sleep_for(250ms);
+	CHECK(rig.sender.count(epb::FromEngine::kMidiActivity) == 0);
+	CHECK(rig.firmware.get(&FakeFirmware::midi).empty());
 }
 
 void testSetupAndAuditionOneAtATimeInOrder() {
@@ -410,6 +423,43 @@ void testBootFailureAndRetry() {
 	rig.firmware.failBoot = false; // the next SetCard tries again
 	rig.setCard("/cards/pack");
 	CHECK(rig.waitBooted());
+}
+
+// Review round 1: a boot that fails once the firmware has started can't be tried again in this process: the handler
+// says so and asks for a restart, as for a card change.
+void testBootFailureForGoodRestarts() {
+	Rig rig;
+	rig.firmware.failForGood = true;
+	rig.setCard("/cards/pack");
+	epb::FromEngine msg;
+	size_t at = 0;
+	CHECK(rig.sender.waitFor(epb::FromEngine::kError, &msg, &at));
+	CHECK(msg.error().command() == "set_card" && msg.error().message().find("restarts") != std::string::npos);
+	for (int i = 0; i < 200 && rig.cardChanges == 0; ++i) {
+		std::this_thread::sleep_for(5ms);
+	}
+	CHECK(rig.cardChanges == 1 && !rig.handler->booted());
+}
+
+// Review round 1: the same folder written another way (a trailing slash, a symlink) is the same card, not a change.
+void testSameCardByAnotherPath() {
+	char dirTemplate[] = "/tmp/deluge-live-unit-XXXXXX";
+	const char* dir = ::mkdtemp(dirTemplate);
+	CHECK(dir != nullptr);
+	const std::string card = std::string(dir) + "/card";
+	const std::string link = std::string(dir) + "/link";
+	CHECK(::mkdir(card.c_str(), 0700) == 0 && ::symlink(card.c_str(), link.c_str()) == 0);
+	{
+		Rig rig;
+		rig.setCard(card);
+		CHECK(rig.waitBooted());
+		rig.setCard(card + "/");
+		rig.setCard(link);
+		CHECK(rig.cardChanges == 0 && rig.next.count(epb::ToEngine::kSetCard) == 3);
+	}
+	::unlink(link.c_str());
+	::rmdir(card.c_str());
+	::rmdir(dir);
 }
 
 void testNotesMidiInAndActivity() {
@@ -538,6 +588,8 @@ int main() {
 	testCapabilitiesAndBeforeTheCard();
 	testSetupAndAuditionOneAtATimeInOrder();
 	testBootFailureAndRetry();
+	testBootFailureForGoodRestarts();
+	testSameCardByAnotherPath();
 	testNotesMidiInAndActivity();
 	testMidiDevices();
 	testNoMidiBackend();

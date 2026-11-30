@@ -3,6 +3,8 @@
 
 #include <algorithm>
 #include <cctype>
+#include <climits>
+#include <cstdlib>
 #include <cstdio>
 
 namespace deluge::engine::server {
@@ -22,6 +24,20 @@ std::string quotedList(const std::vector<std::string>& names) {
 	std::string out;
 	for (const std::string& n : names) {
 		out += (out.empty() ? "'" : ", '") + n + "'";
+	}
+	return out;
+}
+
+// A card folder as a real path, so the same folder written another way compares equal. One that doesn't exist (yet)
+// is compared as written, without trailing slashes.
+std::string canonicalCard(const std::string& folder) {
+	char resolved[PATH_MAX];
+	if (::realpath(folder.c_str(), resolved) != nullptr) {
+		return resolved;
+	}
+	std::string out = folder;
+	while (out.size() > 1 && out.back() == '/') {
+		out.pop_back();
 	}
 	return out;
 }
@@ -54,8 +70,11 @@ struct Outcome {
 } // namespace
 
 bool LiveHandler::InputSink::push(const uint8_t* bytes, size_t len) {
+	if (!owner_.booted_.load(std::memory_order_acquire) || !owner_.firmware_.midiIn(bytes, len)) {
+		return false;
+	}
 	owner_.markActivity(bytes, len);
-	return owner_.booted_.load(std::memory_order_acquire) && owner_.firmware_.midiIn(bytes, len);
+	return true;
 }
 
 LiveHandler::LiveHandler(LiveFirmware& firmware, LiveConfig config, RequestHandler& next)
@@ -188,7 +207,7 @@ void LiveHandler::setCard(const proto::ToEngine& msg, MessageSender& sender) {
 	std::string playing;
 	{
 		std::lock_guard<std::mutex> lock(jobsMutex_);
-		if (bootStarted_ && folder != bootedCard_) {
+		if (bootStarted_ && canonicalCard(folder) != canonicalCard(bootedCard_)) {
 			changed = true;
 			playing = bootedCard_;
 		}
@@ -202,8 +221,8 @@ void LiveHandler::setCard(const proto::ToEngine& msg, MessageSender& sender) {
 		                         + "); it restarts to play " + folder;
 		std::fprintf(stderr, "serve: %s\n", text.c_str());
 		sender.send(makeErrorReply("set_card", text));
-		if (config_.onCardChange) {
-			config_.onCardChange();
+		if (config_.onRestart) {
+			config_.onRestart();
 		}
 		return;
 	}
@@ -234,10 +253,11 @@ void LiveHandler::note(const proto::Note& msg, MessageSender& sender) {
 		bytes[2] = msg.velocity() == 0 ? 64 : static_cast<uint8_t>(msg.velocity());
 	}
 	bytes[1] = static_cast<uint8_t>(msg.note());
-	markActivity(bytes, 3);
 	if (!firmware_.note(bytes)) {
 		std::fprintf(stderr, "serve: Note dropped: the MIDI queue is full\n");
+		return;
 	}
+	markActivity(bytes, 3);
 }
 
 void LiveHandler::setDevices(const proto::SetDevices& msg, MessageSender& sender) {
@@ -293,14 +313,20 @@ void LiveHandler::boot() {
 	}
 	std::fprintf(stderr, "serve: live Engine: booting on %s\n", folder.c_str());
 	std::string err;
-	if (!firmware_.boot(folder, &err)) {
+	const BootResult result = firmware_.boot(folder, &err);
+	if (result != BootResult::Ok) {
 		std::fprintf(stderr, "serve: live Engine: boot failed: %s\n", err.c_str());
+		const bool forGood = result == BootResult::FailedForGood;
 		{
 			std::lock_guard<std::mutex> lock(jobsMutex_);
-			bootStarted_ = false; // the next SetCard tries again
+			bootStarted_ = forGood; // Failed: the next SetCard tries again
 			bootError_ = err;
 		}
-		send(makeErrorReply("set_card", "the live Engine didn't start on " + folder + ": " + err));
+		send(makeErrorReply("set_card", "the live Engine didn't start on " + folder + ": " + err
+		                                    + (forGood ? "; it restarts to try again" : "")));
+		if (forGood && config_.onRestart) {
+			config_.onRestart(); // the firmware can't boot twice in one process
+		}
 		return;
 	}
 	{

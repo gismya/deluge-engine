@@ -29,6 +29,7 @@
 #include "server/player_handler.h"
 #include "server/server.h"
 
+#include <atomic>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -246,15 +247,15 @@ int cmdServe(int argc, char** argv) {
 		};
 		liveConfig.listMidi = [](std::string* e) { return pump::listMidiInputs(e); };
 	}
-	bool cardChanged = false;
-	liveConfig.onCardChange = [&cardChanged] {
-		cardChanged = true; // the protocol thread; read after runServer returns
+	std::atomic<bool> restart{false};
+	liveConfig.onRestart = [&restart] {
+		restart = true; // the protocol or the live thread; read after runServer returns
 		deluge::engine::server::requestServerStop();
 	};
 	deluge::engine::server::LiveHandler handler(live, std::move(liveConfig), playerHandler);
 	const int status = deluge::engine::server::runServer(config, handler);
-	// EX_TEMPFAIL: the GUI restarts the Engine (spec §7.7) and sends the new card to the new one.
-	return status == 0 && cardChanged ? 75 : status;
+	// EX_TEMPFAIL: the GUI restarts the Engine (spec §7.7) and sends the card again to the new one.
+	return status == 0 && restart.load() ? 75 : status;
 }
 
 int dispatch(int argc, char** argv) {

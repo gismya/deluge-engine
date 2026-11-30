@@ -31,10 +31,10 @@ void ServeLive::setOnFreeze(std::function<void(const server::LiveFreeze&)> onFre
 	onFreeze_ = std::move(onFreeze);
 }
 
-bool ServeLive::boot(const std::string& cardFolder, std::string* err) {
-	if (pump_) {
+server::BootResult ServeLive::boot(const std::string& cardFolder, std::string* err) {
+	if (pump_ || engine_.isBooted()) {
 		*err = "the firmware has already booted in this process";
-		return false;
+		return server::BootResult::FailedForGood;
 	}
 	core::Config cfg;
 	cfg.cardFolder = cardFolder;
@@ -72,7 +72,11 @@ bool ServeLive::boot(const std::string& cardFolder, std::string* err) {
 	options.onHang = [] { pump::LiveEngine::reportHang(); };
 	pump_ = std::make_unique<pump::Pump>(*live_, mixer_, options);
 	if (!pump_->start(err)) {
-		return false;
+		// Nothing of this attempt stays, so the next SetCard can try again: core::Engine::boot fails before the
+		// firmware starts (no card image) and then boots another time. Once the firmware has started it can't.
+		pump_.reset();
+		live_.reset();
+		return engine_.isBooted() ? server::BootResult::FailedForGood : server::BootResult::Failed;
 	}
 	{
 		std::lock_guard<std::mutex> lock(statsMutex_);
@@ -80,7 +84,7 @@ bool ServeLive::boot(const std::string& cardFolder, std::string* err) {
 		statsWaitNs_ = pump_->waitNanoseconds();
 	}
 	running_.store(pump_.get(), std::memory_order_release);
-	return true;
+	return server::BootResult::Ok;
 }
 
 void ServeLive::setSetup(const std::vector<server::LiveBinding>& bindings,

@@ -210,6 +210,7 @@ private:
 	MidiQueue midi_;
 	MidiQueue posted_;        // postMidi's queue
 	std::mutex postedMutex_;  // its producers, one at a time
+	bool sysexOpen_ = false;  // engine thread: midi_'s stream is inside a SysEx (posted_ waits until it ends)
 	CommandQueue commands_;
 	Watchdog watchdog_;
 	std::thread thread_;

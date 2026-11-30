@@ -33,7 +33,7 @@ public:
 	~ServeLive() override;
 
 	void setOnFreeze(std::function<void(const server::LiveFreeze&)> onFreeze) override;
-	bool boot(const std::string& cardFolder, std::string* err) override;
+	server::BootResult boot(const std::string& cardFolder, std::string* err) override;
 	void setSetup(const std::vector<server::LiveBinding>& bindings,
 	              std::function<void(std::vector<server::LiveBindingResult>)> done) override;
 	void audition(const std::string& path, uint8_t note, uint8_t velocity, uint32_t ms,

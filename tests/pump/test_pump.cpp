@@ -647,6 +647,36 @@ void testPumpPostMidiFromASecondProducer() {
 	pump.stop();
 }
 
+// Review round 1: a SysEx the MIDI input delivers in pieces isn't cut by a posted Note: the Note waits for its F7.
+void testPumpPostMidiWaitsForAnOpenSysEx() {
+	Mixer mixer;
+	FakeEngine engine;
+	PumpOptions options;
+	options.fifoTargetFrames = 2048;
+	Pump pump(engine, mixer, options);
+	std::string err;
+	CHECK(pump.start(&err));
+	const uint8_t first[3] = {0xF0, 0x7D, 0x01};
+	const uint8_t note[3] = {0x91, 60, 100};
+	const uint8_t last[2] = {0x02, 0xF7};
+	CHECK(pump.pushMidi(first, 3));
+	int64_t expect = 0;
+	bool inOrder = true;
+	CHECK(pullUntil(mixer, &expect, &inOrder, [&] { return engine.midiCount() == 3; }));
+	CHECK(pump.postMidi(note, 3));
+	const uint64_t until = mixer.framesPulled() + 4096;
+	CHECK(pullUntil(mixer, &expect, &inOrder, [&] { return mixer.framesPulled() >= until; }));
+	CHECK(engine.midiCount() == 3); // held while the SysEx is open
+	CHECK(pump.pushMidi(last, 2));
+	CHECK(pullUntil(mixer, &expect, &inOrder, [&] { return engine.midiCount() == 8; }));
+	{
+		std::lock_guard<std::mutex> lock(engine.mutex);
+		const std::vector<uint8_t> want = {0xF0, 0x7D, 0x01, 0x02, 0xF7, 0x91, 60, 100};
+		CHECK(engine.midiBytes == want);
+	}
+	pump.stop();
+}
+
 // The ticket's watchdog test at the spec's numbers: the engine thread stalls under a pulling backend, and the HANG
 // comes within 3 s.
 int pumpHangTest() {
@@ -706,6 +736,7 @@ int main(int argc, char** argv) {
 		testPumpStopGivesUpOnAStuckEngine();
 		testPumpCountsMidiTheEngineDrops();
 		testPumpPostMidiFromASecondProducer();
+		testPumpPostMidiWaitsForAnOpenSysEx();
 		if (failures == 0) {
 			std::printf("all passed\n");
 		}
