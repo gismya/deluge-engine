@@ -119,15 +119,23 @@ class FactorySummaryTest(unittest.TestCase):
     def test_counts_only(self):
         with tempfile.TemporaryDirectory() as tmp:
             path = Path(tmp) / "results.json"
-            self.assertEqual(tier.factory_summary(path), [])
+            kits = Path(tmp) / "kits.json"
+            self.assertEqual(tier.factory_summary(path, kits), [])
             presets = [{"preset": f"SYNTHS/{n:03d} Secret Name.XML", "status": s, "engine": {"level_db": 9.87}}
                        for n, s in enumerate(["pass", "fail", "fail", "listen", "not run"])]
             path.write_text(json.dumps({"meta": {"firmware_commit": "abcdef0123"}, "presets": presets}))
-            (line,) = tier.factory_summary(path)
+            (line,) = tier.factory_summary(path, kits)
             self.assertIn("5 synths: 1 pass, 2 fail, 1 listen, 1 not run", line)
             self.assertIn("abcdef012", line)
             self.assertNotIn("Secret", line)
             self.assertNotIn("9.87", line)
+            kit = [{"preset": "KITS/000 Secret Kit.XML", "status": "fail"},
+                   {"preset": "KITS/001 Secret Kit.XML", "status": "not run", "excluded": "names 2 sample(s)"}]
+            kits.write_text(json.dumps({"meta": {"firmware_commit": "abcdef0123"}, "presets": kit}))
+            synth_line, kit_line = tier.factory_summary(path, kits)
+            self.assertIn("Factory kit tier", kit_line)
+            self.assertIn("2 kits: 0 pass, 1 fail, 0 listen, 0 not run, 1 not judged here", kit_line)
+            self.assertNotIn("Secret", kit_line)
 
 
 class ReportTest(unittest.TestCase):

@@ -566,20 +566,28 @@ TRIED_NOTE = ("What was tried on the known failures, and why they stay failed: d
 
 
 FACTORY_RESULTS = REPORT_ROOT / "full" / "results.json"
+KIT_RESULTS = REPORT_ROOT / "kits" / "results.json"
 
 
-def factory_summary(path=FACTORY_RESULTS):
-    """One line for the committed report: the local full factory tier's counts per verdict, or [] if it hasn't run.
-    Never a preset name or a number per preset: those stay in the local report (decision #11, AGENTS.md)."""
-    path = Path(path)
-    if not path.exists():
-        return []
-    data = json.loads(path.read_text())
-    counts = collections.Counter(p.get("status") for p in data.get("presets", []))
-    commit = (data.get("meta") or {}).get("firmware_commit") or "unknown"
-    verdicts = ", ".join(f"{counts.get(s, 0)} {s}" for s in ("pass", "fail", "listen", "not run"))
-    return [f"Factory synth tier, run locally (its report stays out of the repo): {sum(counts.values())} synths: "
-            f"{verdicts}, firmware {commit[:9]}."]
+def factory_summary(path=FACTORY_RESULTS, kits_path=None):
+    """Lines for the committed report: the local factory tiers' counts per verdict (synths at `path`, kits at
+    `kits_path`, default KIT_RESULTS), [] for a tier that hasn't run. Never a preset name or a number per preset: those
+    stay in the local reports (decision #11, AGENTS.md)."""
+    lines = []
+    for what, tier_path in (("synth", path), ("kit", KIT_RESULTS if kits_path is None else kits_path)):
+        tier_path = Path(tier_path)
+        if not tier_path.exists():
+            continue
+        data = json.loads(tier_path.read_text())
+        presets = data.get("presets", [])
+        counts = collections.Counter("not judged here" if p.get("excluded") else p.get("status") for p in presets)
+        commit = (data.get("meta") or {}).get("firmware_commit") or "unknown"
+        verdicts = ", ".join(f"{counts.get(s, 0)} {s}" for s in ("pass", "fail", "listen", "not run"))
+        if counts.get("not judged here"):
+            verdicts += f", {counts['not judged here']} not judged here"
+        lines.append(f"Factory {what} tier, run locally (its report stays out of the repo): {len(presets)} {what}s: "
+                     f"{verdicts}, firmware {commit[:9]}.")
+    return lines
 
 
 def report(results, *, title, path, presets, meta=None, notes=(), known=None):
