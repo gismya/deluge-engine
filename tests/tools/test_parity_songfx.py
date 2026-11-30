@@ -187,6 +187,40 @@ class RepoSectionTest(unittest.TestCase):
         self.assertIn("rewritten by store", second)
         self.assertEqual(first.split(songfx.REPORT_BEGIN)[1], second.split(songfx.REPORT_BEGIN)[1])
 
+    def test_the_pieces_line_names_the_genres_of_the_set(self):
+        # E26: the genre text follows PIECE_GENRES (stable names, no per-genre verdict: decision #11).
+        _, pieces = self.local()
+        line = songfx._pieces_line(pieces)
+        self.assertIn("(techno-dub and dub,", line)
+        with mock.patch.object(songfx, "PIECE_GENRES", ("dub", "techno-dub", "house")):
+            self.assertIn("(dub, techno-dub and house,", songfx._pieces_line(pieces))
+
+    def test_a_pack_restore_keeps_the_not_judged_lines(self):
+        # E26: `store` (the pack/ tier) rewrites parity/report.md and then the Song FX section: the pack/ synths with a
+        # send that lack samples keep their "not judged here" lines, as `songfx` writes them.
+        from tools.parity import __main__ as cli
+
+        report = self.dir / "report.md"
+        report.write_text("# Parity report: pack\n\nbody\n")
+        excluded = cli.songfx_excluded()
+        self.assertTrue(excluded, "pack/ has synths with a send that lack samples")
+        songfx.update_repo_report(report, excluded=excluded)
+        before = report.read_text().split(songfx.REPORT_BEGIN)[1]
+        self.assertEqual(before.count("not judged here"), len(excluded))
+
+        def rewrite(*args, path, **kwargs):
+            Path(path).write_text("# Parity report: pack\n\nrewritten by store\n")
+
+        with mock.patch.object(tier, "PACK_REPORT", report), \
+                mock.patch.object(cli, "store_set", return_value=([], {"firmware_commit": "x"}, [])), \
+                mock.patch.object(tier, "report", side_effect=rewrite), \
+                mock.patch.object(piece, "summary_lines", return_value=[]), \
+                mock.patch.object(piece, "previous_lines", return_value=[]):
+            self.assertEqual(cli.main(["store"]), 0)
+        after = report.read_text()
+        self.assertIn("rewritten by store", after)
+        self.assertEqual(after.split(songfx.REPORT_BEGIN)[1], before)
+
 
 class TailEventsTest(unittest.TestCase):
     SECTIONS = [{"name": "INTRO", "bar": 0, "time_s": 0.0}, {"name": "GROOVE", "bar": 16, "time_s": 32.0},

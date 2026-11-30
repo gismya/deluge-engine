@@ -132,6 +132,12 @@ def _factory_line(path):
             + f"; firmware {commit}.")
 
 
+def _genre_text(genres):
+    """"a", "a and b", "a, b and c": the genres' stable names."""
+    genres = list(genres)
+    return genres[0] if len(genres) == 1 else ", ".join(genres[:-1]) + " and " + genres[-1]
+
+
 def _pieces_line(path):
     path = Path(path)
     if not path.exists():
@@ -144,7 +150,7 @@ def _pieces_line(path):
     tail_over = sum(1 for p in rows if (p.get("engine") or {}).get("tail") is not None
                     and p["engine"]["tail"] > piece.TOLERANCES["tail"])
     commit = (meta.get("firmware_commit") or "unknown")[:9]
-    return (f"{PIECES_LINE} (Dub techno and Dub, the genres that lean on delay Throws; Seeds "
+    return (f"{PIECES_LINE} ({_genre_text(PIECE_GENRES)}, the genres that lean on the song FX; Seeds "
             f"{', '.join(str(s) for s in meta.get('seeds', piece.SEEDS))}, "
             f"{piece.seconds_text(meta.get('seconds', piece.SECONDS))} s, rolled picks, the factory card; run locally, the report stays out of the repo): {len(rows)} Pieces: "
             f"{_counts([p.get('status') for p in rows])}; {len(events)} Drops or Breaks with {len(windows)} tail "
