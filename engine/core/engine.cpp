@@ -1,6 +1,7 @@
 // Engine core implementation (E4, spec §3.7 & §3.9).
 // Compiled in `engine_core_obj` with firmware headers and flags; exposes only the pure C++ API in `core/engine.h`.
 #include "core/engine.h"
+#include "core/engine_internal.h"
 
 #include "OSLikeStuff/scheduler_api.h"
 #include "OSLikeStuff/task_scheduler/task_scheduler.h"
@@ -62,30 +63,6 @@ bool startsWithCaseInsensitive(std::string_view s, std::string_view prefix) {
 		}
 	}
 	return true;
-}
-
-PresetKind resolvePresetKind(std::string_view cardPath, PresetKind kind) {
-	if (kind != PresetKind::Auto) {
-		return kind;
-	}
-	while (!cardPath.empty() && cardPath.front() == '/') {
-		cardPath.remove_prefix(1);
-	}
-	return startsWithCaseInsensitive(cardPath, "KITS/") ? PresetKind::Kit : PresetKind::Synth;
-}
-
-// Frees AudioFiles no longer referenced by any loaded preset (matching perform_song.cpp's deleteUnusedAudioFiles),
-// preventing unbounded metadata growth across repeated preset swaps.
-void deleteUnusedAudioFiles() {
-	AudioFileVector& files = audioFileManager.audioFiles;
-	for (int32_t i = files.getNumElements() - 1; i >= 0; --i) {
-		auto* audioFile = static_cast<AudioFile*>(files.getElement(i));
-		const bool tempRecording = audioFile->type == AudioFileType::SAMPLE
-		                           && !static_cast<Sample*>(audioFile)->tempFilePathForRecording.isEmpty();
-		if (audioFile->numReasonsToBeLoaded == 0 && !tempRecording) {
-			audioFileManager.deleteUnusedAudioFileFromMemory(*audioFile, i);
-		}
-	}
 }
 
 void configureSinglePresetMidiFollow() {
@@ -168,6 +145,37 @@ private:
 };
 
 } // namespace
+
+namespace detail {
+
+PresetKind resolvePresetKind(std::string_view cardPath, PresetKind kind) {
+	if (kind != PresetKind::Auto) {
+		return kind;
+	}
+	while (!cardPath.empty() && cardPath.front() == '/') {
+		cardPath.remove_prefix(1);
+	}
+	return startsWithCaseInsensitive(cardPath, "KITS/") ? PresetKind::Kit : PresetKind::Synth;
+}
+
+// Frees AudioFiles no longer referenced by any loaded preset (matching perform_song.cpp's deleteUnusedAudioFiles),
+// preventing unbounded metadata growth across repeated preset swaps.
+void deleteUnusedAudioFiles() {
+	AudioFileVector& files = audioFileManager.audioFiles;
+	for (int32_t i = files.getNumElements() - 1; i >= 0; --i) {
+		auto* audioFile = static_cast<AudioFile*>(files.getElement(i));
+		const bool tempRecording = audioFile->type == AudioFileType::SAMPLE
+		                           && !static_cast<Sample*>(audioFile)->tempFilePathForRecording.isEmpty();
+		if (audioFile->numReasonsToBeLoaded == 0 && !tempRecording) {
+			audioFileManager.deleteUnusedAudioFileFromMemory(*audioFile, i);
+		}
+	}
+}
+
+} // namespace detail
+
+using detail::resolvePresetKind;
+using detail::deleteUnusedAudioFiles;
 
 struct Engine::Impl {
 	bool booted = false;
@@ -298,7 +306,8 @@ struct Engine::Impl {
 		Impl* self = active;
 		// The scheduler holds the task off while sdRoutineLock is set (RESOURCE_SD_ROUTINE); the check here is the
 		// same rule for a call that comes another way.
-		if (self == nullptr || !self->hostTask || self->hostTaskRunning || sdRoutineLock) {
+		// Nor while a Setup change or free yields to the scheduler: the command queue never starts a command inside one.
+		if (self == nullptr || !self->hostTask || self->hostTaskRunning || sdRoutineLock || detail::setupBusy()) {
 			return;
 		}
 		self->hostTaskRunning = true;
@@ -442,6 +451,11 @@ PresetLoadResult Engine::loadPreset(std::string_view cardPath, PresetKind kind) 
 	}
 	if (cardPath.empty()) {
 		result.error = "preset path must not be empty";
+		impl_->reportError(result.error);
+		return result;
+	}
+	if (setupState().active) {
+		result.error = "the Engine is playing a Setup: change it with setSetup";
 		impl_->reportError(result.error);
 		return result;
 	}
@@ -644,6 +658,7 @@ size_t Engine::render(int32_t* interleavedOut, size_t frames) {
 
 	while (impl_->captureWritten < impl_->captureTarget) {
 		impl_->injectDueScheduledLines();
+		detail::serviceSetup();
 
 		(void)taskManager.getSecondsFromStart();
 		const TaskID task = taskManager.chooseBestTask(Time(-1));

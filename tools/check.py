@@ -8,7 +8,9 @@
 Steps, in order (each has a timeout, and the first failure stops the run):
   guards         the factory-content guard, the protobuf codegen check, the tool tests, the startup text-hash guard
   gui            Flutter pub get, analyze, widget/golden tests, and macOS app build in gui/
-  asan           configure and build build/asan (ASan + UBSan, -O1), check its includes, run platform, storage, core, smoke, protocol, pump (audio output, real-time `play`) and piece (`render --piece`, the probe route) tests
+  asan           configure and build build/asan (ASan + UBSan, -O1), check its includes, run platform, storage, core,
+                 smoke, protocol, pump (audio output, real-time `play`), setup (Setups and the audition:
+                 `render --setup`, `play --setup`) and piece (`render --piece`, the probe route) tests
   release        the same for build/release (-O2)
   gui-e2e        the GUI's integration test (gui/integration_test/): builds the app with build/release's Engine inside
                  and drives the Piece flow on a card folder of pack/'s CC0 files, `--audio null` (G5). Needs the
@@ -206,6 +208,8 @@ class Checker:
             f"{name}-protocol.log", TEST_TIMEOUT_S, env=env)
         run([sys.executable, "-m", "unittest", "discover", "-v", "-s", "tests/pump", "-t", "."],
             f"{name}-pump.log", TEST_TIMEOUT_S, env=env)
+        run([sys.executable, "-m", "unittest", "discover", "-v", "-s", "tests/setup", "-t", "."],
+            f"{name}-setup.log", TEST_TIMEOUT_S, env=env)
         run([sys.executable, "-m", "unittest", "discover", "-v", "-s", "tests/piece", "-t", "."],
             f"{name}-piece.log", TEST_TIMEOUT_S, env=env)
 

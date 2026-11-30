@@ -3,6 +3,7 @@
 // way the CoreMIDI callback will (E9): each event is pushed when the backend has taken its frame, so it reaches the
 // firmware as live input does, with the same latency.
 #include "cli/play_cmd.h"
+#include "cli/setup_cli.h"
 
 #include "core/engine.h"
 #include "core/midi_input.h"
@@ -69,7 +70,8 @@ uint64_t secondsToFrames(double s) {
 
 void printPlayUsage() {
 	std::fprintf(stderr,
-	             "  deluge-engine play --card FOLDER --preset PATH [--audio null|default|NAME] [--capture WAV]\n"
+	             "  deluge-engine play --card FOLDER (--preset PATH | --setup \"1=SYNTHS/A.XML,10=KITS/B.XML\")\n"
+	             "                     [--audio null|default|NAME] [--capture WAV]\n"
 	             "                     [--midi-file FILE.mid | --notes LIST] [--lead-in S] [--tail S] [--seconds S]\n"
 	             "                     [--card-image FILE] [--card-cache DIR] [--fifo FRAMES] [--period FRAMES]\n"
 	             "                     [--test-stall-at S]\n"
@@ -83,6 +85,7 @@ int cmdPlay(int argc, char** argv) {
 	std::string cardImage;
 	std::string cardCacheDir;
 	std::string presetPath;
+	std::string setupSpec;
 	std::string midiPath;
 	std::string notesSpec;
 	std::string audioArg = "null";
@@ -143,6 +146,9 @@ int cmdPlay(int argc, char** argv) {
 		else if (std::strcmp(arg, "--preset") == 0) {
 			ok = text(arg, &presetPath);
 		}
+		else if (std::strcmp(arg, "--setup") == 0) {
+			ok = text(arg, &setupSpec);
+		}
 		else if (std::strcmp(arg, "--midi-file") == 0) {
 			ok = text(arg, &midiPath);
 		}
@@ -192,8 +198,13 @@ int cmdPlay(int argc, char** argv) {
 		std::fprintf(stderr, "play: %s\n", err.c_str());
 		return 2;
 	}
-	if (presetPath.empty()) {
-		std::fprintf(stderr, "play: --preset PATH is required\n");
+	if (presetPath.empty() == setupSpec.empty()) {
+		std::fprintf(stderr, "play: give one of --preset PATH or --setup SPEC\n");
+		return 2;
+	}
+	std::vector<core::SetupBinding> setupBindings;
+	if (!setupSpec.empty() && !core::parseSetupSpec(setupSpec, &setupBindings, &err)) {
+		std::fprintf(stderr, "play: --setup: %s\n", err.c_str());
 		return 2;
 	}
 	if (!midiPath.empty() && !notesSpec.empty()) {
@@ -249,6 +260,15 @@ int cmdPlay(int argc, char** argv) {
 		if (!e.boot(cfg, bootErr)) {
 			return false;
 		}
+		if (!setupBindings.empty()) {
+			// A binding that fails is reported; the others play.
+			const core::SetupResult made = e.setSetup(setupBindings);
+			printSetupResult(made, "setup");
+			if (!made.ok) {
+				*bootErr = made.error;
+			}
+			return made.ok;
+		}
 		const core::PresetLoadResult loaded = e.loadPreset(presetPath);
 		if (!loaded.ok) {
 			*bootErr = loaded.error;
@@ -274,7 +294,8 @@ int cmdPlay(int argc, char** argv) {
 	const uint64_t waitAtStart = pump.waitNanoseconds();
 	std::signal(SIGINT, onSignal);
 	std::signal(SIGTERM, onSignal);
-	std::fprintf(stderr, "play: %s on %s, FIFO target %zu frames%s\n", presetPath.c_str(),
+	std::fprintf(stderr, "play: %s on %s, FIFO target %zu frames%s\n",
+	             setupSpec.empty() ? presetPath.c_str() : setupSpec.c_str(),
 	             output->description().c_str(), fifoTarget, totalFrames == 0 ? ", until interrupted" : "");
 
 	// Feed the MIDI by the backend's clock: an event at T s goes in when the backend has taken (lead-in + T) s.
