@@ -354,6 +354,133 @@ void main() {
       expect(env.model.rendering, isFalse);
     });
 
+    test('each render lands in the slot it was started for', () async {
+      final backend = FakeBackend(stepDelay: Duration.zero)
+        ..holdRenders = true;
+      final env = await _start(backend: backend);
+      await env.model.renderB(); // meant for A: there is no A
+      await env.model.renderB(); // meant for B
+      await pumpEventQueue();
+      final [first, second] = backend.heldRenderIds;
+      expect(env.model.renderingInto, 'B');
+
+      backend.releaseRender(second); // B finishes first
+      await pumpEventQueue();
+      expect(env.model.slotAId, isNull);
+      expect(env.model.slotBId, second);
+      expect(env.model.ab, 'B');
+      expect(env.model.renderingInto, 'A');
+
+      backend.releaseRender(first);
+      await pumpEventQueue();
+      expect(env.model.slotAId, first);
+      expect(env.model.slotBId, second);
+      expect(env.model.ab, 'B', reason: 'a late A leaves B selected');
+      expect(env.model.rendering, isFalse);
+    });
+
+    test('a B whose A fails moves to A', () async {
+      final backend = FakeBackend(stepDelay: Duration.zero)
+        ..holdRenders = true;
+      final env = await _start(backend: backend);
+      await env.model.renderB(); // meant for A
+      await env.model.renderB(); // meant for B
+      await pumpEventQueue();
+      final [first, second] = backend.heldRenderIds;
+      backend.releaseRender(second);
+      await pumpEventQueue();
+      expect(env.model.slotBId, second);
+
+      backend.nextRenderFailure = pb.RenderFailed(error: 'boom');
+      backend.releaseRender(first);
+      await pumpEventQueue();
+      expect(env.model.slotAId, second);
+      expect(env.model.slotBId, isNull);
+      expect(env.model.ab, 'A');
+      // A holds a good Render now: it doesn't read as failed. The failure
+      // stays on the status line.
+      expect(env.model.lastRenderFailure, isNotNull);
+      expect(env.model.lastRenderFailureSlot, isNull);
+      expect(env.model.statusMessage, contains('boom'));
+
+      backend.holdRenders = false;
+      await env.model.renderB();
+      await pumpEventQueue();
+      expect(env.model.slotAId, second);
+      expect(env.model.slotBId, isNot(second));
+      expect(env.model.slotBId, isNotNull);
+    });
+
+    test('a late A selected while empty takes over playback', () async {
+      final backend = FakeBackend(stepDelay: Duration.zero)
+        ..holdRenders = true;
+      final env = await _start(backend: backend);
+      await env.model.renderB(); // meant for A
+      await env.model.renderB(); // meant for B
+      await pumpEventQueue();
+      final [first, second] = backend.heldRenderIds;
+      backend.releaseRender(second);
+      await pumpEventQueue();
+      await env.model.togglePlay();
+      await pumpEventQueue();
+      expect(env.model.playingWavPath, env.model.slotBDone!.wavPath);
+
+      env.model.setAB('A'); // Tab: A is still empty, B plays on
+      backend.releaseRender(first);
+      await pumpEventQueue();
+      expect(env.model.ab, 'A');
+      expect(env.model.slotAId, first);
+      expect(env.model.playingWavPath, env.model.slotADone!.wavPath);
+      expect(
+        env.sent(pb.ToEngine_Kind.play).last.play.wavPath,
+        env.model.slotADone!.wavPath,
+      );
+    });
+
+    test('a late A leaves B playing when B is selected', () async {
+      final backend = FakeBackend(stepDelay: Duration.zero)
+        ..holdRenders = true;
+      final env = await _start(backend: backend);
+      await env.model.renderB(); // meant for A
+      await env.model.renderB(); // meant for B
+      await pumpEventQueue();
+      final [first, second] = backend.heldRenderIds;
+      backend.releaseRender(second);
+      await pumpEventQueue();
+      await env.model.togglePlay();
+      await pumpEventQueue();
+      final plays = env.sent(pb.ToEngine_Kind.play).length;
+
+      backend.releaseRender(first);
+      await pumpEventQueue();
+      expect(env.model.ab, 'B');
+      expect(env.model.playingWavPath, env.model.slotBDone!.wavPath);
+      expect(env.sent(pb.ToEngine_Kind.play), hasLength(plays));
+    });
+
+    test('a B whose A is cancelled moves to A', () async {
+      final backend = FakeBackend(stepDelay: Duration.zero)
+        ..holdRenders = true;
+      final env = await _start(backend: backend);
+      await env.model.renderB(auto: true); // meant for A
+      await env.model.renderB(); // manual, meant for B
+      await pumpEventQueue();
+      final [first, second] = backend.heldRenderIds;
+      backend.releaseRender(second);
+      await pumpEventQueue();
+      expect(env.model.slotBId, second);
+
+      await env.model.renderB(auto: true); // cancels the first
+      await pumpEventQueue();
+      expect(
+        env.sent(pb.ToEngine_Kind.cancelRender).map((m) => m.cancelRender.id),
+        [first],
+      );
+      expect(env.model.slotAId, second);
+      expect(env.model.slotBId, isNull);
+      expect(env.model.renderingInto, 'B');
+    });
+
     test('warnings from RenderDone reach the status line', () async {
       final backend = FakeBackend(stepDelay: Duration.zero)
         ..renderWarnings.add('Missing SAMPLES/FX/Riser.wav');

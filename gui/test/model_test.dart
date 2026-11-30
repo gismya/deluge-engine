@@ -274,6 +274,83 @@ void main() {
       expect(model.backendStatus, BackendStatus.running);
     });
 
+    test('two boots failing in a row both show, though the second card was picked before the first error came',
+        () async {
+      // The user picks /B after /A's boot failed in serve but before its ErrorReply arrives. serve boots /B (no
+      // exit 75), so neither reply is part of a restart.
+      final backend = FakeBackend(
+        stepDelay: Duration.zero,
+        restartDelay: Duration.zero,
+        holdCardBuild: true,
+      );
+      final model = AppModel(
+        backend: backend,
+        store: MemoryStateStore(initial: const AppDocumentState(cardFolder: '/A')),
+      );
+      addTearDown(model.disposeAsync);
+      await model.init();
+      await pumpEventQueue();
+
+      await model.setCardFolder('/B');
+      backend.emitEvent(
+        pb.FromEngine(
+          error: pb.ErrorReply(command: 'set_card', message: "the live Engine didn't start on /A: no image"),
+        ),
+      );
+      await pumpEventQueue();
+      expect(model.lastError, contains('/A'));
+
+      backend.emitEvent(
+        pb.FromEngine(
+          error: pb.ErrorReply(command: 'set_card', message: "the live Engine didn't start on /B: no image"),
+        ),
+      );
+      await pumpEventQueue();
+      expect(model.lastError, contains('/B'));
+      expect(model.statusMessage, isNot(contains('Restarting')));
+      expect(model.backendStatus, BackendStatus.running);
+    });
+
+    test('the restart reply for any card the app sent is no error; one for another card is', () async {
+      final backend = FakeBackend(
+        stepDelay: Duration.zero,
+        restartDelay: Duration.zero,
+        holdCardBuild: true,
+      );
+      final model = AppModel(
+        backend: backend,
+        store: MemoryStateStore(initial: const AppDocumentState(cardFolder: '/A')),
+      );
+      addTearDown(model.disposeAsync);
+      await model.init();
+      await pumpEventQueue();
+
+      await model.setCardFolder('/B');
+      await model.setCardFolder('/C');
+      backend.emitEvent(
+        pb.FromEngine(
+          error: pb.ErrorReply(
+            command: 'set_card',
+            message: 'the live Engine plays the card it started on (/A); it restarts to play /B',
+          ),
+        ),
+      );
+      await pumpEventQueue();
+      expect(model.lastError, isNull);
+      expect(model.statusMessage, contains('Restarting'));
+
+      backend.emitEvent(
+        pb.FromEngine(
+          error: pb.ErrorReply(
+            command: 'set_card',
+            message: 'the live Engine plays the card it started on (/A); it restarts to play /Z',
+          ),
+        ),
+      );
+      await pumpEventQueue();
+      expect(model.lastError, contains('/Z'));
+    });
+
     test('a set_card ErrorReply that no card change explains is still an error', () async {
       final backend = FakeBackend(
         stepDelay: Duration.zero,
