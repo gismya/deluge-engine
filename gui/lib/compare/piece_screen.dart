@@ -176,7 +176,7 @@ class PiecePicker extends StatelessWidget {
 }
 
 /// The Piece's bar: the tab control, then what both tabs share. Below
-/// 900 dp the tabs get a row of their own.
+/// 900 dp (1040 dp with Play live) the tabs get a row of their own.
 class PieceBar extends StatelessWidget {
   const PieceBar({super.key, required this.model, required this.width});
 
@@ -186,43 +186,57 @@ class PieceBar extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final t = AppTokens.of(context);
-    final narrow = width < 900;
+    final live = model.hasCapability('play_live');
+    // The tabs and the controls need about 920 dp in one row, 1040 with Play
+    // live (the genre menu shrinks a little).
+    final narrow = width < (live ? 1040 : 900);
+    // At the window's 640 dp minimum, Play live leaves the genre menu little
+    // room: it drops its label, and Play live says Live.
+    final tight = width < 720;
     final genre = model.activeGenre;
     final played = model.playedRecipe;
     final running = model.backendStatus == BackendStatus.running;
-    // The facts take the free space themselves (left-aligned), so the
-    // buttons still end at the right edge.
+    // The facts take the free space themselves (left-aligned).
     final facts = width >= 1360 && played != null;
     final controls = <Widget>[
-      if (genre != null)
-        ConstrainedBox(
-          constraints: BoxConstraints(maxWidth: narrow ? 200 : 240),
-          child: AppMenu<String>(
-            key: const ValueKey('piece-genre'),
-            value: genre.id,
-            items: {for (final g in model.genres) g.id: g.name},
-            onChanged: (id) => unawaited(model.setGenre(id)),
-            label: 'Genre',
-          ),
+      // The genre, the Seed and the facts take the free space, so the
+      // buttons end at the right edge; the genre menu shrinks when short.
+      Expanded(
+        child: Row(
+          children: [
+            if (genre != null)
+              Flexible(
+                child: ConstrainedBox(
+                  constraints: BoxConstraints(maxWidth: narrow ? 200 : 240),
+                  child: AppMenu<String>(
+                    key: const ValueKey('piece-genre'),
+                    value: genre.id,
+                    items: {for (final g in model.genres) g.id: g.name},
+                    onChanged: (id) => unawaited(model.setGenre(id)),
+                    label: tight ? null : 'Genre',
+                  ),
+                ),
+              ),
+            const SizedBox(width: 8),
+            SeedField(model: model),
+            if (facts) ...[
+              const SizedBox(width: 16),
+              Expanded(
+                child: Text(
+                  [
+                    if (played.hasTempo()) '${played.tempo.round()} BPM',
+                    if (played.hasKey()) keyName(played),
+                  ].join('  ·  '),
+                  key: const ValueKey('piece-facts'),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: t.numSmall.copyWith(color: t.text3),
+                ),
+              ),
+            ],
+          ],
         ),
-      const SizedBox(width: 8),
-      SeedField(model: model),
-      if (facts) ...[
-        const SizedBox(width: 16),
-        Expanded(
-          child: Text(
-            [
-              if (played.hasTempo()) '${played.tempo.round()} BPM',
-              if (played.hasKey()) keyName(played),
-            ].join('  ·  '),
-            key: const ValueKey('piece-facts'),
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-            style: t.numSmall.copyWith(color: t.text3),
-          ),
-        ),
-      ],
-      if (!facts) const Spacer(),
+      ),
       HoverBox(
         key: const ValueKey('piece-auto-render'),
         tooltip: 'Render B again after every change to a Sound pick',
@@ -242,9 +256,9 @@ class PieceBar extends StatelessWidget {
         ),
       ),
       const SizedBox(width: 16),
-      if (model.hasCapability('play_live')) ...[
+      if (live) ...[
         AppButton(
-          model.livePlaying ? 'Stop live' : 'Play live',
+          tight ? 'Live' : (model.livePlaying ? 'Stop live' : 'Play live'),
           key: const ValueKey('piece-live'),
           icon: model.livePlaying ? Icons.stop_rounded : Icons.sensors_rounded,
           tooltip:

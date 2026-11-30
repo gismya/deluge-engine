@@ -133,117 +133,124 @@ class _SoundPickerState extends State<SoundPicker> {
       },
       child: Container(
         color: t.bg1,
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            SizedBox(
-              height: t.bar,
-              child: Padding(
-                padding: const EdgeInsets.only(left: 16, right: 8),
-                child: Row(
-                  children: [
-                    Expanded(
-                      child: Column(
-                        mainAxisAlignment: MainAxisAlignment.center,
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          SectionLabel(widget.heading),
-                          const SizedBox(height: 4),
-                          if (current == null)
-                            Text(
-                              'Empty',
-                              style: t.title.copyWith(color: t.text3),
-                            )
-                          else
-                            SoundName(current, style: t.title),
-                        ],
-                      ),
-                    ),
-                    if (canAudition)
-                      AppIconButton(
-                        Icons.play_arrow_rounded,
-                        key: const ValueKey('picker-audition'),
-                        filled: true,
-                        tooltip: 'Audition',
-                        onTap: current == null
-                            ? null
-                            : () => _audition(current),
-                      ),
-                    ...widget.actions,
-                  ],
-                ),
-              ),
-            ),
-            const Hr(),
-            if (widget.top != null) ...[widget.top!, const Hr()],
-            if (kind == null)
-              Expanded(
+        // In a short window (under the Setup pads or the Piece at 640 × 560)
+        // the picker scrolls, keeping two rows of the list.
+        child: FillOrScroll(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              SizedBox(
+                height: t.bar,
                 child: Padding(
-                  padding: const EdgeInsets.all(16),
-                  child: Text(widget.noListText ?? '', style: t.small),
-                ),
-              )
-            else ...[
-              Padding(
-                padding: const EdgeInsets.fromLTRB(16, 12, 16, 8),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    if (widget.kinds.length > 1) ...[
-                      SegmentedControl<PresetKind>(
-                        items: {
-                          for (final k in widget.kinds)
-                            k: k == PresetKind.kit
-                                ? 'Kits  ${_entries(k).length}'
-                                : 'Synths  ${_entries(k).length}',
-                        },
-                        value: kind,
-                        expand: true,
-                        onChanged: (k) => setState(() => _kind = k),
-                      ),
-                      const SizedBox(height: 8),
-                    ],
-                    SearchField(
-                      key: const ValueKey('picker-search'),
-                      controller: _search,
-                      focusNode: _searchFocus,
-                      hint: 'Any of ${all.length} $noun',
-                      onChanged: (_) => setState(() {}),
-                    ),
-                  ],
-                ),
-              ),
-              Expanded(
-                child: shown.isEmpty
-                    ? Padding(
-                        padding: const EdgeInsets.all(16),
-                        child: Text(
-                          q.isEmpty
-                              ? 'No $noun on the card.'
-                              : 'Nothing matches "${_search.text.trim()}".',
-                          style: t.small,
+                  padding: const EdgeInsets.only(left: 16, right: 8),
+                  child: Row(
+                    children: [
+                      Expanded(
+                        child: Column(
+                          mainAxisAlignment: MainAxisAlignment.center,
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            SectionLabel(widget.heading),
+                            const SizedBox(height: 4),
+                            if (current == null)
+                              Text(
+                                'Empty',
+                                style: t.title.copyWith(color: t.text3),
+                              )
+                            else
+                              SoundName(current, style: t.title),
+                          ],
                         ),
-                      )
-                    : ListView.builder(
-                        padding: const EdgeInsets.only(bottom: 8),
-                        itemCount: shown.length,
-                        itemBuilder: (_, i) {
-                          final path = shown[i].path;
-                          return PresetRow(
-                            key: ValueKey('preset-row-$path'),
-                            path: path,
-                            current: path == current,
-                            playing: m.auditioningPath == path,
-                            onTap: () => _pick(path),
-                            onAudition: canAudition
-                                ? () => _audition(path)
-                                : null,
-                          );
-                        },
                       ),
+                      if (canAudition)
+                        AppIconButton(
+                          Icons.play_arrow_rounded,
+                          key: const ValueKey('picker-audition'),
+                          filled: true,
+                          tooltip: 'Audition',
+                          onTap: current == null
+                              ? null
+                              : () => _audition(current),
+                        ),
+                      ...widget.actions,
+                    ],
+                  ),
+                ),
               ),
+              const Hr(),
+              if (widget.top != null) ...[widget.top!, const Hr()],
+              if (kind == null)
+                Expanded(
+                  child: Padding(
+                    padding: const EdgeInsets.all(16),
+                    child: Text(widget.noListText ?? '', style: t.small),
+                  ),
+                )
+              else ...[
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(16, 12, 16, 8),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      if (widget.kinds.length > 1) ...[
+                        SegmentedControl<PresetKind>(
+                          items: {
+                            for (final k in widget.kinds)
+                              k: k == PresetKind.kit
+                                  ? 'Kits  ${_entries(k).length}'
+                                  : 'Synths  ${_entries(k).length}',
+                          },
+                          value: kind,
+                          expand: true,
+                          onChanged: (k) => setState(() => _kind = k),
+                        ),
+                        const SizedBox(height: 8),
+                      ],
+                      SearchField(
+                        key: const ValueKey('picker-search'),
+                        controller: _search,
+                        focusNode: _searchFocus,
+                        hint: 'Any of ${all.length} $noun',
+                        onChanged: (_) => setState(() {}),
+                      ),
+                    ],
+                  ),
+                ),
+                Expanded(
+                  child: FillOrScroll.minHeight(
+                    2 * t.row,
+                    shown.isEmpty
+                        ? Padding(
+                            padding: const EdgeInsets.all(16),
+                            child: Text(
+                              q.isEmpty
+                                  ? 'No $noun on the card.'
+                                  : 'Nothing matches "${_search.text.trim()}".',
+                              style: t.small,
+                            ),
+                          )
+                        : ListView.builder(
+                            padding: const EdgeInsets.only(bottom: 8),
+                            itemCount: shown.length,
+                            itemBuilder: (_, i) {
+                              final path = shown[i].path;
+                              return PresetRow(
+                                key: ValueKey('preset-row-$path'),
+                                path: path,
+                                current: path == current,
+                                playing: m.auditioningPath == path,
+                                onTap: () => _pick(path),
+                                onAudition: canAudition
+                                    ? () => _audition(path)
+                                    : null,
+                              );
+                            },
+                          ),
+                  ),
+                ),
+              ],
             ],
-          ],
+          ),
         ),
       ),
     );
