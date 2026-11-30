@@ -3,13 +3,15 @@
 `deluge-engine serve --audio null` on the CC0 pack/ card, driven by tools/engine_client.py: SetCard boots the live
 firmware, SetSetup answers SetupApplied, Note plays and shows as MidiActivity and voices in Heartbeat, preset
 Audition, a forced freeze and a stalled engine thread arrive as Freeze before exit 70, a Render doesn't interrupt held
-notes, a restart gives the same state, and MIDI from the virtual input.
+notes, a restart gives the same state, and MIDI from the virtual input. E19 (spec §6.6): PlayPiece plays a Piece live in
+place of the Setup, and StopPiece gives the Setup back.
 
     DELUGE_ENGINE_BUILD=build/release python3 -m unittest tests/protocol/test_live.py
 
 Every Engine run has a timeout. Nothing here reads the factory card, and nothing plays to a speaker.
 """
 
+import math
 import os
 import subprocess
 import sys
@@ -79,6 +81,7 @@ class Live:
             engine_binary(), audio="null", connect_timeout=30.0,
             extra_args=["--card-cache", str(self.tmp / "cache"), "--no-midi", *extra])
         self.seen = []
+        self.times = []  # time.monotonic() at which each of `seen` arrived
 
     def __enter__(self):
         self.client.start()
@@ -103,6 +106,7 @@ class Live:
                 raise TimeoutError("timed out; last messages: " + ", ".join(kind(m) for m in self.seen[-12:]))
             msg = self.client.recv(timeout=remaining)
             self.seen.append(msg)
+            self.times.append(time.monotonic())
             if predicate(msg):
                 return msg
 
@@ -359,6 +363,128 @@ class LiveServeTests(unittest.TestCase):
                     break
                 self.assertNotIn(kind(m), ("freeze", "error"), m)
             self.assertEqual(live.client.proc.wait(timeout=60), 75, live.stderr()[-3000:])
+
+def windows_db(samples, size):
+    """Each `size`-sample window's peak in dBFS (24-bit), -inf for digital silence."""
+    out = []
+    for i in range(0, len(samples) - size + 1, size):
+        peak = max(abs(x) for x in samples[i:i + size])
+        out.append(20 * math.log10(peak / 8388608) if peak else float("-inf"))
+    return out
+
+
+class LivePieceTests(unittest.TestCase):
+    """E19 (spec §6.6): PlayPiece unloads the Setup and plays a Piece live with a render's lines; StopPiece leaves
+    Perform and loads the Setup again. The Recipe is test_pieces.py's: every Part and lane picked from pack/."""
+
+    def setUp(self):
+        self._tmp = tempfile.TemporaryDirectory(prefix="deluge-e19-")
+        self.tmp = Path(self._tmp.name)
+
+    def tearDown(self):
+        self._tmp.cleanup()
+
+    @staticmethod
+    def play_piece(live, seed=1, genre=None):
+        sys.path.insert(0, str(ROOT / "tests/protocol"))
+        import test_pieces  # noqa: E402  (its CC0 picks)
+        recipe = test_pieces.recipe(seed) if genre is None else test_pieces.recipe(seed, genre=genre)
+        live.send(pb.ToEngine(play_piece=pb.PlayPiece(recipe=recipe)))
+
+    def test_a_piece_plays_live_then_the_setup_comes_back(self):
+        """Ticket #34: on the null backend with file capture, PlayPiece plays 20 s of sound that isn't silent, with no
+        underrun (release) and Heartbeats throughout; after StopPiece a note on the Setup's channel sounds again.
+
+        The FIFO is 512 frames here and 2048 on GitHub's macOS runner, as the other no-underrun tests (E8, E12)."""
+        capture = self.tmp / "live.wav"
+        fifo = "2048" if os.environ.get("GITHUB_ACTIONS") else "512"
+        with Live(self.tmp, "--capture", str(capture), "--fifo", fifo) as live:
+            live.set_card()
+            self.assertEqual(live.apply((1, SINE)), [(1, True, "")])
+            first_beat = len(live.seen)
+            self.play_piece(live)
+            # The entry takes a few seconds of the firmware's time; the Piece's voices show once it plays.
+            live.heartbeats_until(lambda h: h.voices > 0, timeout=STEP_TIMEOUT_S)
+            playing_at = time.monotonic()
+            while time.monotonic() - playing_at < 21.0:  # 20 s of Piece, and a margin for the null clock's late wakes
+                live.heartbeats_until(lambda h: True, timeout=5)
+            live.send(pb.ToEngine(stop_piece=pb.StopPiece()))
+            applied = live.recv_until(lambda m: kind(m) == "setup_applied", timeout=STEP_TIMEOUT_S)
+            self.assertEqual([(r.channel, r.ok, r.error) for r in applied.setup_applied.results], [(1, True, "")])
+            stopped_at = len(live.seen)
+            live.heartbeats_until(lambda h: h.voices == 0, timeout=30)
+            time.sleep(2.0)  # the Piece's tails (delay, reverb) fade before the Setup's note
+            live.send(note(1, 60, True))
+            live.heartbeats_until(lambda h: h.voices > 0, timeout=10)
+            time.sleep(1.0)
+            live.send(note(1, 60, False))
+            live.heartbeats_until(lambda h: h.voices == 0, timeout=30)
+            errors = [m for m in live.seen if kind(m) in ("error", "freeze")]
+            beats = [(t, m.heartbeat) for t, m in zip(live.times, live.seen) if kind(m) == "heartbeat"]
+            span = [t for t, m in zip(live.times[first_beat:stopped_at], live.seen[first_beat:stopped_at])
+                    if kind(m) == "heartbeat"]
+            self.assertEqual(live.client.shutdown(timeout=20.0), 0)
+            stats = [line for line in live.stderr().splitlines() if line.startswith("serve: live:")]
+        self.assertEqual(errors, [])
+        # Heartbeat goes on while the Piece enters, plays and leaves: the GUI restarts an Engine after 2 s without one.
+        gaps = [b - a for a, b in zip(span, span[1:])]
+        self.assertGreater(len(span), 80, "too few Heartbeats while the Piece played")
+        self.assertLess(max(gaps), 2.0, "a gap in the Heartbeats")
+
+        left = read_wav24_left(capture)
+        loud = [i for i, x in enumerate(left) if abs(x) > 256]  # above -90 dBFS: nothing sounded before the Piece
+        self.assertTrue(loud, "nothing sounded")
+        piece = left[loud[0]:loud[0] + 20 * 44100]
+        self.assertEqual(len(piece), 20 * 44100, "less than 20 s of capture after the Piece started")
+        piece_db = windows_db(piece, 44100)
+        quiet = [i for i, db in enumerate(piece_db) if db < -60.0]
+        self.assertEqual(quiet, [], f"silent seconds in the Piece: {quiet} ({[round(d, 1) for d in piece_db]})")
+        # The Setup's note: the last sound of the capture, after a quiet stretch (the 2 s before it).
+        tenths = windows_db(left, 4410)
+        onset = max(i for i in range(1, len(tenths)) if tenths[i] > -40.0 and tenths[i - 1] < -60.0)
+        self.assertGreater(onset * 4410, loud[0] + 20 * 44100, "no quiet stretch and note after the Piece")
+        held = tenths[onset:onset + 8]
+        self.assertTrue(all(db > -40.0 for db in held), f"the Setup's note didn't sound: {[round(d, 1) for d in held]}")
+        underruns = beats[-1][1].underruns
+        print(f"live Piece: {len(span)} Heartbeats, longest gap {max(gaps):.2f} s, peak voices "
+              f"{max(h.voices for _, h in beats)}, underruns {underruns}; " + (stats[0] if stats else "no stats line"))
+        self.assertTrue(stats, "serve printed no live stats line")
+        if not sanitized():
+            self.assertEqual(underruns, 0)
+
+    def test_another_piece_a_failed_piece_and_auditions_while_one_plays(self):
+        """PlayPiece while a Piece plays leaves it for the new one; a preset Audition meanwhile is refused and a
+        SetSetup waits for StopPiece. A Piece that can't start answers ErrorReply{play_piece}, and the Setup comes
+        back."""
+        with Live(self.tmp) as live:
+            live.set_card()
+            self.assertEqual(live.apply((1, SINE)), [(1, True, "")])
+            self.play_piece(live, seed=1)
+            live.heartbeats_until(lambda h: h.voices > 0, timeout=STEP_TIMEOUT_S)
+            playing = len(live.seen)
+            live.send(pb.ToEngine(audition=pb.Audition(path=DUB, note=60, velocity=100, ms=200)))
+            reply = live.recv_until(lambda m: kind(m) == "error")
+            self.assertEqual(reply.error.command, "audition")
+            live.send(setup((1, SINE), (2, DUB)))
+            self.play_piece(live, seed=2)
+            # The second Piece plays: its entry's Heartbeats show the voices drop as the first leaves, then rise.
+            live.heartbeats_until(lambda h: h.voices == 0, timeout=STEP_TIMEOUT_S)
+            live.heartbeats_until(lambda h: h.voices > 0, timeout=STEP_TIMEOUT_S)
+            self.assertFalse([m for m in live.seen[playing:] if kind(m) in ("setup_applied", "freeze")])
+            live.send(pb.ToEngine(stop_piece=pb.StopPiece()))
+            applied = live.recv_until(lambda m: kind(m) == "setup_applied", timeout=STEP_TIMEOUT_S)
+            self.assertEqual([(r.channel, r.ok) for r in applied.setup_applied.results], [(1, True), (2, True)])
+            # A genre the firmware doesn't have: the test port refuses its line.
+            self.play_piece(live, genre="no-such-genre")
+            reply = live.recv_until(lambda m: kind(m) == "error", timeout=STEP_TIMEOUT_S)
+            self.assertEqual(reply.error.command, "play_piece")
+            applied = live.recv_until(lambda m: kind(m) == "setup_applied", timeout=STEP_TIMEOUT_S)
+            self.assertEqual([(r.channel, r.ok) for r in applied.setup_applied.results], [(1, True), (2, True)])
+            live.send(note(2, 48, True))
+            live.heartbeats_until(lambda h: h.voices > 0, timeout=10)
+            live.send(note(2, 48, False))
+            self.assertEqual(live.client.shutdown(timeout=20.0), 0)
+
 
 class LiveMidiTests(unittest.TestCase):
     def test_virtual_input_plays_and_shows_activity(self):

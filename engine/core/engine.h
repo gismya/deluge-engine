@@ -256,6 +256,12 @@ public:
 	                        PresetKind kind = PresetKind::Auto);
 
 	SetupState setupState() const;
+	// Leaves Setup mode (E19, spec §6.6: a Piece plays live): every bound preset, the audition and the presets still
+	// retiring stop at once (no release tails) and are freed, and the Setup is forgotten, so Perform's entry can swap
+	// the song. MIDI follow stays off; the next setSetup() or audition() enters Setup mode again. `loaded` is what a
+	// freeze report names as loaded from now on. Refused (false, nothing changed) while a Setup change or audition
+	// runs, or in the card routine. Yields to the scheduler (a Kit's free does).
+	bool unloadSetup(std::string_view loaded, std::string* error = nullptr);
 	// True while a Setup change, an audition load or a free runs. The host task (setHostTask) isn't started then.
 	bool setupBusy() const;
 

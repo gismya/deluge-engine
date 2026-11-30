@@ -6,10 +6,17 @@
 #include <cstdio>
 #include <thread>
 #include <unistd.h>
+#include <utility>
 
 namespace deluge::engine::cli {
 
 namespace {
+
+// The Perform entry's lines, as `render --piece` sends them (engine/cli/piece_entry.txt); the live Piece takes the ones
+// from Song view (E19).
+constexpr const char* kPieceEntryText =
+#include "piece_entry.inc"
+    ;
 
 // The first `lines` lines of a backtrace, for Freeze.message (stderr has all of it).
 std::string firstLines(std::string_view text, int lines) {
@@ -59,6 +66,7 @@ server::BootResult ServeLive::boot(const std::string& cardFolder, std::string* e
 		std::fprintf(stderr, "serve: live Engine: %.*s\n", static_cast<int>(msg.size()), msg.data());
 	};
 	cfg.callbacks.onVoiceCount = [this](int32_t voices) { voices_.store(voices, std::memory_order_relaxed); };
+	cfg.callbacks.onTestEvent = [this](std::string_view event) { piece_.onEvent(event); }; // engine thread
 	cfg.callbacks.onFreeze = [this](std::string_view code, std::string_view loaded, std::string_view backtrace) {
 		// The freezing thread, just before _Exit(70). No lock: a freeze inside setOnFreeze can't happen.
 		if (!onFreeze_) {
@@ -83,6 +91,13 @@ server::BootResult ServeLive::boot(const std::string& cardFolder, std::string* e
 			return false;
 		}
 		return true;
+	}, [this] {
+		// Each host-task turn: the live Piece moves on, and a start or leave that finished is handed on.
+		if (auto outcome = piece_.poll()) {
+			if (auto done = std::exchange(pieceDone_, nullptr)) {
+				done(outcome->ok, outcome->error);
+			}
+		}
 	});
 	pump::PumpOptions options;
 	options.fifoTargetFrames = options_.fifoTargetFrames;
@@ -150,6 +165,40 @@ void ServeLive::audition(const std::string& path, uint8_t note, uint8_t velocity
 	pump->post([this, path, note, velocity, ms, done = std::move(done)] {
 		const core::AuditionResult r = engine_.audition(path, note, velocity, ms);
 		done(r.ok, r.error);
+	});
+}
+
+void ServeLive::playPiece(const core::PieceRequest& piece, std::function<void(bool, std::string)> done) {
+	pump::Pump* pump = running_.load(std::memory_order_acquire);
+	if (pump == nullptr) {
+		done(false, "the live Engine isn't running");
+		return;
+	}
+	pump->post([this, piece, done = std::move(done)]() mutable {
+		core::PieceRequest request = piece;
+		request.entryText = kPieceEntryText;
+		std::string error;
+		if (!piece_.start(request, &error)) {
+			done(false, error);
+			return;
+		}
+		pieceDone_ = std::move(done); // the next turns move it on
+	});
+}
+
+void ServeLive::leavePiece(std::function<void(bool, std::string)> done) {
+	pump::Pump* pump = running_.load(std::memory_order_acquire);
+	if (pump == nullptr) {
+		done(false, "the live Engine isn't running");
+		return;
+	}
+	pump->post([this, done = std::move(done)]() mutable {
+		std::string error;
+		if (!piece_.leave(&error)) {
+			done(false, error);
+			return;
+		}
+		pieceDone_ = std::move(done);
 	});
 }
 

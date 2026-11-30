@@ -20,10 +20,17 @@
 // - Devices.midi_inputs: the list at connect, then each change; through the DevicesReporter, which the PlayerHandler
 //   fills with the outputs.
 // - A firmware freeze or a HANG: Freeze{code, message, loaded} just before the process exits with status 70.
+// - PlayPiece and StopPiece (E19, spec §6.6), capability `play_live`: live-thread jobs like SetSetup. PlayPiece unloads
+//   the Setup and plays the Piece in Perform (a Piece already playing is left first); it has no reply when it plays,
+//   ErrorReply{play_piece} when it doesn't, and then the Setup loads again (SetupApplied). StopPiece leaves Perform and
+//   loads the Setup again: SetupApplied with what loaded. StopPiece with no Piece playing does nothing. While a Piece
+//   plays, a SetSetup only changes the Setup that comes back (its SetupApplied comes then), and a preset Audition
+//   answers ErrorReply{audition}: both would load presets into the Piece's song. Notes and MIDI in go to the firmware.
 //
 // Portable: no firmware or Apple headers. The firmware is behind LiveFirmware (serve: engine/cli/serve_live.cpp).
 #pragma once
 
+#include "core/piece_render.h"
 #include "pump/midi_in.h"
 #include "server/devices.h"
 #include "server/handler.h"
@@ -106,6 +113,13 @@ public:
 	                      std::function<void(std::vector<LiveBindingResult>)> done) = 0;
 	virtual void audition(const std::string& path, uint8_t note, uint8_t velocity, uint32_t ms,
 	                      std::function<void(bool ok, std::string error)> done) = 0;
+	// After boot (E19, spec §6.6). Unloads the Setup and plays `piece` in Perform with a render's lines (its length and
+	// entry text are the firmware's to fill). `done` on the engine thread once the Piece plays (gen_start), or with why
+	// it doesn't; after a failure, leavePiece() tidies up. Only while no Piece plays.
+	virtual void playPiece(const core::PieceRequest& piece, std::function<void(bool ok, std::string error)> done) = 0;
+	// After boot. Leaves Perform (done at once when the firmware isn't in it). `done` on the engine thread once it has
+	// left, or with why it couldn't. The Setup stays unloaded: setSetup() loads it again.
+	virtual void leavePiece(std::function<void(bool ok, std::string error)> done) = 0;
 	// After boot. The MIDI input's bytes, from its receive thread (one producer; real-time safe). False: dropped.
 	virtual bool midiIn(const uint8_t* bytes, size_t len) = 0;
 	// After boot. One Note message as 3 MIDI bytes, from the protocol thread. False: dropped.
@@ -173,6 +187,16 @@ private:
 	void boot();
 	void runSetup(const std::vector<LiveBinding>& bindings);
 	void runAudition(const std::string& path, uint8_t note, uint8_t velocity, uint32_t ms);
+	void runPlayPiece(const core::PieceRequest& piece);
+	void runStopPiece();
+	// Live thread: leaves the Piece (if one plays or a start failed in Perform) and loads the Setup again. False when
+	// shutting down meanwhile.
+	bool leaveAndReloadSetup();
+	// Live thread: the Setup's SetSetup on the engine thread, answered with SetupApplied. False when shutting down.
+	bool applySetup(const std::vector<LiveBinding>& bindings);
+	// Live thread: waits for an outcome the engine thread sets. False when shutting down meanwhile.
+	template <typename T>
+	bool await(const std::shared_ptr<T>& outcome);
 	void runReports();
 	// Real-time safe: notes which channels' messages `bytes` holds.
 	void markActivity(const uint8_t* bytes, size_t len);
@@ -197,6 +221,10 @@ private:
 	std::string bootedCard_;
 	std::string bootError_;
 	std::thread liveThread_;
+	// Live thread only: the Setup the last SetSetup asked for (a Piece's end loads it again), and whether a Piece holds
+	// the firmware (from PlayPiece until StopPiece, a failed start included).
+	std::vector<LiveBinding> setup_;
+	bool piece_ = false;
 
 	// The report thread: MidiActivity, and Devices after a MIDI input change (handed over from CoreMIDI's thread).
 	std::mutex reportMutex_;

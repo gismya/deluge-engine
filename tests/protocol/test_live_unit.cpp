@@ -155,6 +155,19 @@ public:
 			     done(!bad, bad ? "not found: " + path : "");
 		     });
 	}
+	void playPiece(const deluge::engine::core::PieceRequest& piece, std::function<void(bool, std::string)> done) override {
+		post("play " + piece.genre + " " + std::to_string(piece.seed) + " picks " + std::to_string(piece.picks.size()),
+		     [piece, done = std::move(done)] {
+			     const bool bad = piece.genre == "no-such-genre";
+			     done(!bad, bad ? "Perform never entered" : "");
+		     });
+	}
+	void leavePiece(std::function<void(bool, std::string)> done) override {
+		post("leave", [this, done = std::move(done)] {
+			const bool fail = failLeave.load();
+			done(!fail, fail ? "no gen_left" : "");
+		});
+	}
 	bool midiIn(const uint8_t* bytes, size_t len) override {
 		std::lock_guard<std::mutex> lock(mutex_);
 		midi.insert(midi.end(), bytes, bytes + len);
@@ -195,6 +208,7 @@ public:
 	std::function<void(const srv::LiveFreeze&)> onFreeze;
 	std::atomic<bool> failBoot{false};
 	std::atomic<bool> failForGood{false};
+	std::atomic<bool> failLeave{false};
 	std::vector<std::string> boots;
 	std::vector<uint8_t> midi;
 	std::vector<uint8_t> notes;
@@ -318,7 +332,7 @@ struct Rig {
 void testCapabilitiesAndBeforeTheCard() {
 	Rig rig;
 	const std::vector<std::string> caps = rig.handler->capabilities();
-	CHECK((caps == std::vector<std::string>{"pieces", "render", "setups", "audition"}));
+	CHECK((caps == std::vector<std::string>{"pieces", "render", "setups", "audition", "play_live"}));
 	CHECK(rig.handler->heartbeatStats().voices == 0); // next's until the firmware runs
 
 	// Devices at connect carries both lists.
@@ -340,6 +354,13 @@ void testCapabilitiesAndBeforeTheCard() {
 	CHECK(rig.sender.waitFor(epb::FromEngine::kError, &msg, &at));
 	CHECK(msg.error().command() == "note");
 	CHECK(rig.firmware.get(&FakeFirmware::notes).empty() && rig.firmware.ran().empty());
+	// Nor a Piece.
+	epb::ToEngine play;
+	play.mutable_play_piece()->mutable_recipe()->set_genre("techno-dub");
+	rig.send(play);
+	CHECK(rig.sender.waitFor(epb::FromEngine::kError, &msg, &at));
+	CHECK(msg.error().command() == "play_piece" && msg.error().message().find("SetCard") != std::string::npos);
+	CHECK(rig.firmware.ran().empty());
 	// MidiActivity says MIDI reached the firmware: nothing before it runs, from a Note or from an input.
 	const uint8_t on[3] = {0x90, 60, 100};
 	CHECK(!rig.midi->sink.push(on, 3));
@@ -623,6 +644,107 @@ void testDevicesReporter() {
 	CHECK(sender.count(epb::FromEngine::kDevices) == 2);
 }
 
+epb::ToEngine playPiece(const std::string& genre, uint32_t seed) {
+	epb::ToEngine m;
+	auto* recipe = m.mutable_play_piece()->mutable_recipe();
+	recipe->set_genre(genre);
+	recipe->set_seed(seed);
+	auto* pick = recipe->add_picks();
+	pick->set_part(1);
+	pick->set_path("SYNTHS/P.XML");
+	pick = recipe->add_picks();
+	pick->set_lane(0);
+	pick->set_path(""); // no pick: the lane rolls
+	return m;
+}
+
+epb::ToEngine stopPiece() {
+	epb::ToEngine m;
+	m.mutable_stop_piece();
+	return m;
+}
+
+// E19 (spec §6.6): PlayPiece unloads the Setup into a Piece, StopPiece leaves it and loads the Setup again; both run on
+// the live thread in order with the rest, and while a Piece plays a SetSetup waits for its end and an Audition of a
+// preset is refused.
+void testPieceLive() {
+	Rig rig;
+	rig.setCard("/cards/pack");
+	CHECK(rig.waitBooted());
+	epb::FromEngine msg;
+	size_t at = 0;
+	auto isError = [](const std::string& command) {
+		return [command](const epb::FromEngine& m) { return m.error().command() == command; };
+	};
+
+	// A Recipe that can't be: refused at once, nothing runs.
+	epb::ToEngine bad = playPiece("", 1);
+	rig.send(bad);
+	CHECK(rig.sender.waitFor(epb::FromEngine::kError, &msg, &at, 10s, isError("play_piece")));
+	CHECK(msg.error().message() == "the Recipe needs a genre");
+	bad = playPiece("techno-dub", 1);
+	bad.mutable_play_piece()->mutable_recipe()->mutable_picks(0)->set_part(7);
+	rig.send(bad);
+	CHECK(rig.sender.waitFor(epb::FromEngine::kError, &msg, &at, 10s, isError("play_piece")));
+	CHECK(msg.error().message() == "a pick's part takes a roster index, 0 to 6");
+
+	rig.setSetup({{1, "SYNTHS/A.XML"}});
+	CHECK(rig.sender.waitFor(epb::FromEngine::kSetupApplied, &msg, &at));
+	rig.send(playPiece("techno-dub", 7));
+	CHECK(rig.firmware.waitRan(2));
+	CHECK((rig.firmware.ran() == std::vector<std::string>{"setup 1", "play techno-dub 7 picks 1"}));
+
+	// While it plays: the Setup changes for later, a preset audition is refused, a Note still reaches the firmware.
+	rig.setSetup({{1, "SYNTHS/A.XML"}, {2, "SYNTHS/B.XML"}});
+	epb::ToEngine audition;
+	audition.mutable_audition()->set_path("SYNTHS/C.XML");
+	audition.mutable_audition()->set_note(60);
+	rig.send(audition);
+	CHECK(rig.sender.waitFor(epb::FromEngine::kError, &msg, &at, 10s, isError("audition")));
+	CHECK(msg.error().message().find("Piece") != std::string::npos);
+	rig.note(3, 60, true);
+	CHECK(rig.firmware.get(&FakeFirmware::notes).size() == 3);
+	CHECK(rig.sender.count(epb::FromEngine::kSetupApplied) == 1 && rig.firmware.ran().size() == 2);
+
+	// Another Piece: the one playing leaves first, the Setup stays unloaded.
+	rig.send(playPiece("techno-acid", 8));
+	CHECK(rig.firmware.waitRan(4));
+	CHECK(rig.firmware.ran()[2] == "leave" && rig.firmware.ran()[3] == "play techno-acid 8 picks 1");
+
+	// StopPiece: leave, then the latest Setup loads and answers.
+	rig.send(stopPiece());
+	CHECK(rig.firmware.waitRan(6));
+	CHECK(rig.firmware.ran()[4] == "leave" && rig.firmware.ran()[5] == "setup 2");
+	CHECK(rig.sender.waitFor(epb::FromEngine::kSetupApplied, &msg, &at));
+	CHECK(msg.setup_applied().results_size() == 2 && msg.setup_applied().results(1).channel() == 2);
+	// Nothing plays: StopPiece does nothing, and the Setup changes at once again.
+	rig.send(stopPiece());
+	rig.setSetup({{1, "SYNTHS/A.XML"}});
+	CHECK(rig.sender.waitFor(epb::FromEngine::kSetupApplied, &msg, &at));
+	CHECK(rig.firmware.ran().size() == 7 && rig.firmware.ran()[6] == "setup 1");
+
+	// A Piece that doesn't start: ErrorReply{play_piece}, then the Setup comes back.
+	rig.send(playPiece("no-such-genre", 9));
+	CHECK(rig.sender.waitFor(epb::FromEngine::kError, &msg, &at, 10s, isError("play_piece")));
+	CHECK(msg.error().message() == "Perform never entered");
+	CHECK(rig.sender.waitFor(epb::FromEngine::kSetupApplied, &msg, &at));
+	CHECK(rig.firmware.waitRan(10));
+	CHECK(rig.firmware.ran()[8] == "leave" && rig.firmware.ran()[9] == "setup 1");
+
+	// A leave that fails keeps the Setup out of the Piece's song; the next StopPiece tries again.
+	rig.send(playPiece("techno-dub", 10));
+	rig.firmware.failLeave = true;
+	rig.send(stopPiece());
+	CHECK(rig.sender.waitFor(epb::FromEngine::kError, &msg, &at, 10s, isError("stop_piece")));
+	CHECK(rig.firmware.waitRan(12) && rig.firmware.ran().size() == 12);
+	rig.firmware.failLeave = false;
+	rig.send(stopPiece());
+	CHECK(rig.sender.waitFor(epb::FromEngine::kSetupApplied, &msg, &at));
+	CHECK(rig.firmware.waitRan(14));
+	CHECK(rig.firmware.ran()[12] == "leave" && rig.firmware.ran()[13] == "setup 1");
+	CHECK(rig.firmware.get(&FakeFirmware::maxInFlight) == 1);
+}
+
 } // namespace
 
 int main() {
@@ -637,6 +759,7 @@ int main() {
 	testMidiDevices();
 	testNoMidiBackend();
 	testFreeze();
+	testPieceLive();
 	if (gFailures != 0) {
 		std::fprintf(stderr, "test_live_unit: %d failure(s)\n", gFailures);
 		return 1;
