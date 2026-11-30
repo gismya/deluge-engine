@@ -253,15 +253,15 @@ def capture(job, log=print):
         "frames": len(pcm) // gen_emu.FRAME, "events": events, "recipe_file": recipe_file, "recipe_name": name,
         "recipe_error": save_error, "save_events": save_events[-60:],
         "cpu_direness_max": dire, "direness_reads": reads,
-        "dire_reads": dire_at[:200], "warnings": warnings,
+        "dire_reads": dire_at, "warnings": warnings,
         "play_end_virtual_s": played_until / gen_emu.SEC, "boot_wall_seconds": round(boot_s, 1),
         "wall_seconds": round(time.monotonic() - t0, 1),
     }
     if dire > 0:
         meta["ok"] = False
         meta["error"] = (f"cpuDireness reached {dire} during the capture (spec §9.5: never a Reference): above 0 in "
-                         f"{len(dire_at)} of {reads} reads (one per 100 ms), first {dire_at[0][0]} s after the "
-                         f"settle (PLAY about 1 s later), last {dire_at[-1][0]} s")
+                         f"{len(dire_at)} of {reads} reads (one per 100 ms), {dire_at[0][0]} to {dire_at[-1][0]} s "
+                         "after the watch began (PLAY 0.6 s after it)")
     return pcm, meta
 
 

@@ -88,7 +88,7 @@ ENGINE_TIMEOUT_S = 300
 CHECK_TIMEOUT_S = 600
 LISTEN_MAX = 10  # pairs of 60 s, worst first (disk: about 30 MB a pair)
 LISTEN_RANDOM = 3
-RANK = {"pass": 0, "listen": 1, "fail": 2, "not run": 3}
+RANK = {"pass": 0, "listen": 1, "not run": 2, "fail": 3}  # a check that ran and failed outranks one that didn't run
 SOUND_EVENTS = ("gen_sound", "gen_row_level")  # gen_sound, gen_sound_level/_transpose/_delay/_missing, gen_row_level
 
 
@@ -222,6 +222,30 @@ def _judged_max(ref, other):
     diffs = [abs(a - b) for a, b in zip(ref, other)
              if max(a, b) > SILENT_DB and max(a, b) >= loud - DYNAMIC_RANGE_DB]
     return round(max(diffs), 4) if diffs else None
+
+
+def unjudged_over(ref, other, tolerance):
+    """(index, |difference|) of the values _judged_max() leaves out (under the DYNAMIC_RANGE_DB floor or SILENT_DB on
+    both sides) whose difference is over `tolerance`. Spec §9.3's table has no floor: these are listed for the
+    report, never judged (the floor is a question for the user)."""
+    loud = max(ref + other, default=SILENT_DB)
+    return [(i, round(abs(a - b), 4)) for i, (a, b) in enumerate(zip(ref, other))
+            if not (max(a, b) > SILENT_DB and max(a, b) >= loud - DYNAMIC_RANGE_DB) and abs(a - b) > tolerance]
+
+
+def band_name(i):
+    return f"{BAND_EDGES[i]:g}-{BAND_EDGES[i + 1]:g} Hz"
+
+
+def unjudged_reasons(details):
+    """Report lines for unjudged_over() among a level_check's windows and bands."""
+    a, b = details["reference"], details["other"]
+    out = [f"not judged, under the {DYNAMIC_RANGE_DB:g} dB floor: 4 s window {i + 1} differs {d:g} dB "
+           f"(> {TOLERANCES['window']:g})" for i, d in unjudged_over(a["windows"], b["windows"], TOLERANCES["window"])]
+    out += [f"not judged, under the {DYNAMIC_RANGE_DB:g} dB floor: band {band_name(i)} differs {d:g} dB "
+            f"(> {TOLERANCES['band']:g}; Reference {a['bands'][i]:g}, other {b['bands'][i]:g} dBFS)"
+            for i, d in unjudged_over(a["bands"], b["bands"], TOLERANCES["band"])]
+    return out
 
 
 def compare(ref, other):
@@ -552,10 +576,39 @@ def analyse(piece, ref_wav, ref_meta, twin_wav, engine_wav, engine_recipe, engin
         cal, r.details["calibration"] = level_check(ref, read_audio(twin_wav))
         r.calibration = cal
     status, reasons = judge(r.engine, cal)
+    reasons += unjudged_reasons(r.details["engine"])
     if r.details["engine"]["at_edge"]:
         reasons.append(f"alignment at the edge of ±{ALIGN_MS} ms: the files may sit further apart")
     r.checks["levels"] = {"status": status, "reasons": reasons}
     return r
+
+
+PLAY_AFTER_WATCH_S = 0.6  # check_perform_plays() presses PLAY after check_part_focus()'s two 300 ms waits
+
+
+def dire_summary(meta):
+    """Why a Reference was refused for cpuDireness, in Piece time, and what would make it runnable; None if it
+    wasn't."""
+    reads = meta.get("dire_reads") or []
+    if not meta.get("cpu_direness_max") or not reads:
+        return None
+    first, last = reads[0][0] - PLAY_AFTER_WATCH_S, reads[-1][0] - PLAY_AFTER_WATCH_S
+    text = (f"cpuDireness up to {meta['cpu_direness_max']} (spec §9.5 refuses it), above 0 in "
+            f"{len(reads)} of {meta.get('direness_reads', '?')} reads, from about {first:.1f} s to {last:.1f} s of "
+            "the Piece")
+    if first >= 20:
+        return text + (f". Runnable as a Piece of about {math.floor(first) - 1} s, or with a delugemu that "
+                       "doesn't run dire")
+    return text + (". Dire from early on: runnable only with more CPU in delugemu's emulation or a lighter firmware "
+                   "(its CPU budget)")
+
+
+def refusal(meta_path):
+    """Why a capture's metadata has no usable Reference."""
+    if not meta_path.exists():
+        return "not captured"
+    meta = json.loads(meta_path.read_text())
+    return dire_summary(meta) or meta.get("error") or "unknown"
 
 
 def _analyse_job(args):
@@ -696,8 +749,7 @@ def run(pieces, *, engine, jobs, sd_image=driver.SD_IMAGE, delugemu=driver.DELUG
             if ref is None:
                 r = PieceResult(p.genre, p.seed)
                 _, meta_path = p.ref_paths(cache_root, commit, 0)
-                why = json.loads(meta_path.read_text()).get("error") if meta_path.exists() else "no metadata"
-                r.error = f"no Reference: {why}"
+                r.error = f"no Reference: {refusal(meta_path)}"
                 results.append(r)
                 continue
             code, err, wav, _result, recipe = run_engine(p, engine, fw / "pack" if p.picks else card, renders,
@@ -709,8 +761,7 @@ def run(pieces, *, engine, jobs, sd_image=driver.SD_IMAGE, delugemu=driver.DELUG
                 continue
             if twin is None:
                 _, twin_meta = p.ref_paths(cache_root, commit, TWIN_DELAY_MS)
-                twin_errors[p.name] = (json.loads(twin_meta.read_text()).get("error") if twin_meta.exists()
-                                       else "not captured")
+                twin_errors[p.name] = refusal(twin_meta)
             jobs_in.append((p, ref[0], ref[1], twin[0] if twin else None, wav,
                             recipe.read_text() if recipe.exists() else "", engine_events(err), render,
                             str(Path(scratch) / "check"), fw))
@@ -749,8 +800,8 @@ def run(pieces, *, engine, jobs, sd_image=driver.SD_IMAGE, delugemu=driver.DELUG
 
 
 NOTES = [
-    "The Reference is `gen_emu.py capture`'s steps run by tools/parity/piece_reference.py: for techno-dub Seed 7 "
-    "(10 s) its WAV was byte for byte the one `gen_emu.py capture --entropy 7` writes. It also keeps the entry's "
+    "The Reference is `gen_emu.py capture`'s steps run by tools/parity/piece_reference.py: for one "
+    "factory-card Piece (10 s) its WAV was byte for byte the one `gen_emu.py capture` writes with the same arguments. It also keeps the entry's "
     "events, reads cpuDireness after every 100 ms step (a Reference above 0 is refused) and quick-saves the Recipe "
     "once the audio is in.",
     "Entropy is the Seed on both sides (`render --piece`'s default; gen_emu.py capture is given --entropy).",
@@ -832,8 +883,9 @@ def stored_check(engine, out_dir, path=PACK_STORED, card_cache=None, fw=None, re
     """The pack Piece in CI (no delugemu): the Engine renders it and is held against the stored Reference. Check 1:
     its Recipe file and sound events against the stored ones. Check 3: its level features at the stored alignment
     against the stored Reference's, judged with the stored self-variation. Check 2 runs only with a generator_render
-    (`render`). Returns (PieceResult, regressions): a regression is check 1 or 2 failing, check 3 worse than stored,
-    or a level metric over tolerance that was not, or larger than stored."""
+    (`render`). Returns (PieceResult, regressions): a regression is a check worse than stored (a check stored as pass
+    that doesn't pass now, whether it fails or doesn't run: check 2 without `render` doesn't), a check that ran when
+    stored and doesn't now, or a level metric over tolerance that was not, or larger than stored."""
     stored = json.loads(Path(path).read_text())
     piece = Piece(stored["genre"], stored["seed"], stored["seconds"], tuple(tuple(p) for p in stored["picks"]))
     fw = firmware.firmware_dir() if fw is None else Path(fw)
@@ -863,13 +915,13 @@ def stored_check(engine, out_dir, path=PACK_STORED, card_cache=None, fw=None, re
     r.checks["levels"] = {"status": status, "reasons": reasons}
     r.details["engine"] = {"lag_ms": stored["lag_ms"], "reference": stored["reference"], "other": engine_levels}
     regressions = []
-    for check in ("recipe", "notes"):
-        if r.checks.get(check, {}).get("status") == "fail":
-            regressions.append(f"check {('recipe', 'notes').index(check) + 1} fails: "
-                               + "; ".join(r.checks[check]["reasons"][:6]))
-    before = stored["checks"].get("levels", "not run")
-    if RANK[status] > RANK.get(before, 3):
-        regressions.append(f"check 3 is {status}, stored {before}: " + "; ".join(reasons))
+    for n_check, check in enumerate(("recipe", "notes", "levels"), 1):
+        now = r.checks.get(check, {}).get("status", "not run")
+        before = stored["checks"].get(check, "not run")
+        if RANK[now] > RANK.get(before, RANK["not run"]) or (now == "not run" and before != "not run"):
+            why = r.checks.get(check, {}).get("reasons") or (["no generator_render given"] if check == "notes"
+                                                             else [])
+            regressions.append(f"check {n_check} is {now}, stored {before}: " + "; ".join(why[:6]))
     for m in over(r.engine):
         was = stored["engine"].get(m)
         if was is None or was <= TOLERANCES[m] or rounded(r.engine[m]) > was:

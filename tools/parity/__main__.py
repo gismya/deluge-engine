@@ -140,9 +140,11 @@ def store_pack(args):
 
 
 def check_stored(args):
+    if not Path(args.render).is_file():
+        print(f"--stored needs a generator_render for check 2: --render {args.render} is no file")
+        return 1
     with tempfile.TemporaryDirectory(prefix="pieces-stored-") as out:
-        r, regressions = piece.stored_check(args.engine, out, card_cache=args.card_cache,
-                                            render=args.render if Path(args.render).exists() else None)
+        r, regressions = piece.stored_check(args.engine, out, card_cache=args.card_cache, render=args.render)
     print(f"pack Piece against {piece.PACK_STORED.name}: {r.status} ("
           + ", ".join(f"{k} {v['status']}" for k, v in r.checks.items()) + "); "
           + ", ".join(f"{m} {piece.fmt(v)}" for m, v in r.engine.items()))

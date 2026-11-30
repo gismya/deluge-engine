@@ -92,6 +92,15 @@ class LevelsTest(unittest.TestCase):
         self.assertEqual(piece._judged_max([-10.0, -60.0], [-10.5, -45.0]), 15.0)
         self.assertIsNone(piece._judged_max([-120.0], [-130.0]))
 
+    def test_values_under_the_floor_over_tolerance_are_listed_not_judged(self):
+        # Spec §9.3's table has no 40 dB floor: what it hides goes in the report's reasons, the verdict unchanged.
+        ref = {"windows": [-20.0, -20.0], "bands": [-70.0, -20.0, -30.0]}
+        other = {"windows": [-20.5, -20.0], "bands": [-75.0, -20.2, -30.1]}
+        self.assertEqual(piece._judged_max(ref["bands"], other["bands"]), 0.2)
+        self.assertEqual(piece.unjudged_over(ref["bands"], other["bands"], 1.5), [(0, 5.0)])
+        self.assertEqual(piece.unjudged_reasons({"reference": ref, "other": other}), [
+            "not judged, under the 40 dB floor: band 40-80 Hz differs 5 dB (> 1.5; Reference -70, other -75 dBFS)"])
+
     def test_band_edges_are_octaves_from_40_hz_to_20_khz(self):
         self.assertEqual(piece.BAND_EDGES[0], 40.0)
         self.assertEqual(piece.BAND_EDGES[-1], 20000.0)
@@ -132,6 +141,11 @@ class JudgeTest(unittest.TestCase):
         self.assertEqual(r.status, "fail")
         self.assertEqual(r.badness(), math.inf, "a check-1 or check-2 failure is the worst kind")
         self.assertEqual(piece.PieceResult("dub", 7).status, "not run")
+
+    def test_a_check_that_failed_outranks_one_that_didnt_run(self):
+        r = piece.PieceResult("dub", 7, checks={"recipe": {"status": "fail"}, "notes": {"status": "not run"},
+                                                "levels": {"status": "pass"}})
+        self.assertEqual(r.status, "fail")
 
 
 # A Recipe file as the firmware's serializer writes it (tags and attributes on lines of their own) and the same
@@ -226,6 +240,24 @@ class RecipeTest(unittest.TestCase):
         self.assertFalse(piece_reference.garbled("gen_sound DRUMS KICK pick mode=0 prio=2 SAMPLES/x 1.5: y.wav"))
         self.assertEqual(piece_reference.event_text("gen_sound DRUMS KICK pick SAMPLES/x 1.5: y.wav"),
                          "gen_sound DRUMS KICK pick SAMPLES/x 1.5: y.wav", "a clean line keeps a stamp-like text")
+
+
+class RefusalTest(unittest.TestCase):
+    def test_a_dire_reference_says_when_in_piece_time_and_what_would_run_it(self):
+        late = {"cpu_direness_max": 10, "direness_reads": 608, "dire_reads": [[48.2, 10], [49.0, 3], [49.5, 1]]}
+        text = piece.dire_summary(late)
+        self.assertIn("from about 47.6 s to 48.9 s of the Piece", text)
+        self.assertIn("Runnable as a Piece of about 46 s", text)
+        early = {"cpu_direness_max": 14, "direness_reads": 608, "dire_reads": [[14.6, 8], [59.5, 2]]}
+        self.assertIn("Dire from early on", piece.dire_summary(early))
+        self.assertIsNone(piece.dire_summary({"cpu_direness_max": 0, "dire_reads": []}))
+
+    def test_refusal_reads_the_metadata(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "m.json"
+            self.assertEqual(piece.refusal(path), "not captured")
+            path.write_text(json.dumps({"ok": False, "error": "boot failed"}))
+            self.assertEqual(piece.refusal(path), "boot failed")
 
 
 class NotesTest(unittest.TestCase):
@@ -330,7 +362,8 @@ class StoredCheckTest(unittest.TestCase):
     def tearDown(self):
         self.tmp.cleanup()
 
-    def check(self, gain_db=0.0, recipe=ENGINE_RECIPE, events="event 1.0 gen_sound SUB - pick X\n", code=0):
+    def check(self, gain_db=0.0, recipe=ENGINE_RECIPE, events="event 1.0 gen_sound SUB - pick X\n", code=0,
+              notes=("pass", ["ok"]), render="generator_render"):
         self.path.write_text(json.dumps(self.stored))
         audio = tone(9.0, gain_db=gain_db)
 
@@ -342,14 +375,32 @@ class StoredCheckTest(unittest.TestCase):
             rec.write_text(recipe)
             return code, events, wav, out_dir / "e.json", rec
 
-        with mock.patch.object(piece, "run_engine", side_effect=fake):
-            return piece.stored_check("engine", self.dir, self.path)
+        with mock.patch.object(piece, "run_engine", side_effect=fake), \
+                mock.patch.object(piece, "check_notes", return_value=notes):
+            return piece.stored_check("engine", self.dir, self.path, render=render)
 
     def test_the_same_render_passes(self):
         r, regressions = self.check()
         self.assertEqual(regressions, [])
         self.assertEqual(r.status, "pass")
-        self.assertNotIn("notes", r.checks, "check 2 runs only with a generator_render")
+        self.assertEqual(r.checks["notes"]["status"], "pass")
+
+    def test_a_check_that_stops_running_is_a_regression(self):
+        # gen_emu.py check timing out or killed reads as "not run": CI must not stay green on it.
+        _, regressions = self.check(notes=("not run", ["gen_emu.py check exit timeout"]))
+        self.assertEqual(regressions, ["check 2 is not run, stored pass: gen_emu.py check exit timeout"])
+        _, regressions = self.check(render=None)
+        self.assertEqual(regressions, ["check 2 is not run, stored pass: no generator_render given"])
+        _, regressions = self.check(notes=("fail", ["BAD e.wav: silent in 2 bar(s)"]))
+        self.assertEqual(regressions, ["check 2 is fail, stored pass: BAD e.wav: silent in 2 bar(s)"])
+
+    def test_stored_without_a_render_refuses_to_run(self):
+        from tools.parity import __main__ as cli
+
+        with mock.patch.object(piece, "stored_check") as stored_check:
+            code = cli.main(["pieces", "--stored", "--render", str(self.dir / "none")])
+        self.assertEqual(code, 1)
+        stored_check.assert_not_called()
 
     def test_a_level_change_over_tolerance_is_a_regression(self):
         r, regressions = self.check(gain_db=1.6)
