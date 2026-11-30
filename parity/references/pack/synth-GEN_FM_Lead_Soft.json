@@ -10,7 +10,7 @@
  "engine": {
   "balance_db": 0.0,
   "envelope_db": 0.162,
-  "f0_cents": 18.94,
+  "f0_cents": 0.002642,
   "level_db": 0.001,
   "release_ratio": 0.02706,
   "spectrum_db": 0.034
@@ -103,5 +103,5 @@
  "script_hash": "bbf9c85e8e96a673dabd76adf344a9dccb6307bb3ec5fe5e9b6331af67e0f0ed",
  "stamp": 265618,
  "start_sample": 243568,
- "status": "fail"
+ "status": "listen"
 }
