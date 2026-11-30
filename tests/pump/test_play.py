@@ -159,7 +159,7 @@ class PlayTests(unittest.TestCase):
         print(f"play latency: MIDI byte at backend frame {pushed}, first sound at {onset}: {latency} frames "
               f"({latency * 1000 / SAMPLE_RATE:.1f} ms) before the device buffer")
         # The FIFO holds 256..512 frames when the byte goes in (the null backend takes 256 per pull), the firmware
-        # renders up to 128 frames ahead, plus the feeder's 1 ms poll.
+        # renders up to 128 frames ahead, plus the feeder's wake after the pull (it waits on the mixer, not a timer).
         self.assertGreaterEqual(latency, FIFO_TARGET - 256)
         self.assertLessEqual(latency, FIFO_TARGET + RING_FRAMES + 256 + 64)
 

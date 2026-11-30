@@ -17,6 +17,7 @@
 #include <cstring>
 #include <limits>
 #include <mutex>
+#include <semaphore>
 #include <thread>
 #include <vector>
 
@@ -122,6 +123,31 @@ void testMixer() {
 		mixer.removeSource(&s);
 	}
 	CHECK(!mixer.addSource(nullptr));
+}
+
+// A thread that feeds MIDI by the backend's clock waits on the pull signal: one release per pull, after the frames
+// are counted, so the woken thread reads the new framesPulled().
+void testMixerPullSignal() {
+	Mixer mixer;
+	std::counting_semaphore<> pulled{0};
+	std::vector<int32_t> buf(300 * kChannels);
+	mixer.pull(buf.data(), 100); // no signal yet: nothing released
+	CHECK(!pulled.try_acquire());
+	mixer.setPullSignal(&pulled);
+	std::atomic<uint64_t> seen{0};
+	std::thread feeder([&] {
+		pulled.acquire();
+		seen.store(mixer.framesPulled());
+	});
+	mixer.pull(buf.data(), 300);
+	feeder.join();
+	CHECK(seen.load() == 400);
+	mixer.pull(buf.data(), 10);
+	mixer.pull(buf.data(), 10);
+	CHECK(pulled.try_acquire() && pulled.try_acquire() && !pulled.try_acquire());
+	mixer.setPullSignal(nullptr);
+	mixer.pull(buf.data(), 10);
+	CHECK(!pulled.try_acquire());
 }
 
 void testRemoveWaitsForThePull() {
@@ -802,6 +828,7 @@ int pumpHangTest() {
 int main(int argc, char** argv) {
 	if (argc == 2 && std::strcmp(argv[1], "--unit") == 0) {
 		testMixer();
+		testMixerPullSignal();
 		testRemoveWaitsForThePull();
 		testFifo();
 		testFifoSource();

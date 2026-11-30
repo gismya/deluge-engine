@@ -8,6 +8,11 @@ The fixture is a Kit generated here from firmware/pack/'s mono drum samples (CC0
 attack and full sustain, so a row plays its sample (up to a gain) and stops at its note-off. Each note's drum is identified by the
 normalised correlation of the render with every sample file at their onsets (as read, or half a frame in: the
 firmware's own playback): the right drum correlates near 1, and far better than every other row's sample.
+
+Which note an onset belongs to: in `render --setup`, the note whose slot it starts in (the MIDI file's times are
+exact). In `play --setup`, the note-on `play` pushed last before it: `--test-log-midi` prints the backend frame each
+event went in at, and the capture's frame 0 is the backend's first. A real-time feed can go in late on a loaded machine
+(E25: GitHub's runner pushed two notes so close that their drums blurred into one onset), so slots don't hold there.
 """
 
 import re
@@ -32,6 +37,9 @@ MARGIN = 0.1  # ...and how far ahead of the next best row's
 LAG = 8  # frames either side of the found onsets
 ONSET_FLOOR = 1e-3  # -60 dBFS: above it a drum is sounding
 GAP_S = 0.05  # this long under the floor ends a drum
+PUSH_LATE_S = 0.1  # a play event later than this leaves under 0.15 s of quiet between two drums (nominally 0.25 s)
+PLAY_ATTEMPTS = 3  # a play run that fails with an event that late is run again (it proves nothing about the mapping)
+PUSHED = re.compile(r"play: pushed ([0-9A-F]{2}) ([0-9A-F]{2}) ([0-9A-F]{2}) at backend frame (\d+) \(due (\d+)\)")
 
 
 def drum_samples():
@@ -110,14 +118,20 @@ def best_correlation(render, start, sample):
 
 
 def identify(mono, samples):
-    """For each onset in the render: (onset s, the row whose sample it is or None, its correlation, the runner-up's)."""
+    """For each onset in the render: (onset frame, the row whose sample it is or None, its correlation, the
+    runner-up's)."""
     out = []
     for start in onsets(mono):
         scores = sorted(((best_correlation(mono, start, s), row) for row, s in enumerate(samples)), reverse=True)
         (best, row), (second, _) = scores[0], scores[1]
-        out.append((round(start / SR, 3), row if best >= MATCH_MIN and best - second >= MARGIN else None,
-                    round(best, 3), round(second, 3)))
+        out.append((start, row if best >= MATCH_MIN and best - second >= MARGIN else None, round(best, 3),
+                    round(second, 3)))
     return out
+
+
+def pushed_events(log):
+    """`play --test-log-midi`'s lines: (status, data 1, data 2, backend frame, due frame) for every event."""
+    return [(int(m[1], 16), int(m[2], 16), int(m[3], 16), int(m[4]), int(m[5])) for m in PUSHED.finditer(log)]
 
 
 class KitNoteMapTests(unittest.TestCase):
@@ -143,13 +157,14 @@ class KitNoteMapTests(unittest.TestCase):
         write_midi(mid, [(CHANNEL, note, start + i * SPACING_S, HOLD_S) for i, note in enumerate(self.notes)])
         return mid
 
-    def check(self, audio, log, first_at):
-        """`first_at`: when the first note (35) is due in the WAV. Each drum must sound in its own note's slot."""
+    def check(self, audio, log, note_at):
+        """`note_at(frame)`: the note an onset at that frame of the WAV belongs to (None: before every note). Each
+        drum must sound for its own note."""
         mono = [audio[i] + audio[i + 1] for i in range(0, len(audio), 2)]
         found = identify(mono, self.samples)
-        heard = [(self.notes[round((t - first_at) / SPACING_S)], row) for t, row, _, _ in found]
-        report = "\n".join(f"  {t:.3f} s (note {note}): row {'?' if row is None else row + 1} (corr {best}, "
-                           f"next {second})" for (t, row, best, second), (note, _) in zip(found, heard))
+        heard = [(note_at(frame), row) for frame, row, _, _ in found]
+        report = "\n".join(f"  {frame / SR:.3f} s (note {note}): row {'?' if row is None else row + 1} (corr {best}, "
+                           f"next {second})" for (frame, row, best, second), (note, _) in zip(found, heard))
         report += "\n" + log[-2000:]
         self.assertGreaterEqual(len(self.paths), 8, "pack/ should give the Kit at least 8 rows")
         # Note 36 plays row 1, 37 row 2, and so on; note 35 and the note above the last row play nothing.
@@ -166,22 +181,56 @@ class KitNoteMapTests(unittest.TestCase):
         r = subprocess.run(cmd, capture_output=True, text=True, timeout=RENDER_TIMEOUT_S)
         self.assertEqual(r.returncode, 0, r.stderr[-3000:])
         self.assertRegex(r.stderr, rf"setup: ch {CHANNEL} loaded kit")
-        self.check(read_wav24(out), r.stderr, first_at=0.2)
+        # Each onset in its own note's slot: the first note (35) is due at 0.2 s.
+        self.check(read_wav24(out), r.stderr, lambda frame: self.slot_note(frame / SR - 0.2))
 
-    def test_play_setup_maps_notes_from_36_to_the_rows(self):
+    def slot_note(self, t):
+        i = round(t / SPACING_S)
+        return self.notes[i] if 0 <= i < len(self.notes) else None
+
+    def play_once(self):
+        """One `play --setup` run: (the capture, play's stderr, its pushed events)."""
         out = Path(self.tmp) / "play.wav"
         cmd = [str(engine_binary()), "play", *self.card_args, "--setup", f"{CHANNEL}={KIT_PATH}", "--midi-file",
                str(self.midi("play", start=0.0)), "--lead-in", "0.3", "--tail", "0.5", "--capture", str(out),
-               "--fifo", "2048", "--audio", "null"]
+               "--fifo", "2048", "--test-log-midi", "--audio", "null"]
         r = subprocess.run(cmd, capture_output=True, text=True, timeout=RENDER_TIMEOUT_S)
         self.assertEqual(r.returncode, 0, r.stderr[-3000:])
         self.assertRegex(r.stderr, rf"setup: ch {CHANNEL} loaded kit")
         done = re.search(r"play: done .*underruns=(\d+) .*dma_overruns=(\d+)", r.stderr)
         self.assertIsNotNone(done, r.stderr)
         self.assertEqual(done[2], "0", r.stderr)
-        # The capture starts with the backend, the MIDI file after the lead-in: within a slot's half of 0.3 s.
-        self.check(read_wav24(out), r.stderr, first_at=0.3)
+        return read_wav24(out), r.stderr, pushed_events(r.stderr)
 
+    def test_play_setup_maps_notes_from_36_to_the_rows(self):
+        """Each onset belongs to the note-on play pushed last before it. A run that fails with an event pushed more
+        than PUSH_LATE_S late (the OS woke the feeder late, and two drums may have blurred into one onset) says
+        nothing about the mapping: it runs again, up to PLAY_ATTEMPTS times, then skips with the evidence. A run that
+        fails on time fails the test."""
+        late = []
+        for attempt in range(1, PLAY_ATTEMPTS + 1):
+            audio, log, events = self.play_once()
+            note_ons = [(frame, note) for status, note, vel, frame, _ in events
+                        if status == 0x90 | (CHANNEL - 1) and vel > 0]
+            self.assertEqual([note for _, note in note_ons], self.notes, "play pushed other notes\n" + log[-3000:])
+
+            def note_at(frame):
+                before = [note for pushed, note in note_ons if pushed <= frame]
+                return before[-1] if before else None
+
+            worst = max(frame - due for *_, frame, due in events) / SR
+            try:
+                self.check(audio, log, note_at)
+            except AssertionError as e:
+                if worst <= PUSH_LATE_S:
+                    raise
+                late.append(f"attempt {attempt}: an event went in {worst:.3f} s late, and:\n{e}")
+                print(f"\nplay attempt {attempt}: an event went in {worst:.3f} s late (the feeder woke late) and the "
+                      f"drums didn't map; running again")
+                continue
+            print(f"play: every event within {worst * 1000:.1f} ms of its due frame (attempt {attempt})")
+            return
+        self.skipTest(f"every play run had an event over {PUSH_LATE_S} s late:\n" + "\n".join(late)[-4000:])
 
 if __name__ == "__main__":
     unittest.main()

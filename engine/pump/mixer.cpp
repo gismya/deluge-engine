@@ -97,6 +97,9 @@ void Mixer::pull(int32_t* out, size_t frames) {
 	}
 	framesPulled_.fetch_add(frames, std::memory_order_acq_rel);
 	pullEpoch_.fetch_add(1); // even: out of the pull
+	if (std::counting_semaphore<>* signal = pullSignal_.load(std::memory_order_acquire)) {
+		signal->release();
+	}
 }
 
 } // namespace deluge::engine::pump

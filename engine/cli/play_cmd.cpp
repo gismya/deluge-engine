@@ -2,7 +2,8 @@
 // it in real time through `--audio`. `--midi-in all|NAME` (E9) connects CoreMIDI inputs and the virtual input
 // "Deluge Engine": the CoreMIDI callback pushes their bytes onto the pump's MIDI queue. `--midi-file`/`--notes` feed
 // timed MIDI bytes through the same queue: each event is pushed when the backend has taken its frame, so it reaches
-// the firmware as live input does, with the same latency.
+// the firmware as live input does, with the same latency. A feeder thread pushes them, woken by every pull of the
+// mixer (the audio clock), not by a timer.
 #include "cli/play_cmd.h"
 #include "cli/setup_cli.h"
 
@@ -23,6 +24,7 @@
 #include <cstring>
 #include <memory>
 #include <optional>
+#include <semaphore>
 #include <string>
 #include <thread>
 
@@ -86,11 +88,13 @@ void printPlayUsage() {
 	             "                     [--midi-in all|NAME ... | --midi-file FILE.mid | --notes LIST] [--lead-in S]\n"
 	             "                     [--tail S] [--seconds S] [--card-image FILE] [--card-cache DIR] [--fifo FRAMES]\n"
 	             "                     [--period FRAMES] [--midi-virtual-name NAME] [--test-stall-at S]\n"
+	             "                     [--test-log-midi]\n"
 	             "      real time; without --midi-file, --notes or --seconds it plays until interrupted.\n"
 	             "      --midi-in: every MIDI input (all) or the named ones (repeat it; names from `midi-inputs`),\n"
 	             "      plus a virtual input other apps send to, \"Deluge Engine\" (or --midi-virtual-name).\n"
 	             "      --capture and --period: the null backend's file and buffer size. --test-stall-at: the\n"
-	             "      watchdog's test, stalls the engine thread S seconds in (expect a HANG freeze, exit 70)\n");
+	             "      watchdog's test, stalls the engine thread S seconds in (expect a HANG freeze, exit 70).\n"
+	             "      --test-log-midi: prints the backend frame each --midi-file/--notes event went in at.\n");
 }
 
 int cmdPlay(int argc, char** argv) {
@@ -109,6 +113,7 @@ int cmdPlay(int argc, char** argv) {
 	double tailSec = 1.0;
 	double seconds = -1.0;
 	double stallAt = -1.0;
+	bool logMidi = false;
 	size_t fifoTarget = 512;
 	size_t periodFrames = 256;
 
@@ -199,6 +204,9 @@ int cmdPlay(int argc, char** argv) {
 		else if (std::strcmp(arg, "--test-stall-at") == 0) {
 			ok = number(arg, &stallAt);
 		}
+		else if (std::strcmp(arg, "--test-log-midi") == 0) {
+			logMidi = true;
+		}
 		else if (std::strcmp(arg, "--fifo") == 0) {
 			ok = frames(arg, &fifoTarget);
 		}
@@ -263,7 +271,11 @@ int cmdPlay(int argc, char** argv) {
 	                             : haveMidi     ? secondsToFrames(leadInSec + seq.durationSeconds + tailSec)
 	                                            : 0;
 
+	// Released by every pull of the mixer; the MIDI feeder waits on it. Declared before the mixer, which keeps a
+	// pointer to it.
+	std::counting_semaphore<> pulledSignal{0};
 	pump::Mixer mixer;
+	mixer.setPullSignal(&pulledSignal);
 	pump::OutputOptions outOptions;
 	outOptions.capturePath = capturePath;
 	outOptions.periodFrames = periodFrames;
@@ -370,12 +382,51 @@ int cmdPlay(int argc, char** argv) {
 	             setupSpec.empty() ? presetPath.c_str() : setupSpec.c_str(),
 	             output->description().c_str(), fifoTarget, totalFrames == 0 ? ", until interrupted" : "");
 
-	// Feed the MIDI by the backend's clock: an event at T s goes in when the backend has taken (lead-in + T) s.
+	// Feed the MIDI by the backend's clock: an event at T s goes in when the backend has taken (lead-in + T) s. The
+	// feeder wakes on every pull, not on a timer: on a loaded Mac (GitHub's runner) this thread's 1 ms sleep woke
+	// up to ~300 ms late, so notes went in late and bunched (E25).
 	const uint64_t leadInFrames = secondsToFrames(leadInSec);
+	std::atomic<bool> feedDone{false};
+	std::thread feeder;
+	if (!seq.events.empty()) {
+		feeder = std::thread([&] {
+			size_t next = 0;
+			bool reportedFirstNote = false;
+			while (next < seq.events.size()) {
+				pulledSignal.acquire();
+				if (feedDone.load()) {
+					return;
+				}
+				const uint64_t pulled = mixer.framesPulled();
+				while (next < seq.events.size() &&
+				       pulled >= leadInFrames + secondsToFrames(seq.events[next].timeSeconds)) {
+					const std::vector<uint8_t>& bytes = seq.events[next].bytes;
+					pump.pushMidi(bytes.data(), bytes.size());
+					if (!reportedFirstNote && bytes.size() == 3 && (bytes[0] & 0xF0) == 0x90 && bytes[2] != 0) {
+						// The latency test reads this: the backend frame the note went in at.
+						std::fprintf(stderr, "play: first note-on pushed at backend frame %llu\n",
+						             static_cast<unsigned long long>(pulled));
+						reportedFirstNote = true;
+					}
+					if (logMidi) {
+						std::string hex;
+						for (uint8_t b : bytes) {
+							char byte[4];
+							std::snprintf(byte, sizeof byte, " %02X", b);
+							hex += hex.empty() ? byte + 1 : byte;
+						}
+						std::fprintf(stderr, "play: pushed %s at backend frame %llu (due %llu)\n", hex.c_str(),
+						             static_cast<unsigned long long>(pulled),
+						             static_cast<unsigned long long>(
+						                 leadInFrames + secondsToFrames(seq.events[next].timeSeconds)));
+					}
+					++next;
+				}
+			}
+		});
+	}
 	const uint64_t stallFrame = stallAt >= 0.0 ? secondsToFrames(stallAt) : UINT64_MAX;
-	size_t next = 0;
 	bool stalled = false;
-	bool reportedFirstNote = false;
 	uint64_t reportedMidiIn = 0;
 	while (!gInterrupted.load() && !outputFailed.load()) {
 		if (midiInput && midiInput->bytesReceived() != reportedMidiIn) {
@@ -387,17 +438,6 @@ int cmdPlay(int argc, char** argv) {
 		const uint64_t pulled = mixer.framesPulled();
 		if (totalFrames != 0 && pulled >= totalFrames) {
 			break;
-		}
-		while (next < seq.events.size() && pulled >= leadInFrames + secondsToFrames(seq.events[next].timeSeconds)) {
-			const std::vector<uint8_t>& bytes = seq.events[next].bytes;
-			pump.pushMidi(bytes.data(), bytes.size());
-			if (!reportedFirstNote && bytes.size() == 3 && (bytes[0] & 0xF0) == 0x90 && bytes[2] != 0) {
-				// The latency test reads this: the backend frame the note went in at.
-				std::fprintf(stderr, "play: first note-on pushed at backend frame %llu\n",
-				             static_cast<unsigned long long>(pulled));
-				reportedFirstNote = true;
-			}
-			++next;
 		}
 		if (!stalled && pulled >= stallFrame) {
 			stalled = true;
@@ -416,6 +456,12 @@ int cmdPlay(int argc, char** argv) {
 	const double playWall = std::chrono::duration<double>(std::chrono::steady_clock::now() - playStart).count();
 	const double waited = static_cast<double>(pump.waitNanoseconds() - waitAtStart) * 1e-9;
 	output->stop();
+	mixer.setPullSignal(nullptr);
+	if (feeder.joinable()) {
+		feedDone.store(true);
+		pulledSignal.release();
+		feeder.join();
+	}
 	// Before the pump: when it returns, the CoreMIDI callback no longer pushes.
 	const uint64_t midiReceived = midiInput ? midiInput->bytesReceived() : 0;
 	const uint64_t midiInDropped = midiInput ? midiInput->bytesDropped() : 0;

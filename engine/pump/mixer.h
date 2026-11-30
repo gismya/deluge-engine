@@ -15,6 +15,7 @@
 #include <atomic>
 #include <cstddef>
 #include <cstdint>
+#include <semaphore>
 
 namespace deluge::engine::pump {
 
@@ -58,11 +59,19 @@ public:
 	// Frames pulled since construction: the backend's clock (spec §3.5 paces the engine thread on it).
 	uint64_t framesPulled() const { return framesPulled_.load(std::memory_order_acquire); }
 
+	// Control thread, before the backend starts (or with no pull running): pull() releases `signal` once at its end,
+	// after framesPulled() has moved. A thread that acts on the backend's clock (play's MIDI-file feed) waits on it
+	// rather than on a timer: macOS coalesces a busy default-priority thread's timers, which then wake hundreds of ms
+	// late, while a release wakes the waiter at once. release() is an atomic and a wake, no lock: safe on the audio
+	// thread. Null: no signal.
+	void setPullSignal(std::counting_semaphore<>* signal) { pullSignal_.store(signal, std::memory_order_release); }
+
 private:
 	std::atomic<Source*> slots_[kMaxSources];
 	// Odd while pull() runs. removeSource() waits for it to move on, so a pull that saw the source has finished.
 	std::atomic<uint64_t> pullEpoch_{0};
 	std::atomic<uint64_t> framesPulled_{0};
+	std::atomic<std::counting_semaphore<>*> pullSignal_{nullptr};
 	int32_t scratch_[kBlockFrames * kChannels];
 	int64_t sum_[kBlockFrames * kChannels];
 };
