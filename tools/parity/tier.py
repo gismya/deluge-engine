@@ -150,10 +150,32 @@ def finish(result, reference, engine_wavs, calibration_features=None, log=print)
     return result
 
 
+STAMP_GAP_MAX = 128  # samples: the longest render window the firmware renders (F8), the most a window can carry past
+
+
+def stamp_problem(lines, start_sample, stamp):
+    """Why an Engine render's "report sample" stamp can't be trusted, or None. On a clocked script (one with a
+    "report sample" line) the stamp must be there and lie 0 to STAMP_GAP_MAX samples after the Reference's (its start
+    sample plus the lead-in): the Engine reaches the start sample at a render window's end, so it can only be late,
+    by under a window."""
+    if scripts.REPORT_SAMPLE not in scripts.play_lines(lines):
+        return None
+    if stamp is None:
+        return "no sample_timer stamp from its \"report sample\" line"
+    if start_sample is None:
+        return None
+    expected = start_sample + scripts.lead_in_samples(lines)
+    if not 0 <= stamp - expected <= STAMP_GAP_MAX:
+        return (f"its stamp {stamp} is {stamp - expected} samples from the Reference's {expected} (0 to "
+                f"{STAMP_GAP_MAX}: at most one render window late)")
+    return None
+
+
 def engine_renders(preset, *, engine, out, scratch, card_cache, start_sample=None, windows=None, stamps=None):
     """The Engine at both window sizes, from the Reference's `start_sample`: ([wav or None, wav or None], first
     error or ""). Each render's mean window in samples goes in `windows` (a list), and its "report sample" stamp in
-    `stamps` (a list), when given. A render where a line ran late on the sample clock (sample_late) is refused."""
+    `stamps` (a list), when given. A render where a line ran late on the sample clock (sample_late), or whose stamp
+    is missing or not within a render window after the Reference's (stamp_problem()), is refused."""
     wavs, error = [], ""
     for ticks in driver.WINDOW_TICKS_PER_READ:
         dst = Path(out) / f"{driver.safe_name(preset)}.engine-t{ticks}.wav"
@@ -164,18 +186,23 @@ def engine_renders(preset, *, engine, out, scratch, card_cache, start_sample=Non
         late = scripts.late_lines(events)
         if windows is not None:
             windows.append(driver.window_mean(err) if code == 0 else None)
+        stamped = scripts.stamp(events) if code == 0 else None
         if stamps is not None:
-            stamps.append(scripts.stamp(events))
-        if code == 0 and not lost and not late:
+            stamps.append(stamped)
+        bad_stamp = stamp_problem(preset.lines, start_sample, stamped) if code == 0 else None
+        if code == 0 and not lost and not late and not bad_stamp:
             wavs.append(str(dst))
         elif code == 0 and lost:
             wavs.append(None)
             error = error or (f"Engine render at --ticks-per-read {ticks} had {lost} DMA overruns: audio no window "
                               "rendered was captured")
-        elif code == 0:
+        elif code == 0 and late:
             wavs.append(None)
             error = error or (f"Engine render at --ticks-per-read {ticks}: a line ran late on the sample clock ("
                               + "; ".join(late[:3]) + ")")
+        elif code == 0:
+            wavs.append(None)
+            error = error or f"Engine render at --ticks-per-read {ticks}: {bad_stamp}"
         else:
             wavs.append(None)
             if not error:

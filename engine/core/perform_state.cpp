@@ -6,6 +6,7 @@
 #include "generative/core/genre.h"
 #include "generative/core/lane_names.h"
 #include "generative/core/recipe.h"
+#include "generative/core/recipe_file.h"
 #include "generative/core/types.h"
 #include "generative/core/palette.h"
 #include "generative/firmware/card_sounds.h"
@@ -91,7 +92,37 @@ std::vector<PaletteSound> paletteFromCounts(const std::map<std::string, uint32_t
 	return out;
 }
 
+// A Recipe file as text: each tag and attribute on a line of its own, as RecipeFileWriter's comments describe.
+class TextRecipeWriter final : public gen::RecipeFileWriter {
+public:
+	void openTag(const char* tag) override { text += std::string("<") + tag; }
+	void attribute(const char* name, const char* value) override {
+		text += std::string("\n\t") + name + "=\"" + value + "\"";
+	}
+	void endAttributes() override { text += ">\n"; }
+	void closeEmptyTag() override { text += " />\n"; }
+	void closeTag(const char* tag) override { text += std::string("</") + tag + ">\n"; }
+
+	std::string text = "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n";
+};
+
 } // namespace
+
+std::string Engine::currentRecipeFile() const {
+	const gen::firmware::CurrentRecipe& current = gen::firmware::currentRecipe;
+	if (!current.exists || current.recipe.genre == nullptr) {
+		return {};
+	}
+	// As saveCurrentRecipe() takes its snapshot for a save.
+	gen::RecipeFile file;
+	file.recipe = current.recipe;
+	file.sounds = current.sounds;
+	file.seed = current.seed;
+	file.takes = current.takes;
+	TextRecipeWriter writer;
+	gen::writeRecipeFile(writer, file);
+	return writer.text;
+}
 
 CurrentRecipeInfo Engine::currentRecipe() const {
 	CurrentRecipeInfo info;

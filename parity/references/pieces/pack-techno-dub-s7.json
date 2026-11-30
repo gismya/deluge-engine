@@ -1,0 +1,164 @@
+{
+ "format": 1,
+ "firmware_commit": "775637cafdebbbea68a042b4aff3d2824a5390ba",
+ "genre": "techno-dub",
+ "seed": 7,
+ "entropy": 7,
+ "seconds": 30.0,
+ "picks": [
+  [
+   "part",
+   1,
+   "SYNTHS/GENERATIVE/GEN Dub Sub.XML"
+  ],
+  [
+   "part",
+   2,
+   "SYNTHS/GENERATIVE/GEN Echo Chord Dry.XML"
+  ],
+  [
+   "part",
+   3,
+   "SYNTHS/GENERATIVE/GEN Dark FM Pad High.XML"
+  ],
+  [
+   "lane",
+   0,
+   "SAMPLES/DRUMS/Kick/Psy/GEN PSYKICK-Radar.wav"
+  ],
+  [
+   "lane",
+   1,
+   "SAMPLES/DRUMS/Snare/Dub/GEN DDD1 Snare wet.wav"
+  ],
+  [
+   "lane",
+   3,
+   "SAMPLES/DRUMS/Block/GEN Wood 1.wav"
+  ],
+  [
+   "lane",
+   4,
+   "SAMPLES/DRUMS/Other/GEN Ping 1.wav"
+  ],
+  [
+   "lane",
+   5,
+   "SAMPLES/DRUMS/Ride/GEN Ride 1.wav"
+  ],
+  [
+   "lane",
+   7,
+   "SAMPLES/DRUMS/Ride/GEN Ride 2.wav"
+  ],
+  [
+   "lane",
+   8,
+   "SAMPLES/DRUMS/Other/GEN Mallet 1.wav"
+  ],
+  [
+   "lane",
+   10,
+   "SAMPLES/DRUMS/Other/GEN Mallet 2.wav"
+  ],
+  [
+   "lane",
+   11,
+   "SAMPLES/FX/Riser/GEN Riser 1.wav"
+  ],
+  [
+   "lane",
+   12,
+   "SYNTHS/GENERATIVE/FX/GEN Fall.XML"
+  ],
+  [
+   "lane",
+   13,
+   "SYNTHS/GENERATIVE/FX/GEN Impact Boom.XML"
+  ]
+ ],
+ "checks": {
+  "recipe": "pass",
+  "notes": "pass",
+  "levels": "pass"
+ },
+ "recipe_file": "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<generativeRecipe\n\tgenre=\"techno-dub\"\n\tgenreVersion=\"7\"\n\ttempo=\"11700\"\n\tswing=\"0\"\n\tswingInterval=\"0\"\n\tkey=\"5\"\n\tscale=\"minor\"\n\tseed=\"7\">\n\t<macros\n\t\tenergy=\"1600\"\n\t\tdensity=\"1600\"\n\t\tcomplexity=\"1600\"\n\t\tmotion=\"1600\" />\n\t<part\n\t\tname=\"DRUMS\"\n\t\ttake=\"0\"\n\t\toctave=\"0\"\n\t\tenergyBias=\"0\"\n\t\tdensityBias=\"0\"\n\t\tcomplexityBias=\"0\"\n\t\tmotionBias=\"0\" />\n\t<part\n\t\tname=\"SUB\"\n\t\ttake=\"0\"\n\t\toctave=\"0\"\n\t\tenergyBias=\"0\"\n\t\tdensityBias=\"0\"\n\t\tcomplexityBias=\"0\"\n\t\tmotionBias=\"0\"\n\t\tsound=\"SYNTHS/GENERATIVE/GEN Dub Sub.XML\" />\n\t<part\n\t\tname=\"STAB\"\n\t\ttake=\"0\"\n\t\toctave=\"0\"\n\t\tenergyBias=\"0\"\n\t\tdensityBias=\"0\"\n\t\tcomplexityBias=\"0\"\n\t\tmotionBias=\"0\"\n\t\tsound=\"SYNTHS/GENERATIVE/GEN Echo Chord Dry.XML\" />\n\t<part\n\t\tname=\"PAD\"\n\t\ttake=\"0\"\n\t\toctave=\"0\"\n\t\tenergyBias=\"0\"\n\t\tdensityBias=\"0\"\n\t\tcomplexityBias=\"0\"\n\t\tmotionBias=\"0\"\n\t\tsound=\"SYNTHS/GENERATIVE/GEN Dark FM Pad High.XML\" />\n\t<part\n\t\tname=\"FX\"\n\t\ttake=\"0\"\n\t\toctave=\"0\"\n\t\tenergyBias=\"0\"\n\t\tdensityBias=\"0\"\n\t\tcomplexityBias=\"0\"\n\t\tmotionBias=\"0\" />\n\t<lane\n\t\tname=\"kick\"\n\t\tsound=\"SAMPLES/DRUMS/Kick/Psy/GEN PSYKICK-Radar.wav\" />\n\t<lane\n\t\tname=\"snare\"\n\t\tsound=\"SAMPLES/DRUMS/Snare/Dub/GEN DDD1 Snare wet.wav\" />\n\t<lane\n\t\tname=\"rim\"\n\t\tsound=\"SAMPLES/DRUMS/Block/GEN Wood 1.wav\" />\n\t<lane\n\t\tname=\"closedHat\"\n\t\tsound=\"SAMPLES/DRUMS/Other/GEN Ping 1.wav\" />\n\t<lane\n\t\tname=\"openHat\"\n\t\tsound=\"SAMPLES/DRUMS/Ride/GEN Ride 1.wav\" />\n\t<lane\n\t\tname=\"crash\"\n\t\tsound=\"SAMPLES/DRUMS/Ride/GEN Ride 2.wav\" />\n\t<lane\n\t\tname=\"tom\"\n\t\tsound=\"SAMPLES/DRUMS/Other/GEN Mallet 1.wav\" />\n\t<lane\n\t\tname=\"perc2\"\n\t\tsound=\"SAMPLES/DRUMS/Other/GEN Mallet 2.wav\" />\n\t<lane\n\t\tname=\"riser\"\n\t\tsound=\"SAMPLES/FX/Riser/GEN Riser 1.wav\" />\n\t<lane\n\t\tname=\"fall\"\n\t\tsound=\"SYNTHS/GENERATIVE/FX/GEN Fall.XML\" />\n\t<lane\n\t\tname=\"impact\"\n\t\tsound=\"SYNTHS/GENERATIVE/FX/GEN Impact Boom.XML\" />\n\t<variant\n\t\tset=\"build\"\n\t\tpick=\"noroll\" />\n</generativeRecipe>\n",
+ "sound_lines": [
+  "gen_row_level DRUMS KICK volume=76 played=198443040",
+  "gen_sound DRUMS KICK pick mode=0 prio=2 SAMPLES/DRUMS/Kick/Psy/GEN PSYKICK-Radar.wav",
+  "gen_row_level DRUMS SNARE volume=76 played=198443040",
+  "gen_sound DRUMS SNARE pick mode=0 prio=2 SAMPLES/DRUMS/Snare/Dub/GEN DDD1 Snare wet.wav",
+  "gen_row_level DRUMS CLAP volume=76 played=198443040",
+  "gen_row_level DRUMS RIM volume=76 played=198443040",
+  "gen_sound DRUMS RIM pick mode=0 prio=2 SAMPLES/DRUMS/Block/GEN Wood 1.wav",
+  "gen_row_level DRUMS CLOSED HAT volume=76 played=198443040",
+  "gen_sound DRUMS CLOSED HAT pick mode=4 prio=2 SAMPLES/DRUMS/Other/GEN Ping 1.wav",
+  "gen_row_level DRUMS OPEN HAT volume=76 played=198443040",
+  "gen_sound DRUMS OPEN HAT pick mode=4 prio=2 SAMPLES/DRUMS/Ride/GEN Ride 1.wav",
+  "gen_row_level DRUMS RIDE volume=76 played=198443040",
+  "gen_row_level DRUMS CRASH volume=76 played=198443040",
+  "gen_sound DRUMS CRASH pick mode=0 prio=2 SAMPLES/DRUMS/Ride/GEN Ride 2.wav",
+  "gen_row_level DRUMS TOM volume=76 played=198443040",
+  "gen_sound DRUMS TOM pick mode=0 prio=2 SAMPLES/DRUMS/Other/GEN Mallet 1.wav",
+  "gen_row_level DRUMS PERC 1 volume=76 played=198443040",
+  "gen_row_level DRUMS PERC 2 volume=76 played=198443040",
+  "gen_sound DRUMS PERC 2 pick mode=0 prio=2 SAMPLES/DRUMS/Other/GEN Mallet 2.wav",
+  "gen_sound_transpose SUB - saved=0 played=0",
+  "gen_sound_level SUB volume=76 lower played=310067232 preset=536821760",
+  "gen_sound SUB - pick mode=3 prio=2 arp=0 SYNTHS/GENERATIVE/GEN Dub Sub.XML porta=-1632087578 vol=1116691496",
+  "gen_sound_delay STAB - sync=5 type=19 pingpong=1 analog=1 feedback=0",
+  "gen_sound_transpose STAB - saved=0 played=0",
+  "gen_sound_level STAB volume=100 same played=536821760 preset=536821760",
+  "gen_sound STAB - pick mode=1 prio=1 arp=0 SYNTHS/GENERATIVE/GEN Echo Chord Dry.XML porta=-2147483648 vol=2147483647",
+  "gen_sound_transpose PAD - saved=0 played=0",
+  "gen_sound_level PAD volume=38 lower played=23846400 preset=165183488",
+  "gen_sound PAD - pick mode=1 prio=0 arp=0 SYNTHS/GENERATIVE/GEN Dark FM Pad High.XML porta=-2147483648 vol=-1242185073",
+  "gen_row_level FX RISER volume=76 played=198443040",
+  "gen_sound FX RISER pick mode=0 prio=0 SAMPLES/FX/Riser/GEN Riser 1.wav",
+  "gen_sound_transpose FX FALL saved=0 played=0",
+  "gen_row_level FX FALL volume=76 played=160742432",
+  "gen_sound FX FALL pick mode=0 prio=0 SYNTHS/GENERATIVE/FX/GEN Fall.XML",
+  "gen_sound_transpose FX IMPACT saved=0 played=0",
+  "gen_row_level FX IMPACT volume=76 played=310067232",
+  "gen_sound FX IMPACT pick mode=0 prio=0 SYNTHS/GENERATIVE/FX/GEN Impact Boom.XML",
+  "gen_row_level FX SIREN volume=76 played=198443040"
+ ],
+ "lag_ms": 2,
+ "seconds_judged": 29.998,
+ "reference": {
+  "rms": -24.2969,
+  "balance": 0.0083,
+  "windows": [
+   -26.9141,
+   -26.6014,
+   -26.2784,
+   -25.0003,
+   -23.5151,
+   -22.8115,
+   -22.484
+  ],
+  "bands": [
+   -32.1483,
+   -24.21,
+   -27.5477,
+   -34.9423,
+   -32.0065,
+   -35.8825,
+   -42.2108,
+   -53.5675,
+   -55.7212
+  ]
+ },
+ "calibration": {
+  "rms": 0.0025,
+  "window": 0.1349,
+  "band": 0.0969,
+  "balance": 0.0004
+ },
+ "engine": {
+  "rms": 0.0093,
+  "window": 0.0949,
+  "band": 0.1249,
+  "balance": 0.0006
+ }
+}
