@@ -144,6 +144,63 @@ struct GenreListing {
 
 constexpr int32_t kDefaultLaneRolls = 1000;
 
+// ---- Setups (E11, spec §5): several presets at once, each on its own MIDI channel, plus an audition instrument.
+constexpr int32_t kMidiChannels = 16;
+constexpr uint8_t kSetupKitFirstNote = 36; // a Kit binding's first row plays on note 36, the next on 37 ...
+// A released preset (a changed binding, an ended audition) is freed once the firmware says it is silent (every Sound
+// skips rendering: no voice, delay or mod FX tail left), and at the latest this long after its release.
+constexpr double kRetireMaxSeconds = 30.0;
+
+struct SetupBinding {
+	int32_t channel = 0; // 1 to 16
+	std::string path;    // card path, "SYNTHS/..." or "KITS/..."
+	PresetKind kind = PresetKind::Auto;
+};
+
+enum class BindingStatus {
+	Unchanged, // the same preset was already bound to the channel: left alone
+	Loaded,    // loaded and bound now (error may still name missing samples: it plays without them)
+	Failed,    // not playing: error says why (missing file, failed load). The channel is silent.
+};
+
+struct BindingResult {
+	int32_t channel = 0;
+	std::string path;
+	PresetKind kind = PresetKind::Synth; // resolved
+	BindingStatus status = BindingStatus::Failed;
+	std::string error;                       // empty when it loaded with every sample
+	std::vector<std::string> missingSamples; // sample paths the preset names that the card doesn't have
+	double loadVirtualSeconds = 0.0;         // how long its load took on the firmware's clock
+};
+
+struct SetupResult {
+	bool ok = false;   // false: the whole request was refused (error says why) and nothing changed
+	std::string error;
+	std::vector<BindingResult> bindings; // one per requested binding, by channel
+	std::vector<int32_t> removed;        // channels that were bound before and aren't now (released, freed later)
+};
+
+struct AuditionResult {
+	bool ok = false;
+	std::string error;
+	int32_t channel = 0;  // the channel the audition plays on (1 to 16)
+	bool loaded = false;  // false: the preset was already the audition instrument
+	std::vector<std::string> missingSamples;
+};
+
+// What the Setup holds now (engine thread).
+struct SetupState {
+	bool active = false;                 // setSetup has been called: MIDI follow is off
+	std::vector<SetupBinding> bindings;  // what plays, by channel (failed bindings left out)
+	int32_t auditionChannel = 0;         // 0: no audition instrument
+	std::string auditionPath;
+	int32_t retiring = 0;                // released presets not freed yet
+};
+
+// "1=SYNTHS/A.XML,10=KITS/B.XML": CHANNEL=PATH items separated by commas. A comma starts a new item only when a
+// channel number and '=' follow it, so a path may hold commas. Pure: no firmware.
+bool parseSetupSpec(std::string_view spec, std::vector<SetupBinding>* out, std::string* error);
+
 enum class TestLineStatus {
 	Queued,
 	QueueFull,
@@ -179,6 +236,28 @@ public:
 
 	void setMidiFollowAnyChannel(bool enable);
 	bool midiFollowAnyChannel() const;
+
+	// ---- Setups (E11, spec §5). Engine thread; a protocol thread posts these through the pump's command queue.
+
+	// Makes the Setup `bindings`: a message on channel c from any input plays the preset bound to c; other channels
+	// are ignored. Only bindings that differ from what is loaded change. A changed one loads beside the old preset
+	// (which plays on until the load is done), then takes its channel; the old one's notes are released and it is
+	// freed after its tail. The first call switches MIDI follow off and drops the blank song's clip, so loadPreset()
+	// no longer applies. A binding that fails leaves its channel silent; the others still load. Refused as a whole
+	// (ok false, nothing changed) for a channel outside 1-16, a channel given twice, an empty path, or while another
+	// Setup change or audition is running (a load yields to the scheduler, which may call back into the Engine).
+	SetupResult setSetup(const std::vector<SetupBinding>& bindings);
+
+	// Plays `note` on the audition instrument for `milliseconds`: `path` loaded (unless it already is) on the highest
+	// channel the Setup doesn't bind, beside the Setup, which it doesn't disturb. Then its note is released and, once
+	// its tail is silent, it is removed. Fails with all 16 channels bound, for a preset that doesn't load, or while a
+	// Setup change runs. Starts Setup mode as setSetup does.
+	AuditionResult audition(std::string_view path, uint8_t note, uint8_t velocity, uint32_t milliseconds,
+	                        PresetKind kind = PresetKind::Auto);
+
+	SetupState setupState() const;
+	// True while a Setup change, an audition load or a free runs. The host task (setHostTask) isn't started then.
+	bool setupBusy() const;
 
 	// Injects one text line directly into TestPort::injectReceived() immediately (spec §3.7).
 	TestLineStatus testLine(std::string_view line);

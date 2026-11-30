@@ -1,0 +1,598 @@
+// Setups (E11, spec §5): host code builds the Setup in the running song with the firmware's own calls, as the spike
+// in #42 did (docs/setup-findings.md). Per binding: a preset, an always-active session clip linked as Generative
+// mode's link() does it (perform_song.cpp), and Instrument::midiInput set to the channel with no cable, so the
+// firmware's own MIDI parser and PlaybackHandler::noteMessageReceived() route each channel to its preset.
+//
+// All of it runs on the engine thread. A load yields to the scheduler (card reads), and so does freeing a Kit, so
+// `busy` covers every change: the host task isn't started meanwhile, and a call back into setSetup or audition from
+// inside one is refused.
+#include "core/engine.h"
+#include "core/engine_internal.h"
+
+#include "definitions_cxx.hpp"
+#include "gui/ui/ui.h"
+#include "gui/views/session_view.h"
+#include "gui/views/view.h"
+#include "io/midi/midi_engine.h"
+#include "io/midi/midi_follow.h"
+#include "model/action/action_logger.h"
+#include "model/clip/instrument_clip.h"
+#include "model/drum/drum.h"
+#include "processing/sound/sound_drum.h"
+#include "model/instrument/kit.h"
+#include "model/model_stack.h"
+#include "model/song/song.h"
+#include "platform/host_platform.h"
+#include "processing/engines/audio_engine.h"
+#include "processing/sound/sound.h"
+#include "processing/sound/sound_instrument.h"
+#include "storage/audio/audio_file_holder.h"
+#include "storage/multi_range/multi_range.h"
+#include "storage/storage_manager.h"
+
+#include <algorithm>
+#include <cstring>
+#include <string>
+#include <vector>
+
+extern bool sdRoutineLock;
+
+namespace plat = deluge::engine::platform;
+
+namespace deluge::engine::core {
+
+namespace {
+
+struct Bound {
+	Instrument* instrument = nullptr;
+	InstrumentClip* clip = nullptr;
+	std::string path;
+	PresetKind kind = PresetKind::Synth;
+	std::vector<std::string> missing;
+};
+
+struct Retiring {
+	Instrument* instrument;
+	InstrumentClip* clip;
+	double releasedAt;
+};
+
+struct NoteOff {
+	double at;
+	uint8_t note;
+};
+
+struct State {
+	bool active = false;
+	bool busy = false;
+	bool requested[kMidiChannels] = {}; // channels the last Setup named, loaded or not
+	Bound bound[kMidiChannels];
+	Bound audition;
+	int32_t auditionChannel = -1; // 0-based; -1 none
+	std::vector<NoteOff> auditionNotes;
+	double auditionLastNoteAt = 0.0; // virtual time of its last note-on/off sent through the DIN ring
+	std::vector<Retiring> retiring;
+};
+
+State g;
+
+constexpr double kDinSettleSeconds = 0.05;
+
+struct BusyScope {
+	BusyScope() { g.busy = true; }
+	~BusyScope() { g.busy = false; }
+	BusyScope(const BusyScope&) = delete;
+	BusyScope& operator=(const BusyScope&) = delete;
+};
+
+std::string normalisePath(std::string_view path) {
+	while (!path.empty() && path.front() == '/') {
+		path.remove_prefix(1);
+	}
+	return std::string(path);
+}
+
+// Sample paths the Sound names that didn't load (the firmware ignores loadFile()'s result: Source::loadAllSamples).
+void collectMissing(Sound* sound, std::vector<std::string>* out) {
+	for (Source& source : sound->sources) {
+		if (source.oscType != OscType::SAMPLE && source.oscType != OscType::WAVETABLE) {
+			continue;
+		}
+		for (int32_t e = 0; e < source.ranges.getNumElements(); ++e) {
+			AudioFileHolder* holder = source.ranges.getElement(e)->getAudioFileHolder();
+			if (holder != nullptr && holder->audioFile == nullptr && !holder->filePath.isEmpty()) {
+				out->emplace_back(holder->filePath.get());
+			}
+		}
+	}
+}
+
+std::vector<std::string> missingSamples(Instrument* instrument) {
+	std::vector<std::string> out;
+	if (instrument->type == OutputType::SYNTH) {
+		collectMissing(static_cast<SoundInstrument*>(instrument), &out);
+	}
+	else if (instrument->type == OutputType::KIT) {
+		for (Drum* d = static_cast<Kit*>(instrument)->firstDrum; d != nullptr; d = d->next) {
+			if (d->type == DrumType::SOUND) {
+				collectMissing(static_cast<SoundDrum*>(d), &out);
+			}
+		}
+	}
+	return out;
+}
+
+// The firmware's own end-of-tail flag: a Sound skips rendering once it has no voice, no delay repeats and no mod FX
+// tail (Sound::setSkippingRendering).
+bool silent(Instrument* instrument) {
+	if (instrument->type == OutputType::SYNTH) {
+		return static_cast<SoundInstrument*>(instrument)->skippingRendering;
+	}
+	if (instrument->type == OutputType::KIT) {
+		for (Drum* d = static_cast<Kit*>(instrument)->firstDrum; d != nullptr; d = d->next) {
+			if (d->type == DrumType::SOUND && !static_cast<SoundDrum*>(d)->skippingRendering) {
+				return false;
+			}
+		}
+	}
+	return true;
+}
+
+std::string missingText(const std::vector<std::string>& missing) {
+	std::string text = missing.size() == 1 ? "missing sample: " : "missing samples: ";
+	for (size_t i = 0; i < missing.size(); ++i) {
+		text += (i == 0 ? "" : ", ") + missing[i];
+	}
+	return text;
+}
+
+// Loads a preset from the card image, not yet linked into the song. Yields to the scheduler while it reads.
+Instrument* loadInstrument(const std::string& path, PresetKind kind, std::string* error) {
+	FilePointer fp;
+	if (!StorageManager::fileExists(path.c_str(), &fp)) {
+		*error = "preset not found on card image: " + path;
+		return nullptr;
+	}
+	// Folder and stem without extension, as TestPort::loadPreset() and perform_song.cpp split them.
+	const char* slash = std::strrchr(path.c_str(), '/');
+	const char* file = slash != nullptr ? slash + 1 : path.c_str();
+	const char* dot = std::strrchr(file, '.');
+	String dirPath;
+	String presetName;
+	dirPath.set(path.c_str(), slash != nullptr ? static_cast<int32_t>(slash - path.c_str()) : 0);
+	presetName.set(file, dot != nullptr ? static_cast<int32_t>(dot - file) : -1);
+
+	const OutputType type = kind == PresetKind::Kit ? OutputType::KIT : OutputType::SYNTH;
+	Instrument* loaded = nullptr;
+	Error err =
+	    StorageManager::loadInstrumentFromFile(currentSong, nullptr, type, false, &loaded, &fp, &presetName, &dirPath);
+	if (err == Error::NONE && loaded != nullptr) {
+		err = loaded->loadAllAudioFiles(true);
+		if (err != Error::NONE) {
+			loaded->prepareForHibernationOrDeletion();
+			currentSong->deleteOutput(loaded);
+			loaded = nullptr;
+		}
+	}
+	if (err != Error::NONE || loaded == nullptr) {
+		*error = "failed to load preset " + path + " (firmware error " + std::to_string(static_cast<int>(err)) + ")";
+		return nullptr;
+	}
+	return loaded;
+}
+
+// An empty, always-active, 1-bar session clip for `instrument`, both linked into the current song, as Generative
+// mode's link() (perform_song.cpp) and the spike's linkIntoSong() build them. The preset keeps its own arp.
+InstrumentClip* link(Instrument* instrument, std::string* error) {
+	Song* song = currentSong;
+	void* memory = GeneralMemoryAllocator::get().allocMaxSpeed(sizeof(InstrumentClip));
+	if (memory == nullptr) {
+		*error = "out of memory for the clip";
+		instrument->prepareForHibernationOrDeletion();
+		song->deleteOutput(instrument);
+		return nullptr;
+	}
+	auto* clip = new (memory) InstrumentClip(song);
+	clip->loopLength = song->getBarLength(); // before setAudioInstrument(), which trims the ParamManager to it
+	clip->activeIfNoSolo = true;
+	Error err = clip->setAudioInstrument(instrument, song, true, nullptr);
+	if (err != Error::NONE) {
+		clip->~InstrumentClip();
+		delugeDealloc(memory);
+		instrument->prepareForHibernationOrDeletion();
+		song->deleteOutput(instrument);
+		*error = "linking the preset failed (firmware error " + std::to_string(static_cast<int>(err)) + ")";
+		return nullptr;
+	}
+	char modelStackMemory[MODEL_STACK_MAX_SIZE];
+	ModelStackWithTimelineCounter* modelStack =
+	    setupModelStackWithSong(modelStackMemory, song)->addTimelineCounter(clip);
+	if (instrument->type == OutputType::KIT) {
+		clip->setupAsNewKitClipIfNecessary(modelStack); // one NoteRow per drum, in drum order
+	}
+	err = song->sessionClips.insertClipAtIndex(clip, song->sessionClips.getNumElements());
+	if (err != Error::NONE) {
+		song->deleteClipObject(clip, false, InstrumentRemoval::NONE);
+		instrument->prepareForHibernationOrDeletion();
+		song->deleteOutput(instrument);
+		*error = "linking the preset failed (firmware error " + std::to_string(static_cast<int>(err)) + ")";
+		return nullptr;
+	}
+	song->addOutput(instrument, false);
+	instrument->setActiveClip(modelStack);
+	return clip;
+}
+
+// Any input (cable nullptr) on `channel` (0-based). A Kit's noteOrCC is its first row's note (Kit::offerReceivedNote).
+void bindInput(Instrument* instrument, int32_t channel) {
+	instrument->midiInput.clear();
+	instrument->midiInput.cable = nullptr;
+	instrument->midiInput.channelOrZone = static_cast<uint8_t>(channel);
+	instrument->midiInput.noteOrCC = instrument->type == OutputType::KIT ? kSetupKitFirstNote : 255;
+}
+
+// Takes the instrument off its channel and releases its notes (their release tails play on), to be freed once silent.
+void release(Instrument* instrument, InstrumentClip* clip) {
+	instrument->midiInput.clear();
+	char modelStackMemory[MODEL_STACK_MAX_SIZE];
+	instrument->stopAnyAuditioning(setupModelStackWithSong(modelStackMemory, currentSong));
+	g.retiring.push_back({instrument, clip, plat::virtualSeconds()});
+}
+
+// Unlinks the clip and its instrument from the song and deletes both, in the stock order (SessionView::removeClip(),
+// as perform_song.cpp's freePartOutput() does). A Kit's clip yields once per row while it lets go of its drums.
+void freeLinked(Instrument* instrument, InstrumentClip* clip) {
+	Song* song = currentSong;
+	char modelStackMemory[MODEL_STACK_MAX_SIZE];
+	ModelStack* modelStack = setupModelStackWithSong(modelStackMemory, song);
+	instrument->stopAnyAuditioning(modelStack);
+	clip->stopAllNotesPlaying(modelStack->addTimelineCounter(clip));
+	if (view.instrumentPressedForMIDILearn == instrument) {
+		view.instrumentPressedForMIDILearn = nullptr;
+	}
+	if (view.kitPressedForMIDILearn == instrument) {
+		view.kitPressedForMIDILearn = nullptr;
+	}
+	if (instrument->type == OutputType::KIT) {
+		for (Drum* d = static_cast<Kit*>(instrument)->firstDrum; d != nullptr; d = d->next) {
+			if (view.drumPressedForMIDILearn == d) {
+				view.drumPressedForMIDILearn = nullptr;
+			}
+		}
+	}
+	midiFollow.removeClip(clip);
+	if (song->getCurrentClip() == clip) {
+		song->setCurrentClip(nullptr);
+	}
+	if (song->getSyncScalingClip() == clip) {
+		song->setInputTickScaleClip(nullptr);
+	}
+	instrument->midiInput.clear();
+	actionLogger.deleteAllLogs(); // nothing in the undo log may point at it
+	const int32_t index = song->sessionClips.getIndexForClip(clip);
+	if (index >= 0) {
+		song->removeSessionClipLowLevel(clip, index);
+	}
+	song->deleteClipObject(clip, false, InstrumentRemoval::DELETE);
+	AudioEngine::mustUpdateReverbParamsBeforeNextRender = true;
+	detail::deleteUnusedAudioFiles();
+}
+
+bool ours(const Output* output) {
+	if (output == g.audition.instrument) {
+		return true;
+	}
+	for (const Bound& b : g.bound) {
+		if (output == b.instrument) {
+			return true;
+		}
+	}
+	for (const Retiring& r : g.retiring) {
+		if (output == r.instrument) {
+			return true;
+		}
+	}
+	return false;
+}
+
+// Setup mode: MIDI follow off (it would also play the follow channel's notes on the current clip), the blank song's
+// default clip gone (setupBlankSong's ensureAtLeastOneSessionClip; a preset loadPreset() put there goes too), and
+// session view as the root UI.
+void enterSetupMode(Engine& engine) {
+	if (g.active) {
+		return;
+	}
+	g.active = true;
+	engine.setMidiFollowAnyChannel(false);
+	for (auto& follow : midiEngine.midiFollowChannelType) {
+		follow.clear();
+	}
+	for (int32_t i = currentSong->sessionClips.getNumElements() - 1; i >= 0; --i) {
+		Clip* clip = currentSong->sessionClips.getClipAtIndex(i);
+		if (clip->type != ClipType::INSTRUMENT || clip->output == nullptr || ours(clip->output)) {
+			continue;
+		}
+		freeLinked(static_cast<Instrument*>(clip->output), static_cast<InstrumentClip*>(clip));
+	}
+	// The blank song's root UI is the clip view, which draws the current clip (none now). Session view is where the
+	// firmware puts a song with no current clip (setUIForLoadedSong).
+	changeRootUI(&sessionView);
+}
+
+// The audition loses its channel (a Setup now binds it, or another preset is auditioned): its notes are released and
+// it goes once silent.
+void releaseAudition() {
+	if (g.audition.instrument == nullptr) {
+		return;
+	}
+	release(g.audition.instrument, g.audition.clip);
+	g.audition = Bound{};
+	g.auditionChannel = -1;
+	g.auditionNotes.clear();
+}
+
+// What a freeze report names as loaded: "setup 1=SYNTHS/A.XML,10=KITS/B.XML" (the platform keeps what fits).
+void setSetupFreezeContext() {
+	std::string text = "setup";
+	for (int32_t c = 0; c < kMidiChannels; ++c) {
+		if (g.bound[c].instrument != nullptr) {
+			text += (text.size() == 5 ? " " : ",") + std::to_string(c + 1) + "=" + g.bound[c].path;
+		}
+	}
+	if (g.audition.instrument != nullptr) {
+		text += " audition " + std::to_string(g.auditionChannel + 1) + "=" + g.audition.path;
+	}
+	plat::setFreezeLoadedContext(text.c_str());
+}
+
+void injectNote(bool on, int32_t channel, uint8_t note, uint8_t velocity) {
+	const uint8_t msg[3] = {static_cast<uint8_t>((on ? 0x90 : 0x80) | (channel & 0x0F)), static_cast<uint8_t>(note & 0x7F),
+	                        static_cast<uint8_t>(on ? (velocity & 0x7F) : 64)};
+	plat::injectDinMidi(msg, sizeof(msg));
+}
+
+} // namespace
+
+namespace detail {
+
+bool setupBusy() {
+	return g.busy;
+}
+
+void serviceSetup() {
+	if (!g.active || g.busy || sdRoutineLock) {
+		return;
+	}
+	const double now = plat::virtualSeconds();
+	// The audition's notes end on time. Once none is held and its tail is silent, it is removed; until then another
+	// audition of the same preset reuses it. Its last note goes through the DIN ring, which the MIDI task reads every
+	// millisecond or so: kDinSettleSeconds after it, the voice it starts or releases is there to be seen.
+	if (g.audition.instrument != nullptr) {
+		for (auto it = g.auditionNotes.begin(); it != g.auditionNotes.end();) {
+			if (now >= it->at) {
+				injectNote(false, g.auditionChannel, it->note, 0);
+				g.auditionLastNoteAt = now;
+				it = g.auditionNotes.erase(it);
+			}
+			else {
+				++it;
+			}
+		}
+		if (g.auditionNotes.empty() && now - g.auditionLastNoteAt >= kDinSettleSeconds && silent(g.audition.instrument)) {
+			const Bound gone = g.audition;
+			g.audition = Bound{};
+			g.auditionChannel = -1;
+			BusyScope busy;
+			freeLinked(gone.instrument, gone.clip);
+			setSetupFreezeContext();
+			return;
+		}
+	}
+	for (size_t i = 0; i < g.retiring.size(); ++i) {
+		const Retiring r = g.retiring[i];
+		// Its released voices play their release tails (and a delay or mod FX tail may follow): wait for silence.
+		if (!silent(r.instrument) && now - r.releasedAt < kRetireMaxSeconds) {
+			continue;
+		}
+		g.retiring.erase(g.retiring.begin() + static_cast<std::ptrdiff_t>(i));
+		BusyScope busy;
+		freeLinked(r.instrument, r.clip);
+		return; // one free per turn: each may yield
+	}
+}
+
+} // namespace detail
+
+SetupResult Engine::setSetup(const std::vector<SetupBinding>& requested) {
+	SetupResult result;
+	if (!isBooted()) {
+		result.error = "engine is not booted";
+		return result;
+	}
+	if (g.busy) {
+		result.error = "busy: another Setup change or audition is running";
+		return result;
+	}
+	if (sdRoutineLock) {
+		result.error = "busy: the card routine is running";
+		return result;
+	}
+	std::vector<SetupBinding> wanted = requested;
+	bool seen[kMidiChannels] = {};
+	for (SetupBinding& b : wanted) {
+		if (b.channel < 1 || b.channel > kMidiChannels) {
+			result.error = "channel " + std::to_string(b.channel) + " is outside 1-16";
+			return result;
+		}
+		if (seen[b.channel - 1]) {
+			result.error = "channel " + std::to_string(b.channel) + " is bound twice";
+			return result;
+		}
+		seen[b.channel - 1] = true;
+		b.path = normalisePath(b.path);
+		if (b.path.empty()) {
+			result.error = "channel " + std::to_string(b.channel) + " has no preset path";
+			return result;
+		}
+		b.kind = detail::resolvePresetKind(b.path, b.kind);
+	}
+	std::sort(wanted.begin(), wanted.end(),
+	          [](const SetupBinding& a, const SetupBinding& b) { return a.channel < b.channel; });
+
+	BusyScope busy;
+	enterSetupMode(*this);
+	result.ok = true;
+
+	// Channels the new Setup leaves out: released, freed once silent.
+	for (int32_t c = 0; c < kMidiChannels; ++c) {
+		g.requested[c] = seen[c];
+		if (!seen[c] && g.bound[c].instrument != nullptr) {
+			release(g.bound[c].instrument, g.bound[c].clip);
+			g.bound[c] = Bound{};
+			result.removed.push_back(c + 1);
+		}
+	}
+	// A channel the audition holds is the Setup's now.
+	if (g.auditionChannel >= 0 && seen[g.auditionChannel]) {
+		releaseAudition();
+	}
+
+	for (const SetupBinding& b : wanted) {
+		const int32_t c = b.channel - 1;
+		Bound& slot = g.bound[c];
+		BindingResult br;
+		br.channel = b.channel;
+		br.path = b.path;
+		br.kind = b.kind;
+		if (slot.instrument != nullptr && slot.path == b.path && slot.kind == b.kind) {
+			br.status = BindingStatus::Unchanged;
+			br.missingSamples = slot.missing;
+			if (!slot.missing.empty()) {
+				br.error = missingText(slot.missing);
+			}
+			result.bindings.push_back(std::move(br));
+			continue;
+		}
+		// Load beside the old preset, which keeps playing (and gets the MIDI that arrives meanwhile) until this is done.
+		const double t0 = plat::virtualSeconds();
+		plat::setFreezeLoadedContext(b.path.c_str());
+		std::string error;
+		Instrument* fresh = loadInstrument(b.path, b.kind, &error);
+		InstrumentClip* clip = fresh != nullptr ? link(fresh, &error) : nullptr;
+		br.loadVirtualSeconds = plat::virtualSeconds() - t0;
+		if (slot.instrument != nullptr) {
+			release(slot.instrument, slot.clip);
+			slot = Bound{};
+		}
+		if (clip == nullptr) {
+			br.status = BindingStatus::Failed;
+			br.error = error;
+			result.bindings.push_back(std::move(br));
+			continue;
+		}
+		bindInput(fresh, c);
+		slot.instrument = fresh;
+		slot.clip = clip;
+		slot.path = b.path;
+		slot.kind = b.kind;
+		slot.missing = missingSamples(fresh);
+		br.status = BindingStatus::Loaded;
+		br.missingSamples = slot.missing;
+		if (!slot.missing.empty()) {
+			br.error = missingText(slot.missing);
+		}
+		result.bindings.push_back(std::move(br));
+	}
+	setSetupFreezeContext();
+	return result;
+}
+
+AuditionResult Engine::audition(std::string_view pathIn, uint8_t note, uint8_t velocity, uint32_t milliseconds,
+                                PresetKind kindIn) {
+	AuditionResult result;
+	if (!isBooted()) {
+		result.error = "engine is not booted";
+		return result;
+	}
+	if (g.busy) {
+		result.error = "busy: a Setup change or audition is running";
+		return result;
+	}
+	if (sdRoutineLock) {
+		result.error = "busy: the card routine is running";
+		return result;
+	}
+	const std::string path = normalisePath(pathIn);
+	if (path.empty()) {
+		result.error = "audition has no preset path";
+		return result;
+	}
+	const PresetKind kind = detail::resolvePresetKind(path, kindIn);
+
+	BusyScope busy;
+	enterSetupMode(*this);
+	if (g.audition.instrument == nullptr || g.audition.path != path || g.audition.kind != kind) {
+		int32_t channel = -1;
+		for (int32_t c = kMidiChannels - 1; c >= 0; --c) {
+			if (!g.requested[c]) {
+				channel = c;
+				break;
+			}
+		}
+		if (channel < 0) {
+			result.error = "all 16 channels are bound: no channel for the audition";
+			return result;
+		}
+		releaseAudition();
+		plat::setFreezeLoadedContext(path.c_str());
+		std::string error;
+		Instrument* fresh = loadInstrument(path, kind, &error);
+		InstrumentClip* clip = fresh != nullptr ? link(fresh, &error) : nullptr;
+		if (clip == nullptr) {
+			setSetupFreezeContext();
+			result.error = error;
+			return result;
+		}
+		bindInput(fresh, channel);
+		g.audition.instrument = fresh;
+		g.audition.clip = clip;
+		g.audition.path = path;
+		g.audition.kind = kind;
+		g.audition.missing = missingSamples(fresh);
+		g.auditionChannel = channel;
+		result.loaded = true;
+	}
+	result.ok = true;
+	result.channel = g.auditionChannel + 1;
+	result.missingSamples = g.audition.missing;
+	if (!g.audition.missing.empty()) {
+		result.error = missingText(g.audition.missing);
+	}
+	setSetupFreezeContext();
+	injectNote(true, g.auditionChannel, note, velocity == 0 ? 1 : velocity);
+	g.auditionLastNoteAt = plat::virtualSeconds();
+	g.auditionNotes.push_back({plat::virtualSeconds() + milliseconds / 1000.0, note});
+	return result;
+}
+
+SetupState Engine::setupState() const {
+	SetupState s;
+	s.active = g.active;
+	for (int32_t c = 0; c < kMidiChannels; ++c) {
+		if (g.bound[c].instrument != nullptr) {
+			s.bindings.push_back({c + 1, g.bound[c].path, g.bound[c].kind});
+		}
+	}
+	if (g.audition.instrument != nullptr) {
+		s.auditionChannel = g.auditionChannel + 1;
+		s.auditionPath = g.audition.path;
+	}
+	s.retiring = static_cast<int32_t>(g.retiring.size());
+	return s;
+}
+
+bool Engine::setupBusy() const {
+	return g.busy;
+}
+
+} // namespace deluge::engine::core
