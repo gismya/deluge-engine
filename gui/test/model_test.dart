@@ -208,7 +208,13 @@ void main() {
       await model.setCardFolder('/Volumes/OTHER');
       expect(model.backendStatus, BackendStatus.restarting);
       expect(model.restartPlanned, isTrue);
-      await Future<void>.delayed(const Duration(milliseconds: 80));
+      final end = DateTime.now().add(const Duration(seconds: 10));
+      while (model.backendStatus != BackendStatus.running ||
+          model.cardState != CardState.ready ||
+          !backend.sentMessages.any((m) => m.whichKind() == pb.ToEngine_Kind.setSetup)) {
+        if (DateTime.now().isAfter(end)) fail('timed out waiting for the new card and the Setup');
+        await Future<void>.delayed(const Duration(milliseconds: 10));
+      }
 
       expect(model.backendStatus, BackendStatus.running);
       expect(model.restartPlanned, isFalse);
@@ -229,6 +235,43 @@ void main() {
       expect(kinds.lastIndexOf(pb.ToEngine_Kind.setSetup),
           greaterThan(kinds.lastIndexOf(pb.ToEngine_Kind.setCard)));
       expect(model.statusMessage, isNot(contains('froze')));
+    });
+
+    test('a boot that failed before the firmware started leaves no restart pending: the next card\'s failure shows',
+        () async {
+      // serve answers a boot that fails before its firmware starts with ErrorReply{set_card} and stays up; the next
+      // SetCard boots again (no exit 75). So a later card change isn't a restart, and its error isn't hidden.
+      final backend = FakeBackend(
+        stepDelay: Duration.zero,
+        restartDelay: Duration.zero,
+        holdCardBuild: true,
+      );
+      final model = AppModel(
+        backend: backend,
+        store: MemoryStateStore(initial: const AppDocumentState(cardFolder: '/A')),
+      );
+      addTearDown(model.disposeAsync);
+      await model.init();
+      await pumpEventQueue();
+
+      backend.emitEvent(
+        pb.FromEngine(
+          error: pb.ErrorReply(command: 'set_card', message: "the live Engine didn't start on /A: no image"),
+        ),
+      );
+      await pumpEventQueue();
+      expect(model.lastError, contains('/A'));
+
+      await model.setCardFolder('/B');
+      backend.emitEvent(
+        pb.FromEngine(
+          error: pb.ErrorReply(command: 'set_card', message: "the live Engine didn't start on /B: no image"),
+        ),
+      );
+      await pumpEventQueue();
+      expect(model.lastError, contains('/B'));
+      expect(model.statusMessage, isNot(contains('Restarting')));
+      expect(model.backendStatus, BackendStatus.running);
     });
 
     test('a set_card ErrorReply that no card change explains is still an error', () async {

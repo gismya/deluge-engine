@@ -106,6 +106,10 @@ class EngineBackend extends Backend {
   /// The restart under way is planned (exit 75); see [BackendLifecycleEvent.planned].
   bool _plannedRestart = false;
 
+  /// The Engine closed the socket and [exitGrace] runs: the status is still
+  /// `running`, but [send] drops what it's given, as the Engine is going.
+  bool _socketClosed = false;
+
   @override
   Stream<pb.FromEngine> get events => _events.stream;
 
@@ -222,6 +226,9 @@ class EngineBackend extends Backend {
 
   @override
   Future<void> send(pb.ToEngine message) async {
+    // The Engine is exiting (its status decides how it restarts): a key press
+    // meanwhile isn't an error, and the restart resends the session.
+    if (_socketClosed && _status == BackendStatus.running) return;
     final sock = _socket;
     if (sock == null || _status != BackendStatus.running) {
       throw StateError('EngineBackend is not running (status: $_status)');
@@ -340,6 +347,7 @@ class EngineBackend extends Backend {
   Future<void> _startSession({required bool isRestart}) async {
     final session = ++_sessionId;
     _handlingFailure = false;
+    _socketClosed = false;
     _processExited = false;
     _processExitCode = null;
     _hello = null;
@@ -701,6 +709,7 @@ class EngineBackend extends Backend {
       _onUnexpectedFailure(disconnect);
       return;
     }
+    _socketClosed = true;
     // Nothing comes on a closed socket: a Heartbeat timeout would say HANG.
     _heartbeatTimer?.cancel();
     _heartbeatTimer = null;

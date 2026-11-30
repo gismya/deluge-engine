@@ -70,7 +70,8 @@ class AppModel extends ChangeNotifier {
   bool _restartPlanned = false;
 
   /// The card folder this Engine was sent first: it boots its firmware on it,
-  /// and another card means a restart (exit 75). Null until one is sent.
+  /// and another card means a restart (exit 75). Null until one is sent, and
+  /// again after a set_card error that no restart explains.
   String? _engineCard;
 
   /// A card change was sent that the Engine answers with
@@ -558,6 +559,10 @@ class AppModel extends ChangeNotifier {
           _statusMessage = 'Restarting the Engine to load the card…';
           break;
         }
+        // A set_card error no restart explains: the firmware didn't start (a
+        // boot that fails before it starts leaves serve up, and the next
+        // SetCard boots again), so the next card isn't a change that restarts.
+        if (msg.error.command == 'set_card') _engineCard = null;
         _lastError = '${msg.error.command}: ${msg.error.message}';
         _statusMessage = _lastError!;
         if (msg.error.command == 'audition') _endAudition();

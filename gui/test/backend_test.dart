@@ -934,11 +934,12 @@ while True:
 
     /// A Python stand-in for serve: Hello, a Heartbeat every 100 ms, and on its first [exitRuns] runs it answers the
     /// first frame it gets ([onConnect]: at once) with ErrorReply{set_card}, closes the socket, then exits [status]
-    /// 50 ms later, as serve does. Later runs stay up. Each run appends its PID to runs.log.
+    /// [exitDelayS] later (50 ms by default), as serve does. Later runs stay up. Each run appends its PID to runs.log.
     File engineScript({
       required int status,
       int exitRuns = 1,
       bool onConnect = false,
+      double exitDelayS = 0.05,
     }) {
       final runs = File(p.join(tempDir.path, 'runs.log'));
       final hello = hex(
@@ -996,7 +997,7 @@ if run < $exitRuns:
     with lock:
         conn.shutdown(socket.SHUT_RDWR)
         conn.close()
-    time.sleep(0.05)
+    time.sleep($exitDelayS)
     os._exit($status)
 while conn.recv(4096):
     pass
@@ -1058,6 +1059,34 @@ os._exit(0)
       expect(events.last.isRestart, isTrue);
       expect(events.last.planned, isTrue);
       expect(runPids(), hasLength(2));
+    });
+
+    test('while a closed socket waits for the exit status, send drops messages without an error', () async {
+      final script = engineScript(status: 75, exitDelayS: 2);
+      final backend = EngineBackend(
+        executablePath: script.path,
+        audioBackend: 'null',
+        exitGrace: const Duration(seconds: 5),
+        restartDelay: const Duration(milliseconds: 20),
+      );
+      addTearDown(backend.dispose);
+
+      await backend.start();
+      final first = backend.activeProcessPid;
+      await backend.setCard('/cards/B');
+      await Future<void>.delayed(const Duration(milliseconds: 500)); // closed, not exited yet
+      expect(backend.status, BackendStatus.running);
+      for (var i = 0; i < 20; i++) {
+        await backend.sendNote(channel: 1, note: 60, velocity: 100, on: true);
+      }
+      await until(
+        'the second Engine',
+        () =>
+            backend.status == BackendStatus.running &&
+            backend.activeProcessPid != null &&
+            backend.activeProcessPid != first,
+      );
+      expect(backend.lastFreeze, isNull);
     });
 
     test('another exit status after the socket closes is a failure named EXIT(n)', () async {
