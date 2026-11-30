@@ -217,11 +217,13 @@ void LiveHandler::setCard(const proto::ToEngine& msg, MessageSender& sender) {
 		}
 	}
 	if (changed) {
-		// The GUI (AppModel._isRestartReply) knows this reply by its end, "; it restarts to play " + folder.
 		const std::string text = "the live Engine plays the card it started on (" + playing
 		                         + "); it restarts to play " + folder;
 		std::fprintf(stderr, "serve: %s\n", text.c_str());
-		sender.send(makeErrorReply("set_card", text));
+		// The GUI knows a planned restart by the reason (spec §7.7); the text is for humans.
+		proto::FromEngine reply = makeErrorReply("set_card", text);
+		reply.mutable_error()->set_reason(proto::ErrorReply::REASON_CARD_RESTART);
+		sender.send(reply);
 		if (config_.onRestart) {
 			config_.onRestart();
 		}

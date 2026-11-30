@@ -35,5 +35,25 @@ class ProtocolVersion extends $pb.ProtobufEnum {
   const ProtocolVersion._(super.value, super.name);
 }
 
+/// What the reply means for the GUI, so it never has to read `message` (spec §7.7).
+class ErrorReply_Reason extends $pb.ProtobufEnum {
+  static const ErrorReply_Reason REASON_UNSPECIFIED =
+      ErrorReply_Reason._(0, _omitEnumNames ? '' : 'REASON_UNSPECIFIED');
+  static const ErrorReply_Reason REASON_CARD_RESTART =
+      ErrorReply_Reason._(1, _omitEnumNames ? '' : 'REASON_CARD_RESTART');
+
+  static const $core.List<ErrorReply_Reason> values = <ErrorReply_Reason>[
+    REASON_UNSPECIFIED,
+    REASON_CARD_RESTART,
+  ];
+
+  static final $core.List<ErrorReply_Reason?> _byValue =
+      $pb.ProtobufEnum.$_initByValueList(values, 1);
+  static ErrorReply_Reason? valueOf($core.int value) =>
+      value < 0 || value >= _byValue.length ? null : _byValue[value];
+
+  const ErrorReply_Reason._(super.value, super.name);
+}
+
 const $core.bool _omitEnumNames =
     $core.bool.fromEnvironment('protobuf.omit_enum_names');
