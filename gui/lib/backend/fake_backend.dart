@@ -20,6 +20,7 @@ class FakeBackend extends Backend {
     this.holdCardBuild = false,
     this.heartbeatInterval,
     this.writeRenderFiles = false,
+    this.restartOnCardChange = false,
     RestartPolicy? restartPolicy,
     DateTime Function()? now,
   })  : _capabilities = capabilities ??
@@ -47,6 +48,14 @@ class FakeBackend extends Backend {
   /// When `true`, a finished render writes a short silent WAV to its
   /// `wav_path`, as the Engine writes the real one (spec §6.4).
   final bool writeRenderFiles;
+
+  /// When `true`, a `SetCard` naming another card than this session's first
+  /// does what serve does (spec §7.7): `ErrorReply{set_card}`, then a planned
+  /// restart (exit 75) into a session that has no card yet.
+  final bool restartOnCardChange;
+
+  /// The first card this session was sent (serve boots its firmware on it).
+  String? _sessionCard;
 
   /// When set, the next `RenderPiece` answers with this `RenderFailed` (its
   /// id replaced by the request's) instead of `RenderDone`.
@@ -157,10 +166,12 @@ class FakeBackend extends Backend {
     await _connect(isRestart: true);
   }
 
-  Future<void> _connect({required bool isRestart}) async {
+  Future<void> _connect({required bool isRestart, bool planned = false}) async {
+    _sessionCard = null;
     _setStatus(
       isRestart ? BackendStatus.restarting : BackendStatus.starting,
       isRestart: isRestart,
+      planned: planned,
     );
 
     final version = protocolVersionOverride ??
@@ -183,7 +194,7 @@ class FakeBackend extends Backend {
       firmwareCommit: 'fake000000',
       capabilities: _capabilities,
     );
-    _setStatus(BackendStatus.running, isRestart: isRestart);
+    _setStatus(BackendStatus.running, isRestart: isRestart, planned: planned);
     _emit(pb.FromEngine(hello: _hello));
     _emit(
       pb.FromEngine(
@@ -236,6 +247,9 @@ class FakeBackend extends Backend {
     _emit(pb.FromEngine(position: pb.Position(wavPath: wavPath, timeS: timeS)));
   }
 
+  /// Emits any message, as the Engine would send it.
+  void emitEvent(pb.FromEngine msg) => _emit(msg);
+
   void emitMidiActivity(int channel) {
     if (_status != BackendStatus.running) return;
     _emit(pb.FromEngine(midiActivity: pb.MidiActivity(channel: channel)));
@@ -279,6 +293,28 @@ class FakeBackend extends Backend {
         cardStatus: pb.CardStatus(error: pb.CardError(text: text)),
       ),
     );
+  }
+
+  /// Simulates serve exiting with status 75 ([kPlannedRestartExitStatus]): a
+  /// restart the Engine asked for, which the restart policy doesn't count and
+  /// which carries no freeze (spec §7.7).
+  Future<void> simulatePlannedRestart() async {
+    if (_disposed || _status != BackendStatus.running) return;
+    _heartbeatTimer?.cancel();
+    _voices = 0;
+    _playingWavPath = null;
+    _activeSetup.clear();
+    _cancelledRenders.clear();
+    _setStatus(BackendStatus.restarting, planned: true);
+    if (restartDelay == Duration.zero) {
+      await _connect(isRestart: true, planned: true);
+      return;
+    }
+    _restartTimer?.cancel();
+    _restartTimer = Timer(restartDelay, () {
+      if (_disposed) return;
+      unawaited(_connect(isRestart: true, planned: true));
+    });
   }
 
   /// Simulates an Engine freeze (`Freeze` frame + restart policy of spec §7.7).
@@ -334,6 +370,22 @@ class FakeBackend extends Backend {
 
     switch (message.whichKind()) {
       case pb.ToEngine_Kind.setCard:
+        final folder = message.setCard.folder;
+        final booted = _sessionCard;
+        if (restartOnCardChange && booted != null && booted != folder) {
+          _emit(
+            pb.FromEngine(
+              error: pb.ErrorReply(
+                command: 'set_card',
+                message: 'the live Engine plays the card it started on '
+                    '($booted); it restarts to play $folder',
+              ),
+            ),
+          );
+          unawaited(simulatePlannedRestart());
+          return;
+        }
+        _sessionCard ??= folder;
         await _handleSetCard();
       case pb.ToEngine_Kind.setSetup:
         _handleSetSetup(message.setSetup);
@@ -646,6 +698,7 @@ class FakeBackend extends Backend {
     FreezeInfo? freeze,
     String? errorMessage,
     bool isRestart = false,
+    bool planned = false,
   }) {
     _status = next;
     if (freeze != null) _lastFreeze = freeze;
@@ -657,6 +710,7 @@ class FakeBackend extends Backend {
           freeze: freeze,
           errorMessage: errorMessage,
           isRestart: isRestart,
+          planned: planned,
         ),
       );
     }

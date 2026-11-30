@@ -93,6 +93,11 @@ class SetupPads extends StatelessWidget {
           child: LayoutBuilder(
             builder: (context, box) {
               final labels = box.maxWidth >= _menuLabelWidth;
+              // In a narrow window the menus share what the title leaves.
+              final menuMax = ((box.maxWidth - 140) / 2).clamp(
+                48.0,
+                _menuMaxWidth,
+              );
               return Row(
                 children: [
                   Text('Setup', style: t.title),
@@ -108,7 +113,7 @@ class SetupPads extends StatelessWidget {
                   ),
                   const SizedBox(width: 12),
                   ConstrainedBox(
-                    constraints: const BoxConstraints(maxWidth: _menuMaxWidth),
+                    constraints: BoxConstraints(maxWidth: menuMax),
                     child: AudioOutputMenu(
                       key: const ValueKey('setup-audio-output'),
                       model: model,
@@ -117,7 +122,7 @@ class SetupPads extends StatelessWidget {
                   ),
                   const SizedBox(width: 8),
                   ConstrainedBox(
-                    constraints: const BoxConstraints(maxWidth: _menuMaxWidth),
+                    constraints: BoxConstraints(maxWidth: menuMax),
                     child: MidiInputMenu(
                       key: const ValueKey('setup-midi-input'),
                       model: model,
@@ -219,6 +224,126 @@ class ChannelPad extends StatelessWidget {
   final AppModel model;
   final int channel;
 
+  /// Pads at least this tall show the number and kind, the name, and the
+  /// activity light (or the error) on a line of its own.
+  static const double _fullHeight = 92;
+
+  /// Below this the pad shows its header line only (number, activity light,
+  /// error icon, tag); between this and [_fullHeight], the header and the
+  /// name, with the activity light in the header.
+  static const double _nameHeight = 58;
+
+  /// Pads narrower than this drop the Synth/Kit tag.
+  static const double _tagWidth = 132;
+
+  Widget _content(
+    AppTokens t,
+    BoxConstraints box,
+    bool selected,
+    String? path,
+    String? error,
+  ) {
+    final full = box.maxHeight >= _fullHeight;
+    final showName = box.maxHeight >= _nameHeight;
+    final light = path == null || error != null
+        ? null
+        : ActivityLight(
+            key: ValueKey('setup-pad-activity-$channel'),
+            lastActivity: model.channelActivity[channel],
+          );
+    final header = Row(
+      children: [
+        Text(
+          channel.toString().padLeft(2, '0'),
+          style: t.num.copyWith(
+            fontWeight: FontWeight.w600,
+            color: selected ? t.accent : (path == null ? t.text3 : t.text2),
+          ),
+        ),
+        if (!full && light != null) ...[const SizedBox(width: 8), light],
+        // The error and the tag keep to the right, and the tag shrinks first.
+        Expanded(
+          child: Row(
+            mainAxisAlignment: MainAxisAlignment.end,
+            children: [
+              if (error != null) ...[
+                Icon(Icons.error_outline, size: 18, color: t.err),
+                const SizedBox(width: 6),
+              ],
+              if (path != null && box.maxWidth >= _tagWidth)
+                Flexible(child: Tag(soundKind(path))),
+            ],
+          ),
+        ),
+      ],
+    );
+    final name = path == null
+        ? Text(
+            selected ? 'Pick a preset' : 'Empty',
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: t.body.copyWith(color: t.text3),
+          )
+        : Text(
+            splitSoundName(path).$2,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: t.title.copyWith(fontWeight: FontWeight.w500),
+          );
+    // The clear button sits in the bottom right corner.
+    final clearRoom = EdgeInsets.only(right: path == null ? 0 : 34);
+    if (!showName) {
+      // Just the header line, centred: it fits down to the tag's height.
+      return Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 10).add(clearRoom),
+        child: Align(alignment: Alignment.centerLeft, child: header),
+      );
+    }
+    if (!full) {
+      return Padding(
+        padding: const EdgeInsets.fromLTRB(10, 6, 10, 4),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            header,
+            const Spacer(),
+            Padding(padding: clearRoom, child: name),
+          ],
+        ),
+      );
+    }
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(14, 12, 14, 12),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          header,
+          const Spacer(),
+          name,
+          const Spacer(),
+          // The error takes the activity light's place: a preset that failed
+          // to load plays nothing.
+          Padding(
+            padding: clearRoom,
+            child: SizedBox(
+              height: 16,
+              child: error != null
+                  ? Text(
+                      error,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: t.cap.copyWith(color: t.err),
+                    )
+                  : light == null
+                  ? null
+                  : Align(alignment: Alignment.centerLeft, child: light),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final t = AppTokens.of(context);
@@ -242,71 +367,10 @@ class ChannelPad extends StatelessWidget {
         ),
         child: Stack(
           children: [
-            Padding(
-              padding: const EdgeInsets.fromLTRB(14, 12, 14, 12),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Row(
-                    children: [
-                      Text(
-                        channel.toString().padLeft(2, '0'),
-                        style: t.num.copyWith(
-                          fontWeight: FontWeight.w600,
-                          color: selected
-                              ? t.accent
-                              : (path == null ? t.text3 : t.text2),
-                        ),
-                      ),
-                      const Spacer(),
-                      if (error != null) ...[
-                        Icon(Icons.error_outline, size: 18, color: t.err),
-                        const SizedBox(width: 6),
-                      ],
-                      if (path != null) Tag(soundKind(path)),
-                    ],
-                  ),
-                  const Spacer(),
-                  if (path == null)
-                    Text(
-                      selected ? 'Pick a preset' : 'Empty',
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: t.body.copyWith(color: t.text3),
-                    )
-                  else
-                    Text(
-                      splitSoundName(path).$2,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: t.title.copyWith(fontWeight: FontWeight.w500),
-                    ),
-                  const Spacer(),
-                  // The error takes the activity light's place: a preset
-                  // that failed to load plays nothing.
-                  Padding(
-                    padding: EdgeInsets.only(right: path == null ? 0 : 34),
-                    child: SizedBox(
-                      height: 16,
-                      child: error != null
-                          ? Text(
-                              error,
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: t.cap.copyWith(color: t.err),
-                            )
-                          : path == null
-                          ? null
-                          : Align(
-                              alignment: Alignment.centerLeft,
-                              child: ActivityLight(
-                                key: ValueKey('setup-pad-activity-$channel'),
-                                lastActivity: model.channelActivity[channel],
-                              ),
-                            ),
-                    ),
-                  ),
-                ],
+            Positioned.fill(
+              child: LayoutBuilder(
+                builder: (context, box) =>
+                    _content(t, box, selected, path, error),
               ),
             ),
             if (path != null)

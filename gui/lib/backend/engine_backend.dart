@@ -30,10 +30,14 @@ class EngineBackend extends Backend {
     this.restartDelay = const Duration(milliseconds: 250),
     this.shutdownTimeout = const Duration(seconds: 3),
     this.killTermTimeout = const Duration(milliseconds: 500),
+    this.exitGrace = const Duration(seconds: 1),
     RestartPolicy? restartPolicy,
+    RestartPolicy? plannedRestartPolicy,
     DateTime Function()? now,
   })  : _now = now ?? DateTime.now,
-        _restartPolicy = restartPolicy ?? RestartPolicy(now: now);
+        _restartPolicy = restartPolicy ?? RestartPolicy(now: now),
+        _plannedRestartPolicy = plannedRestartPolicy ??
+            RestartPolicy(maxFailuresInWindow: 6, now: now);
 
   final String? executablePath;
   final String audioBackend;
@@ -53,8 +57,19 @@ class EngineBackend extends Backend {
   final Duration shutdownTimeout;
   final Duration killTermTimeout;
 
+  /// How long a socket the Engine closed waits for the process's exit status
+  /// before it counts as a `DISCONNECT`. serve closes the socket and then
+  /// exits; the status tells a planned restart (75) from a failure.
+  final Duration exitGrace;
+
   final DateTime Function() _now;
   final RestartPolicy _restartPolicy;
+
+  /// Planned restarts (exit 75) don't spend [_restartPolicy]'s window, but they
+  /// have their own: past it (by default a 6th in a minute, so a boot that
+  /// fails after the firmware started on every try), an exit 75 counts as a
+  /// failure named `EXIT(75)`.
+  final RestartPolicy _plannedRestartPolicy;
 
   final StreamController<pb.FromEngine> _events =
       StreamController<pb.FromEngine>.broadcast();
@@ -75,6 +90,7 @@ class EngineBackend extends Backend {
   Directory? _ownedSocketDir;
   Timer? _heartbeatTimer;
   Timer? _restartTimer;
+  Timer? _exitGraceTimer;
   Future<void>? _activeStart;
   Future<void>? _pendingCleanup;
   final FrameDecoder _decoder = FrameDecoder();
@@ -86,6 +102,13 @@ class EngineBackend extends Backend {
   bool _processExited = false;
   int? _processExitCode;
   int _sessionId = 0;
+
+  /// The restart under way is planned (exit 75); see [BackendLifecycleEvent.planned].
+  bool _plannedRestart = false;
+
+  /// The Engine closed the socket and [exitGrace] runs: the status is still
+  /// `running`, but [send] drops what it's given, as the Engine is going.
+  bool _socketClosed = false;
 
   @override
   Stream<pb.FromEngine> get events => _events.stream;
@@ -185,6 +208,8 @@ class EngineBackend extends Backend {
     _restartTimer?.cancel();
     _restartTimer = null;
     _restartPolicy.reset();
+    _plannedRestartPolicy.reset();
+    _plannedRestart = false;
     _intentionalStop = false;
     _handlingFailure = false;
     _versionMismatchMessage = null;
@@ -201,6 +226,9 @@ class EngineBackend extends Backend {
 
   @override
   Future<void> send(pb.ToEngine message) async {
+    // The Engine is exiting (its status decides how it restarts): a key press
+    // meanwhile isn't an error, and the restart resends the session.
+    if (_socketClosed && _status == BackendStatus.running) return;
     final sock = _socket;
     if (sock == null || _status != BackendStatus.running) {
       throw StateError('EngineBackend is not running (status: $_status)');
@@ -217,6 +245,8 @@ class EngineBackend extends Backend {
     _restartTimer = null;
     _heartbeatTimer?.cancel();
     _heartbeatTimer = null;
+    _exitGraceTimer?.cancel();
+    _exitGraceTimer = null;
 
     // Capture session resources synchronously before any await.
     final sock = _socket;
@@ -281,6 +311,8 @@ class EngineBackend extends Backend {
     _restartTimer = null;
     _heartbeatTimer?.cancel();
     _heartbeatTimer = null;
+    _exitGraceTimer?.cancel();
+    _exitGraceTimer = null;
     await _runCleanup(killProcess: true);
     await _events.close();
     await _lifecycle.close();
@@ -295,6 +327,10 @@ class EngineBackend extends Backend {
     _status = next;
     if (freeze != null) _lastFreeze = freeze;
     if (errorMessage != null) _errorMessage = errorMessage;
+    // A planned restart's events say so until it ends, however it ends.
+    final planned = _plannedRestart &&
+        (next == BackendStatus.restarting || next == BackendStatus.running);
+    if (next != BackendStatus.restarting) _plannedRestart = false;
     if (!_disposed && !_lifecycle.isClosed) {
       _lifecycle.add(
         BackendLifecycleEvent(
@@ -302,6 +338,7 @@ class EngineBackend extends Backend {
           freeze: freeze,
           errorMessage: errorMessage,
           isRestart: isRestart,
+          planned: planned,
         ),
       );
     }
@@ -310,6 +347,7 @@ class EngineBackend extends Backend {
   Future<void> _startSession({required bool isRestart}) async {
     final session = ++_sessionId;
     _handlingFailure = false;
+    _socketClosed = false;
     _processExited = false;
     _processExitCode = null;
     _hello = null;
@@ -398,16 +436,7 @@ class EngineBackend extends Backend {
         if (session != _sessionId || _intentionalStop || _disposed) return;
         _processExited = true;
         _processExitCode = code;
-        if (_status == BackendStatus.running) {
-          _onUnexpectedFailure(
-            FreezeInfo(
-              code: 'EXIT($code)',
-              message: 'Engine exited unexpectedly with status $code',
-              loaded: '',
-              timestamp: _now(),
-            ),
-          );
-        }
+        if (_status == BackendStatus.running) _onEngineExit(code);
       }));
     } else {
       _ownedSocketDir = createdDir;
@@ -570,14 +599,7 @@ class EngineBackend extends Backend {
             handshakeFailed) {
           return;
         }
-        _onUnexpectedFailure(
-          FreezeInfo(
-            code: 'DISCONNECT',
-            message: 'Engine closed the socket unexpectedly',
-            loaded: '',
-            timestamp: _now(),
-          ),
-        );
+        _onSocketClosed(session);
       },
     );
 
@@ -669,14 +691,73 @@ class EngineBackend extends Backend {
     });
   }
 
-  void _onUnexpectedFailure(FreezeInfo freeze) {
+  /// The Engine closed its socket. serve closes it just before it exits, so
+  /// wait up to [exitGrace] for the exit status ([_onEngineExit]) before
+  /// calling it a `DISCONNECT`. Without a child process there's no status.
+  void _onSocketClosed(int session) {
+    if (_processExited) {
+      _onEngineExit(_processExitCode ?? -1);
+      return;
+    }
+    final disconnect = FreezeInfo(
+      code: 'DISCONNECT',
+      message: 'Engine closed the socket unexpectedly',
+      loaded: '',
+      timestamp: _now(),
+    );
+    if (_process == null) {
+      _onUnexpectedFailure(disconnect);
+      return;
+    }
+    _socketClosed = true;
+    // Nothing comes on a closed socket: a Heartbeat timeout would say HANG.
+    _heartbeatTimer?.cancel();
+    _heartbeatTimer = null;
+    _exitGraceTimer?.cancel();
+    _exitGraceTimer = Timer(exitGrace, () {
+      _exitGraceTimer = null;
+      if (session != _sessionId || _intentionalStop || _disposed) return;
+      _onUnexpectedFailure(disconnect);
+    });
+  }
+
+  /// The running Engine's process ended. Status 75 is a restart it asked for
+  /// ([kPlannedRestartExitStatus]); any other is a failure named `EXIT(n)`.
+  void _onEngineExit(int code) {
+    _exitGraceTimer?.cancel();
+    _exitGraceTimer = null;
+    if (code == kPlannedRestartExitStatus &&
+        _plannedRestartPolicy.recordFailureAndShouldRestart()) {
+      _restartAfter(null);
+      return;
+    }
+    _onUnexpectedFailure(
+      FreezeInfo(
+        code: 'EXIT($code)',
+        message: code == kPlannedRestartExitStatus
+            ? 'Engine asked for a restart (status 75) too often in a minute'
+            : 'Engine exited unexpectedly with status $code',
+        loaded: '',
+        timestamp: _now(),
+      ),
+    );
+  }
+
+  void _onUnexpectedFailure(FreezeInfo freeze) => _restartAfter(freeze);
+
+  /// Tears the session down and starts a new Engine. [freeze] null: a planned
+  /// restart (exit 75), which the restart policy doesn't count and no
+  /// lifecycle event reports as a freeze.
+  void _restartAfter(FreezeInfo? freeze) {
     if (_handlingFailure || _intentionalStop || _disposed) return;
     _handlingFailure = true;
     final failureSession = ++_sessionId;
     _heartbeatTimer?.cancel();
     _heartbeatTimer = null;
 
-    final shouldRestart = _restartPolicy.recordFailureAndShouldRestart();
+    final planned = freeze == null;
+    final shouldRestart =
+        planned || _restartPolicy.recordFailureAndShouldRestart();
     final cleanupFuture = _runCleanup(killProcess: true);
 
     if (!shouldRestart) {
@@ -684,6 +765,7 @@ class EngineBackend extends Backend {
       return;
     }
 
+    _plannedRestart = planned;
     _setStatus(BackendStatus.restarting, freeze: freeze);
     if (_disposed || _intentionalStop || _sessionId != failureSession) {
       return;
@@ -780,6 +862,8 @@ class EngineBackend extends Backend {
   Future<void> _cleanupConnection({required bool killProcess}) async {
     _heartbeatTimer?.cancel();
     _heartbeatTimer = null;
+    _exitGraceTimer?.cancel();
+    _exitGraceTimer = null;
 
     final sub = _socketSub;
     _socketSub = null;
