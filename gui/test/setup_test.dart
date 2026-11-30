@@ -74,8 +74,8 @@ Finder _rowPlay(String path) => find.byKey(ValueKey('preset-audition-$path'));
 void main() {
   // A CI runner's small screen gives a window near 1024 × 640 (G7: the integration test failed there with 16 pads
   // overflowing by 7 px). The pads and the header lay out without overflowing in small windows, picker beside
-  // (≥ 900 wide) or below. (At the window's 640 × 560 minimum the picker below overflows; a follow-up.)
-  for (final size in const [Size(1024, 640), Size(900, 600), Size(1100, 560), Size(640, 720)]) {
+  // (≥ 900 wide) or below, down to the window's 640 × 560 minimum (G8; small_window_test checks it with Inter).
+  for (final size in const [Size(1024, 640), Size(900, 600), Size(1100, 560), Size(640, 720), Size(640, 560)]) {
     testWidgets('the pads fit at ${size.width.toInt()} × ${size.height.toInt()}, with an error showing', (
       tester,
     ) async {
@@ -90,6 +90,27 @@ void main() {
       expect(find.byKey(const ValueKey('setup-pad-activity-1')), findsOneWidget);
     });
   }
+
+  // The pad's own tooltips, not its clear button's.
+  Iterable<String> padTips(WidgetTester tester, int channel) => tester
+      .widgetList<Tooltip>(find.ancestor(of: find.byKey(ValueKey('setup-pad-clear-$channel')), matching: find.byType(Tooltip)))
+      .map((t) => t.message ?? '')
+      .where((m) => !m.startsWith('Clear'));
+
+  testWidgets('a pad too short for its name names its preset (and error) in a tooltip', (tester) async {
+    // 1100 × 560: the pads show their header line only.
+    await _pumpSetup(tester, size: const Size(1100, 560), setupErrors: {2: 'The preset failed to load'});
+    expect(_inPad(1, 'Acid Arp'), findsNothing);
+    expect(padTips(tester, 1), ['Acid Arp']);
+    expect(padTips(tester, 2), ['Warm 5th Pad\nThe preset failed to load']);
+  });
+
+  testWidgets('a pad that shows its name has a tooltip for its error only', (tester) async {
+    await _pumpSetup(tester, setupErrors: {2: 'The preset failed to load'});
+    expect(_inPad(1, 'Acid Arp'), findsOneWidget);
+    expect(padTips(tester, 1), isEmpty);
+    expect(padTips(tester, 2), ['The preset failed to load']);
+  });
 
   testWidgets('shows 16 pads with preset, kind and the bound count', (
     tester,

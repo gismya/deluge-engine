@@ -20,6 +20,7 @@ import 'package:deluge_engine_gui/model/app_model.dart';
 import 'package:deluge_engine_gui/model/render_files.dart';
 import 'package:deluge_engine_gui/model/state_store.dart';
 import 'package:deluge_engine_gui/proto/engine.pb.dart' as pb;
+import 'package:deluge_engine_gui/setup/audition_keyboard.dart';
 import 'package:deluge_engine_gui/shell/chrome.dart';
 import 'package:deluge_engine_gui/shell/folder_picker.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -145,14 +146,23 @@ void main() {
       /// pad shows activity and the Heartbeat counts a voice, then lets go.
       Future<void> playKeyboardNote(String when) async {
         final activityBefore = model.channelActivity[model.selectedChannel];
-        final keys = find
-            .byWidgetPredicate((w) => w.key is ValueKey<String> && (w.key! as ValueKey<String>).value.startsWith('key-'))
+        // Only the keyboard's own `key-NOTE` keys: another widget's `key-…` key can't be taken for a note.
+        final notes = find
+            .descendant(
+              of: find.byType(AuditionKeyboard),
+              matching: find.byWidgetPredicate(
+                (w) => w.key is ValueKey<String> && (w.key! as ValueKey<String>).value.startsWith('key-'),
+              ),
+            )
             .evaluate()
-            .map((e) => (e.widget.key! as ValueKey<String>).value)
+            .map((e) => int.tryParse((e.widget.key! as ValueKey<String>).value.substring(4)))
+            .whereType<int>()
             .toList();
-        expect(keys, isNotEmpty, reason: 'no audition keyboard $when');
-        int note(String k) => int.parse(k.substring(4));
-        final key = byKey(keys.reduce((a, b) => note(a) <= note(b) ? a : b));
+        expect(notes, isNotEmpty, reason: 'no audition keyboard $when');
+        final key = find.descendant(
+          of: find.byType(AuditionKeyboard),
+          matching: byKey('key-${notes.reduce((a, b) => a <= b ? a : b)}'),
+        );
         final gesture = await tester.startGesture(tester.getCenter(key));
         await waitFor(
           'MIDI activity on channel ${model.selectedChannel} $when',

@@ -28,22 +28,33 @@ class CompareTab extends StatelessWidget {
         for (final r in [model.slotA, model.slotB])
           if (r != null && model.voicesOver(r.peakVoices)) (r.id, r.peakVoices),
       ]);
-      return Column(
-        children: [
-          _Hero(model: model, narrow: box.maxWidth < 900, onExport: onExport),
-          const Hr(),
-          if (voices != null) ...[
-            _Strip(key: const ValueKey('compare-voice-warning'), text: voices),
+      final t = AppTokens.of(context);
+      // In a short window the tab scrolls, keeping the table's head and two
+      // rows.
+      return FillOrScroll(
+        child: Column(
+          children: [
+            _Hero(model: model, narrow: box.maxWidth < 900, onExport: onExport),
             const Hr(),
+            if (voices != null) ...[
+              _Strip(
+                key: const ValueKey('compare-voice-warning'),
+                text: voices,
+              ),
+              const Hr(),
+            ],
+            if (warnings.isNotEmpty) ...[
+              _Warnings(warnings: warnings),
+              const Hr(),
+            ],
+            Expanded(
+              child: FillOrScroll.minHeight(
+                _DiffTable.headHeight + 1 + 2 * t.row,
+                _DiffTable(model: model, width: box.maxWidth),
+              ),
+            ),
           ],
-          if (warnings.isNotEmpty) ...[
-            _Warnings(warnings: warnings),
-            const Hr(),
-          ],
-          Expanded(
-            child: _DiffTable(model: model, width: box.maxWidth),
-          ),
-        ],
+        ),
       );
     },
   );
@@ -410,6 +421,9 @@ class _DiffTable extends StatelessWidget {
   bool get narrow => width < 900;
   double get _nameW => narrow ? 104 : 136;
 
+  /// The height of the column heads over the rows.
+  static const double headHeight = 56;
+
   @override
   Widget build(BuildContext context) {
     final t = AppTokens.of(context);
@@ -442,7 +456,7 @@ class _DiffTable extends StatelessWidget {
     return Column(
       children: [
         Container(
-          height: 56,
+          height: headHeight,
           padding: const EdgeInsets.only(left: 16, right: 8),
           child: Row(
             children: [

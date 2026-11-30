@@ -233,6 +233,8 @@ class ChannelPad extends StatelessWidget {
   /// name, with the activity light in the header.
   static const double _nameHeight = 58;
 
+  static const double _border = 1;
+
   /// Pads narrower than this drop the Synth/Kit tag.
   static const double _tagWidth = 132;
 
@@ -351,7 +353,7 @@ class ChannelPad extends StatelessWidget {
     final path = model.setupBindings[channel];
     final error = model.channelErrors[channel];
 
-    final pad = HoverBox(
+    Widget pad(BoxConstraints content) => HoverBox(
       onTap: () => model.selectChannel(channel),
       builder: (_, hovered) => Container(
         decoration: BoxDecoration(
@@ -363,16 +365,12 @@ class ChannelPad extends StatelessWidget {
           borderRadius: BorderRadius.circular(10),
           border: Border.all(
             color: error != null ? t.err : (selected ? t.accent : t.line),
+            width: _border,
           ),
         ),
         child: Stack(
           children: [
-            Positioned.fill(
-              child: LayoutBuilder(
-                builder: (context, box) =>
-                    _content(t, box, selected, path, error),
-              ),
-            ),
+            Positioned.fill(child: _content(t, content, selected, path, error)),
             if (path != null)
               Positioned(
                 right: 2,
@@ -388,7 +386,21 @@ class ChannelPad extends StatelessWidget {
         ),
       ),
     );
-    return error == null ? pad : Tooltip(message: error, child: pad);
+    return LayoutBuilder(
+      builder: (context, box) {
+        // The content sits inside the pad's border.
+        final content = box.deflate(const EdgeInsets.all(_border));
+        // A pad too short for its name names its preset in the tooltip.
+        final message = [
+          if (path != null && content.maxHeight < _nameHeight)
+            splitSoundName(path).$2,
+          ?error,
+        ].join('\n');
+        return message.isEmpty
+            ? pad(content)
+            : Tooltip(message: message, child: pad(content));
+      },
+    );
   }
 }
 

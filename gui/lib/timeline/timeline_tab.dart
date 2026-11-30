@@ -117,47 +117,55 @@ class _TimelineTabState extends State<TimelineTab> {
             ? (model.playheadPositionS / axis.durationS).clamp(0.0, 1.0)
             : 0.0;
         final playheadX = headW + 1 + progress * laneW - 1;
-        return Stack(
-          children: [
-            Column(
-              children: [
-                _ruler(t, axis, headW, nameW, laneW),
-                const Hr(),
-                Expanded(child: _rows(t, axis, headW, nameW)),
-                const Hr(),
-                _RendersStrip(model: model),
-                for (final ab in const ['A', 'B'])
-                  SizedBox(
-                    height: _renderRowH,
-                    child: _RenderRow(
-                      model: model,
-                      ab: ab,
-                      axisS: axis.durationS,
-                      headW: headW,
-                      laneW: laneW,
+        // In a short window the tab scrolls, keeping two rows.
+        return FillOrScroll(
+          child: Stack(
+            children: [
+              Column(
+                children: [
+                  _ruler(t, axis, headW, nameW, laneW),
+                  const Hr(),
+                  Expanded(
+                    child: FillOrScroll.minHeight(
+                      2 * t.row,
+                      _rows(t, axis, headW, nameW),
                     ),
                   ),
-                const SizedBox(height: _rendersGap),
+                  const Hr(),
+                  _RendersStrip(model: model),
+                  for (final ab in const ['A', 'B'])
+                    SizedBox(
+                      height: _renderRowH,
+                      child: _RenderRow(
+                        model: model,
+                        ab: ab,
+                        axisS: axis.durationS,
+                        headW: headW,
+                        laneW: laneW,
+                      ),
+                    ),
+                  const SizedBox(height: _rendersGap),
+                ],
+              ),
+              // One playhead through the ruler, the rows and the Renders. It
+              // skips the strip between them.
+              if (axis.durationS > 0) ...[
+                Positioned(
+                  key: const ValueKey('timeline-playhead'),
+                  left: playheadX,
+                  top: 0,
+                  bottom: _belowRowsH,
+                  child: _playhead(t),
+                ),
+                Positioned(
+                  left: playheadX,
+                  bottom: _rendersGap,
+                  height: 2 * _renderRowH,
+                  child: _playhead(t),
+                ),
               ],
-            ),
-            // One playhead through the ruler, the rows and the Renders. It
-            // skips the strip between them.
-            if (axis.durationS > 0) ...[
-              Positioned(
-                key: const ValueKey('timeline-playhead'),
-                left: playheadX,
-                top: 0,
-                bottom: _belowRowsH,
-                child: _playhead(t),
-              ),
-              Positioned(
-                left: playheadX,
-                bottom: _rendersGap,
-                height: 2 * _renderRowH,
-                child: _playhead(t),
-              ),
             ],
-          ],
+          ),
         );
       },
     );

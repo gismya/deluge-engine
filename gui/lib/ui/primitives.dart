@@ -50,6 +50,34 @@ Widget hitBox(Widget child) => ConstrainedBox(
       child: Center(widthFactor: 1, heightFactor: 1, child: child),
     );
 
+/// Gives [child], a column with a list in it, the height it is offered, or
+/// its own least height when that is more, and scrolls it then. A screen in a
+/// short window scrolls instead of overflowing, and lays out as before
+/// wherever it fits.
+///
+/// The least height is [child]'s intrinsic height, so [child] must answer
+/// it: a [LayoutBuilder] or a list has to sit in a box of fixed height, such
+/// as the list's least height in [minHeight] inside its [Expanded].
+class FillOrScroll extends StatelessWidget {
+  const FillOrScroll({super.key, required this.child});
+
+  final Widget child;
+
+  /// [list] at least [height] tall: it reports [height] as its intrinsic
+  /// height, and takes what its [Expanded] gives it.
+  static Widget minHeight(double height, Widget list) =>
+      SizedBox(height: height, child: list);
+
+  @override
+  Widget build(BuildContext context) => CustomScrollView(
+    // Not the window's primary scroll view: a screen can hold two of these.
+    primary: false,
+    // Nothing to bounce while it fits.
+    physics: const ClampingScrollPhysics(),
+    slivers: [SliverFillRemaining(hasScrollBody: false, child: child)],
+  );
+}
+
 /// 1 px horizontal hairline divider.
 class Hr extends StatelessWidget {
   const Hr({super.key});
