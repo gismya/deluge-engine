@@ -1,0 +1,22 @@
+{
+ "about": "The DX7 test card's synths (tests/fixtures/dx7-card) the smoke Parity tier knows fail (spec \u00a79.5: a failed preset stays failed, at its tolerance; see docs/implementation-notes.md, E20, for what was tried). Per preset: the metrics over tolerance with the Engine's worst value (4 significant digits), and those whose self-variation is above half the tolerance (listen too). CI fails on any other failure, on a metric over tolerance not named here, and on a named one now larger. Written by `python3 -m tools.parity store`, which refuses to make an entry worse unless --accept-worse names the preset.",
+ "firmware_commit": "775637cafdebbbea68a042b4aff3d2824a5390ba",
+ "presets": {
+  "SYNTHS/DX7/DX7 Fixed Pluck.XML": {
+   "over": {
+    "envelope_db": 4.258,
+    "level_db": 1.702
+   },
+   "self_varies": ["level_db", "envelope_db"],
+   "status": "fail"
+  }
+ },
+ "tolerances": {
+  "balance_db": 0.5,
+  "envelope_db": 1.5,
+  "f0_cents": 3.0,
+  "level_db": 0.5,
+  "release_ratio": 0.1,
+  "spectrum_db": 1.5
+ }
+}

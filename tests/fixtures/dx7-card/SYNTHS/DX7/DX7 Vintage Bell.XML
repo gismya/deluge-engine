@@ -1,0 +1,39 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<firmwareVersion>c1.3.0</firmwareVersion>
+<sound>
+	<osc1 type="dx7" dx7patch="63321E236328000027000000000000023200070007632D1E23632800002700000000000002370001140763281923632D000027000000000000024000052907631E14236337000027000000000000025A0002000A631E16236332000027000000000000024400033207631C1423633C000027000000000000026300010007636363633232323203060123000000010400185654472042454C4C20203F" dx7enginemode="2" />
+	<osc2>
+		<type>square</type>
+		<transpose>0</transpose>
+		<cents>0</cents>
+	</osc2>
+	<polyphonic>poly</polyphonic>
+	<mode>subtractive</mode>
+	<transpose>0</transpose>
+	<lpfMode>24dB</lpfMode>
+	<defaultParams>
+		<portamento>0x80000000</portamento>
+		<oscAVolume>0x7FFFFFFF</oscAVolume>
+		<oscBVolume>0x80000000</oscBVolume>
+		<noiseVolume>0x80000000</noiseVolume>
+		<volume>0x3851EB64</volume>
+		<pan>0x00000000</pan>
+		<lpfFrequency>0x7FFFFFFF</lpfFrequency>
+		<lpfResonance>0x80000000</lpfResonance>
+		<hpfFrequency>0x80000000</hpfFrequency>
+		<envelope1>
+			<attack>0x80000000</attack>
+			<decay>0xE6666654</decay>
+			<sustain>0x7FFFFFFF</sustain>
+			<release>0x7FFFFFFF</release>
+		</envelope1>
+		<envelope2>
+			<attack>0x80000000</attack>
+			<decay>0xE6666654</decay>
+			<sustain>0x7FFFFFFF</sustain>
+			<release>0x0A3D708B</release>
+		</envelope2>
+		<delayFeedback>0x80000000</delayFeedback>
+		<reverbAmount>0x80000000</reverbAmount>
+	</defaultParams>
+</sound>

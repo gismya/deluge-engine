@@ -5,7 +5,7 @@
     python3 -m tools.parity speed [--card FOLDER]
     python3 -m tools.parity check (--preset PATH ... | --card FOLDER --all) [--name NAME]
     python3 -m tools.parity smoke [--local]
-    python3 -m tools.parity store [--accept-worse PRESET ...]
+    python3 -m tools.parity store [--dx7] [--accept-worse PRESET ...]
     python3 -m tools.parity pieces [--genre NAME ...] [--seed N ...] [--seconds S] [--jobs N]
 
 render   renders each preset's script (spec §9.1) in delugemu (the Reference, cached by firmware commit, preset hash
@@ -21,14 +21,17 @@ check    spec §9.1 in full: the Reference and its calibration twin (37 ms later
 smoke    the smoke tier. By default (CI): every pack/ synth's Engine renders against the metric References stored
          in parity/references/pack/; no delugemu. Exits 1 on a regression: a preset that does worse than stored
          (pass < listen < fail < not run), a metric over tolerance that parity/known-failures.json doesn't name for
-         it, or a named one now larger than listed there. A known failure stays failed in the report.
-         --local: `check` on every pack/ synth plus about 12 factory presets, one per sound type (report in
-         ~/.cache/deluge-engine/parity/smoke/).
+         it, or a named one now larger than listed there. A known failure stays failed in the report. The DX7 test
+         card's synths (tests/fixtures/dx7-card, tools/dx7_card.py) go the same way against
+         parity/references/dx7/ and parity/dx7-known-failures.json (report and results.json in --out's dx7/).
+         --local: `check` on every pack/ synth, the DX7 test card's, and about 12 factory presets, one per sound
+         type (report in ~/.cache/deluge-engine/parity/smoke/).
 store    `check` on every pack/ synth, then writes their References as numbers (with the Engine's worst values) to
          parity/references/pack/, the failing ones to parity/known-failures.json, and the pack report to
          parity/report.md (CC0 content only, spec §2). Refuses, writing nothing, when any preset would be stored
          worse than it is (the gate's rule) unless --accept-worse names it (card path or file name without .XML;
-         repeatable); each acceptance is printed.
+         repeatable); each acceptance is printed. --dx7: the DX7 test card's synths instead, to
+         parity/references/dx7/, parity/dx7-known-failures.json and parity/dx7-report.md.
 
 pieces   Piece Parity (spec §9.3, tools/parity/piece.py): every genre the firmware lists (or --genre), Seeds 7 and
          12345 (or --seed), 60 s, rolled picks, on the plain factory card. The Reference and its calibration twin
@@ -101,6 +104,7 @@ def parser():
     common(t)
     t.add_argument("--accept-worse", action="append", default=[], metavar="PRESET",
                    help="store this preset even though it is worse than stored (repeatable)")
+    t.add_argument("--dx7", action="store_true", help="the DX7 test card's synths (tests/fixtures/dx7-card) instead")
     q = sub.add_parser("pieces", help="Piece Parity (spec §9.3): every genre, Seeds 7 and 12345, 60 s")
     common(q)
     q.add_argument("--genre", action="append", default=[], help="only this genre (repeatable)")
@@ -201,7 +205,58 @@ def pack_synths():
     return [driver.make_preset(p, pack) for p in driver.card_presets(pack, ("SYNTHS",))]
 
 
-def run_check(presets, args, name, *, labels=None, report_path=None, listen=True, notes=(), known=None):
+def dx7_synths():
+    return [driver.make_preset(p, tier.DX7_CARD) for p in driver.card_presets(tier.DX7_CARD, ("SYNTHS",))]
+
+
+# The stored sets the smoke tier gates in CI: (name, presets, References folder, known failures, report title).
+def stored_sets():
+    return [("pack", pack_synths(), tier.PACK_REFS, tier.KNOWN_FAILURES, "pack/ synths"),
+            ("dx7", dx7_synths(), tier.DX7_REFS, tier.DX7_KNOWN, "DX7 test card synths")]
+
+
+def smoke_stored(args):
+    """The CI smoke tier: each stored set's presets in the Engine against their stored References. pack/'s report and
+    results.json go in --out, the DX7 card's in --out/dx7/. 1 on a regression in any set."""
+    root = Path(args.out) if args.out != str(driver.OUT_ROOT) else driver.ROOT / "build" / "parity-smoke"
+    commit = firmware.commit_or_none(firmware.firmware_dir())
+    worse = []
+    for name, presets, folder, known_path, title in stored_sets():
+        out = root if name == "pack" else root / name
+        results = tier.stored_check(presets, engine=args.engine, out=out, folder=folder, known_path=known_path,
+                                    card_cache=args.card_cache, commit=commit)
+        path = tier.report(results, title=f"smoke tier, {title} against stored References", path=out / "report.md",
+                           presets=presets, meta={"firmware": commit}, known=tier.load_known(known_path),
+                           known_path=known_path)
+        tier.write_results(results, out / "results.json")
+        print(f"{name} report: {path}")
+        verdict(results)
+        known = [r for r in results if r.status == "fail" and r.known and not r.regression]
+        if known:
+            print(f"known failures, no worse ({known_path.name}): " + ", ".join(r.preset for r in known))
+        for r in tier.regressions(results):
+            print(f"REGRESSION {r.preset}: " + "; ".join(r.regression))
+            worse.append(r)
+    return 1 if worse else 0
+
+
+def store_set(args, presets, folder, known_path, report_path, name):
+    results, meta = run_check(presets, args, name, listen=True, notes=[tier.REPEATABILITY_NOTE],
+                              known=tier.load_known(known_path), known_path=known_path)
+    try:
+        written = tier.store(results, presets, meta["firmware_commit"], folder=folder, known_path=known_path,
+                             accept=args.accept_worse)
+    except tier.StoreRefused as refused:
+        for preset, reasons in refused.refused:
+            print(f"REFUSED {preset}: " + "; ".join(reasons))
+        print("store wrote nothing: a preset would be stored worse than it is. Fix it, or name it with "
+              f"--accept-worse PRESET (the report in ~/.cache/deluge-engine/parity/{name}/ shows it)")
+        return None
+    return results, meta, written
+
+
+def run_check(presets, args, name, *, labels=None, report_path=None, listen=True, notes=(), known=None,
+              known_path=None):
     """`check` on `presets`: the report, results.json and the listening pack. Returns (results, meta)."""
     folder = tier.REPORT_ROOT / name
     results, meta = tier.check(presets, out=folder / "renders", jobs=args.jobs, sd_image=args.sd_image,
@@ -209,7 +264,7 @@ def run_check(presets, args, name, *, labels=None, report_path=None, listen=True
                                cache_root=Path(args.cache), card_cache=args.card_cache, labels=labels)
     meta["engine"] = str(Path(args.engine).resolve())
     path = tier.report(results, title=name, path=report_path or folder / "report.md", presets=presets,
-                       meta={"firmware": meta["firmware_commit"]}, notes=notes, known=known)
+                       meta={"firmware": meta["firmware_commit"]}, notes=notes, known=known, known_path=known_path)
     tier.write_results(results, folder / "results.json", meta)
     print(f"report: {path}")
     if listen:
@@ -239,27 +294,12 @@ def main(argv=None):
                                notes=[tier.REPEATABILITY_NOTE], known=tier.load_known())
         return verdict(results)
     if args.command == "smoke":
-        presets = pack_synths()
         if not args.local:
-            out = Path(args.out) if args.out != str(driver.OUT_ROOT) else driver.ROOT / "build" / "parity-smoke"
-            commit = firmware.commit_or_none(firmware.firmware_dir())
-            results = tier.stored_check(presets, engine=args.engine, out=out, card_cache=args.card_cache,
-                                        commit=commit)
-            path = tier.report(results, title="smoke tier, pack/ synths against stored References",
-                               path=out / "report.md", presets=presets, meta={"firmware": commit},
-                               known=tier.load_known())
-            tier.write_results(results, out / "results.json")
-            print(f"report: {path}")
-            verdict(results)
-            known = [r for r in results if r.status == "fail" and r.known and not r.regression]
-            if known:
-                print(f"known failures, no worse ({tier.KNOWN_FAILURES.name}): "
-                      + ", ".join(r.preset for r in known))
-            worse = tier.regressions(results)
-            for r in worse:
-                print(f"REGRESSION {r.preset}: " + "; ".join(r.regression))
-            return 1 if worse else 0
+            return smoke_stored(args)
+        presets = pack_synths()
+        dx7 = dx7_synths()
         labels = {p.card_path: "pack" for p in presets}
+        labels.update({p.card_path: "DX7 test card" for p in dx7})
         factory = []
         for card_path, label in tier.FACTORY_SMOKE:
             path = Path(args.factory_card) / card_path
@@ -268,21 +308,28 @@ def main(argv=None):
                 labels[card_path] = label
         notes = [f"No factory preset uses a {t} oscillator, so the smoke tier covers no {t} sound."
                  for t in tier.UNCOVERED_TYPES]
-        results, _ = run_check(presets + factory, args, "smoke", labels=labels,
+        results, _ = run_check(presets + dx7 + factory, args, "smoke", labels=labels,
                                notes=notes + [tier.REPEATABILITY_NOTE], known=tier.load_known())
         return verdict(results)
     if args.command == "store":
+        if args.dx7:
+            presets = dx7_synths()
+            stored = store_set(args, presets, tier.DX7_REFS, tier.DX7_KNOWN, tier.DX7_REPORT, "dx7")
+            if stored is None:
+                return 1
+            results, meta, written = stored
+            tier.report(results, title="DX7 test card", path=tier.DX7_REPORT, presets=presets,
+                        meta={"firmware": meta["firmware_commit"]}, known=tier.load_known(tier.DX7_KNOWN),
+                        known_path=tier.DX7_KNOWN, notes=[tier.REPEATABILITY_NOTE, tier.DX7_NOTE])
+            print(f"stored {len(written)} of {len(results)} References in {tier.DX7_REFS}, "
+                  f"{len(tier.load_known(tier.DX7_KNOWN))} known failures in {tier.DX7_KNOWN}; report: "
+                  f"{tier.DX7_REPORT}")
+            return 1 if len(written) < len(results) else 0
         presets = pack_synths()
-        results, meta = run_check(presets, args, "pack", listen=True, notes=[tier.REPEATABILITY_NOTE],
-                                  known=tier.load_known())
-        try:
-            written = tier.store(results, presets, meta["firmware_commit"], accept=args.accept_worse)
-        except tier.StoreRefused as refused:
-            for name, reasons in refused.refused:
-                print(f"REFUSED {name}: " + "; ".join(reasons))
-            print("store wrote nothing: a preset would be stored worse than it is. Fix it, or name it with "
-                  "--accept-worse PRESET (the report in ~/.cache/deluge-engine/parity/pack/ shows it)")
+        stored = store_set(args, presets, tier.PACK_REFS, tier.KNOWN_FAILURES, tier.PACK_REPORT, "pack")
+        if stored is None:
             return 1
+        results, meta, written = stored
         tier.report(results, title="pack", path=tier.PACK_REPORT, presets=presets,
                     meta={"firmware": meta["firmware_commit"]}, known=tier.load_known(),
                     notes=[tier.REPEATABILITY_NOTE, tier.TRIED_NOTE] + tier.factory_summary())

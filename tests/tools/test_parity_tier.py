@@ -193,6 +193,22 @@ class ReportTest(unittest.TestCase):
         tier.guard_repo_paths([Path(tempfile.gettempdir()) / "r.md"], [factory])  # outside: fine
         tier.guard_repo_paths([ROOT / "parity" / "report.md"], [driver.make_preset(SINE)])  # pack/: fine
 
+    def test_the_dx7_test_card_may_be_stored_in_the_repo(self):
+        dx7 = driver.make_preset(tier.DX7_CARD / "SYNTHS" / "DX7" / "DX7 Drawbar.XML")
+        tier.guard_repo_paths([tier.DX7_REPORT, tier.DX7_REFS], [dx7])  # CC0, made here (tools/dx7_card.py): fine
+
+    def test_the_report_names_the_known_failures_list_it_was_given(self):
+        dx7 = driver.make_preset(tier.DX7_CARD / "SYNTHS" / "DX7" / "DX7 Drawbar.XML")
+        with tempfile.TemporaryDirectory() as tmp:
+            text = tier.report([], title="t", path=Path(tmp) / "r.md", presets=[dx7], known={},
+                               known_path=tier.DX7_KNOWN).read_text()
+        self.assertIn("## Known failures (parity/dx7-known-failures.json", text)
+
+    def test_the_dx7_known_failures_say_whose_they_are(self):
+        with tempfile.TemporaryDirectory() as tmp, mock.patch.object(tier, "DX7_KNOWN", Path(tmp) / "k.json"):
+            tier.write_known([], tier.DX7_KNOWN)
+            self.assertIn("DX7 test card", json.loads(tier.DX7_KNOWN.read_text())["about"])
+
     def test_excluded_presets_read_not_judged_here(self):
         excluded = tier.Result("SYNTHS/E.XML", "synth", "c", excluded="names a sample pack/ lacks")
         with tempfile.TemporaryDirectory() as tmp:
