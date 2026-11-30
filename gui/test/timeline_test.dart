@@ -322,4 +322,40 @@ void main() {
       NoteLane.defaultTailS,
     );
   });
+
+  testWidgets('a new tempo repaints the tails; the same one does not', (
+    tester,
+  ) async {
+    final notes = [pb.TimelineNote(startS: 1, lengthS: 1.5, velocity: 100)];
+    final sections = <pb.SectionMarker>[];
+    Future<CustomPainter> pumpLane(double tempo) async {
+      await tester.pumpWidget(
+        Directionality(
+          textDirection: TextDirection.ltr,
+          child: NoteLane(
+            notes: notes,
+            sections: sections,
+            durationS: 60,
+            pitched: false,
+            color: const Color(0xFFFFFFFF),
+            tempo: tempo,
+          ),
+        ),
+      );
+      return tester
+          .widget<CustomPaint>(
+            find.descendant(
+              of: find.byType(NoteLane),
+              matching: find.byType(CustomPaint),
+            ),
+          )
+          .painter!;
+    }
+
+    final at120 = await pumpLane(120); // 1.5 s ≥ half a bar (1 s): a tail
+    final at60 = await pumpLane(60); // half a bar is 2 s now: no tail
+    expect(at60.shouldRepaint(at120), isTrue);
+    final again = await pumpLane(60);
+    expect(again.shouldRepaint(at60), isFalse);
+  });
 }

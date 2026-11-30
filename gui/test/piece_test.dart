@@ -157,8 +157,24 @@ void main() {
       freezeCode: 'E380',
     );
     await env.tap(byKey('piece-render'));
-    expect(find.text('Failed (E380)'), findsOneWidget);
+    // No A yet: the render was meant for A, so A's card says it failed.
+    Finder on(String ab) => find.descendant(
+      of: byKey('compare-key-$ab'),
+      matching: find.text('Failed (E380)'),
+    );
+    expect(on('A'), findsOneWidget);
+    expect(on('B'), findsNothing);
     expect(find.textContaining('E380'), findsWidgets);
+
+    await env.tap(byKey('piece-render')); // A
+    expect(find.text('Failed (E380)'), findsNothing);
+    env.backend.nextRenderFailure = pb.RenderFailed(
+      error: 'the firmware froze',
+      freezeCode: 'E380',
+    );
+    await env.tap(byKey('piece-render'));
+    expect(on('A'), findsNothing);
+    expect(on('B'), findsOneWidget);
   });
 
   testWidgets('while A is another genre, Revert and the arrows are off', (

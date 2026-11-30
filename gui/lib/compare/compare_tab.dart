@@ -146,13 +146,13 @@ class _Hero extends StatelessWidget {
     if (progress != null && model.renderingInto == ab) {
       return 'Rendering… ${(100 * progress).round()}%';
     }
-    if (ab == 'A') return r == null ? 'Nothing rendered' : 'Reference';
     final failed = model.lastRenderFailure;
-    if (failed != null) {
+    if (failed != null && model.lastRenderFailureSlot == ab) {
       return failed.freezeCode.isEmpty
           ? 'Render failed'
           : 'Failed (${failed.freezeCode})';
     }
+    if (ab == 'A') return r == null ? 'Nothing rendered' : 'Reference';
     if (r == null) return 'Nothing rendered';
     return model.bOutOfDate ? 'Out of date' : 'Candidate';
   }
@@ -161,7 +161,8 @@ class _Hero extends StatelessWidget {
     final t = AppTokens.of(context);
     final on = model.ab == ab;
     final role = _role(t, ab, r);
-    final roleColor = ab == 'B' && model.lastRenderFailure != null
+    final roleColor = model.lastRenderFailure != null &&
+            model.lastRenderFailureSlot == ab
         ? t.err
         : (model.renderingInto == ab ||
                   (ab == 'B' && r != null && model.bOutOfDate)
