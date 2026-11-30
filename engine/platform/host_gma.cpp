@@ -188,8 +188,8 @@ void arenaFree(void* address) {
 		const uintptr_t to = (reinterpret_cast<uintptr_t>(block) + classBytes) & ~(kPage - 1);
 		if (to > from) {
 			if (gZeroReleasedPages) { // test: the kernel took the pages back (they read as zeros), at once
-				mmap(reinterpret_cast<void*>(from), to - from, PROT_READ | PROT_WRITE, MAP_FIXED | MAP_PRIVATE | MAP_ANON,
-				     -1, 0);
+				mmap(reinterpret_cast<void*>(from), to - from, PROT_READ | PROT_WRITE,
+				     MAP_FIXED | MAP_PRIVATE | MAP_ANON, -1, 0);
 			}
 			else {
 				madvise(reinterpret_cast<void*>(from), to - from, MADV_FREE);
