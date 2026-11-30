@@ -56,7 +56,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from tools.parity import driver, dsp, firmware, procs, wavfile
-from tools.parity.piece_reference import FORMAT as WORKER_FORMAT, event_text, garbled
+from tools.parity.piece_reference import FORMAT as WORKER_FORMAT, PLAY_AFTER_WATCH_S, event_text, garbled
 
 SEEDS = (7, 12345)
 SECONDS = 60.0
@@ -669,11 +669,25 @@ def analyse(piece, ref_wav, ref_meta, twin_wav, engine_wav, engine_recipe, engin
     reasons += unjudged_reasons(r.details["engine"])
     if r.details["engine"]["at_edge"]:
         reasons.append(f"alignment at the edge of ±{ALIGN_MS} ms: the files may sit further apart")
+    lost = dump_lost_reason(ref_meta)
+    if lost:
+        reasons.append(lost)
     r.checks["levels"] = {"status": status, "reasons": reasons}
     return r
 
 
-PLAY_AFTER_WATCH_S = 0.6  # check_perform_plays() presses PLAY after check_part_focus()'s two 300 ms waits
+def dump_lost_reason(meta):
+    """What delugemu's dump lost of the Reference's audio (E28), None if nothing or not measured (a capture older than
+    the measurement)."""
+    lost = (meta or {}).get("dump_lost")
+    if not lost:
+        return None
+    total = sum(frames for _, frames in lost)
+    places = ", ".join(f"{frames} at {seconds:g} s" for seconds, frames in lost[:8]) + (" ..." if len(lost) > 8 else "")
+    return (f"delugemu's dump lost {total} frames ({total * 1000.0 / RATE:.1f} ms) the firmware rendered, in "
+            f"{len(lost)} place{'s' if len(lost) != 1 else ''} (frames at about Piece time: {places}): the Reference "
+            "runs that much early after each, while the Engine holds the Recipe's tempo (E28); the one alignment "
+            "lag can't fit both sides of a loss")
 
 
 def dire_summary(meta):
@@ -928,6 +942,10 @@ NOTES = [
     "Check 2 reads the Engine's WAV through a 32-bit copy (gen_emu.py check reads only its own capture format).",
     "Check 3's metric cells are the Engine against the Reference; Self-var. lists the metrics where the twin is "
     "more than half a tolerance from the Reference; Lag is the Engine's alignment to the Reference.",
+    "delugemu's SSIF dump loses whole 128-frame rings the firmware rendered, a few at Perform's phrase boundaries "
+    "(E28): the Reference then runs early by them while the Engine holds the Recipe's tempo, so one alignment lag "
+    "fits a long Piece only in part. A Reference captured since E28 lists its losses in a check-3 reason "
+    "(`python3 -m tools.parity.tempo_grid` measures any render against the Recipe's beat grid).",
 ]
 
 
@@ -991,6 +1009,7 @@ def stored_entry(result, piece, ref_meta, commit, fw=None):
         "tail": [{k: e[k] for k in ("kind", "seconds", "reference")} for e in details.get("tail") or []],
         "calibration": {k: rounded(v) for k, v in result.calibration.items()} if result.calibration else None,
         "engine": {k: rounded(v) for k, v in result.engine.items()},
+        "dump_lost": ref_meta.get("dump_lost"),  # E28: None in a Reference captured before the measurement
     }
 
 
@@ -1045,6 +1064,9 @@ def stored_check(engine, out_dir, path=PACK_STORED, card_cache=None, fw=None, re
     r.engine["tail"] = tail_metric(tail, r.details["engine"])
     r.calibration = stored["calibration"] or {}
     status, reasons = judge(r.engine, stored["calibration"])
+    lost = dump_lost_reason(stored)
+    if lost:
+        reasons.append(lost)
     r.checks["levels"] = {"status": status, "reasons": reasons}
     regressions = []
     for n_check, check in enumerate(("recipe", "notes", "levels"), 1):
