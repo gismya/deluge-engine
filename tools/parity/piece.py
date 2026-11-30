@@ -665,7 +665,9 @@ def report(results, path, meta):
                      + " | " + " | ".join(cells) + f" | {noisy or '-'} | {'-' if lag is None else lag} |")
     lines += ["", "## Reasons, worst first", ""]
     for r in sorted(results, key=lambda r: (-RANK[r.status], -r.badness(), r.name)):
-        if r.status == "pass":
+        # A passing Piece is listed only for its reasons (the "not judged" lines under the floor: the one case where
+        # the floor changes a verdict, decisions #15).
+        if r.status == "pass" and not any(c.get("reasons") for c in r.checks.values()):
             continue
         lines.append(f"- **{r.name}** ({r.status})" + (f": {r.error}" if r.error else ""))
         for check in ("recipe", "notes", "levels"):
@@ -849,6 +851,9 @@ def rounded(v):
     return None if v is None else float(f"{v:.{SIGNIFICANT}g}")
 
 
+IDENTITY_CHECKS = ("recipe", "notes")  # checks 1 and 2: a fail is never stored, and is always a regression
+
+
 def stored_entry(result, piece, ref_meta, commit, fw=None):
     """The pack Piece's Reference as numbers (and its Recipe and sound events, which name pack/ files only): what
     `stored_check` holds a later Engine render against. Raises if it would name a file pack/ hasn't."""
@@ -885,7 +890,8 @@ def stored_check(engine, out_dir, path=PACK_STORED, card_cache=None, fw=None, re
     against the stored Reference's, judged with the stored self-variation. Check 2 runs only with a generator_render
     (`render`). Returns (PieceResult, regressions): a regression is a check worse than stored (a check stored as pass
     that doesn't pass now, whether it fails or doesn't run: check 2 without `render` doesn't), a check that ran when
-    stored and doesn't now, or a level metric over tolerance that was not, or larger than stored."""
+    stored and doesn't now, a check 1 or 2 that fails (stored as fail or not: a different Recipe or different notes
+    is never a known failure), or a level metric over tolerance that was not, or larger than stored."""
     stored = json.loads(Path(path).read_text())
     piece = Piece(stored["genre"], stored["seed"], stored["seconds"], tuple(tuple(p) for p in stored["picks"]))
     fw = firmware.firmware_dir() if fw is None else Path(fw)
@@ -918,7 +924,8 @@ def stored_check(engine, out_dir, path=PACK_STORED, card_cache=None, fw=None, re
     for n_check, check in enumerate(("recipe", "notes", "levels"), 1):
         now = r.checks.get(check, {}).get("status", "not run")
         before = stored["checks"].get(check, "not run")
-        if RANK[now] > RANK.get(before, RANK["not run"]) or (now == "not run" and before != "not run"):
+        if (RANK[now] > RANK.get(before, RANK["not run"]) or (now == "not run" and before != "not run")
+                or (check in IDENTITY_CHECKS and now == "fail")):
             why = r.checks.get(check, {}).get("reasons") or (["no generator_render given"] if check == "notes"
                                                              else [])
             regressions.append(f"check {n_check} is {now}, stored {before}: " + "; ".join(why[:6]))
