@@ -279,8 +279,8 @@ target_include_directories(engine_server PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/eng
 target_compile_options(engine_server PRIVATE ${ENGINE_WARNINGS} ${SAN_FLAGS})
 target_link_libraries(engine_server PUBLIC engine_proto engine_pump)
 
-# ---- Audio output (E21, spec §3.8): the mixer, the FIFO, the null and CoreAudio backends. Portable C++ except
-# coreaudio_output.cpp, the one file with Apple audio code (spec §3.5). No firmware flags: it never calls the firmware.
+# ---- Audio output (E21, spec §3.8): the mixer, the FIFO, the null and CoreAudio backends; MIDI input (E9). Portable
+# C++ except coreaudio_output.cpp and coremidi_input.cpp, the files with Apple code (spec §3.5). No firmware flags: it never calls the firmware.
 add_library(engine_pump STATIC
   engine/pump/mixer.cpp
   engine/pump/frame_fifo.cpp
@@ -290,18 +290,27 @@ add_library(engine_pump STATIC
   engine/pump/pump.cpp
   engine/pump/wav_reader.cpp
   engine/pump/player.cpp
-  engine/pump/output_switch.cpp)
+  engine/pump/output_switch.cpp
+  engine/pump/midi_in.cpp
+  engine/pump/coremidi_input.cpp)
 set_target_properties(engine_pump PROPERTIES CXX_STANDARD 23)
 target_include_directories(engine_pump PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/engine")
 target_compile_options(engine_pump PRIVATE ${ENGINE_WARNINGS} ${SAN_FLAGS})
 target_link_libraries(engine_pump PUBLIC
-  "-framework AudioToolbox" "-framework CoreAudio" "-framework CoreFoundation")
+  "-framework AudioToolbox" "-framework CoreAudio" "-framework CoreFoundation" "-framework CoreMIDI")
 
 add_executable(test_pump tests/pump/test_pump.cpp)
 set_target_properties(test_pump PROPERTIES CXX_STANDARD 23)
 target_compile_options(test_pump PRIVATE ${ENGINE_WARNINGS} ${SAN_FLAGS})
 target_link_libraries(test_pump PRIVATE engine_pump)
 target_link_options(test_pump PRIVATE ${SAN_FLAGS})
+
+# E9: the MIDI input's unit tests and the CoreMIDI loopbacks. The test sends through CoreMIDI itself.
+add_executable(test_midi_in tests/pump/test_midi_in.cpp)
+set_target_properties(test_midi_in PROPERTIES CXX_STANDARD 23)
+target_compile_options(test_midi_in PRIVATE ${ENGINE_WARNINGS} ${SAN_FLAGS})
+target_link_libraries(test_midi_in PRIVATE engine_pump)
+target_link_options(test_midi_in PRIVATE ${SAN_FLAGS})
 
 add_executable(test_player tests/pump/test_player.cpp)
 set_target_properties(test_player PROPERTIES CXX_STANDARD 23)

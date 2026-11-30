@@ -5,7 +5,9 @@
 //   render --card FOLDER --preset PATH (--midi FILE.mid | --notes LIST) --out WAV [--audio null]
 //   tone [--audio null|default|NAME] [--capture WAV] ...   a test tone through the audio output (E21)
 //   outputs                                                the audio outputs, one per line (E21)
-//   play   --card FOLDER --preset PATH [--audio ...] [--midi-file FILE.mid | --notes LIST]   real time (E8)
+//   midi-inputs                                            the MIDI inputs, one per line (E9)
+//   play   --card FOLDER --preset PATH [--audio ...] [--midi-in all|NAME | --midi-file FILE.mid | --notes LIST]
+//                                                          real time (E8; --midi-in E9)
 //   render --piece --card FOLDER --genre NAME --seed N [--pick ...] --out WAV   a Piece offline (E14)
 //   probe  --card FOLDER --din-udp LISTEN:SEND [--pace F]   DIN MIDI over UDP for the firmware's probe (E14)
 //   list   --card FOLDER [--card-cache DIR]   the Catalog and Genres as protocol frames (E15, spec §6.3)
@@ -225,6 +227,9 @@ int dispatch(int argc, char** argv) {
 	}
 	if (std::strcmp(cmd, "outputs") == 0) {
 		return deluge::engine::cli::cmdOutputs(argc - 2, argv + 2);
+	}
+	if (std::strcmp(cmd, "midi-inputs") == 0) {
+		return deluge::engine::cli::cmdMidiInputs(argc - 2, argv + 2);
 	}
 	if (std::strcmp(cmd, "--help") == 0 || std::strcmp(cmd, "-h") == 0) {
 		printUsage();
