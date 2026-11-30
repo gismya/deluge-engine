@@ -25,7 +25,17 @@ jobs:
           git -C firmware fetch --depth=1 origin generative
           git -C firmware checkout --detach FETCH_HEAD
           echo "sha=$(git -C firmware rev-parse --short=9 HEAD)" >> "$GITHUB_OUTPUT"
+      - name: Flutter
+        # tools/check.py runs the GUI steps (gui, gui-e2e) since G1; the canary had only the Dart SDK, so every run
+        # since then failed with "flutter not found on PATH" (#63). Same Flutter as ci.yml.
+        uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          flutter-version: '3.50.1'
+          cache: true
       - name: Dart SDK
+        # After Flutter, so `dart` is this pinned SDK for the guards step (as ci.yml's guards job), and `flutter` stays
+        # Flutter's.
         uses: dart-lang/setup-dart@v1
         with:
           sdk: '3.14.0'
