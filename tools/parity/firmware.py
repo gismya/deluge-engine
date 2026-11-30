@@ -41,6 +41,13 @@ def commit(fw=None):
     return head
 
 
+def commit_or_none(fw=None):
+    """The checkout's HEAD commit, dirty or not; None if it isn't a git checkout (for a report's header only)."""
+    fw = fw or firmware_dir()
+    r = subprocess.run(["git", "-C", str(fw), "rev-parse", "HEAD"], capture_output=True, text=True, check=False)
+    return r.stdout.strip() or None if r.returncode == 0 else None
+
+
 def toolchain_root(fw=None):
     """The directory whose toolchain/current holds the dbt toolchain: the checkout's own, else
     ~/source/deluge-generative's (a submodule or worktree has none of its own)."""
