@@ -103,6 +103,21 @@ class SampleClockTest(unittest.TestCase):
         self.assertEqual(wavs, [None, None])
         self.assertIn("sample_late due=67150 at=67158", error)
 
+    def test_a_missing_engine_stamp_refuses_the_render(self):
+        wavs, error, stamps = self.run_renders("render windows: 10 renders, mean 8.5 samples\n")
+        self.assertEqual((wavs, stamps), ([None, None], [None, None]))
+        self.assertIn("no sample_timer stamp", error)
+
+    def test_an_engine_stamp_before_the_references_or_past_a_window_refuses_the_render(self):
+        # start_sample 1000 + the 500 ms lead-in's 22050 samples: the Reference's stamp is 23050.
+        for sample, ok in ((23050, True), (23050 + tier.STAMP_GAP_MAX, True), (23049, False),
+                           (23050 + tier.STAMP_GAP_MAX + 1, False)):
+            wavs, error, _ = self.run_renders(f"play event: sample_timer sample={sample}\n")
+            self.assertEqual(all(wavs), ok, (sample, error))
+            if not ok:
+                self.assertEqual(wavs, [None, None])
+                self.assertIn(f"from the Reference's 23050", error)
+
     def test_the_report_says_how_far_the_engines_stamps_are(self):
         results = [tier.Result(f"SYNTHS/{n}.XML", "synth", "c", stamps={"reference": 23050, "engine": [e, e + 40]})
                    for n, e in (("A", 23050), ("B", 23058), ("C", 23062))]

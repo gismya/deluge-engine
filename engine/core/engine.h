@@ -296,6 +296,11 @@ public:
 
 	// The firmware's Current Recipe: facts, macros, seed and every Part's and lane's Sound pick (rolled ones too).
 	CurrentRecipeInfo currentRecipe() const;
+	// The Current Recipe as a Recipe file: the firmware's own writeRecipeFile() (every fact, the macros, each Part's
+	// take, octave, biases and pick, each lane's pick, the variants, the seed), so Piece Parity can hold it against the
+	// file delugemu's quick save writes (E17, spec §9.3 check 1). The layout is this writer's, not byte for byte the
+	// card's: compare it parsed. Empty when there is no Current Recipe.
+	std::string currentRecipeFile() const;
 	// Every playable genre's stable name, in the firmware's order (parents, which never play, left out).
 	std::vector<std::string> genreNames() const;
 	// Every playable genre with its Parts in roster order, their lanes and Palettes (spec §6.3), with the card's

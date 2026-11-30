@@ -17,6 +17,11 @@ Steps, in order (each has a timeout, and the first failure stops the run):
                  folder of pack/'s CC0 files, `--audio null`. Needs the release step's build; it opens a window
   pointer-keys   the firmware's PointerKeyTests (tests/unit/pointer_keys), built natively: 64-bit, which the
                  firmware's own CI never runs (it builds its tests -m32)
+  piece-parity   Piece Parity on pack/ content (E17, spec §9.3): builds the firmware's generator_render beside
+                 PointerKeyTests, renders the pack Piece with the asan (else release) Engine and holds it against the
+                 Reference stored in parity/references/pieces/ (`python3 -m tools.parity pieces --stored`): the same
+                 Recipe, the same notes (gen_emu.py check), the level metrics no worse than stored. Needs an Engine
+                 build (the asan or release step first)
 
 Not a step: tools/piece_stress.py renders the piece tests' Piece 50 times or more under load and checks every run gives
 the same bytes (E22). It takes minutes; run it when a change could touch determinism (the allocator, the scheduler).
@@ -267,6 +272,25 @@ class Checker:
         run([binary], "pointer-keys-run.log", TEST_TIMEOUT_S)
 
 
+    def piece_parity(self):
+        engine = next((ROOT / "build" / b / "deluge-engine" for b in ("asan", "release")
+                       if (ROOT / "build" / b / "deluge-engine").exists()), None)
+        if engine is None:
+            raise StepFailed("piece-parity: no Engine build (run the asan or release step first)")
+        build_dir = ROOT / "build/firmware-tests"
+        run([self.require_cmake(), "-S", self.firmware_dir / "tests", "-B", build_dir, *self.generator(),
+             "-DCMAKE_BUILD_TYPE=Debug"], "piece-parity-configure.log", CONFIGURE_TIMEOUT_S, env=self.env)
+        run(self.build_command(build_dir, "generator_render_cli"), "piece-parity-build.log", BUILD_TIMEOUT_S,
+            env=self.env)
+        render = next((p for p in build_dir.rglob("generator_render") if p.is_file() and os.access(p, os.X_OK)),
+                      None)
+        if render is None:
+            raise StepFailed("piece-parity: no generator_render after the build")
+        env = dict(self.env, DELUGE_FIRMWARE_DIR=str(self.firmware_dir))
+        run([sys.executable, "-m", "tools.parity", "pieces", "--stored", "--engine", engine, "--render", render],
+            "piece-parity.log", TEST_TIMEOUT_S, env=env)
+
+
 STEPS = {
     "guards": lambda c: c.guards(),
     "gui": lambda c: c.gui(),
@@ -274,6 +298,7 @@ STEPS = {
     "release": lambda c: c.engine("release", ["-DCMAKE_BUILD_TYPE=Release", "-DDELUGE_SANITIZE=OFF"]),
     "gui-e2e": lambda c: c.gui_e2e(),
     "pointer-keys": lambda c: c.pointer_keys(),
+    "piece-parity": lambda c: c.piece_parity(),
 }
 
 
