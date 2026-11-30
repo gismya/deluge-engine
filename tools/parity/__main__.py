@@ -147,7 +147,8 @@ def main(argv=None):
     if not 1 <= args.jobs <= driver.MAX_INSTANCES:
         raise SystemExit(f"--jobs must be 1..{driver.MAX_INSTANCES}")
     if args.command == "check":
-        results, _ = run_check(select(args), args, args.name, listen=not args.no_listen)
+        results, _ = run_check(select(args), args, args.name, listen=not args.no_listen,
+                               notes=[tier.REPEATABILITY_NOTE], known=tier.load_known())
         return verdict(results)
     if args.command == "smoke":
         presets = pack_synths()
@@ -179,11 +180,13 @@ def main(argv=None):
                 labels[card_path] = label
         notes = [f"No factory preset uses a {t} oscillator, so the smoke tier covers no {t} sound."
                  for t in tier.UNCOVERED_TYPES]
-        results, _ = run_check(presets + factory, args, "smoke", labels=labels, notes=notes)
+        results, _ = run_check(presets + factory, args, "smoke", labels=labels,
+                               notes=notes + [tier.REPEATABILITY_NOTE], known=tier.load_known())
         return verdict(results)
     if args.command == "store":
         presets = pack_synths()
-        results, meta = run_check(presets, args, "pack", listen=True)
+        results, meta = run_check(presets, args, "pack", listen=True, notes=[tier.REPEATABILITY_NOTE],
+                                  known=tier.load_known())
         try:
             written = tier.store(results, presets, meta["firmware_commit"], accept=args.accept_worse)
         except tier.StoreRefused as refused:
@@ -193,7 +196,8 @@ def main(argv=None):
                   "--accept-worse PRESET (the report in ~/.cache/deluge-engine/parity/pack/ shows it)")
             return 1
         tier.report(results, title="pack", path=tier.PACK_REPORT, presets=presets,
-                    meta={"firmware": meta["firmware_commit"]}, known=tier.load_known())
+                    meta={"firmware": meta["firmware_commit"]}, known=tier.load_known(),
+                    notes=[tier.REPEATABILITY_NOTE])
         judged = [r for r in results if not r.excluded]
         print(f"stored {len(written)} of {len(judged)} References in {tier.PACK_REFS}, "
               f"{len(tier.load_known())} known failures in {tier.KNOWN_FAILURES} "

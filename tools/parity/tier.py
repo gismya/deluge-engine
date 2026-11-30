@@ -84,6 +84,7 @@ class Result:
     stored_status: str = None  # the verdict when its Reference was stored (the CI tier's baseline)
     known: dict = None  # its parity/known-failures.json entry, if it is a known failure
     regression: list = field(default_factory=list)  # why the gate fails it (gate())
+    render_windows: dict = None  # mean render window in samples: {"delugemu": n, "engine": [n per window size]}
 
     def badness(self):
         return metrics.badness(self.engine) if self.engine else 0.0
@@ -91,7 +92,7 @@ class Result:
     def summary(self):
         out = {k: getattr(self, k) for k in ("preset", "kind", "card", "status", "reasons", "engine", "calibration",
                                              "window", "notes", "wavs", "label", "excluded", "stored_status", "known",
-                                             "regression")}
+                                             "regression", "render_windows")}
         return json.loads(json.dumps(out, default=_json_default))
 
 
@@ -147,15 +148,17 @@ def finish(result, reference, engine_wavs, calibration_features=None, log=print)
     return result
 
 
-def engine_renders(preset, *, engine, out, scratch, card_cache, start_sample=None):
+def engine_renders(preset, *, engine, out, scratch, card_cache, start_sample=None, windows=None):
     """The Engine at both window sizes, from the Reference's `start_sample`: ([wav or None, wav or None], first
-    error or "")."""
+    error or ""). Each render's mean window in samples goes in `windows` (a list), when given."""
     wavs, error = [], ""
     for ticks in driver.WINDOW_TICKS_PER_READ:
         dst = Path(out) / f"{driver.safe_name(preset)}.engine-t{ticks}.wav"
         code, err, _wall = driver.run_engine(preset, engine, dst, scratch, card_cache, ticks_per_read=ticks,
                                              start_sample=start_sample)
         lost = driver.overruns(err) if code == 0 else 0
+        if windows is not None:
+            windows.append(driver.window_mean(err) if code == 0 else None)
         if code == 0 and not lost:
             wavs.append(str(dst))
         elif code == 0:
@@ -231,8 +234,10 @@ def check(presets, *, out, jobs, sd_image, delugemu, qemu, engine, cache_root, c
             if "reference_wav" in cal:
                 twin_features = metrics.analyse(cal["reference_wav"], twin.lines, align_to=reference)
             result.start_sample = ref.get("start_sample")
+            result.render_windows = {"delugemu": ref.get("render_window"), "engine": []}
             wavs, result.engine_error = engine_renders(preset, engine=engine, out=out, scratch=scratch,
-                                                       card_cache=card_cache, start_sample=result.start_sample)
+                                                       card_cache=card_cache, start_sample=result.start_sample,
+                                                       windows=result.render_windows["engine"])
             if wavs[0]:
                 result.wavs["engine"] = wavs[0]
             results.append(finish(result, reference, wavs, twin_features, log=log))
@@ -360,7 +365,7 @@ def store(results, presets, commit, folder=PACK_REFS, known_path=None, accept=()
     known = load_known(known_path)
     keep = [(r, p) for r, p in zip(results, presets) if r.features is not None and r.calibration is not None]
     kept = {p.card_path for _, p in keep}
-    gone = {p.card_path for r, p in zip(results, presets) if r.excluded}
+    gone = {p.card_path: r.excluded for r, p in zip(results, presets) if r.excluded}
     refused, accepted, used = [], [], set()
     for result, preset in keep:
         before = known.get(preset.card_path) or _stored_baseline(stored_path(preset, folder))
@@ -372,7 +377,10 @@ def store(results, presets, commit, folder=PACK_REFS, known_path=None, accept=()
     on_pack = {p.card_path for p in presets}
     for old in sorted(folder.glob("*.json")) if folder.exists() else []:
         card_path = json.loads(old.read_text()).get("preset", old.name)
-        if card_path in kept or card_path in gone:
+        if card_path in kept:
+            continue
+        if card_path in gone:
+            log(f"DROPPED {card_path}: stored, but not judged here now ({gone[card_path]})")
             continue
         if card_path not in on_pack:  # renamed or removed from pack/: nothing to keep
             continue
@@ -503,6 +511,18 @@ def _cell(worst, m):
     v = worst[m]
     text = metrics.fmt(v)
     return f"**{text}**" if v > metrics.TOLERANCES[m] else text
+
+
+
+REPEATABILITY_NOTE = (
+    "References repeat to the byte since script v9: twelve renders of one preset, three alone and eight with four "
+    "delugemu instances running, gave the same WAV. Each test-port request is in the firmware's receive ring before "
+    "the emulator runs on, each reply is read in the link step it went out in, and every exchange's steps are "
+    "counted: a Reference where one took more than it should is refused and rendered again. Until script v8 a "
+    "Reference was one draw of several (its start sample moved by up to 21 ms from run to run, which moved some "
+    "presets' numbers by several dB or cents), so numbers stored before v9 aren't comparable with these. The start "
+    "sample is read as the first play line is queued; it can be early by the time the firmware takes to start the "
+    "line, until a firmware seam stamps that moment.")
 
 
 def report(results, *, title, path, presets, meta=None, notes=(), known=None):

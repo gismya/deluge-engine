@@ -262,6 +262,19 @@ class StoredTest(unittest.TestCase):
                 tier.store([tier.Result(preset.card_path, "synth", "c", status="not run")], [preset], "abc", folder,
                            log=lambda _: None)
 
+    def test_store_logs_a_stored_preset_now_excluded(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            folder = Path(tmp) / "refs"
+            _, preset = self.stored(folder, "pass", CLEAN)
+            lines = []
+            excluded = tier.Result(preset.card_path, "synth", "c", status="not run",
+                                   excluded="names 1 sample(s) its card folder lacks (x.wav)")
+            tier.store([excluded], [preset], "abc", folder, log=lines.append)
+            self.assertFalse(tier.stored_path(preset, folder).exists(), "dropped")
+            self.assertEqual(len(lines), 1, lines)
+            self.assertIn(f"DROPPED {preset.card_path}", lines[0])
+            self.assertIn("x.wav", lines[0])
+
     def test_stored_files_are_readable(self):
         with tempfile.TemporaryDirectory() as tmp:
             folder = Path(tmp) / "refs"

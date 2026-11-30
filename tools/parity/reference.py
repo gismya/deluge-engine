@@ -46,6 +46,7 @@ import json
 import os
 import re
 import signal
+import subprocess
 import sys
 import time
 from pathlib import Path
@@ -322,6 +323,40 @@ def settle(gen_emu, emu):
     return None
 
 
+RENDER_TIMING = "TestPort::renderTiming"  # counts, samples, maxCounts, culls, lastCulled, hist[7] (test_port_render.h)
+
+
+def render_timing_address(fw, elf):
+    """Where the ELF keeps TestPort::renderTiming (its symbol), or None."""
+    nm = firmware.toolchain_root(fw) / "toolchain" / "current" / "arm-none-eabi-gcc" / "bin" / "arm-none-eabi-nm"
+    try:
+        out = subprocess.run([str(nm), "-C", str(elf)], capture_output=True, text=True, timeout=120, check=True).stdout
+    except (OSError, subprocess.SubprocessError):
+        return None
+    for line in out.splitlines():
+        parts = line.split(" ", 2)
+        if len(parts) == 3 and parts[2] == RENDER_TIMING:
+            return int(parts[0], 16)
+    return None
+
+
+def read_windows(emu, address):
+    """(samples, renders) the firmware has rendered since boot, from TestPort::renderTiming in its RAM (its samples,
+    and its histogram of render times, one count a render), or None without an address."""
+    if address is None:
+        return None
+    text = emu.s.q.hmp(f"xp /12wx {address:#x}")
+    words = [int(w, 16) for line in text.splitlines() if ":" in line for w in line.split(":", 1)[1].split()]
+    return words[1], sum(words[5:12])
+
+
+def window_mean(before, after):
+    """The mean render window in samples between two read_windows(), or None."""
+    if before is None or after is None or after[1] <= before[1]:
+        return None
+    return round((after[0] - before[0]) / (after[1] - before[1]), 2)
+
+
 def start_play(sampler, first_line):
     """Queues the first play line and asks for the state in the same step (both reach the firmware at one virtual
     time, and the test port answers them in one pass), so the state's sample timer is the firmware's audio sample
@@ -333,11 +368,13 @@ def start_play(sampler, first_line):
     return int(sampler.state["sample_timer"])
 
 
-def capture(mods, emu, lines, exchanges=None):
+def capture(mods, emu, lines, exchanges=None, timing=None):
     """Loads and plays one script. Returns {"event": the load event, "pcm": S32LE, "direness": the highest
     cpu_direness, "voices": the voices peak, "gap_ms": the longest sampling gap, "settle_ms": ms waited for silence
     before the load (None if it never came), "start_sample": the firmware's audio sample timer as the play lines went
-    in (the Engine plays from the same, render --start-sample), "exchanges": the test-port exchanges' steps}."""
+    in (the Engine plays from the same, render --start-sample), "exchanges": the test-port exchanges' steps,
+    "render_window": the firmware's mean render window over the capture, in samples (None without `timing`, the
+    address of TestPort::renderTiming)}."""
     deluge_probe, _, gen_emu, _ = mods
     exchanges = exchanges if exchanges is not None else Exchanges()
     load_line, play = lines[0], scripts.play_lines(lines)
@@ -348,6 +385,7 @@ def capture(mods, emu, lines, exchanges=None):
         return {"event": event, "pcm": b"", "direness": None, "voices": None, "gap_ms": None, "settle_ms": settled,
                 "start_sample": None, "exchanges": exchanges.summary()}
     sampler = StateSampler(deluge_probe, gen_emu, emu, exchanges)
+    windows = read_windows(emu, timing)
     start = emu.dump_size()  # the first play line reaches the firmware at this virtual time
     started = start_play(sampler, play[0])
     for line in play[1:]:
@@ -363,13 +401,14 @@ def capture(mods, emu, lines, exchanges=None):
         emu.run_to(min(end, request + STATE_EVERY_MS * gen_emu.MS))  # the grid: a slow reply doesn't shift it
     gen_emu.run_for_audio(emu, start, ms / 1000)
     sampler.sample()
+    windows = window_mean(windows, read_windows(emu, timing))
     return {"event": event, "pcm": emu.audio(start, ms / 1000), "direness": sampler.direness,
             "voices": sampler.voices, "gap_ms": sampler.gap_ms, "settle_ms": settled, "start_sample": started,
-            "exchanges": exchanges.summary()}
+            "exchanges": exchanges.summary(), "render_window": windows}
 
 
 def reference_meta(preset, event, frames, direness, voices, wall, boot_s, before, error=None, gap_ms=None,
-                   settle_ms=0, start_sample=None, exchanges=None):
+                   settle_ms=0, start_sample=None, exchanges=None, render_window=None):
     """The metadata saved with a Reference. ok only when the preset loaded, audio came out and cpu_direness stayed 0
     for the whole capture (spec §9.5: a Reference rendered above 0 is refused), sampled often enough to know it
     (`gap_ms`, the longest span from one state request to the next reply, at most DIRENESS_HOLD_MS), and every
@@ -394,6 +433,7 @@ def reference_meta(preset, event, frames, direness, voices, wall, boot_s, before
         "frames": frames,
         "presets_before_in_boot": before,
         "exchanges": exchanges,
+        "render_window": render_window,
         "ok": bool(frames) and direness == 0 and not gap_bad and not loud and not late,
     }
     if error:
@@ -438,7 +478,8 @@ def run_boot(mods, job, card, tag, presets, log):
         for n, preset in enumerate(presets):
             t = time.monotonic()
             try:
-                got = capture(mods, emu, preset["script"], session if n == 0 else Exchanges())
+                got = capture(mods, emu, preset["script"], session if n == 0 else Exchanges(),
+                              job.get("render_timing"))
             except Exception as error:  # noqa: BLE001 - the firmware or the link broke: this boot is done
                 meta = reference_meta(preset, None, 0, None, None, time.monotonic() - t, None, n,
                                       error=f"{type(error).__name__}: {error}")
@@ -449,7 +490,7 @@ def run_boot(mods, job, card, tag, presets, log):
             meta = reference_meta(preset, got["event"], len(got["pcm"]) // gen_emu.FRAME, got["direness"],
                                   got["voices"], wall, boot_s if n == 0 else None, n, gap_ms=got["gap_ms"],
                                   settle_ms=got["settle_ms"], start_sample=got["start_sample"],
-                                  exchanges=got.get("exchanges"))
+                                  exchanges=got.get("exchanges"), render_window=got.get("render_window"))
             tmp_wav = None
             if meta["ok"]:
                 tmp_wav = Path(preset["wav"] + ".tmp")
@@ -496,6 +537,7 @@ def run_job(job):
         signal.alarm(int(job["deadline_s"]))
     fw = Path(job["firmware_dir"])
     mods = _modules(fw)
+    job["render_timing"] = render_timing_address(fw, job["elf"])
     _deluge_probe, fat_image, gen_emu, _preset_emu = mods
     out = Path(job["scratch"])
     out.mkdir(parents=True, exist_ok=True)

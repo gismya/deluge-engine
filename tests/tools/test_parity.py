@@ -297,7 +297,7 @@ class RunBootTest(unittest.TestCase):
             mods = (None, None, gen, FakePresetEmu)
             job = {"scratch": str(tmp), "sd_image": "x", "delugemu": "x", "qemu": "x", "elf": "x"}
 
-            def capture(_mods, _emu, lines, _exchanges):
+            def capture(_mods, _emu, lines, _exchanges, _timing):
                 if "b.XML" in lines[0]:
                     raise TimeoutError("no reply to the test port's state request")
                 return {"event": "preset_loaded type=synth", "pcm": b"\1" * 8 * 100, "direness": 0, "voices": 1,
@@ -652,6 +652,26 @@ class ExchangeTest(unittest.TestCase):
             self.assertEqual(got["exchanges"]["late"], [])
             runs.append((emu.sent, got["start_sample"]))
         self.assertEqual(runs[0], runs[1])
+
+    def test_the_firmware_render_window_is_read_from_its_ram(self):
+        """delugemu's render window (E6 left it unknown): TestPort::renderTiming's samples and render-time histogram,
+        read over QMP before and after the capture."""
+        dumps = iter(["20240508: 0x0092af10 0x0003b540 0x00000228 0x00000000\r\n"
+                      "20240518: 0x00000000 0x00007b13 0x00000000 0x00000000\r\n"
+                      "20240528: 0x00000000 0x00000000 0x00000000 0x00000000\r\n",
+                      "20240508: 0x0374f539 0x0009e986 0x0000093d 0x00000000\r\n"
+                      "20240518: 0x00000000 0x00011997 0x00000002 0x00000000\r\n"
+                      "20240528: 0x00000000 0x00000000 0x00000000 0x00000000\r\n"])
+        emu = SimpleNamespace(s=SimpleNamespace(q=SimpleNamespace(hmp=lambda line: next(dumps))))
+        before, after = reference.read_windows(emu, 0x20240508), reference.read_windows(emu, 0x20240508)
+        self.assertEqual(before, (0x3B540, 0x7B13))
+        self.assertEqual(reference.window_mean(before, after), round((0x9E986 - 0x3B540) / (0x11997 + 2 - 0x7B13), 2))
+        self.assertIsNone(reference.read_windows(emu, None))
+        self.assertIsNone(reference.window_mean(None, after))
+
+    def test_the_engine_render_window_is_read_from_its_stderr(self):
+        self.assertEqual(driver.window_mean("x\nrender windows: 4800 renders, mean 8.5 samples\n"), 8.5)
+        self.assertIsNone(driver.window_mean("no such line"))
 
     def test_a_late_reference_is_rendered_once_more(self):
         with tempfile.TemporaryDirectory() as tmp:
