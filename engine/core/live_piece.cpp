@@ -33,7 +33,22 @@ std::string_view withoutStamp(std::string_view raw) {
 	return raw;
 }
 
+class EngineFirmware final : public LivePiece::Firmware {
+public:
+	explicit EngineFirmware(Engine& engine) : engine_(engine) {}
+	bool unloadSetup(std::string_view loaded, std::string* error) override { return engine_.unloadSetup(loaded, error); }
+	TestLineStatus testLine(std::string_view line) override { return engine_.testLine(line); }
+	double virtualSeconds() const override { return engine_.virtualSeconds(); }
+	bool contextMenuOpen() const override { return engine_.contextMenuOpen(); }
+
+private:
+	Engine& engine_;
+};
+
 } // namespace
+
+LivePiece::LivePiece(Engine& engine)
+    : engineFirmware_(std::make_unique<EngineFirmware>(engine)), firmware_(*engineFirmware_) {}
 
 std::vector<std::string> pieceEntryLinesFromSongView(std::string_view text) {
 	size_t at = 0;
@@ -62,7 +77,7 @@ bool LivePiece::start(const PieceRequest& request, std::string* error) {
 		return false;
 	}
 	const std::string loaded = "piece " + request.genre + " seed " + std::to_string(request.seed);
-	if (!engine_.unloadSetup(loaded, error)) {
+	if (!firmware_.unloadSetup(loaded, error)) {
 		return false;
 	}
 	request_ = request;
@@ -70,17 +85,18 @@ bool LivePiece::start(const PieceRequest& request, std::string* error) {
 	error_.clear();
 	outcome_.reset();
 	resetAnswered_ = resetBusy_ = recipeTaken_ = entered_ = started_ = false;
-	leaveMenu_ = leaveRefused_ = left_ = leaving_ = inPerform_ = false;
+	leaveMenu_ = leaveRefused_ = left_ = leaving_ = inPerform_ = backHeld_ = false;
+	retryAt_ = 0.0; // a "busy" retry left by a start that failed while it waited
 	// As after boot, which is where a render starts: no Current Recipe, no "next recipe" fields left from before.
 	phase_ = Phase::Resetting;
-	since_ = engine_.virtualSeconds();
+	since_ = firmware_.virtualSeconds();
 	queue("reset recipe");
 	return true;
 }
 
 void LivePiece::startEntry() {
 	phase_ = Phase::Entering;
-	since_ = engine_.virtualSeconds();
+	since_ = firmware_.virtualSeconds();
 	for (std::string& line : pieceRecipeLines(request_)) {
 		queue(std::move(line));
 	}
@@ -108,12 +124,14 @@ bool LivePiece::leave(std::string* error) {
 		*error = "the Piece is still starting or leaving";
 		return false;
 	}
-	lines_.clear();
+	if (phase_ != Phase::Failed) {
+		lines_.clear(); // a failed leave's tidying up (fail()) still goes first
+	}
 	error_.clear();
 	leaveMenu_ = leaveRefused_ = left_ = leaving_ = false;
 	leftAt_ = -1.0;
 	phase_ = Phase::Leaving;
-	since_ = engine_.virtualSeconds();
+	since_ = firmware_.virtualSeconds();
 	// perform_leave.txt: hold BACK for the leave menu, which opens while it is held; the rest once it has.
 	queue("button BACK down");
 	return true;
@@ -124,10 +142,24 @@ void LivePiece::queue(std::string line) {
 }
 
 void LivePiece::fail(std::string why) {
+	const bool leaving = phase_ == Phase::Leaving;
 	error_ = std::move(why);
 	phase_ = Phase::Failed;
 	lines_.clear();
 	outcome_ = Outcome{false, error_};
+	if (leaving) {
+		// Still in Perform: let go of BACK, or Perform's next BACK press isn't a new hold and the next leave() never
+		// opens the menu; and close the leave menu if it is still open (a BACK press there is its CANCEL). Only
+		// then: in Perform itself a BACK tap cancels the newest queued action.
+		if (backHeld_) {
+			queue("button BACK up");
+		}
+		if (firmware_.contextMenuOpen()) {
+			for (const char* line : {"button BACK down", "wait 50", "button BACK up"}) {
+				queue(line);
+			}
+		}
+	}
 }
 
 void LivePiece::onEvent(std::string_view raw) {
@@ -160,18 +192,31 @@ void LivePiece::onEvent(std::string_view raw) {
 }
 
 std::optional<LivePiece::Outcome> LivePiece::poll() {
+	if (lines_.empty() && (phase_ == Phase::Idle || phase_ == Phase::Playing || phase_ == Phase::Failed)) {
+		return std::exchange(outcome_, std::nullopt); // nothing to send or wait for
+	}
 	while (!lines_.empty()) {
-		const TestLineStatus status = engine_.testLine(lines_.front());
+		const TestLineStatus status = firmware_.testLine(lines_.front());
 		if (status == TestLineStatus::QueueFull) {
 			break; // the next turn
 		}
 		if (status != TestLineStatus::Queued) {
+			if (phase_ == Phase::Failed) {
+				lines_.clear(); // a failure's tidying up: its outcome is out already
+				break;
+			}
 			fail("the test port refused \"" + lines_.front() + "\"");
 			break;
 		}
+		if (lines_.front() == "button BACK down") {
+			backHeld_ = true;
+		}
+		else if (lines_.front() == "button BACK up") {
+			backHeld_ = false;
+		}
 		lines_.pop_front();
 	}
-	const double now = engine_.virtualSeconds();
+	const double now = firmware_.virtualSeconds();
 	const double elapsed = now - since_;
 	switch (phase_) {
 	case Phase::Resetting:

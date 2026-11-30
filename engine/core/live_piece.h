@@ -9,6 +9,7 @@
 #include "core/piece_render.h"
 
 #include <deque>
+#include <memory>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -38,19 +39,32 @@ public:
 		std::string error;
 	};
 
-	explicit LivePiece(Engine& engine) : engine_(engine) {}
+	// What LivePiece asks of the firmware: the Engine's calls of the same names (engine.h). A test scripts its own.
+	class Firmware {
+	public:
+		virtual ~Firmware() = default;
+		virtual bool unloadSetup(std::string_view loaded, std::string* error) = 0;
+		virtual TestLineStatus testLine(std::string_view line) = 0;
+		virtual double virtualSeconds() const = 0;
+		virtual bool contextMenuOpen() const = 0;
+	};
+
+	explicit LivePiece(Engine& engine);
+	explicit LivePiece(Firmware& firmware) : firmware_(firmware) {}
 
 	// Engine thread. Unloads the Setup and starts entering Perform with `request`'s Recipe (its entryText is the whole
 	// entry file: the lines from Song view are taken). False (nothing started) when it isn't Idle or the Setup can't
 	// be unloaded now.
 	bool start(const PieceRequest& request, std::string* error);
-	// Engine thread. Leaves Perform: from Playing, or from a failed start that got into Perform. From Idle, or a start
-	// that failed before Perform was entered, poll() reports it done at once.
+	// Engine thread. Leaves Perform: from Playing, or from a failed start or leave that got into Perform. From Idle, or
+	// a start that failed before Perform was entered, poll() reports it done at once. A leave that fails lets go of
+	// BACK and closes the leave menu if it is still open, so the next leave() can open it again.
 	bool leave(std::string* error);
 	// Every test event (callbacks.onTestEvent), on the engine thread.
 	void onEvent(std::string_view raw);
 	// Engine thread, often (each host-task turn): sends lines the test port's queue took no room for yet, follows the
 	// virtual-time limits, and moves on. Returns the outcome when a start() is playing (or failed) or a leave() is done.
+	// With nothing to wait for (Idle, Playing, Failed) and no lines to send, it returns at once.
 	std::optional<Outcome> poll();
 
 	Phase phase() const { return phase_; }
@@ -63,7 +77,8 @@ private:
 	void fail(std::string why);
 	void startEntry();
 
-	Engine& engine_;
+	std::unique_ptr<Firmware> engineFirmware_; // the Engine's, when made from one
+	Firmware& firmware_;
 	PieceRequest request_;
 	Phase phase_ = Phase::Idle;
 	std::deque<std::string> lines_; // waiting for room in the test port's queue
@@ -78,7 +93,8 @@ private:
 	bool leaveRefused_ = false;
 	bool left_ = false;
 	bool inPerform_ = false;
-	bool leaving_ = false; // the leave menu's option is sent
+	bool leaving_ = false;  // the leave menu's option is sent
+	bool backHeld_ = false; // "button BACK down" reached the test port, and its "up" hasn't
 	double leftAt_ = -1.0; // virtual time gen_left arrived
 	std::string error_;
 	std::optional<Outcome> outcome_;
