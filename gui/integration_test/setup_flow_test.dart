@@ -141,12 +141,19 @@ void main() {
             return ok[1] == true && ok[2] == true && !ok.values.contains(false);
           });
 
-      /// Holds C4 on the audition keyboard until the selected channel's pad shows activity and the Heartbeat counts
-      /// a voice, then lets go.
+      /// Holds the keyboard's lowest key (how many keys it shows depends on its width) until the selected channel's
+      /// pad shows activity and the Heartbeat counts a voice, then lets go.
       Future<void> playKeyboardNote(String when) async {
         final activityBefore = model.channelActivity[model.selectedChannel];
-        await tester.ensureVisible(byKey('key-60'));
-        final gesture = await tester.startGesture(tester.getCenter(byKey('key-60')));
+        final keys = find
+            .byWidgetPredicate((w) => w.key is ValueKey<String> && (w.key! as ValueKey<String>).value.startsWith('key-'))
+            .evaluate()
+            .map((e) => (e.widget.key! as ValueKey<String>).value)
+            .toList();
+        expect(keys, isNotEmpty, reason: 'no audition keyboard $when');
+        int note(String k) => int.parse(k.substring(4));
+        final key = byKey(keys.reduce((a, b) => note(a) <= note(b) ? a : b));
+        final gesture = await tester.startGesture(tester.getCenter(key));
         await waitFor(
           'MIDI activity on channel ${model.selectedChannel} $when',
           () => model.channelActivity[model.selectedChannel] != activityBefore,
@@ -166,6 +173,10 @@ void main() {
         }
       }
 
+      // The layout is the same on every screen: a CI runner's window is smaller than a desktop's, and pads and keys
+      // move with it. 1024 × 640 is near the runner's and well above the window's minimum.
+      await binding.setSurfaceSize(const Size(1024, 640));
+      addTearDown(() => binding.setSurfaceSize(null));
       await tester.pumpWidget(
         DelugeEngineApp(model: model, ownsModel: true, folderPicker: picker),
       );
