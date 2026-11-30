@@ -125,6 +125,16 @@ def until_done(client, ids, timeout=RENDER_TIMEOUT_S):
     return terminal, seen
 
 
+def assert_cancel_of_unknown_id_says_nothing(test, client, rid):
+    """CancelRender for a render that has finished gets no reply (its RenderDone may have crossed the cancel): the
+    next command's reply comes first. An empty Play answers ErrorReply{play}."""
+    client.send(pb.ToEngine(cancel_render=pb.CancelRender(id=rid)))
+    client.send(pb.ToEngine(play=pb.Play(wav_path="", position_s=0.0)))
+    reply, skipped = client.recv_until(lambda m: kind(m) == "error", timeout=5)
+    test.assertEqual(reply.error.command, "play")
+    test.assertFalse([m for m in skipped if kind(m) in ("render_failed", "render_done")], skipped)
+
+
 def no_render_files(wav):
     wav = Path(wav)
     return not wav.exists() and not Path(str(wav) + ".part").exists()
@@ -136,7 +146,7 @@ class CardTest(unittest.TestCase):
         with tempfile.TemporaryDirectory(prefix="e15-card-") as tmp, Session(tmp) as client:
             self.assertEqual(list(client.hello.capabilities), ["pieces", "render"])
             seen = set_card(client)
-            kinds = [kind(m) for m in seen if kind(m) != "heartbeat"]
+            kinds = [kind(m) for m in seen if kind(m) not in ("heartbeat", "devices")]
             self.assertTrue(all(k == "card_status" for k in kinds[:-3]), kinds)
             self.assertEqual(kinds[-3:], ["card_status", "catalog", "genres"], kinds)
             statuses = [m.card_status for m in seen if kind(m) == "card_status"]
@@ -291,9 +301,38 @@ class CancelTest(unittest.TestCase):
                 self.assertEqual(kind(terminal[rid]), "render_failed", rid)
                 self.assertEqual(terminal[rid].render_failed.error, "cancelled")
                 self.assertTrue(no_render_files(wav), rid)
-            client.send(pb.ToEngine(cancel_render=pb.CancelRender(id="long1")))
-            reply, _ = client.recv_until(lambda m: kind(m) == "error", timeout=5)
-            self.assertEqual(reply.error.command, "cancel_render")
+            assert_cancel_of_unknown_id_says_nothing(self, client, "long1")
+
+    def test_renders_wait_for_the_card_helper(self):
+        """A render sent while SetCard's helper builds the card image starts once the helper is done: a worker on the
+        same card would wait on the image's build lock and send nothing, and a long build would get it killed."""
+        with tempfile.TemporaryDirectory(prefix="e15-hold-") as tmp, Session(tmp) as client:
+            wav = Path(tmp) / "held.wav"
+            client.send(pb.ToEngine(set_card=pb.SetCard(folder=str(PACK))))
+            client.send(render_request("held", wav, length=2.0, picks=[]))
+            terminal, seen = until_done(client, ["held"])
+            self.assertEqual(kind(terminal["held"]), "render_done", terminal["held"])
+            kinds = [kind(m) for m in seen]
+            self.assertIn("genres", kinds)
+            self.assertLess(kinds.index("genres"), kinds.index("render_progress"), kinds)
+
+    def test_a_worker_whose_serve_is_killed_leaves_no_part_file(self):
+        """serve SIGKILLed: the worker's next frame write fails (SIGPIPE is ignored), it removes its .part and exits."""
+        with tempfile.TemporaryDirectory(prefix="e15-orphan-") as tmp:
+            wav = Path(tmp) / "orphan.wav"
+            part = Path(str(wav) + ".part")
+            with Session(tmp) as client:
+                set_card(client)
+                client.send(render_request("orphan", wav, length=600.0, picks=[]))
+                client.recv_until(lambda m: kind(m) == "render_progress" and m.render_progress.done_s > 0,
+                                  timeout=RENDER_TIMEOUT_S)
+                self.assertTrue(part.exists())
+                client.proc.kill()
+                client.proc.wait(timeout=10)
+                deadline = time.monotonic() + 10
+                while part.exists() and time.monotonic() < deadline:
+                    time.sleep(0.1)
+                self.assertTrue(no_render_files(wav), "the orphaned worker left its files")
 
     def test_shutdown_stops_the_workers_and_leaves_no_part_file(self):
         with tempfile.TemporaryDirectory(prefix="e15-shutdown-") as tmp:
@@ -323,9 +362,7 @@ class WorkerFailureTest(unittest.TestCase):
             self.assertTrue(no_render_files(wav))
             # serve keeps running: heartbeats, and the next command is answered.
             client.recv_until(lambda m: kind(m) == "heartbeat", timeout=2.0)
-            client.send(pb.ToEngine(cancel_render=pb.CancelRender(id="F")))
-            reply, _ = client.recv_until(lambda m: kind(m) == "error", timeout=5)
-            self.assertEqual(reply.error.command, "cancel_render")
+            assert_cancel_of_unknown_id_says_nothing(self, client, "F")
 
     def test_a_worker_that_hangs_is_stopped_as_hang(self):
         with tempfile.TemporaryDirectory(prefix="e15-hang-") as tmp, \
@@ -337,6 +374,18 @@ class WorkerFailureTest(unittest.TestCase):
             terminal, _ = until_done(client, ["H"])
             self.assertEqual(kind(terminal["H"]), "render_failed")
             self.assertEqual(terminal["H"].render_failed.freeze_code, "HANG")
+            self.assertTrue(no_render_files(wav))
+
+    def test_a_worker_killed_with_its_wav_in_place_leaves_no_file(self):
+        """Killed after renaming .part to the WAV but before its RenderDone: the WAV isn't a Render, so it goes."""
+        with tempfile.TemporaryDirectory(prefix="e15-renamed-") as tmp, \
+                Session(tmp, "--worker-stall-s", "2", "--test-worker-arg", "--test-stall-before-done") as client:
+            set_card(client)
+            wav = Path(tmp) / "renamed.wav"
+            client.send(render_request("R", wav, length=2.0, picks=[]))
+            terminal, _ = until_done(client, ["R"])
+            self.assertEqual(kind(terminal["R"]), "render_failed")
+            self.assertEqual(terminal["R"].render_failed.freeze_code, "HANG")
             self.assertTrue(no_render_files(wav))
 
 

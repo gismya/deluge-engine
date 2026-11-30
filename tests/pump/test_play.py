@@ -27,6 +27,7 @@ SAMPLE_RATE = 44100
 TIMEOUT_S = 60
 FIFO_TARGET = 512
 RING_FRAMES = 128  # the firmware's SSI ring: it renders up to this far ahead of the DMA
+LATE_WAIT_MS = 11.6  # 512 frames: an engine-thread wait longer than the FIFO lasts means the OS woke it late
 SILENCE_24 = 16    # dither reaches +-1 LSB before the note; anything over 16 is the preset sounding
 
 
@@ -41,6 +42,12 @@ def engine():
 def play(cache, *args, timeout=TIMEOUT_S):
     return subprocess.run([engine(), "play", "--card", str(PACK), "--card-cache", str(cache), "--audio", "null",
                            *map(str, args)], capture_output=True, text=True, timeout=timeout)
+
+
+def play_stats(stderr):
+    """play's `play: engine_load=... max_wait_ms=... backend_late_wakes=... realtime=...` line, as numbers."""
+    line = re.search(r"play: (engine_load=.*)", stderr).group(1)
+    return {k: float(v) for k, v in (kv.split("=") for kv in line.split())}
 
 
 def read_wav24(path):
@@ -105,6 +112,8 @@ class PlayTests(unittest.TestCase):
         the cushion differs. test_latency_at_the_default_fifo plays at 512."""
         r, s, out, wall = self.play_note(2048)
         self.assertEqual(s["underruns"], 0, r.stderr)
+        # The engine thread keeps up with half its time to spare (CI's runner measured 0.02-0.07).
+        self.assertLessEqual(play_stats(r.stderr)["engine_load"], 0.5, r.stderr)
         self.assertEqual(s["underrun_frames"], 0, r.stderr)
         self.assertEqual(s["midi_dropped"], 0, r.stderr)
         self.assertEqual(s["dma_overruns"], 0, r.stderr)
@@ -136,7 +145,12 @@ class PlayTests(unittest.TestCase):
         stats = re.search(r"play: engine_load.*", r.stderr).group(0)
         print(f"\nplay at 512: {stats}; underruns={s['underruns']}")
         if s["underruns"] > 0:
-            self.skipTest(f"the OS woke threads later than 512 frames last ({stats}, underruns={s['underruns']})")
+            # Skip only with evidence the OS woke threads late (or on GitHub's runner, which does): otherwise an
+            # underrun at 512 is a failure of the pump, not of the machine.
+            late = play_stats(r.stderr)
+            if late["backend_late_wakes"] > 0 or late["max_wait_ms"] > LATE_WAIT_MS or os.environ.get("GITHUB_ACTIONS"):
+                self.skipTest(f"the OS woke threads later than 512 frames last ({stats}, underruns={s['underruns']})")
+            self.fail(f"underran at the default FIFO with no late wake ({stats}, underruns={s['underruns']})")
         left, _ = read_wav24(out)
         pushed = int(re.search(r"first note-on pushed at backend frame (\d+)", r.stderr).group(1))
         onset = next((i for i, x in enumerate(left) if abs(x) > SILENCE_24), None)

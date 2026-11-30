@@ -12,6 +12,7 @@
 #include <cerrno>
 #include <chrono>
 #include <cmath>
+#include <csignal>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -115,12 +116,29 @@ bool parseMacros(const std::string& text, core::PieceRequest* request) {
 	return true;
 }
 
+// The files a render in progress owns, removed on every way out but success, a freeze too (it exits from inside the
+// firmware, so no destructor runs).
+struct PartFiles {
+	std::string paths[2];
+	void removeAll() const {
+		for (const std::string& p : paths) {
+			if (!p.empty()) {
+				::unlink(p.c_str());
+			}
+		}
+	}
+};
+PartFiles gPartFiles;
+
 // Worker mode (`--frames ID`, spec §6.4): the progress and the result as protocol frames on stdout. The firmware's
 // own prints would corrupt them, so fd 1 goes to stderr and the frames to a private copy of the old stdout.
 class FrameOut {
 public:
 	bool open(const std::string& id) {
 		id_ = id;
+		// serve gone (SIGKILLed) closes the pipe: a write then fails with EPIPE, which send() handles, rather than
+		// SIGPIPE killing the worker with its .part file left behind.
+		std::signal(SIGPIPE, SIG_IGN);
 		fd_ = claimStdoutForFrames();
 		return fd_ >= 0;
 	}
@@ -130,7 +148,16 @@ public:
 			return;
 		}
 		std::lock_guard<std::mutex> lock(mutex_);
-		server::writeProtoFrame(fd_, msg);
+		if (!server::writeProtoFrame(fd_, msg)) {
+			// Nobody reads the frames: serve is gone, and so is whoever wanted this render. Leave no file behind
+			// (the finished WAV too, when its RenderDone can't be delivered) and stop.
+			gPartFiles.removeAll();
+			if (msg.has_render_done()) {
+				::unlink(msg.render_done().wav_path().c_str());
+			}
+			std::fprintf(stderr, "render: serve is gone (a frame write failed): stopping\n");
+			std::_Exit(1);
+		}
 	}
 	// Every 0.1 s of wall time at most, and always when `force`.
 	void progress(double done, double total, bool force = false) {
@@ -153,19 +180,6 @@ private:
 	std::chrono::steady_clock::time_point last_{};
 };
 
-// The files a render in progress owns, removed on every way out but success, a freeze too (it exits from inside the
-// firmware, so no destructor runs).
-struct PartFiles {
-	std::string paths[2];
-	void removeAll() const {
-		for (const std::string& p : paths) {
-			if (!p.empty()) {
-				::unlink(p.c_str());
-			}
-		}
-	}
-};
-PartFiles gPartFiles;
 FrameOut gFrames;
 
 std::string resultPathFor(const std::string& wav) {
@@ -215,7 +229,8 @@ void printPieceUsage() {
 	             "      JSON (default: WAV's name with .json). --frames ID makes it a render worker (spec 6.4):\n"
 	             "      RenderProgress and RenderDone or RenderFailed as protocol frames on stdout, and no JSON\n"
 	             "      unless --result asks. --events prints the test events. Test options: --test-no-recipe,\n"
-	             "      --test-freeze-at S, --test-stall-at S (the worker stops making progress)\n");
+	             "      --test-freeze-at S, --test-stall-at S (the worker stops making progress),\n"
+	             "      --test-stall-before-done (it stalls with the WAV in place, before RenderDone)\n");
 }
 
 int cmdRenderPiece(int argc, char** argv) {
@@ -233,6 +248,7 @@ int cmdRenderPiece(int argc, char** argv) {
 	bool haveSeed = false;
 	double freezeAt = -1.0;
 	double stallAt = -1.0;
+	bool stallBeforeDone = false;
 	bool printEvents = false;
 
 	for (int i = 0; i < argc; ++i) {
@@ -254,6 +270,10 @@ int cmdRenderPiece(int argc, char** argv) {
 		}
 		if (arg == "--test-no-recipe") {
 			request.skipRecipeLines = true;
+			continue;
+		}
+		if (arg == "--test-stall-before-done") {
+			stallBeforeDone = true;
 			continue;
 		}
 		if (arg == "--help" || arg == "-h") {
@@ -493,6 +513,12 @@ int cmdRenderPiece(int argc, char** argv) {
 	}
 	if (frames) {
 		gFrames.progress(static_cast<double>(result.frames) / core::kSampleRate, request.seconds, true);
+		if (stallBeforeDone) {
+			std::fprintf(stderr, "render: --test-stall-before-done: %s is in place; stalling\n", outPath.c_str());
+			for (;;) {
+				std::this_thread::sleep_for(std::chrono::seconds(1));
+			}
+		}
 		gFrames.send(server::renderDoneMessage(frameId, outPath, request, result));
 	}
 	if (!result.notesError.empty()) {

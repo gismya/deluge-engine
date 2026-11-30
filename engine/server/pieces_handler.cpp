@@ -151,6 +151,11 @@ PiecesHandler::~PiecesHandler() {
 	onShutdown();
 }
 
+std::string PiecesHandler::cardFolder() {
+	std::lock_guard<std::mutex> lock(mutex_);
+	return cardFolder_;
+}
+
 void PiecesHandler::handle(const proto::ToEngine& msg, MessageSender& sender) {
 	joinFinished();
 	switch (msg.kind_case()) {
@@ -191,6 +196,7 @@ void PiecesHandler::setCard(const proto::SetCard& msg, MessageSender& sender) {
 	if (!spawnChild(config_.binary, args, &child->pid, &child->fd, &error)) {
 		list_.reset();
 		sender.send(cardError(error));
+		startQueuedLocked(sender);
 		return;
 	}
 	list_ = child;
@@ -246,6 +252,7 @@ void PiecesHandler::runList(std::shared_ptr<Child> child, MessageSender* sender)
 	if (list_ == child) {
 		list_.reset();
 	}
+	startQueuedLocked(*sender); // renders held while the helper ran
 	finished_.push_back(std::this_thread::get_id());
 }
 
@@ -274,7 +281,9 @@ void PiecesHandler::renderPiece(const proto::RenderPiece& msg, MessageSender& se
 }
 
 void PiecesHandler::startQueuedLocked(MessageSender& sender) {
-	while (!stopping_ && running_.size() < config_.maxWorkers && !queue_.empty()) {
+	// While the list helper builds the card image, a worker on the same card would wait on its build lock and send
+	// nothing, and a long build would get it killed as a hang: renders wait for the helper to finish.
+	while (!stopping_ && !list_ && running_.size() < config_.maxWorkers && !queue_.empty()) {
 		std::shared_ptr<RenderJob> job = queue_.front();
 		queue_.pop_front();
 		std::string error;
@@ -314,11 +323,14 @@ void PiecesHandler::runRender(std::shared_ptr<RenderJob> job, MessageSender* sen
 	job->child.pid = -1;
 	::unlink((job->wavPath + ".part").c_str()); // the worker is gone: its .part file is never needed
 	running_.remove(job);
+	// A WAV is a Render only once its RenderDone is sent. A worker killed (cancelled, hung, shut down) or failed after
+	// it renamed .part to the WAV leaves a file nobody owns: remove it too. Only a RenderDone passed on keeps it.
+	const bool keep = !stopping_ && !job->cancelled && !stalled && terminal.has_render_done();
+	if (!keep) {
+		::unlink(job->wavPath.c_str());
+	}
 	if (!stopping_) {
 		if (job->cancelled) {
-			if (terminal.has_render_done()) {
-				::unlink(job->wavPath.c_str()); // finished, but its RenderDone was never sent: nobody owns it
-			}
 			sender->send(renderFailedMessage(job->id, "cancelled", ""));
 		}
 		else if (stalled) {
@@ -354,7 +366,8 @@ void PiecesHandler::cancelRender(const proto::CancelRender& msg, MessageSender& 
 		(*it)->child.kill(); // its thread removes the files and reports once the worker is gone
 		return;
 	}
-	sender.send(makeErrorReply("cancel_render", "no render with id '" + msg.id() + "'"));
+	// An unknown id: most likely a render whose RenderDone or RenderFailed crossed this CancelRender on the way (the
+	// GUI cancels what it thinks is pending on every new Seed). Nothing to do and nothing to say.
 }
 
 void PiecesHandler::joinFinished() {

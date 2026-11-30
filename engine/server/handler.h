@@ -30,7 +30,7 @@ proto::FromEngine makeErrorReply(const std::string& command, const std::string& 
 // Base handler for `deluge-engine serve`.
 // E10 uses this directly (empty capabilities, zeroed heartbeats, ErrorReply for every command other than Shutdown).
 // E15 overrides SetCard/RenderPiece/CancelRender + capabilities {"pieces", "render"}.
-// E16 overrides Play/Seek/Stop/Audition(.wav)/SetDevices(audio).
+// E16 (PlayerHandler, in front of the PiecesHandler) takes Play/Seek/Stop/Audition(.wav)/SetDevices(audio).
 // E12 overrides SetCard(live boot)/SetSetup/Note/Audition(preset)/SetDevices(midi)/Freeze + {"setups", "audition"}.
 // E19 overrides PlayPiece/StopPiece + "play_live".
 class RequestHandler {
@@ -39,6 +39,10 @@ public:
 
 	virtual std::vector<std::string> capabilities() const { return {}; }
 	virtual HeartbeatStats heartbeatStats() const { return {}; }
+
+	// Called once a client has connected and Hello has gone out, before any command: a handler may send what the
+	// spec says goes out at start (E16: Devices). `sender` stays valid until onShutdown().
+	virtual void onConnect(MessageSender& sender) { (void)sender; }
 
 	// Handle any ToEngine message other than Shutdown (which the server handles directly).
 	virtual void handle(const proto::ToEngine& msg, MessageSender& sender);

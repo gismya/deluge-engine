@@ -8,8 +8,8 @@
 // Who plugs in:
 // - E8 (real-time pump): the engine thread writes the firmware's frames into a FrameFifo (frame_fifo.h); a
 //   FifoSource added to the mixer drains it. The engine thread paces itself on FifoSource::framesTaken().
-// - E16 (Render player): the player is a Source that copies from a WAV decoded into memory before it is added, so
-//   render() never touches the disk. Switching A/B swaps the buffer it reads inside the player, not the source.
+// - E16 (Render player, player.h): a Source that copies from a WAV decoded into memory, so render() never touches the
+//   disk. Switching A/B swaps the buffer it reads inside the player, not the source (waitForPull before the free).
 #pragma once
 
 #include <atomic>
@@ -44,6 +44,10 @@ public:
 	bool addSource(Source* source);
 	// Control thread. When this returns, the audio thread no longer calls the source, so it can be destroyed.
 	void removeSource(Source* source);
+	// Control thread. Returns once the pull() running when it was called (if any) has finished; at once when none
+	// runs. Whatever a source unpublished (with a seq_cst store) before the call, no pull still reads afterwards:
+	// removeSource() and the player's buffer swap free memory after it. Never blocks the audio thread.
+	void waitForPull() const;
 
 	// Audio thread: the sum of every source, saturated to int32. With no source, silence.
 	// One thread pulls at a time: one backend per Mixer, the old one stopped before a new one starts. Two pulls at

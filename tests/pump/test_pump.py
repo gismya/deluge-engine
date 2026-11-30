@@ -138,6 +138,12 @@ class PumpUnitTests(unittest.TestCase):
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
         self.assertIn("all passed", r.stdout)
 
+    def test_player_unit_suite(self):
+        """E16: the WAV reader, the player's cues and lock-free swap, Mixer.waitForPull, the output switch."""
+        r = run("test_player", "--unit")
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertIn("all passed", r.stdout)
+
     def test_pump_watchdog_reports_a_stalled_engine_thread_within_3_s(self):
         r = run("test_pump", "--pump-hang")
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)

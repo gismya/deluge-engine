@@ -272,11 +272,12 @@ add_library(engine_server STATIC
   engine/server/handler.cpp
   engine/server/server.cpp
   engine/server/render_messages.cpp
-  engine/server/pieces_handler.cpp)
+  engine/server/pieces_handler.cpp
+  engine/server/player_handler.cpp)
 set_target_properties(engine_server PROPERTIES CXX_STANDARD 23)
 target_include_directories(engine_server PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/engine" "${GEN}")
 target_compile_options(engine_server PRIVATE ${ENGINE_WARNINGS} ${SAN_FLAGS})
-target_link_libraries(engine_server PUBLIC engine_proto)
+target_link_libraries(engine_server PUBLIC engine_proto engine_pump)
 
 # ---- Audio output (E21, spec §3.8): the mixer, the FIFO, the null and CoreAudio backends. Portable C++ except
 # coreaudio_output.cpp, the one file with Apple audio code (spec §3.5). No firmware flags: it never calls the firmware.
@@ -286,7 +287,10 @@ add_library(engine_pump STATIC
   engine/pump/wav_capture.cpp
   engine/pump/audio_output.cpp
   engine/pump/coreaudio_output.cpp
-  engine/pump/pump.cpp)
+  engine/pump/pump.cpp
+  engine/pump/wav_reader.cpp
+  engine/pump/player.cpp
+  engine/pump/output_switch.cpp)
 set_target_properties(engine_pump PROPERTIES CXX_STANDARD 23)
 target_include_directories(engine_pump PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/engine")
 target_compile_options(engine_pump PRIVATE ${ENGINE_WARNINGS} ${SAN_FLAGS})
@@ -298,6 +302,12 @@ set_target_properties(test_pump PROPERTIES CXX_STANDARD 23)
 target_compile_options(test_pump PRIVATE ${ENGINE_WARNINGS} ${SAN_FLAGS})
 target_link_libraries(test_pump PRIVATE engine_pump)
 target_link_options(test_pump PRIVATE ${SAN_FLAGS})
+
+add_executable(test_player tests/pump/test_player.cpp)
+set_target_properties(test_player PROPERTIES CXX_STANDARD 23)
+target_compile_options(test_player PRIVATE ${ENGINE_WARNINGS} ${SAN_FLAGS})
+target_link_libraries(test_player PRIVATE engine_pump)
+target_link_options(test_player PRIVATE ${SAN_FLAGS})
 
 # ---- The live Engine behind the pump (E8): core::Engine as a PumpEngine. Kept apart so engine_pump and test_pump
 # never link the firmware.
