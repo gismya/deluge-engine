@@ -10,6 +10,7 @@
 
 #include <algorithm>
 #include <cctype>
+#include <chrono>
 #include <cerrno>
 #include <cstdio>
 #include <cstdlib>
@@ -171,7 +172,14 @@ int cmdList(int argc, char** argv) {
 	core::Config cfg;
 	cfg.cardFolder = cardFolder;
 	cfg.cardCacheDir = cardCacheDir;
+	std::chrono::steady_clock::time_point lastProgress{};
 	cfg.onCardProgress = [&](uint32_t done, uint32_t total) {
+		// At most 20 a second, and always the last.
+		const auto now = std::chrono::steady_clock::now();
+		if (done != total && now - lastProgress < std::chrono::milliseconds(50)) {
+			return;
+		}
+		lastProgress = now;
 		proto::FromEngine msg;
 		proto::CardProgress* progress = msg.mutable_card_status()->mutable_progress();
 		progress->set_done(done);

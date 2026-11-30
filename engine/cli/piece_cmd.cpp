@@ -459,8 +459,10 @@ int cmdRenderPiece(int argc, char** argv) {
 			std::fprintf(stderr, "event %.3f %.*s\n", t, static_cast<int>(event.size()), event.data());
 		};
 	}
-	if (freezeAt >= 0.0 || stallAt >= 0.0) {
-		callbacks.onTick = [freezeAt, stallAt](double virtualSeconds) {
+	if (freezeAt >= 0.0 || stallAt >= 0.0 || frames) {
+		// A worker shows it is alive during the entry too, before any audio (serve stops a silent one as a hang).
+		callbacks.onTick = [freezeAt, stallAt, &written, &request](double virtualSeconds) {
+			gFrames.progress(static_cast<double>(written) / core::kSampleRate, request.seconds);
 			if (freezeAt >= 0.0 && virtualSeconds >= freezeAt) {
 				core::Engine::freeze("TEST");
 			}
