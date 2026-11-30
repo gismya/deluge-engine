@@ -23,7 +23,7 @@ jobs:
       matrix:
         include:
           - name: asan (ASan + UBSan, -O1)
-            steps: guards,asan,pointer-keys
+            steps: guards,asan,pointer-keys,piece-parity
           # The GUI's integration test (G5) drives the app with this job's release Engine inside its bundle.
           - name: release (-O2) and the GUI's integration test
             steps: release,gui-e2e

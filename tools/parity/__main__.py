@@ -6,6 +6,7 @@
     python3 -m tools.parity check (--preset PATH ... | --card FOLDER --all) [--name NAME]
     python3 -m tools.parity smoke [--local]
     python3 -m tools.parity store [--accept-worse PRESET ...]
+    python3 -m tools.parity pieces [--genre NAME ...] [--seed N ...] [--seconds S] [--jobs N]
 
 render   renders each preset's script (spec §9.1) in delugemu (the Reference, cached by firmware commit, preset hash
          and script hash in ~/.cache/deluge-engine/references/) and in the Engine (`deluge-engine render --script`),
@@ -29,6 +30,14 @@ store    `check` on every pack/ synth, then writes their References as numbers (
          worse than it is (the gate's rule) unless --accept-worse names it (card path or file name without .XML;
          repeatable); each acceptance is printed.
 
+pieces   Piece Parity (spec §9.3, tools/parity/piece.py): every genre the firmware lists (or --genre), Seeds 7 and
+         12345 (or --seed), 60 s, rolled picks, on the plain factory card. The Reference and its calibration twin
+         (entry 0.5 s later) in delugemu, cached in ~/.cache/deluge-engine/references/<commit>/pieces/; the Engine with
+         `render --piece`; check 1 (the same Recipe), check 2 (gen_emu.py check against generator_render, --render),
+         check 3 (the level metrics). Report and results.json in ~/.cache/deluge-engine/parity/pieces/, the listening
+         pack in ~/.cache/deluge-engine/listening/pieces/, and the verdict counts (only) in parity/report.md's Pieces
+         section (--no-repo-report leaves it). Exits 1 if any Piece failed or wasn't run.
+
 Local only: delugemu and the factory card never run in CI. Never commit or upload what this writes from the factory
 card (spec §2). The Engine always runs with --audio null.
 """
@@ -38,7 +47,7 @@ import sys
 import tempfile
 from pathlib import Path
 
-from tools.parity import driver, firmware, tier
+from tools.parity import driver, firmware, piece, tier
 
 FACTORY_CARD = Path.home() / "source" / "delugemu-sd" / "sdcard"
 
@@ -92,7 +101,77 @@ def parser():
     common(t)
     t.add_argument("--accept-worse", action="append", default=[], metavar="PRESET",
                    help="store this preset even though it is worse than stored (repeatable)")
+    q = sub.add_parser("pieces", help="Piece Parity (spec §9.3): every genre, Seeds 7 and 12345, 60 s")
+    common(q)
+    q.add_argument("--genre", action="append", default=[], help="only this genre (repeatable)")
+    q.add_argument("--seed", action="append", type=int, default=[], help="only this Seed (repeatable)")
+    q.add_argument("--seconds", type=float, default=piece.SECONDS)
+    q.add_argument("--factory-card", default=str(FACTORY_CARD), help="the Engine's card folder (delugemu's image's "
+                                                                      "files)")
+    q.add_argument("--render", default=str(piece.RENDER), help="generator_render for check 2 (built from the firmware "
+                                                               "at the pinned commit)")
+    q.add_argument("--name", default="pieces", help="the report's folder under ~/.cache/deluge-engine/parity/")
+    q.add_argument("--no-listen", action="store_true", help="skip the listening pack")
+    q.add_argument("--no-repo-report", action="store_true", help="leave parity/report.md as it is")
+    q.add_argument("--store-pack", action="store_true",
+                   help="the pack Piece (techno-dub Seed 7, 30 s, every pick on pack/) instead: checked as above, then "
+                        f"stored as numbers in {piece.PACK_STORED.relative_to(driver.ROOT)} for CI")
+    q.add_argument("--stored", action="store_true",
+                   help="no delugemu: the Engine's pack Piece against the stored one, as CI checks it")
     return p
+
+
+def store_pack(args):
+    results = piece.run([piece.PACK_PIECE], engine=args.engine, jobs=args.jobs, sd_image=args.sd_image,
+                        delugemu=args.delugemu, qemu=args.qemu, cache_root=Path(args.cache), render=args.render,
+                        card_cache=args.card_cache, name="pieces-pack", listen=False)
+    r = results[0]
+    print(f"pack Piece: {r.status} (" + ", ".join(f"{k} {v['status']}" for k, v in r.checks.items()) + ")"
+          + (f": {r.error}" if r.error else ""))
+    if r.error or "levels" not in r.checks:
+        print("nothing stored: the pack Piece wasn't judged")
+        return 1
+    fw = firmware.firmware_dir()
+    commit = firmware.commit(fw)
+    ref = piece.cached(piece.PACK_PIECE, Path(args.cache), commit, driver.card_identity(args.sd_image), 0)
+    path = piece.write_stored(piece.stored_entry(r, piece.PACK_PIECE, ref[1], commit, fw))
+    print(f"stored {path}")
+    return 0
+
+
+def check_stored(args):
+    with tempfile.TemporaryDirectory(prefix="pieces-stored-") as out:
+        r, regressions = piece.stored_check(args.engine, out, card_cache=args.card_cache,
+                                            render=args.render if Path(args.render).exists() else None)
+    print(f"pack Piece against {piece.PACK_STORED.name}: {r.status} ("
+          + ", ".join(f"{k} {v['status']}" for k, v in r.checks.items()) + "); "
+          + ", ".join(f"{m} {piece.fmt(v)}" for m, v in r.engine.items()))
+    for line in regressions:
+        print("REGRESSION " + line)
+    return 1 if regressions else 0
+
+
+def run_pieces(args):
+    if args.store_pack:
+        return store_pack(args)
+    if args.stored:
+        return check_stored(args)
+    known = piece.genres()
+    chosen = args.genre or known
+    unknown = [g for g in chosen if g not in known]
+    if unknown:
+        raise SystemExit(f"unknown genre: {', '.join(unknown)} (have {', '.join(known)})")
+    pieces = [piece.Piece(g, s, args.seconds) for g in chosen for s in (args.seed or piece.SEEDS)]
+    results = piece.run(pieces, engine=args.engine, jobs=args.jobs, sd_image=args.sd_image, delugemu=args.delugemu,
+                        qemu=args.qemu, cache_root=Path(args.cache), card=args.factory_card, render=args.render,
+                        card_cache=args.card_cache, name=args.name, listen=not args.no_listen)
+    c = piece.counts(results)
+    print("pieces: " + piece._count_text(c["pieces"]) + "; check 1 " + piece._count_text(c["recipe"])
+          + "; check 2 " + piece._count_text(c["notes"]) + "; check 3 " + piece._count_text(c["levels"]))
+    if not args.no_repo_report and args.name == "pieces":
+        piece.update_repo_report(tier.PACK_REPORT, piece.summary_lines())
+        print(f"counts in {tier.PACK_REPORT}")
+    return 1 if c["pieces"].get("fail") or c["pieces"].get("not run") else 0
 
 
 def select(args):
@@ -146,6 +225,8 @@ def main(argv=None):
     args = parser().parse_args(argv)
     if not 1 <= args.jobs <= driver.MAX_INSTANCES:
         raise SystemExit(f"--jobs must be 1..{driver.MAX_INSTANCES}")
+    if args.command == "pieces":
+        return run_pieces(args)
     if args.command == "check":
         results, _ = run_check(select(args), args, args.name, listen=not args.no_listen,
                                notes=[tier.REPEATABILITY_NOTE], known=tier.load_known())
@@ -198,6 +279,8 @@ def main(argv=None):
         tier.report(results, title="pack", path=tier.PACK_REPORT, presets=presets,
                     meta={"firmware": meta["firmware_commit"]}, known=tier.load_known(),
                     notes=[tier.REPEATABILITY_NOTE, tier.TRIED_NOTE] + tier.factory_summary())
+        if piece.summary_lines():  # the local Piece tier's counts survive a re-store
+            piece.update_repo_report(tier.PACK_REPORT, piece.summary_lines())
         judged = [r for r in results if not r.excluded]
         print(f"stored {len(written)} of {len(judged)} References in {tier.PACK_REFS}, "
               f"{len(tier.load_known())} known failures in {tier.KNOWN_FAILURES} "
