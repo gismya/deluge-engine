@@ -234,6 +234,7 @@ bool Pump::pushMidi(const uint8_t* bytes, size_t len) {
 		room_.release(); // wakes a waiting engine thread: the bytes go in now, not at its next timeout
 		return true;
 	}
+	midiLost_.store(true, std::memory_order_release); // an F7 may be among them: drainMidi stops holding posted_
 	midiDropped_.fetch_add(len);
 	return false;
 }
@@ -289,17 +290,26 @@ void Pump::runCommand() {
 
 void Pump::drainMidi() {
 	// Each queue is drained to empty before the other is read. A push is a whole message, so a pop that empties a queue
-	// ends on a message boundary: the firmware's parser never sees one queue's bytes inside the other's message. A
-	// SysEx from the MIDI input comes in pieces (one push each), so posted_ waits while one is open. Running status
-	// needs nothing: CoreMIDI's messages (UMP made into bytes) and posted ones always carry their status byte.
+	// ends on a message boundary (except inside a SysEx): the firmware's parser never sees one queue's bytes inside the
+	// other's message. A SysEx from the MIDI input comes in pieces (one push each), so posted_ waits while one is open,
+	// but only for sysexHoldLimit of silence from the input, and not at all once a push was dropped: its F7 may never
+	// come. Running status needs nothing: CoreMIDI's messages (UMP made into bytes) and posted ones always carry their
+	// status byte.
 	uint8_t bytes[256];
 	for (MidiQueue* q : {&midi_, &posted_}) {
 		if (q == &posted_ && sysexOpen_) {
-			break;
+			if (midiLost_.exchange(false, std::memory_order_acq_rel)
+			    || std::chrono::steady_clock::now() - midiLastAt_ >= options_.sysexHoldLimit) {
+				sysexOpen_ = false;
+			}
+			else {
+				break;
+			}
 		}
 		size_t n;
 		while ((n = q->pop(bytes, sizeof bytes)) > 0) {
 			if (q == &midi_) {
+				midiLastAt_ = std::chrono::steady_clock::now();
 				for (size_t i = 0; i < n; ++i) {
 					if (bytes[i] == 0xF0) {
 						sysexOpen_ = true;

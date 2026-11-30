@@ -15,8 +15,8 @@
 // - Note goes to the firmware as MIDI bytes at once (LiveFirmware::note: the pump's second MIDI queue, so it never
 //   breaks the MIDI input's single producer).
 // - MIDI in: every input until SetDevices names some (spec §7.4), plus the virtual input. MidiActivity for a channel
-//   whose channel-voice messages reach the firmware (from the inputs or Note; none before it runs), at most one per
-//   channel per activityInterval.
+//   whose channel-voice messages the firmware's MIDI queues took (from the inputs or Note; none before it runs), at
+//   most one per channel per activityInterval.
 // - Devices.midi_inputs: the list at connect, then each change; through the DevicesReporter, which the PlayerHandler
 //   fills with the outputs.
 // - A firmware freeze or a HANG: Freeze{code, message, loaded} just before the process exits with status 70.

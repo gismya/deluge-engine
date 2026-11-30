@@ -119,6 +119,10 @@ struct PumpOptions {
 	size_t fifoTargetFrames = 512;    // spec §3.8: the engine thread sleeps while the FIFO holds this many
 	size_t fifoCapacityFrames = 4096; // room past the target, for a backend that takes big buffers
 	size_t runChunkFrames = 128;      // frames per PumpEngine::run() call (one SSI ring)
+	// postMidi's bytes wait while the MIDI input's stream is inside a SysEx, but no longer than this with nothing new
+	// from the input: an F7 can be lost (a dropped push, an input gone mid-dump). A posted status byte ends the open
+	// SysEx in the firmware's parser.
+	std::chrono::milliseconds sysexHoldLimit{50};
 	Watchdog::Options watchdog;
 	// The engine thread runs in the OS's real-time class once booted (makeThreadRealtime), as a device's IO thread
 	// does, so a busy machine doesn't wake it later than the FIFO lasts.
@@ -211,6 +215,8 @@ private:
 	MidiQueue posted_;        // postMidi's queue
 	std::mutex postedMutex_;  // its producers, one at a time
 	bool sysexOpen_ = false;  // engine thread: midi_'s stream is inside a SysEx (posted_ waits until it ends)
+	std::chrono::steady_clock::time_point midiLastAt_; // engine thread: when midi_ last gave bytes
+	std::atomic<bool> midiLost_{false}; // pushMidi dropped bytes: the stream's SysEx state is unknown
 	CommandQueue commands_;
 	Watchdog watchdog_;
 	std::thread thread_;
