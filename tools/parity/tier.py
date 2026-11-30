@@ -365,11 +365,15 @@ def load_known(path=KNOWN_FAILURES):
 
 def write_known(results, path=KNOWN_FAILURES, commit=None):
     entries = {r.preset: known_entry(r) for r in results if r.status == "fail"}
-    which, tried = {DX7_KNOWN: ("DX7 test card's synths (tests/fixtures/dx7-card)", "E20"),
-                    SONGFX_KNOWN: ("pack/ synths with a reverb or delay send (song FX, E18: rendered with a 4 s tail)", "E18")}.get(Path(path), ("pack/ synths", "E7 and E23"))
+    about = {
+        DX7_KNOWN: ("DX7 test card's synths (tests/fixtures/dx7-card)", "E20"),
+        SONGFX_KNOWN: ("pack/ synths with a reverb or delay send (song FX, E18: rendered with a 4 s tail)", "E18"),
+    }
+    which, tried = about.get(Path(path), ("pack/ synths", "E7 and E23"))
     data = {
         "about": f"The {which} the smoke Parity tier knows fail (spec §9.5: a failed preset stays failed, at its "
-                 f"tolerance; see docs/implementation-notes.md, {tried}, for what was tried). Per preset: the metrics over tolerance with the Engine's worst value "
+                 f"tolerance; see docs/implementation-notes.md, {tried}, for what was tried). Per preset: the "
+                 "metrics over tolerance with the Engine's worst value "
                  f"({SIGNIFICANT} significant digits), and those whose self-variation is above half the tolerance "
                  "(listen too). CI fails on any other failure, on a metric over tolerance not named here, and on a "
                  "named one now larger. Written by `python3 -m tools.parity store`, which refuses to make an entry "

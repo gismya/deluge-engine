@@ -187,6 +187,39 @@ class RepoSectionTest(unittest.TestCase):
         self.assertIn("rewritten by store", second)
         self.assertEqual(first.split(songfx.REPORT_BEGIN)[1], second.split(songfx.REPORT_BEGIN)[1])
 
+    def test_the_pieces_line_names_the_genres_of_the_set(self):
+        # E26: the genre text follows PIECE_GENRES (stable names, no per-genre verdict: decision #11).
+        _, pieces = self.local()
+        self.assertIn("(techno-dub, dub and psytrance-classic,", songfx._pieces_line(pieces))
+        with mock.patch.object(songfx, "PIECE_GENRES", ("dub", "house")):
+            self.assertIn("(dub and house,", songfx._pieces_line(pieces))
+
+    def test_a_pack_restore_keeps_the_not_judged_lines(self):
+        # E26: `store` (the pack/ tier) rewrites parity/report.md and then the Song FX section: the pack/ synths with a
+        # send that lack samples keep their "not judged here" lines, as `songfx` writes them.
+        from tools.parity import __main__ as cli
+
+        report = self.dir / "report.md"
+        report.write_text("# Parity report: pack\n\nbody\n")
+        excluded = cli.songfx_excluded()
+        self.assertTrue(excluded, "pack/ has synths with a send that lack samples")
+        songfx.update_repo_report(report, excluded=excluded)
+        before = report.read_text().split(songfx.REPORT_BEGIN)[1]
+        self.assertEqual(before.count("not judged here"), len(excluded))
+
+        def rewrite(*args, path, **kwargs):
+            Path(path).write_text("# Parity report: pack\n\nrewritten by store\n")
+
+        with mock.patch.object(tier, "PACK_REPORT", report), \
+                mock.patch.object(cli, "store_set", return_value=([], {"firmware_commit": "x"}, [])), \
+                mock.patch.object(tier, "report", side_effect=rewrite), \
+                mock.patch.object(piece, "summary_lines", return_value=[]), \
+                mock.patch.object(piece, "previous_lines", return_value=[]):
+            self.assertEqual(cli.main(["store"]), 0)
+        after = report.read_text()
+        self.assertIn("rewritten by store", after)
+        self.assertEqual(after.split(songfx.REPORT_BEGIN)[1], before)
+
 
 class TailEventsTest(unittest.TestCase):
     SECTIONS = [{"name": "INTRO", "bar": 0, "time_s": 0.0}, {"name": "GROOVE", "bar": 16, "time_s": 32.0},
@@ -280,10 +313,25 @@ class TailMetricTest(unittest.TestCase):
 
 class PieceSetTest(unittest.TestCase):
     def test_two_genres_that_lean_on_delay_long_enough_for_a_break_and_a_drop(self):
-        pieces = songfx.pieces()
+        pieces = [p for p in songfx.pieces() if p.genre in ("dub", "techno-dub")]
         self.assertEqual(sorted({p.genre for p in pieces}), ["dub", "techno-dub"])
         self.assertEqual(sorted({p.seed for p in pieces}), list(piece.SEEDS))
         self.assertTrue(all(p.seconds == songfx.PIECE_SECONDS[p.genre] and not p.picks for p in pieces))
+
+    def test_a_sidechain_genre_long_enough_for_its_first_break(self):
+        # E26: psytrance-classic's Bass ducks under the Kick (its pick's sidechain -> volume cable). Seed 5's first
+        # Break comes before its first Drop; 144 s hold that Break and its 8 s of tail windows.
+        pieces = [p for p in songfx.pieces() if p.genre == "psytrance-classic"]
+        self.assertEqual([(p.seed, p.seconds, p.picks) for p in pieces], [(5, 144.0, ())])
+        self.assertEqual(songfx.PIECE_GENRES, ("techno-dub", "dub", "psytrance-classic"))
+
+    def test_the_sidechain_genres_bass_has_a_sidechain_cable(self):
+        # Its palette's Bass pick while pack/ is there (CC0): the sidechain must reach the volume, or this Piece
+        # doesn't test it.
+        xml = (piece.firmware.firmware_dir() / "pack" / "SYNTHS" / "GENERATIVE" / "GEN Psy Roll Bass.XML").read_text()
+        self.assertRegex(xml, r"<source>compressor</source>\s*<destination>volume\w*</destination>")
+        palette = (piece.firmware.firmware_dir() / "src/deluge/generative/core/genres/psytrance_palette.cpp").read_text()
+        self.assertIn('{"SYNTHS/GENERATIVE/GEN Psy Roll Bass.XML", 3}', palette)
 
     def test_the_pack_piece_has_no_drop_or_break_to_gate(self):
         # Its 30 s end before the first Groove (bar 16 at 117 BPM, 32.8 s): nothing for the tail metric in CI.

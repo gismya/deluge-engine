@@ -149,10 +149,17 @@ def parser():
     return p
 
 
+def songfx_excluded(pack=None):
+    """[(card path, why)]: the pack/ synths with a send this tier can't judge (they lack samples), for the Song FX
+    section's "not judged here" lines."""
+    pack = songfx.pack_presets() if pack is None else pack
+    return [(p.card_path, tier.exclude(p).excluded) for p in pack if tier.missing_samples(p)]
+
+
 def run_songfx(args):
     """`songfx`: the local song FX tier, or (--store) the pack/ set stored for CI. See the module docstring."""
     pack = songfx.pack_presets()
-    excluded = [(p.card_path, tier.exclude(p).excluded) for p in pack if tier.missing_samples(p)]
+    excluded = songfx_excluded(pack)
     if args.store:
         stored = store_set(args, pack, tier.SONGFX_REFS, tier.SONGFX_KNOWN, tier.SONGFX_REPORT, "songfx-pack")
         if stored is None:
@@ -173,8 +180,8 @@ def run_songfx(args):
         labels = {p.card_path: "pack" for p in pack}
         labels.update({p.card_path: "factory" for p in factory})
         results, _ = run_check(pack + factory, args, "songfx", labels=labels, listen=not args.no_listen,
-                               notes=[tier.SONGFX_NOTE, tier.REPEATABILITY_NOTE], known=tier.load_known(tier.SONGFX_KNOWN),
-                               known_path=tier.SONGFX_KNOWN)
+                               notes=[tier.SONGFX_NOTE, tier.REPEATABILITY_NOTE],
+                               known=tier.load_known(tier.SONGFX_KNOWN), known_path=tier.SONGFX_KNOWN)
         code |= verdict(results)
     if not args.presets_only:
         results = piece.run(songfx.pieces(), engine=args.engine, jobs=args.jobs, sd_image=args.sd_image,
@@ -407,7 +414,7 @@ def main(argv=None):
         if pieces_lines:
             piece.update_repo_report(tier.PACK_REPORT, pieces_lines)
         if songfx.REPORT_BEGIN in before or songfx.stored_entries():
-            songfx.update_repo_report(tier.PACK_REPORT, previous=before)
+            songfx.update_repo_report(tier.PACK_REPORT, previous=before, excluded=songfx_excluded())
         judged = [r for r in results if not r.excluded]
         print(f"stored {len(written)} of {len(judged)} References in {tier.PACK_REFS}, "
               f"{len(tier.load_known())} known failures in {tier.KNOWN_FAILURES} "
