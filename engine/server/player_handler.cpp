@@ -32,6 +32,14 @@ bool frameAt(double seconds, uint64_t* frame) {
 	return true;
 }
 
+std::vector<std::string> outputNames(const std::vector<pump::OutputDevice>& list) {
+	std::vector<std::string> out;
+	for (const pump::OutputDevice& d : list) {
+		out.push_back(d.name);
+	}
+	return out;
+}
+
 proto::FromEngine positionMessage(const std::string& path, uint64_t frame) {
 	proto::FromEngine out;
 	auto* p = out.mutable_position();
@@ -44,7 +52,8 @@ proto::FromEngine positionMessage(const std::string& path, uint64_t frame) {
 
 PlayerHandler::PlayerHandler(pump::Mixer& mixer, pump::OutputSwitch& outputs, PlayerConfig config,
                              RequestHandler& next)
-    : mixer_(mixer), outputs_(outputs), config_(std::move(config)), next_(next), renders_(mixer), auditions_(mixer) {
+    : mixer_(mixer), outputs_(outputs), config_(std::move(config)), next_(next), renders_(mixer), auditions_(mixer),
+      devices_(config_.devices ? config_.devices : std::make_shared<DevicesReporter>()) {
 	const auto tickFrames = static_cast<uint32_t>(config_.positionInterval.count() * pump::kSampleRate / 1000);
 	renders_.setTick(&wake_, tickFrames);
 	mixer_.addSource(&renders_);
@@ -85,11 +94,11 @@ void PlayerHandler::onConnect(MessageSender& sender) {
 	{
 		std::lock_guard<std::mutex> lock(mutex_);
 		sender_ = &sender;
-		const std::vector<pump::OutputDevice> list = config_.listOutputs ? config_.listOutputs()
-		                                                                 : std::vector<pump::OutputDevice>{};
-		tracker_.update(list);
-		sendDevicesLocked(list); // spec §7.4: Devices at start
 	}
+	const std::vector<pump::OutputDevice> list = config_.listOutputs ? config_.listOutputs()
+	                                                                 : std::vector<pump::OutputDevice>{};
+	devices_->setAudioOutputs(outputNames(list));
+	devices_->start(sender); // spec §7.4: Devices at start, with the MIDI inputs the LiveHandler put in
 	if (config_.watchOutputs && !watch_) {
 		watch_ = config_.watchOutputs([this](const std::vector<pump::OutputDevice>& list) { outputsChanged(list); });
 	}
@@ -98,23 +107,12 @@ void PlayerHandler::onConnect(MessageSender& sender) {
 
 void PlayerHandler::outputsChanged(const std::vector<pump::OutputDevice>& list) {
 	const std::string fellBack = outputs_.outputsChanged(list);
+	devices_->setAudioOutputs(outputNames(list)); // sends Devices when the names changed
 	std::lock_guard<std::mutex> lock(mutex_);
-	if (tracker_.update(list)) {
-		sendDevicesLocked(list);
-	}
 	if (!fellBack.empty()) {
 		std::fprintf(stderr, "serve: %s\n", fellBack.c_str());
 		sendLocked(makeErrorReply("set_devices", fellBack));
 	}
-}
-
-void PlayerHandler::sendDevicesLocked(const std::vector<pump::OutputDevice>& list) {
-	proto::FromEngine out;
-	auto* devices = out.mutable_devices();
-	for (const pump::OutputDevice& d : list) {
-		devices->add_audio_outputs(d.name);
-	}
-	sendLocked(out);
 }
 
 void PlayerHandler::sendLocked(const proto::FromEngine& msg) {
@@ -178,12 +176,21 @@ void PlayerHandler::seek(const proto::Seek& msg, MessageSender& sender) {
 		playJob_->position = msg.position_s(); // still decoding: it starts there
 		return;
 	}
-	if (!playing_.empty() && renders_.seek(frame)) { // an ended Render plays again from there
+	if (playing_.empty()) {
+		return; // nothing plays: nothing to move (the GUI's playhead is its own)
+	}
+	// An ended Render gets no ticks, so a file deleted since would go unnoticed: look before playing any of it.
+	const pump::PlayerSource::Status st = renders_.status();
+	struct stat sb {};
+	if (st.track && ::stat(playingFileLocked(st.track).c_str(), &sb) != 0) {
+		playingFileGoneLocked(st.track);
+		return;
+	}
+	if (renders_.seek(frame)) { // an ended Render plays again from there
 		lastSent_ = std::min<uint64_t>(frame, renders_.status().track->frames());
 		sendLocked(positionMessage(playing_, lastSent_));
 		wake_.release();
 	}
-	// Nothing plays: nothing to move (the GUI's playhead is its own).
 }
 
 void PlayerHandler::stop() {
@@ -243,7 +250,8 @@ void PlayerHandler::setDevices(const proto::SetDevices& msg, MessageSender& send
 	std::fprintf(stderr, "serve: audio output: %s\n", outputs_.description().c_str());
 }
 
-std::shared_ptr<const pump::Track> PlayerHandler::load(const Job& job, std::string* err) {
+std::shared_ptr<const pump::Track> PlayerHandler::load(const Job& job, std::vector<CacheEntry>& cache, size_t entries,
+                                                       std::string* err) {
 	struct stat st {};
 	if (::stat(job.path.c_str(), &st) != 0) {
 		*err = "cannot open " + job.reported + ": " + std::strerror(errno);
@@ -252,32 +260,32 @@ std::shared_ptr<const pump::Track> PlayerHandler::load(const Job& job, std::stri
 	const int64_t mtimeNs = static_cast<int64_t>(st.st_mtimespec.tv_sec) * 1000000000 + st.st_mtimespec.tv_nsec;
 	{
 		std::lock_guard<std::mutex> lock(cacheMutex_);
-		for (auto it = cache_.begin(); it != cache_.end(); ++it) {
+		for (auto it = cache.begin(); it != cache.end(); ++it) {
 			if (it->path == job.path) {
 				if (it->size == static_cast<uint64_t>(st.st_size) && it->mtimeNs == mtimeNs
 				    && it->inode == static_cast<uint64_t>(st.st_ino)) {
 					CacheEntry hit = std::move(*it);
-					cache_.erase(it);
-					cache_.push_back(std::move(hit));
-					return cache_.back().track;
+					cache.erase(it);
+					cache.push_back(std::move(hit));
+					return cache.back().track;
 				}
-				cache_.erase(it); // the file changed
+				cache.erase(it); // the file changed
 				break;
 			}
 		}
 	}
 	pump::WavAudio audio;
-	if (!pump::readWavFile(job.path, &audio, err)) {
+	if (!pump::readWavFile(job.path, &audio, err, &cancelDecode_)) {
 		return nullptr;
 	}
 	auto track = std::make_shared<pump::Track>();
 	track->path = job.reported;
 	track->samples = std::move(audio.samples);
 	std::lock_guard<std::mutex> lock(cacheMutex_);
-	cache_.push_back(CacheEntry{job.path, static_cast<uint64_t>(st.st_size), mtimeNs,
-	                            static_cast<uint64_t>(st.st_ino), track});
-	while (cache_.size() > std::max<size_t>(config_.cacheEntries, 1)) {
-		cache_.erase(cache_.begin());
+	cache.push_back(CacheEntry{job.path, static_cast<uint64_t>(st.st_size), mtimeNs,
+	                           static_cast<uint64_t>(st.st_ino), track});
+	while (cache.size() > std::max<size_t>(entries, 1)) {
+		cache.erase(cache.begin());
 	}
 	return track;
 }
@@ -290,7 +298,7 @@ void PlayerHandler::run() {
 			auditionJob_.reset();
 			lock.unlock();
 			std::string err;
-			std::shared_ptr<const pump::Track> track = load(job, &err);
+			std::shared_ptr<const pump::Track> track = load(job, auditionCache_, 1, &err);
 			lock.lock();
 			if (stopping_) {
 				break;
@@ -307,7 +315,7 @@ void PlayerHandler::run() {
 			const Job job = *playJob_;
 			lock.unlock();
 			std::string err;
-			std::shared_ptr<const pump::Track> track = load(job, &err);
+			std::shared_ptr<const pump::Track> track = load(job, cache_, config_.cacheEntries, &err);
 			lock.lock();
 			if (stopping_) {
 				break;
@@ -335,7 +343,7 @@ void PlayerHandler::run() {
 			tickLocked(); // a tick from the audio clock (or a command: then the frame hasn't moved, and nothing goes)
 		}
 		lock.unlock();
-		wake_.acquire(); // untimed: every command and every tick releases
+		wake_.acquire(); // untimed: every command that gives this thread work, and every tick, releases
 		while (wake_.try_acquire()) {
 			// ticks that piled up while this thread was busy (decoding) make one Position, not a burst
 		}
@@ -350,29 +358,8 @@ void PlayerHandler::tickLocked() {
 		return;
 	}
 	struct stat sb {};
-	std::string resolved;
-	{
-		std::lock_guard<std::mutex> lock(cacheMutex_);
-		for (const CacheEntry& e : cache_) {
-			if (e.track == st.track) {
-				resolved = e.path;
-			}
-		}
-	}
-	if (resolved.empty()) {
-		resolved = st.track->path; // a Render's path is the client's own
-	}
-	if (::stat(resolved.c_str(), &sb) != 0) {
-		// Spec §6.5: the GUI owns the files and may delete them. Stop, say so, and don't keep it.
-		renders_.stop();
-		const std::string path = playing_;
-		playing_.clear();
-		{
-			std::lock_guard<std::mutex> lock(cacheMutex_);
-			std::erase_if(cache_, [&](const CacheEntry& e) { return e.track == st.track; });
-		}
-		std::fprintf(stderr, "serve: %s disappeared while it played: stopped\n", path.c_str());
-		sendLocked(makeErrorReply("play", path + " disappeared while it played; playback stopped"));
+	if (::stat(playingFileLocked(st.track).c_str(), &sb) != 0) {
+		playingFileGoneLocked(st.track);
 		return;
 	}
 	// At the end: one last Position, then quiet. The Render stays cued, so a Seek plays it again (the GUI still
@@ -383,7 +370,31 @@ void PlayerHandler::tickLocked() {
 	}
 }
 
+std::string PlayerHandler::playingFileLocked(const std::shared_ptr<const pump::Track>& track) {
+	std::lock_guard<std::mutex> lock(cacheMutex_);
+	for (const CacheEntry& e : cache_) {
+		if (e.track == track) {
+			return e.path;
+		}
+	}
+	return track->path; // a Render's path is the client's own
+}
+
+void PlayerHandler::playingFileGoneLocked(const std::shared_ptr<const pump::Track>& track) {
+	// Spec §6.5: the GUI owns the files and may delete them. Stop, say so, and don't keep it.
+	renders_.stop();
+	const std::string path = playing_;
+	playing_.clear();
+	{
+		std::lock_guard<std::mutex> lock(cacheMutex_);
+		std::erase_if(cache_, [&](const CacheEntry& e) { return e.track == track; });
+	}
+	std::fprintf(stderr, "serve: %s disappeared while it played: stopped\n", path.c_str());
+	sendLocked(makeErrorReply("play", path + " disappeared while it played; playback stopped"));
+}
+
 void PlayerHandler::onShutdown() {
+	cancelDecode_.store(true);
 	{
 		std::lock_guard<std::mutex> lock(mutex_);
 		stopping_ = true;
@@ -400,6 +411,7 @@ void PlayerHandler::onShutdown() {
 		playing_.clear();
 		sender_ = nullptr;
 	}
+	devices_->stop();
 	next_.onShutdown();
 }
 

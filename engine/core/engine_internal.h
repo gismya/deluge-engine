@@ -16,6 +16,9 @@ void deleteUnusedAudioFiles();
 // setup.cpp: whether a Setup change, an audition load or a free is running. The host task isn't started meanwhile.
 bool setupBusy();
 
+// setup.cpp: the audition instrument's channel, 0-based; -1 when there is none.
+int32_t auditionChannel();
+
 // setup.cpp: the Setup's timed work, run from render()'s loop between scheduler tasks (never inside a command): end
 // an audition's note when its time is up, and free released presets once they are silent.
 void serviceSetup();

@@ -4,12 +4,37 @@
 
 namespace deluge::engine::pump {
 
-bool outputPresent(const AudioSpec& spec, const std::vector<OutputDevice>& list) {
-	if (spec.kind != AudioSpec::Kind::Named) {
-		return true;
+namespace {
+
+bool sameSpec(const AudioSpec& a, const AudioSpec& b) {
+	return a.kind == b.kind && (a.kind != AudioSpec::Kind::Named || a.name == b.name);
+}
+
+AudioSpec defaultOutput() {
+	AudioSpec spec;
+	spec.kind = AudioSpec::Kind::Default;
+	return spec;
+}
+
+// The device `spec` names in `list` (by name first, then UID, as openOutput matches), or null.
+const OutputDevice* findOutput(const AudioSpec& spec, const std::vector<OutputDevice>& list) {
+	for (const OutputDevice& d : list) {
+		if (d.name == spec.name) {
+			return &d;
+		}
 	}
-	return std::any_of(list.begin(), list.end(),
-	                   [&](const OutputDevice& d) { return d.name == spec.name || d.uid == spec.name; });
+	for (const OutputDevice& d : list) {
+		if (d.uid == spec.name) {
+			return &d;
+		}
+	}
+	return nullptr;
+}
+
+} // namespace
+
+bool outputPresent(const AudioSpec& spec, const std::vector<OutputDevice>& list) {
+	return spec.kind != AudioSpec::Kind::Named || findOutput(spec, list) != nullptr;
 }
 
 OutputSwitch::OutputSwitch(AudioSpec initial, Opener open)
@@ -47,18 +72,16 @@ bool OutputSwitch::select(const AudioSpec& spec, std::string* err) {
 	if (pinned_) {
 		return true;
 	}
-	const AudioSpec before = active_;
-	const bool wasRunning = out_ != nullptr;
+	if (out_ && sameSpec(spec, chosen_) && sameSpec(spec, active_)) {
+		return true; // already playing it
+	}
+	chosen_ = spec; // even if it fails now: an output plugged in later is opened then (outputsChanged)
 	if (openLocked(spec, err)) {
-		chosen_ = spec;
 		return true;
 	}
-	// Back to what played; failing that, the default.
-	std::string ignored;
-	if (!(wasRunning && openLocked(before, &ignored)) && before.kind != AudioSpec::Kind::Default) {
-		AudioSpec fallback;
-		fallback.kind = AudioSpec::Kind::Default;
-		openLocked(fallback, &ignored);
+	if (spec.kind != AudioSpec::Kind::Default) {
+		std::string ignored;
+		openLocked(defaultOutput(), &ignored);
 	}
 	return false;
 }
@@ -68,24 +91,22 @@ std::string OutputSwitch::outputsChanged(const std::vector<OutputDevice>& list) 
 	if (pinned_ || chosen_.kind != AudioSpec::Kind::Named) {
 		return "";
 	}
-	const bool present = outputPresent(chosen_, list);
-	const bool onChosen = active_.kind == AudioSpec::Kind::Named && active_.name == chosen_.name && out_;
+	const OutputDevice* listed = findOutput(chosen_, list);
+	const bool onChosen = out_ && sameSpec(active_, chosen_);
 	std::string err;
-	if (!present && onChosen) {
-		AudioSpec fallback;
-		fallback.kind = AudioSpec::Kind::Default;
-		if (openLocked(fallback, &err)) {
+	if (listed == nullptr && onChosen) {
+		if (openLocked(defaultOutput(), &err)) {
 			return "audio output '" + chosen_.name + "' went away: playing to the system default output";
 		}
 		return "audio output '" + chosen_.name + "' went away, and the system default output failed: " + err;
 	}
-	if (present && !onChosen) {
-		openLocked(chosen_, &err); // back to the chosen output; on failure it stays where it was told to be
-		if (!out_) {
-			AudioSpec fallback;
-			fallback.kind = AudioSpec::Kind::Default;
+	// Back, or there all along under a new device ID while the old one plays nowhere (#83): open it.
+	const bool stale = onChosen && listed != nullptr && out_->deviceId() != 0 && listed->id != 0
+	                   && listed->id != out_->deviceId();
+	if (listed != nullptr && (!onChosen || stale)) {
+		if (!openLocked(chosen_, &err)) {
 			std::string ignored;
-			openLocked(fallback, &ignored);
+			openLocked(defaultOutput(), &ignored);
 			return "audio output '" + chosen_.name + "' came back but failed to start: " + err;
 		}
 	}

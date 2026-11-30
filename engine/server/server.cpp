@@ -95,6 +95,10 @@ void disableSigpipe(int fd) {
 
 } // namespace
 
+void requestServerStop() {
+	gStopRequested.store(true, std::memory_order_relaxed);
+}
+
 int serveClientFd(int clientFd, const ServerConfig& config, RequestHandler& handler) {
 	disableSigpipe(clientFd);
 
@@ -152,11 +156,47 @@ int serveClientFd(int clientFd, const ServerConfig& config, RequestHandler& hand
 		}
 
 		if (pr > 0 && (pfd.revents & (POLLIN | POLLHUP | POLLERR))) {
+			// Frames are taken out after every chunk read, so a header claiming more than 16 MiB is refused before
+			// its payload piles up in `rx`.
+			enum class Next { Read, Stop };
+			auto takeFrames = [&]() -> Next {
+				std::string payload;
+				while (true) {
+					const FrameBuffer::Status st = rx.next(payload);
+					if (st == FrameBuffer::Status::NeedMore) {
+						return Next::Read;
+					}
+					if (st == FrameBuffer::Status::FrameTooLarge) {
+						std::fprintf(stderr, "serve: rejecting frame larger than %u bytes\n", kMaxFrameBytes);
+						(void)sender.send(makeErrorReply("frame", "frame exceeds 16 MiB limit"));
+						return Next::Stop;
+					}
+					proto::ToEngine msg;
+					if (!msg.ParseFromString(payload)) {
+						std::fprintf(stderr, "serve: invalid ToEngine protobuf payload (%zu bytes)\n", payload.size());
+						if (!sender.send(makeErrorReply("parse", "invalid ToEngine protobuf payload"))) {
+							return Next::Stop;
+						}
+						continue;
+					}
+					if (config.trace) {
+						logTrace("<-", msg);
+					}
+					if (msg.kind_case() == proto::ToEngine::kShutdown) {
+						return Next::Stop;
+					}
+					handler.handle(msg, sender);
+				}
+			};
 			bool eof = false;
 			while (true) {
 				ssize_t n = ::read(clientFd, chunk, sizeof(chunk));
 				if (n > 0) {
 					rx.append(chunk, static_cast<size_t>(n));
+					if (takeFrames() == Next::Stop) {
+						handler.onShutdown();
+						return 0;
+					}
 					continue;
 				}
 				if (n == 0) {
@@ -172,42 +212,6 @@ int serveClientFd(int clientFd, const ServerConfig& config, RequestHandler& hand
 				eof = true;
 				break;
 			}
-
-			std::string payload;
-			while (true) {
-				const FrameBuffer::Status st = rx.next(payload);
-				if (st == FrameBuffer::Status::NeedMore) {
-					break;
-				}
-				if (st == FrameBuffer::Status::FrameTooLarge) {
-					std::fprintf(stderr, "serve: rejecting frame larger than %u bytes\n", kMaxFrameBytes);
-					(void)sender.send(makeErrorReply("frame", "frame exceeds 16 MiB limit"));
-					handler.onShutdown();
-					return 0;
-				}
-
-				proto::ToEngine msg;
-				if (!msg.ParseFromString(payload)) {
-					std::fprintf(stderr, "serve: invalid ToEngine protobuf payload (%zu bytes)\n", payload.size());
-					if (!sender.send(makeErrorReply("parse", "invalid ToEngine protobuf payload"))) {
-						handler.onShutdown();
-						return 0;
-					}
-					continue;
-				}
-
-				if (config.trace) {
-					logTrace("<-", msg);
-				}
-
-				if (msg.kind_case() == proto::ToEngine::kShutdown) {
-					handler.onShutdown();
-					return 0;
-				}
-
-				handler.handle(msg, sender);
-			}
-
 			if (eof) {
 				handler.onShutdown();
 				return 0;

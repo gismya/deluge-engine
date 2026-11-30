@@ -128,7 +128,7 @@ bool outputDevices(std::vector<FoundDevice>* out, std::string* err) {
 			continue;
 		}
 		FoundDevice d{id, {stringProperty(id, kAudioObjectPropertyName), stringProperty(id, kAudioDevicePropertyDeviceUID),
-		                   id == def}};
+		                   id == def, static_cast<uint32_t>(id)}};
 		if (d.info.uid.empty()) {
 			continue; // not addressable; CoreAudio gives every real output a UID
 		}
@@ -220,6 +220,7 @@ public:
 	}
 
 	std::string description() const override { return name_; }
+	uint32_t deviceId() const override { return device_ == kAudioObjectUnknown ? 0 : static_cast<uint32_t>(device_); }
 
 private:
 	bool abandon(std::string* err, const std::string& what, OSStatus st) {

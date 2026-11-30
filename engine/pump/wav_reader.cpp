@@ -164,7 +164,7 @@ bool decodeWav(const uint8_t* bytes, size_t size, WavAudio* out, std::string* er
 	return true;
 }
 
-bool readWavFile(const std::string& path, WavAudio* out, std::string* err) {
+bool readWavFile(const std::string& path, WavAudio* out, std::string* err, const std::atomic<bool>* cancel) {
 	std::FILE* f = std::fopen(path.c_str(), "rb");
 	if (f == nullptr) {
 		if (err != nullptr) {
@@ -182,11 +182,18 @@ bool readWavFile(const std::string& path, WavAudio* out, std::string* err) {
 	}
 	uint8_t chunk[1 << 16];
 	size_t n;
-	while ((n = std::fread(chunk, 1, sizeof chunk, f)) > 0) {
+	const auto cancelled = [cancel] { return cancel != nullptr && cancel->load(std::memory_order_relaxed); };
+	while (!cancelled() && (n = std::fread(chunk, 1, sizeof chunk, f)) > 0) {
 		bytes.insert(bytes.end(), chunk, chunk + n);
 	}
 	const bool readError = std::ferror(f) != 0;
 	std::fclose(f);
+	if (cancelled()) {
+		if (err != nullptr) {
+			*err = "cancelled";
+		}
+		return false;
+	}
 	if (readError) {
 		if (err != nullptr) {
 			*err = "cannot read " + path;

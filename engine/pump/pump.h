@@ -150,6 +150,10 @@ public:
 	// ---- Control side
 	// One producer thread (the CoreMIDI callback). False when the queue is full: the bytes are dropped.
 	bool pushMidi(const uint8_t* bytes, size_t len);
+	// Any thread, from a second source (serve's Note messages): its own queue, its producers serialised by a mutex,
+	// so it never breaks pushMidi's single producer. One whole message (or more) per call. The engine thread takes
+	// these between whole messages of pushMidi's stream. False when the queue is full: the bytes are dropped.
+	bool postMidi(const uint8_t* bytes, size_t len);
 	// Any thread. The command runs on the engine thread, inside the firmware's host task (runCommand()).
 	void post(std::function<void()> command);
 
@@ -204,6 +208,8 @@ private:
 		std::counting_semaphore<>& room_;
 	} mixSource_{source_, room_};
 	MidiQueue midi_;
+	MidiQueue posted_;        // postMidi's queue
+	std::mutex postedMutex_;  // its producers, one at a time
 	CommandQueue commands_;
 	Watchdog watchdog_;
 	std::thread thread_;

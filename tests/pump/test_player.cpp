@@ -14,6 +14,7 @@
 #include <cmath>
 #include <cstdio>
 #include <cstring>
+#include <map>
 #include <memory>
 #include <semaphore>
 #include <string>
@@ -407,11 +408,12 @@ struct Log {
 	int running = 0;
 	int maxRunning = 0;
 	std::string failStart; // a spec name whose start() fails
+	std::map<std::string, uint32_t> ids; // a named output's device ID now (#83); absent: 0
 };
 
 class FakeOutput : public AudioOutput {
 public:
-	FakeOutput(Log& log, std::string name) : log_(log), name_(std::move(name)) {}
+	FakeOutput(Log& log, std::string name, uint32_t id = 0) : log_(log), name_(std::move(name)), id_(id) {}
 	~FakeOutput() override { stop(); }
 	bool start(std::string* err) override {
 		if (name_ == log_.failStart) {
@@ -432,10 +434,12 @@ public:
 		}
 	}
 	std::string description() const override { return name_; }
+	uint32_t deviceId() const override { return id_; }
 
 private:
 	Log& log_;
 	std::string name_;
+	uint32_t id_;
 	bool started_ = false;
 };
 
@@ -459,7 +463,8 @@ OutputSwitch::Opener fakeOpener(Log& log) {
 			log.events.push_back("open-fail " + name);
 			return nullptr;
 		}
-		return std::make_unique<FakeOutput>(log, name);
+		const auto id = spec.kind == AudioSpec::Kind::Named ? log.ids.find(spec.name) : log.ids.end();
+		return std::make_unique<FakeOutput>(log, name, id != log.ids.end() ? id->second : 0);
 	};
 }
 
@@ -477,20 +482,29 @@ void testOutputSwitch() {
 		CHECK(log.maxRunning == 1); // the old output stops before the new one starts
 		CHECK((log.events == std::vector<std::string>{"start " + def, "stop " + def, "start " + spk}));
 
-		// A name that matches nothing: back to what played, false with the reason.
+		// The same output again (the GUI sends SetDevices on every connect): nothing stops, no dropout.
 		log.events.clear();
+		CHECK(sw.select(named("Speakers"), &err));
+		CHECK(log.events.empty());
+
+		// A name that matches nothing (unplugged when the GUI sends its saved choice): false with the reason, the
+		// default plays meanwhile, and it stays chosen, so it plays once it is plugged in.
 		err.clear();
 		CHECK(!sw.select(named("missing"), &err) && !err.empty());
-		CHECK(sw.active().name == "Speakers" && sw.running());
+		CHECK(sw.active().kind == AudioSpec::Kind::Default && sw.running() && sw.chosen().name == "missing");
 		CHECK((log.events
-		       == std::vector<std::string>{"stop " + spk, "open-fail " + describe(named("missing")), "start " + spk}));
+		       == std::vector<std::string>{"stop " + spk, "open-fail " + describe(named("missing")), "start " + def}));
+		log.events.clear();
+		CHECK(sw.outputsChanged({{"Built-in", "uid-builtin", true}}).empty()); // still not there: nothing
+		CHECK(log.events.empty());
 
 		// One that opens but won't start: the same.
 		log.failStart = describe(named("Broken"));
 		err.clear();
 		CHECK(!sw.select(named("Broken"), &err) && !err.empty());
-		CHECK(sw.active().name == "Speakers" && sw.running());
+		CHECK(sw.active().kind == AudioSpec::Kind::Default && sw.running() && sw.chosen().name == "Broken");
 		log.failStart.clear();
+		CHECK(sw.select(named("Speakers"), &err));
 
 		// The chosen output goes away: the default, with a message; back: the chosen one again.
 		std::vector<OutputDevice> without = {{"Built-in", "uid-builtin", true}};
@@ -504,6 +518,20 @@ void testOutputSwitch() {
 		CHECK(sw.outputsChanged(with).empty());
 		CHECK(sw.active().name == "Speakers");
 		CHECK(log.maxRunning == 1);
+
+		// #83: unplugged and plugged in between two lists, the output is back under the same name and UID with a new
+		// device ID: the one playing is the dead one, so it opens again. The same ID again: nothing.
+		log.ids["Speakers"] = 7;
+		CHECK(sw.select(named("missing"), &err) == false && sw.select(named("Speakers"), &err));
+		with[1].id = 7;
+		log.events.clear();
+		CHECK(sw.outputsChanged(with).empty());
+		CHECK(log.events.empty());
+		log.ids["Speakers"] = 9;
+		with[1].id = 9;
+		CHECK(sw.outputsChanged(with).empty());
+		CHECK((log.events == std::vector<std::string>{"stop " + spk, "start " + spk}));
+		CHECK(sw.active().name == "Speakers" && sw.running());
 
 		// By UID too.
 		CHECK(outputPresent(named("uid-spk"), with));

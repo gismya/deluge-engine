@@ -7,7 +7,7 @@ deluge-engine builds the Deluge community firmware's sound code for macOS (Apple
 - Don't move the submodule pin except to take a merged seam (spec §3.3).
 - Push your commits; don't leave them only in your local checkout. You don't need to ask first.
 - To push here, use `git enginepush <args>` (e.g. `git enginepush -u my-branch`), never `git push`. Plain `git push` is blocked for agents. The alias runs `git push origin <args>` and refuses unless `origin` is gismya/deluge-engine. In the firmware repo, use `git delugepush` instead.
-- An org policy blocks `curl`, `wget` and `rm`, even mentioning them in a command. Download with Node's built-in `fetch`. Delete with Python's `os.remove` or `shutil.rmtree`, or move files to `/tmp`.
+- An org policy blocks `curl`, `wget` and `rm`, even mentioning them in a command. Download with Node's built-in `fetch`. Delete with Python's `os.remove` or `shutil.rmtree`, or move files to `/tmp`. An agent's shell may refuse `chmod` too: use Python's `os.chmod`.
 - **Factory content.** The factory card at `~/source/delugemu-sd/sdcard/` (and its image `~/source/delugemu-sd/deluge_sd.img`) has no licence. Never commit it, renders of it or excerpts of it, and never upload it, not even as a CI artifact. CI uses CC0 content only (spec §2).
 - **No speakers.** Never play audio through the user's speakers from an agent shell. Run the Engine and the app with `--audio null`.
 - **No listening verdicts.** Never claim two sounds are "not audibly different", and never loosen a Parity tolerance (spec §9.5).
@@ -21,7 +21,7 @@ deluge-engine builds the Deluge community firmware's sound code for macOS (Apple
 
 `python3 tools/check.py` runs everything CI runs (spec §11): the factory-content guard, the tool tests, the startup text-hash guard, the ASan+UBSan and release builds with their smoke renders, and the firmware's 64-bit `PointerKeyTests`. Run it before pushing. `--only STEP` runs some steps, `--firmware-dir PATH` builds against another firmware checkout, and its docstring lists the steps. Logs go to `build/check/`. Add each new test to it, with a timeout.
 
-- First time: `git submodule update --init firmware`. It needs cmake 3.25+ (and ninja, if you have it); without them on PATH it uses the firmware's dbt toolchain in `~/source/deluge-generative/toolchain/current`.
+- First time: `git submodule update --init firmware`. It needs cmake 3.25+ (and ninja, if you have it); without them on PATH it uses the firmware's dbt toolchain in `~/source/deluge-generative/toolchain/current`. The Engine links Homebrew's protobuf (`brew install protobuf`), and the GUI steps and `tools/gen_proto.py` need Flutter (its Dart) at the version in `gui/.flutter-version`.
 
 - Merge a PR only when its CI is green, never while it is red.
 - Merge firmware seam PRs into `generative` only under the rules in spec §2: `sizediff` unchanged, **Run tests** green, one review pass.

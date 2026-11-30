@@ -1,0 +1,190 @@
+// serve's live firmware (E12). See serve_live.h.
+#include "cli/serve_live.h"
+
+#include <algorithm>
+#include <cstdio>
+#include <thread>
+
+namespace deluge::engine::cli {
+
+namespace {
+
+// The first `lines` lines of a backtrace, for Freeze.message (stderr has all of it).
+std::string firstLines(std::string_view text, int lines) {
+	size_t end = 0;
+	for (int i = 0; i < lines && end != std::string_view::npos; ++i) {
+		end = text.find('\n', end == 0 ? 0 : end + 1);
+	}
+	return std::string(text.substr(0, end == std::string_view::npos ? text.size() : end));
+}
+
+} // namespace
+
+ServeLive::ServeLive(pump::Mixer& mixer, ServeLiveOptions options) : mixer_(mixer), options_(std::move(options)) {}
+
+ServeLive::~ServeLive() {
+	stop();
+}
+
+void ServeLive::setOnFreeze(std::function<void(const server::LiveFreeze&)> onFreeze) {
+	std::lock_guard<std::mutex> lock(freezeMutex_);
+	onFreeze_ = std::move(onFreeze);
+}
+
+bool ServeLive::boot(const std::string& cardFolder, std::string* err) {
+	if (pump_) {
+		*err = "the firmware has already booted in this process";
+		return false;
+	}
+	core::Config cfg;
+	cfg.cardFolder = cardFolder;
+	cfg.cardCacheDir = options_.cardCacheDir;
+	cfg.callbacks.onError = [](std::string_view msg) {
+		std::fprintf(stderr, "serve: live Engine: %.*s\n", static_cast<int>(msg.size()), msg.data());
+	};
+	cfg.callbacks.onVoiceCount = [this](int32_t voices) { voices_.store(voices, std::memory_order_relaxed); };
+	cfg.callbacks.onFreeze = [this](std::string_view code, std::string_view loaded, std::string_view backtrace) {
+		// The freezing thread, just before _Exit(70). No lock: a freeze inside setOnFreeze can't happen.
+		if (!onFreeze_) {
+			return;
+		}
+		server::LiveFreeze f;
+		f.code = std::string(code);
+		f.loaded = std::string(loaded);
+		f.message = code == "HANG" ? "the engine thread made no audio for 2 s while the output wanted it"
+		                           : "the firmware froze with " + f.code;
+		f.message += "\n" + firstLines(backtrace, 12);
+		onFreeze_(f);
+	};
+	live_ = std::make_unique<pump::LiveEngine>(engine_, [cfg](core::Engine& e, std::string* bootErr) {
+		if (!e.boot(cfg, bootErr)) {
+			return false;
+		}
+		// Setup mode from the start (spec §5): every channel ignored until SetSetup binds it.
+		const core::SetupResult none = e.setSetup({});
+		if (!none.ok) {
+			*bootErr = none.error;
+			return false;
+		}
+		return true;
+	});
+	pump::PumpOptions options;
+	options.onHang = [] { pump::LiveEngine::reportHang(); };
+	pump_ = std::make_unique<pump::Pump>(*live_, mixer_, options);
+	if (!pump_->start(err)) {
+		return false;
+	}
+	{
+		std::lock_guard<std::mutex> lock(statsMutex_);
+		statsAt_ = std::chrono::steady_clock::now();
+		statsWaitNs_ = pump_->waitNanoseconds();
+	}
+	running_.store(pump_.get(), std::memory_order_release);
+	return true;
+}
+
+void ServeLive::setSetup(const std::vector<server::LiveBinding>& bindings,
+                         std::function<void(std::vector<server::LiveBindingResult>)> done) {
+	pump::Pump* pump = running_.load(std::memory_order_acquire);
+	if (pump == nullptr) {
+		std::vector<server::LiveBindingResult> results;
+		for (const server::LiveBinding& b : bindings) {
+			results.push_back({b.channel, false, "the live Engine isn't running"});
+		}
+		done(std::move(results));
+		return;
+	}
+	pump->post([this, bindings, done = std::move(done)] {
+		std::vector<core::SetupBinding> request;
+		request.reserve(bindings.size());
+		for (const server::LiveBinding& b : bindings) {
+			request.push_back({static_cast<int32_t>(b.channel), b.path, core::PresetKind::Auto});
+		}
+		const core::SetupResult r = engine_.setSetup(request);
+		std::vector<server::LiveBindingResult> results;
+		if (!r.ok) {
+			// Refused as a whole (a channel outside 1-16 or given twice, an empty path): nothing changed.
+			for (const server::LiveBinding& b : bindings) {
+				results.push_back({b.channel, false, r.error});
+			}
+		}
+		else {
+			for (const core::BindingResult& b : r.bindings) {
+				results.push_back({static_cast<uint32_t>(b.channel), b.status != core::BindingStatus::Failed, b.error});
+			}
+		}
+		done(std::move(results));
+	});
+}
+
+void ServeLive::audition(const std::string& path, uint8_t note, uint8_t velocity, uint32_t ms,
+                         std::function<void(bool, std::string)> done) {
+	pump::Pump* pump = running_.load(std::memory_order_acquire);
+	if (pump == nullptr) {
+		done(false, "the live Engine isn't running");
+		return;
+	}
+	pump->post([this, path, note, velocity, ms, done = std::move(done)] {
+		const core::AuditionResult r = engine_.audition(path, note, velocity, ms);
+		done(r.ok, r.error);
+	});
+}
+
+bool ServeLive::midiIn(const uint8_t* bytes, size_t len) {
+	pump::Pump* pump = running_.load(std::memory_order_acquire);
+	return pump != nullptr && pump->pushMidi(bytes, len);
+}
+
+bool ServeLive::note(const uint8_t bytes[3]) {
+	pump::Pump* pump = running_.load(std::memory_order_acquire);
+	if (pump == nullptr) {
+		return false;
+	}
+	const bool on = (bytes[0] & 0xF0) == 0x90;
+	if (on && bytes[1] == options_.testFreezeNote) {
+		std::fprintf(stderr, "serve: freezing the firmware (test)\n");
+		pump->post([] { core::Engine::freeze("TEST"); });
+		return true;
+	}
+	if (on && bytes[1] == options_.testStallNote) {
+		std::fprintf(stderr, "serve: stalling the engine thread (test)\n");
+		pump->post([] {
+			for (;;) {
+				std::this_thread::sleep_for(std::chrono::seconds(1));
+			}
+		});
+		return true;
+	}
+	return pump->postMidi(bytes, 3);
+}
+
+server::LiveStats ServeLive::stats() {
+	pump::Pump* pump = running_.load(std::memory_order_acquire);
+	if (pump == nullptr) {
+		return {};
+	}
+	server::LiveStats s;
+	s.voices = static_cast<uint32_t>(std::max<int32_t>(voices_.load(std::memory_order_relaxed), 0));
+	s.underruns = pump->underruns();
+	// Busy share of wall time since the last call: the rest the engine thread slept waiting for room in the FIFO.
+	std::lock_guard<std::mutex> lock(statsMutex_);
+	const auto now = std::chrono::steady_clock::now();
+	const uint64_t waited = pump->waitNanoseconds();
+	const double wall = std::chrono::duration<double, std::nano>(now - statsAt_).count();
+	if (wall > 0) {
+		const double busy = 1.0 - static_cast<double>(waited - statsWaitNs_) / wall;
+		s.cpuLoad = static_cast<float>(std::clamp(busy, 0.0, 1.0));
+	}
+	statsAt_ = now;
+	statsWaitNs_ = waited;
+	return s;
+}
+
+void ServeLive::stop() {
+	running_.store(nullptr, std::memory_order_release);
+	if (pump_) {
+		pump_->stop(); // out of the mix; the engine thread ends
+	}
+}
+
+} // namespace deluge::engine::cli

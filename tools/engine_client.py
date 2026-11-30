@@ -20,12 +20,17 @@ if str(_TOOLS_DIR) not in sys.path:
     sys.path.insert(0, str(_TOOLS_DIR))
 
 if __name__ == "__main__":
+    # Run under the pinned protobuf (proto/versions.json): an old google.protobuf may fail to load the generated code.
+    import proto_env
     try:
-        import google.protobuf  # noqa: F401
+        import google.protobuf
+        _have = google.protobuf.__version__
     except ModuleNotFoundError:
-        import proto_env
+        _have = None
+    if _have != proto_env.load_versions()["python_protobuf_version"]:
         py = proto_env.ensure_python_protobuf()
-        os.execv(py, [py, *sys.argv])
+        if os.path.abspath(py) != os.path.abspath(sys.executable):  # not resolved: a venv's python is a symlink
+            os.execv(py, [py, *sys.argv])
 
 try:
     from proto_gen import engine_pb2 as pb  # noqa: E402
@@ -174,11 +179,11 @@ class EngineClient:
                     f"client={pb.PROTOCOL_VERSION_CURRENT}"
                 )
             return self.hello
-        except Exception:
+        except Exception as exc:
             stderr = self.stderr_text()
             self.close()
             if stderr:
-                raise ProtocolError(f"failed starting engine ({cmd}):\n{stderr}")
+                raise ProtocolError(f"failed starting engine ({cmd}): {exc}\n{stderr}") from exc
             raise
 
     def send(self, msg):

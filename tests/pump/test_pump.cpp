@@ -591,6 +591,62 @@ void testPumpCountsMidiTheEngineDrops() {
 	pump.stop();
 }
 
+// E12: a second producer (serve's Note messages, posted from the protocol thread) beside the MIDI input's
+// single-producer queue. Its messages arrive whole and in order, between whole messages of the other queue, and on
+// the engine thread.
+void testPumpPostMidiFromASecondProducer() {
+	Mixer mixer;
+	FakeEngine engine;
+	PumpOptions options;
+	options.fifoTargetFrames = 2048;
+	Pump pump(engine, mixer, options);
+	std::string err;
+	CHECK(pump.start(&err));
+	constexpr int kEach = 300; // 900 bytes a side: more than one drain's chunk, so the two queues interleave
+	std::thread input([&] {
+		for (int i = 0; i < kEach; ++i) {
+			const uint8_t msg[3] = {0x90, static_cast<uint8_t>(i & 0x7F), 1};
+			while (!pump.pushMidi(msg, 3)) {
+				std::this_thread::yield();
+			}
+		}
+	});
+	std::thread notes([&] {
+		for (int i = 0; i < kEach; ++i) {
+			const uint8_t msg[3] = {0x81, static_cast<uint8_t>(i & 0x7F), 2};
+			while (!pump.postMidi(msg, 3)) {
+				std::this_thread::yield();
+			}
+		}
+	});
+	int64_t expect = 0;
+	bool inOrder = true;
+	CHECK(pullUntil(mixer, &expect, &inOrder, [&] { return engine.midiCount() == 6 * kEach; }));
+	input.join();
+	notes.join();
+	{
+		std::lock_guard<std::mutex> lock(engine.mutex);
+		CHECK(engine.midiOnEngineThread);
+		int nextOn = 0;
+		int nextOff = 0;
+		bool whole = engine.midiBytes.size() == 6 * kEach;
+		for (size_t i = 0; whole && i + 2 < engine.midiBytes.size(); i += 3) {
+			const uint8_t* m = &engine.midiBytes[i];
+			if (m[0] == 0x90 && m[2] == 1) {
+				whole = m[1] == (nextOn++ & 0x7F);
+			}
+			else if (m[0] == 0x81 && m[2] == 2) {
+				whole = m[1] == (nextOff++ & 0x7F);
+			}
+			else {
+				whole = false;
+			}
+		}
+		CHECK(whole && nextOn == kEach && nextOff == kEach);
+	}
+	pump.stop();
+}
+
 // The ticket's watchdog test at the spec's numbers: the engine thread stalls under a pulling backend, and the HANG
 // comes within 3 s.
 int pumpHangTest() {
@@ -649,6 +705,7 @@ int main(int argc, char** argv) {
 		testPump();
 		testPumpStopGivesUpOnAStuckEngine();
 		testPumpCountsMidiTheEngineDrops();
+		testPumpPostMidiFromASecondProducer();
 		if (failures == 0) {
 			std::printf("all passed\n");
 		}

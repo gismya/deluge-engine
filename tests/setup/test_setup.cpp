@@ -177,6 +177,19 @@ int runEngineTests(const std::string& card, const std::string& tmp) {
 	CHECK(engine.setSetup({{1, kDub}, {16, kSine}}).ok);
 	a = engine.audition(kDub, 50, 100, 2000);
 	CHECK_MSG(a.ok && a.channel == 15, a.error);
+	// E12 (E11 review): the audition's channel isn't bound, so MIDI from outside on it plays nothing (spec §5: a
+	// channel with no binding is ignored), running status included. The same note on a bound channel plays.
+	engine.render(nullptr, core::kSampleRate / 10);
+	const int32_t auditionVoices = engine.voiceCount();
+	CHECK_MSG(auditionVoices > 0, std::to_string(auditionVoices));
+	CHECK(engine.midi({0x9E, 62, 100, 65, 100})); // channel 15, a second note by running status
+	engine.render(nullptr, core::kSampleRate / 10);
+	CHECK_MSG(engine.voiceCount() == auditionVoices,
+	          std::to_string(engine.voiceCount()) + " voices, the audition alone had " + std::to_string(auditionVoices));
+	CHECK(engine.midi({0x90, 62, 100}));
+	engine.render(nullptr, core::kSampleRate / 10);
+	CHECK_MSG(engine.voiceCount() > auditionVoices, std::to_string(engine.voiceCount()));
+	CHECK(engine.midi({0x8E, 62, 64, 65, 64, 0x80, 62, 64}));
 	const core::SetupResult takes = engine.setSetup({{1, kDub}, {15, kSine}, {16, kSine}});
 	CHECK(takes.ok);
 	CHECK(engine.setupState().auditionChannel == 0);

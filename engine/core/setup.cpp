@@ -359,6 +359,10 @@ bool setupBusy() {
 	return g.busy;
 }
 
+int32_t auditionChannel() {
+	return g.audition.instrument != nullptr ? g.auditionChannel : -1;
+}
+
 void serviceSetup() {
 	if (!g.active || g.busy || sdRoutineLock) {
 		return;
@@ -531,6 +535,9 @@ AuditionResult Engine::audition(std::string_view pathIn, uint8_t note, uint8_t v
 
 	BusyScope busy;
 	enterSetupMode(*this);
+	// The same preset again keeps its instrument and channel, even when a Setup change has freed a higher channel
+	// since: moving it would strand notes it still holds on the old channel. The next different preset takes the
+	// highest free channel.
 	if (g.audition.instrument == nullptr || g.audition.path != path || g.audition.kind != kind) {
 		int32_t channel = -1;
 		for (int32_t c = kMidiChannels - 1; c >= 0; --c) {

@@ -95,10 +95,12 @@ set(BUILD_VERSION_STRING_SHORT "c${PROJECT_VERSION}")
 configure_file("${FW}/src/deluge/version/version.h.in" "${GEN}/version.h" @ONLY)
 configure_file("${FW}/src/deluge/version/version.cpp.in" "${GEN}/version.cpp.gen" @ONLY)
 configure_file("${FW}/src/deluge/util/firmware_version.h.in" "${GEN}/util/firmware_version.h" @ONLY)
-file(WRITE "${GEN}/engine_version.h"
+# Written only when it changes, so a configure doesn't rebuild everything that includes it.
+file(WRITE "${GEN}/engine_version.h.tmp"
   "#pragma once\n"
   "#define DELUGE_ENGINE_VERSION \"${BUILD_VERSION_STRING}\"\n"
   "#define DELUGE_FIRMWARE_COMMIT \"${GIT_COMMIT_FULL}\"\n")
+file(COPY_FILE "${GEN}/engine_version.h.tmp" "${GEN}/engine_version.h" ONLY_IF_DIFFERENT)
 # The Piece entry lines (E14, spec §6.2), built into the binary so a render worker needs no file beside it.
 set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/engine/cli/piece_entry.txt")
 file(READ "${CMAKE_CURRENT_SOURCE_DIR}/engine/cli/piece_entry.txt" PIECE_ENTRY_TEXT)
@@ -274,7 +276,9 @@ add_library(engine_server STATIC
   engine/server/server.cpp
   engine/server/render_messages.cpp
   engine/server/pieces_handler.cpp
-  engine/server/player_handler.cpp)
+  engine/server/player_handler.cpp
+  engine/server/devices.cpp
+  engine/server/live_handler.cpp)
 set_target_properties(engine_server PROPERTIES CXX_STANDARD 23)
 target_include_directories(engine_server PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/engine" "${GEN}")
 target_compile_options(engine_server PRIVATE ${ENGINE_WARNINGS} ${SAN_FLAGS})
@@ -341,6 +345,7 @@ add_executable(deluge-engine
   engine/cli/probe_cmd.cpp
   engine/cli/audio_cmd.cpp
   engine/cli/play_cmd.cpp
+  engine/cli/serve_live.cpp
   engine/cli/setup_cli.cpp)
 set_target_properties(deluge-engine PROPERTIES CXX_STANDARD 23)
 target_include_directories(deluge-engine PRIVATE "${GEN}")
@@ -353,3 +358,9 @@ set_target_properties(test_protocol_unit PROPERTIES CXX_STANDARD 23)
 target_compile_options(test_protocol_unit PRIVATE ${ENGINE_WARNINGS} ${SAN_FLAGS})
 target_link_libraries(test_protocol_unit PRIVATE engine_server)
 target_link_options(test_protocol_unit PRIVATE ${SAN_FLAGS})
+
+add_executable(test_live_unit tests/protocol/test_live_unit.cpp)
+set_target_properties(test_live_unit PROPERTIES CXX_STANDARD 23)
+target_compile_options(test_live_unit PRIVATE ${ENGINE_WARNINGS} ${SAN_FLAGS})
+target_link_libraries(test_live_unit PRIVATE engine_server)
+target_link_options(test_live_unit PRIVATE ${SAN_FLAGS})

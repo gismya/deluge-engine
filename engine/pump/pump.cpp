@@ -238,6 +238,20 @@ bool Pump::pushMidi(const uint8_t* bytes, size_t len) {
 	return false;
 }
 
+bool Pump::postMidi(const uint8_t* bytes, size_t len) {
+	bool pushed = false;
+	{
+		std::lock_guard<std::mutex> lock(postedMutex_);
+		pushed = posted_.push(bytes, len);
+	}
+	if (pushed) {
+		room_.release();
+		return true;
+	}
+	midiDropped_.fetch_add(len);
+	return false;
+}
+
 void Pump::post(std::function<void()> command) {
 	commands_.post(std::move(command));
 }
@@ -274,11 +288,18 @@ void Pump::runCommand() {
 }
 
 void Pump::drainMidi() {
+	// Each queue is drained to empty before the other is read. A push is a whole message, so a pop that empties a queue
+	// ends on a message boundary: the firmware's parser never sees one queue's bytes inside the other's message.
 	uint8_t bytes[256];
-	size_t n;
-	while ((n = midi_.pop(bytes, sizeof bytes)) > 0) {
-		if (!engine_.midi(bytes, n)) {
-			midiDropped_.fetch_add(n);
+	for (MidiQueue* q : {&midi_, &posted_}) {
+		size_t n;
+		while ((n = q->pop(bytes, sizeof bytes)) > 0) {
+			if (!engine_.midi(bytes, n)) {
+				midiDropped_.fetch_add(n);
+			}
+			if (n < sizeof bytes) {
+				break; // emptied: a boundary
+			}
 		}
 	}
 }

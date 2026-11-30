@@ -180,6 +180,48 @@ using detail::deleteUnusedAudioFiles;
 struct Engine::Impl {
 	bool booted = false;
 	bool midiFollowAnyChannel = true;
+
+	// Setup mode's MIDI in (spec §5): the audition instrument's channel has no binding, so messages on it from outside
+	// are dropped (the audition's own notes go straight into the DIN ring, not through here). The state follows the
+	// stream across calls: the channel of the last channel status byte, and whether that byte was dropped, so a
+	// running-status message is dropped with its status, and never reaches the firmware under another status.
+	int32_t runningChannel = -1;
+	bool runningDropped = false;
+
+	bool injectSetupMidi(const uint8_t* bytes, size_t len) {
+		const int32_t audition = detail::auditionChannel();
+		uint8_t stackBuf[64];
+		std::vector<uint8_t> heapBuf;
+		uint8_t* dst = stackBuf;
+		if (len > sizeof(stackBuf)) {
+			heapBuf.resize(len);
+			dst = heapBuf.data();
+		}
+		size_t n = 0;
+		for (size_t i = 0; i < len; ++i) {
+			const uint8_t b = bytes[i];
+			bool keep = true;
+			if (b >= 0xF8) {
+				// real time: no effect on running status
+			}
+			else if (b >= 0xF0) {
+				runningChannel = -1; // system common and SysEx end running status
+				runningDropped = false;
+			}
+			else if (b >= 0x80) {
+				runningChannel = b & 0x0F;
+				runningDropped = runningChannel == audition;
+				keep = !runningDropped;
+			}
+			else {
+				keep = !runningDropped && !(audition >= 0 && runningChannel == audition);
+			}
+			if (keep) {
+				dst[n++] = b;
+			}
+		}
+		return n == 0 || plat::injectDinMidi(dst, n);
+	}
 	double schedulerClockOffset = 0.0;
 	Callbacks callbacks;
 	std::string loadedPresetPath;
@@ -307,6 +349,8 @@ struct Engine::Impl {
 		// The scheduler holds the task off while sdRoutineLock is set (RESOURCE_SD_ROUTINE); the check here is the
 		// same rule for a call that comes another way.
 		// Nor while a Setup change or free yields to the scheduler: the command queue never starts a command inside one.
+		// Defence only: CommandQueue::runOne() already refuses to start a command inside another, and tests/setup
+		// checks that guard; this check has no test of its own.
 		if (self == nullptr || !self->hostTask || self->hostTaskRunning || sdRoutineLock || detail::setupBusy()) {
 			return;
 		}
@@ -568,7 +612,7 @@ bool Engine::midi(const uint8_t* bytes, size_t len) {
 		return false;
 	}
 	if (!impl_->midiFollowAnyChannel) {
-		return plat::injectDinMidi(bytes, len);
+		return impl_->injectSetupMidi(bytes, len);
 	}
 
 	// In single-preset MIDI-follow mode, route channel voice messages (0x80..0xEF) on any MIDI channel 1..16

@@ -1,0 +1,551 @@
+// C++ unit tests for serve's live firmware handler (E12, spec §5, §7.3, §7.4, §7.7), with a fake firmware and a fake
+// MIDI input: SetCard boots once, SetSetup and Audition run one at a time in order, Note and MIDI in reach the
+// firmware with MidiActivity throttled per channel, the MIDI half of SetDevices and Devices, Freeze, the card change.
+// The real firmware behind it is tested end to end by tests/protocol/test_live.py.
+
+#include "server/devices.h"
+#include "server/live_handler.h"
+
+#include <algorithm>
+#include <chrono>
+#include <condition_variable>
+#include <cstdio>
+#include <functional>
+#include <mutex>
+#include <string>
+#include <thread>
+#include <vector>
+
+namespace srv = deluge::engine::server;
+namespace epb = deluge::engine::proto;
+namespace pump = deluge::engine::pump;
+using namespace std::chrono_literals;
+
+namespace {
+
+int gFailures = 0;
+
+#define CHECK(cond)                                                                                                    \
+	do {                                                                                                               \
+		if (!(cond)) {                                                                                                 \
+			std::fprintf(stderr, "FAIL %s:%d: %s\n", __FILE__, __LINE__, #cond);                                       \
+			++gFailures;                                                                                               \
+		}                                                                                                              \
+	} while (0)
+
+// Records what the handler sends; waits for a kind of message.
+class RecordingSender final : public srv::MessageSender {
+public:
+	bool send(const epb::FromEngine& msg) override {
+		std::lock_guard<std::mutex> lock(mutex_);
+		sent_.push_back(msg);
+		cv_.notify_all();
+		return true;
+	}
+	// The first message of `kind` after index `from` (and its index), waiting up to `timeout`.
+	bool waitFor(epb::FromEngine::KindCase kind, epb::FromEngine* out, size_t* from, std::chrono::milliseconds timeout = 2s,
+	             const std::function<bool(const epb::FromEngine&)>& match = nullptr) {
+		std::unique_lock<std::mutex> lock(mutex_);
+		const auto deadline = std::chrono::steady_clock::now() + timeout;
+		for (;;) {
+			for (size_t i = *from; i < sent_.size(); ++i) {
+				if (sent_[i].kind_case() == kind && (!match || match(sent_[i]))) {
+					*out = sent_[i];
+					*from = i + 1;
+					return true;
+				}
+			}
+			if (cv_.wait_until(lock, deadline) == std::cv_status::timeout) {
+				return false;
+			}
+		}
+	}
+	size_t count(epb::FromEngine::KindCase kind, const std::function<bool(const epb::FromEngine&)>& match = nullptr) {
+		std::lock_guard<std::mutex> lock(mutex_);
+		return static_cast<size_t>(std::count_if(sent_.begin(), sent_.end(), [&](const epb::FromEngine& m) {
+			return m.kind_case() == kind && (!match || match(m));
+		}));
+	}
+	size_t size() {
+		std::lock_guard<std::mutex> lock(mutex_);
+		return sent_.size();
+	}
+
+private:
+	std::mutex mutex_;
+	std::condition_variable cv_;
+	std::vector<epb::FromEngine> sent_;
+};
+
+// The next handler (the PlayerHandler and PiecesHandler in serve): records what reaches it.
+class NextHandler final : public srv::RequestHandler {
+public:
+	std::vector<std::string> capabilities() const override { return {"pieces", "render"}; }
+	srv::HeartbeatStats heartbeatStats() const override { return {0, 0.0f, 0}; }
+	void onConnect(srv::MessageSender& sender) override {
+		devices->setAudioOutputs({"Speakers"});
+		devices->start(sender);
+	}
+	void handle(const epb::ToEngine& msg, srv::MessageSender&) override {
+		std::lock_guard<std::mutex> lock(mutex);
+		got.push_back(msg);
+	}
+	void onShutdown() override {
+		devices->stop();
+		++shutdowns;
+	}
+	size_t count(epb::ToEngine::KindCase kind) {
+		std::lock_guard<std::mutex> lock(mutex);
+		return static_cast<size_t>(
+		    std::count_if(got.begin(), got.end(), [&](const epb::ToEngine& m) { return m.kind_case() == kind; }));
+	}
+
+	std::shared_ptr<srv::DevicesReporter> devices = std::make_shared<srv::DevicesReporter>();
+	std::mutex mutex;
+	std::vector<epb::ToEngine> got;
+	int shutdowns = 0;
+};
+
+// The firmware: commands run on a thread of its own (its "engine thread"), one at a time; the test can hold them.
+class FakeFirmware final : public srv::LiveFirmware {
+public:
+	FakeFirmware() : thread_([this] { run(); }) {}
+	~FakeFirmware() override {
+		{
+			std::lock_guard<std::mutex> lock(mutex_);
+			quit_ = true;
+			hold_ = false;
+		}
+		cv_.notify_all();
+		thread_.join();
+	}
+
+	void setOnFreeze(std::function<void(const srv::LiveFreeze&)> f) override { onFreeze = std::move(f); }
+	bool boot(const std::string& card, std::string* err) override {
+		std::lock_guard<std::mutex> lock(mutex_);
+		boots.push_back(card);
+		if (failBoot) {
+			*err = "no such card";
+			return false;
+		}
+		return true;
+	}
+	void setSetup(const std::vector<srv::LiveBinding>& bindings,
+	              std::function<void(std::vector<srv::LiveBindingResult>)> done) override {
+		post("setup " + std::to_string(bindings.size()), [bindings, done = std::move(done)] {
+			std::vector<srv::LiveBindingResult> results;
+			for (const srv::LiveBinding& b : bindings) {
+				const bool bad = b.path.find("BAD") != std::string::npos;
+				results.push_back({b.channel, !bad, bad ? "not found: " + b.path : ""});
+			}
+			done(std::move(results));
+		});
+	}
+	void audition(const std::string& path, uint8_t note, uint8_t velocity, uint32_t ms,
+	              std::function<void(bool, std::string)> done) override {
+		post("audition " + path + " " + std::to_string(note) + " " + std::to_string(velocity) + " " + std::to_string(ms),
+		     [path, done = std::move(done)] {
+			     const bool bad = path.find("BAD") != std::string::npos;
+			     done(!bad, bad ? "not found: " + path : "");
+		     });
+	}
+	bool midiIn(const uint8_t* bytes, size_t len) override {
+		std::lock_guard<std::mutex> lock(mutex_);
+		midi.insert(midi.end(), bytes, bytes + len);
+		return true;
+	}
+	bool note(const uint8_t bytes[3]) override {
+		std::lock_guard<std::mutex> lock(mutex_);
+		notes.insert(notes.end(), bytes, bytes + 3);
+		return true;
+	}
+	srv::LiveStats stats() override { return {5, 0.5f, 3}; }
+	void stop() override {
+		std::lock_guard<std::mutex> lock(mutex_);
+		++stops;
+	}
+
+	void hold(bool on) {
+		{
+			std::lock_guard<std::mutex> lock(mutex_);
+			hold_ = on;
+		}
+		cv_.notify_all();
+	}
+	std::vector<std::string> ran() {
+		std::lock_guard<std::mutex> lock(mutex_);
+		return ran_;
+	}
+	bool waitRan(size_t n, std::chrono::milliseconds timeout = 2s) {
+		std::unique_lock<std::mutex> lock(mutex_);
+		return cv_.wait_for(lock, timeout, [&] { return ran_.size() >= n; });
+	}
+	template <typename T>
+	T get(T FakeFirmware::*member) {
+		std::lock_guard<std::mutex> lock(mutex_);
+		return this->*member;
+	}
+
+	std::function<void(const srv::LiveFreeze&)> onFreeze;
+	bool failBoot = false;
+	std::vector<std::string> boots;
+	std::vector<uint8_t> midi;
+	std::vector<uint8_t> notes;
+	int stops = 0;
+	int maxInFlight = 0;
+
+private:
+	void post(std::string what, std::function<void()> fn) {
+		std::lock_guard<std::mutex> lock(mutex_);
+		queue_.push_back({std::move(what), std::move(fn)});
+		maxInFlight = std::max<int>(maxInFlight, static_cast<int>(queue_.size()));
+		cv_.notify_all();
+	}
+	void run() {
+		std::unique_lock<std::mutex> lock(mutex_);
+		for (;;) {
+			cv_.wait(lock, [&] { return quit_ || (!hold_ && !queue_.empty()); });
+			if (quit_) {
+				return;
+			}
+			auto [what, fn] = std::move(queue_.front());
+			queue_.erase(queue_.begin());
+			lock.unlock();
+			std::this_thread::sleep_for(5ms);
+			fn();
+			lock.lock();
+			ran_.push_back(what);
+			cv_.notify_all();
+		}
+	}
+
+	std::mutex mutex_;
+	std::condition_variable cv_;
+	std::vector<std::pair<std::string, std::function<void()>>> queue_;
+	std::vector<std::string> ran_;
+	bool hold_ = false;
+	bool quit_ = false;
+	std::thread thread_;
+};
+
+class FakeMidiInput final : public pump::MidiInput {
+public:
+	FakeMidiInput(pump::MidiSink& sink, pump::MidiInputOptions options, std::vector<pump::MidiInputDevice>* inputs)
+	    : sink(sink), options(std::move(options)), inputs_(inputs) {}
+	std::vector<std::string> select(const pump::MidiInputSelection& sel) override {
+		selections.push_back(sel);
+		return pump::matchSelection(sel, *inputs_).missing;
+	}
+	std::vector<pump::MidiInputDevice> connected() const override { return {}; }
+	std::string virtualName() const override { return options.virtualName; }
+	uint64_t bytesReceived() const override { return 0; }
+	uint64_t bytesDropped() const override { return 0; }
+
+	pump::MidiSink& sink;
+	pump::MidiInputOptions options;
+	std::vector<pump::MidiInputSelection> selections;
+
+private:
+	std::vector<pump::MidiInputDevice>* inputs_;
+};
+
+struct Rig {
+	FakeFirmware firmware;
+	NextHandler next;
+	RecordingSender sender;
+	std::vector<pump::MidiInputDevice> inputs{{"Keys", 11}, {"Pads", 22}};
+	FakeMidiInput* midi = nullptr;
+	int cardChanges = 0;
+	std::unique_ptr<srv::LiveHandler> handler;
+
+	explicit Rig(bool withMidi = true) {
+		srv::LiveConfig config;
+		config.devices = next.devices;
+		config.onCardChange = [this] { ++cardChanges; };
+		if (withMidi) {
+			config.listMidi = [this](std::string*) { return inputs; };
+			config.openMidi = [this](pump::MidiSink& sink, const pump::MidiInputOptions& o, std::string*) {
+				auto in = std::make_unique<FakeMidiInput>(sink, o, &inputs);
+				midi = in.get();
+				return in;
+			};
+		}
+		handler = std::make_unique<srv::LiveHandler>(firmware, std::move(config), next);
+		handler->onConnect(sender);
+	}
+	~Rig() { handler->onShutdown(); }
+
+	void send(const epb::ToEngine& msg) { handler->handle(msg, sender); }
+	void setCard(const std::string& folder) {
+		epb::ToEngine m;
+		m.mutable_set_card()->set_folder(folder);
+		send(m);
+	}
+	void setSetup(std::vector<std::pair<uint32_t, std::string>> bindings) {
+		epb::ToEngine m;
+		for (auto& [ch, path] : bindings) {
+			auto* b = m.mutable_set_setup()->add_bindings();
+			b->set_channel(ch);
+			b->set_path(path);
+		}
+		m.mutable_set_setup(); // an empty Setup too
+		send(m);
+	}
+	void note(uint32_t channel, uint32_t note, bool on, uint32_t velocity = 100) {
+		epb::ToEngine m;
+		auto* n = m.mutable_note();
+		n->set_channel(channel);
+		n->set_note(note);
+		n->set_velocity(velocity);
+		n->set_on(on);
+		send(m);
+	}
+	bool waitBooted() {
+		for (int i = 0; i < 200 && !handler->booted(); ++i) {
+			std::this_thread::sleep_for(5ms);
+		}
+		return handler->booted();
+	}
+};
+
+void testCapabilitiesAndBeforeTheCard() {
+	Rig rig;
+	const std::vector<std::string> caps = rig.handler->capabilities();
+	CHECK((caps == std::vector<std::string>{"pieces", "render", "setups", "audition"}));
+	CHECK(rig.handler->heartbeatStats().voices == 0); // next's until the firmware runs
+
+	// Devices at connect carries both lists.
+	epb::FromEngine msg;
+	size_t at = 0;
+	CHECK(rig.sender.waitFor(epb::FromEngine::kDevices, &msg, &at));
+	CHECK(msg.devices().audio_outputs_size() == 1 && msg.devices().audio_outputs(0) == "Speakers");
+	CHECK(msg.devices().midi_inputs_size() == 2 && msg.devices().midi_inputs(0) == "Keys"
+	      && msg.devices().midi_inputs(1) == "Pads");
+	// Every input until SetDevices names some.
+	CHECK(rig.midi != nullptr && rig.midi->selections.size() == 1 && rig.midi->selections[0].all);
+
+	// No card yet: a Setup fails per binding, a Note says why, nothing reaches the firmware.
+	rig.setSetup({{1, "SYNTHS/A.XML"}});
+	CHECK(rig.sender.waitFor(epb::FromEngine::kSetupApplied, &msg, &at));
+	CHECK(msg.setup_applied().results_size() == 1 && !msg.setup_applied().results(0).ok()
+	      && msg.setup_applied().results(0).error().find("SetCard") != std::string::npos);
+	rig.note(1, 60, true);
+	CHECK(rig.sender.waitFor(epb::FromEngine::kError, &msg, &at));
+	CHECK(msg.error().command() == "note");
+	CHECK(rig.firmware.get(&FakeFirmware::notes).empty() && rig.firmware.ran().empty());
+}
+
+void testSetupAndAuditionOneAtATimeInOrder() {
+	Rig rig;
+	rig.setCard("/cards/pack");
+	CHECK(rig.next.count(epb::ToEngine::kSetCard) == 1); // the helper still sends CardStatus, Catalog, Genres
+	CHECK(rig.waitBooted());
+	CHECK((rig.firmware.get(&FakeFirmware::boots) == std::vector<std::string>{"/cards/pack"}));
+	CHECK(rig.handler->heartbeatStats().voices == 5 && rig.handler->heartbeatStats().underruns == 3);
+
+	rig.firmware.hold(true);
+	rig.setSetup({{1, "SYNTHS/A.XML"}, {2, "SYNTHS/BAD.XML"}, {10, "KITS/K.XML"}});
+	epb::ToEngine audition;
+	audition.mutable_audition()->set_path("SYNTHS/C.XML");
+	audition.mutable_audition()->set_note(60);
+	audition.mutable_audition()->set_velocity(90);
+	audition.mutable_audition()->set_ms(0); // a preset's default length
+	rig.send(audition);
+	rig.setSetup({{1, "SYNTHS/A.XML"}});
+	std::this_thread::sleep_for(30ms);
+	rig.firmware.hold(false);
+	CHECK(rig.firmware.waitRan(3));
+	CHECK((rig.firmware.ran() == std::vector<std::string>{"setup 3", "audition SYNTHS/C.XML 60 90 1000", "setup 1"}));
+	CHECK(rig.firmware.get(&FakeFirmware::maxInFlight) == 1); // never posted before the one before had finished
+
+	epb::FromEngine msg;
+	size_t at = 0;
+	CHECK(rig.sender.waitFor(epb::FromEngine::kSetupApplied, &msg, &at));
+	const auto& r = msg.setup_applied();
+	CHECK(r.results_size() == 3);
+	CHECK(r.results(0).channel() == 1 && r.results(0).ok());
+	CHECK(r.results(1).channel() == 2 && !r.results(1).ok() && r.results(1).error() == "not found: SYNTHS/BAD.XML");
+	CHECK(r.results(2).channel() == 10 && r.results(2).ok());
+	CHECK(rig.sender.waitFor(epb::FromEngine::kSetupApplied, &msg, &at));
+	CHECK(msg.setup_applied().results_size() == 1);
+
+	// A failed preset audition answers ErrorReply{audition}; a .wav one goes on to the player.
+	audition.mutable_audition()->set_path("SYNTHS/BAD.XML");
+	rig.send(audition);
+	at = 0;
+	CHECK(rig.sender.waitFor(epb::FromEngine::kError, &msg, &at));
+	CHECK(msg.error().command() == "audition" && msg.error().message() == "not found: SYNTHS/BAD.XML");
+	audition.mutable_audition()->set_path("SAMPLES/DRUMS/k.WAV");
+	rig.send(audition);
+	CHECK(rig.next.count(epb::ToEngine::kAudition) == 1);
+	CHECK(rig.firmware.waitRan(4) && rig.firmware.ran().size() == 4);
+
+	// The same card again: passed on, no second boot.
+	rig.setCard("/cards/pack");
+	CHECK(rig.next.count(epb::ToEngine::kSetCard) == 2 && rig.cardChanges == 0);
+	CHECK(rig.firmware.get(&FakeFirmware::boots).size() == 1);
+	// Another card once booted: the firmware can't follow, so serve restarts.
+	rig.setCard("/cards/other");
+	CHECK(rig.sender.waitFor(epb::FromEngine::kError, &msg, &at, 2s,
+	                         [](const epb::FromEngine& m) { return m.error().command() == "set_card"; }));
+	CHECK(rig.cardChanges == 1 && rig.next.count(epb::ToEngine::kSetCard) == 2);
+
+	rig.handler->onShutdown();
+	CHECK(rig.firmware.get(&FakeFirmware::stops) == 1 && rig.next.shutdowns == 1);
+}
+
+void testBootFailureAndRetry() {
+	Rig rig;
+	rig.firmware.failBoot = true;
+	rig.setCard("/cards/missing");
+	epb::FromEngine msg;
+	size_t at = 0;
+	CHECK(rig.sender.waitFor(epb::FromEngine::kError, &msg, &at));
+	CHECK(msg.error().command() == "set_card" && msg.error().message().find("no such card") != std::string::npos);
+	rig.setSetup({{1, "SYNTHS/A.XML"}});
+	CHECK(rig.sender.waitFor(epb::FromEngine::kSetupApplied, &msg, &at));
+	CHECK(!msg.setup_applied().results(0).ok()
+	      && msg.setup_applied().results(0).error().find("no such card") != std::string::npos);
+	CHECK(!rig.handler->booted() && rig.cardChanges == 0);
+	rig.firmware.failBoot = false; // the next SetCard tries again
+	rig.setCard("/cards/pack");
+	CHECK(rig.waitBooted());
+}
+
+void testNotesMidiInAndActivity() {
+	Rig rig;
+	rig.setCard("/cards/pack");
+	CHECK(rig.waitBooted());
+
+	rig.note(3, 60, true, 90);
+	rig.note(3, 60, false, 0);
+	rig.note(16, 127, true, 0); // a note on at velocity 0 would be a note off: it plays at 1
+	CHECK((rig.firmware.get(&FakeFirmware::notes)
+	       == std::vector<uint8_t>{0x92, 60, 90, 0x82, 60, 64, 0x9F, 127, 1}));
+	epb::FromEngine msg;
+	size_t at = 0;
+	CHECK(rig.sender.waitFor(epb::FromEngine::kMidiActivity, &msg, &at));
+	CHECK(msg.midi_activity().channel() == 3);
+	CHECK(rig.sender.waitFor(epb::FromEngine::kMidiActivity, &msg, &at));
+	CHECK(msg.midi_activity().channel() == 16);
+
+	// Out of range: refused.
+	rig.note(0, 60, true);
+	CHECK(rig.sender.waitFor(epb::FromEngine::kError, &msg, &at));
+	CHECK(msg.error().command() == "note");
+	rig.note(1, 128, true);
+	CHECK(rig.sender.waitFor(epb::FromEngine::kError, &msg, &at));
+
+	// MIDI in through the input's sink reaches the firmware; activity at most once per 100 ms per channel.
+	const auto t0 = std::chrono::steady_clock::now();
+	const size_t before = rig.sender.count(epb::FromEngine::kMidiActivity,
+	                                       [](const epb::FromEngine& m) { return m.midi_activity().channel() == 5; });
+	CHECK(before == 0);
+	while (std::chrono::steady_clock::now() - t0 < 520ms) {
+		const uint8_t on[3] = {0x94, 64, 100};
+		CHECK(rig.midi->sink.push(on, 3));
+		std::this_thread::sleep_for(2ms);
+	}
+	std::this_thread::sleep_for(150ms);
+	const size_t ch5 = rig.sender.count(epb::FromEngine::kMidiActivity,
+	                                    [](const epb::FromEngine& m) { return m.midi_activity().channel() == 5; });
+	std::fprintf(stderr, "MidiActivity for channel 5 over ~0.52 s of MIDI: %zu\n", ch5);
+	CHECK(ch5 >= 3 && ch5 <= 7);
+	const std::vector<uint8_t> midi = rig.firmware.get(&FakeFirmware::midi);
+	CHECK(midi.size() >= 30 && midi[0] == 0x94);
+}
+
+void testMidiDevices() {
+	Rig rig;
+	epb::FromEngine msg;
+	size_t at = 0;
+	CHECK(rig.sender.waitFor(epb::FromEngine::kDevices, &msg, &at));
+
+	// The named ones, and one that isn't there: an error (it connects when it appears); the audio half goes on.
+	epb::ToEngine set;
+	set.mutable_set_devices()->set_audio_output("Speakers");
+	set.mutable_set_devices()->add_midi_inputs("Pads");
+	set.mutable_set_devices()->add_midi_inputs("Later");
+	rig.send(set);
+	CHECK(rig.midi->selections.size() == 2 && !rig.midi->selections[1].all
+	      && (rig.midi->selections[1].names == std::vector<std::string>{"Pads", "Later"}));
+	CHECK(rig.sender.waitFor(epb::FromEngine::kError, &msg, &at));
+	CHECK(msg.error().command() == "set_devices" && msg.error().message().find("'Later'") != std::string::npos);
+	CHECK(rig.next.count(epb::ToEngine::kSetDevices) == 1);
+	// Empty: every input.
+	epb::ToEngine all;
+	all.mutable_set_devices();
+	rig.send(all);
+	CHECK(rig.midi->selections.size() == 3 && rig.midi->selections[2].all);
+
+	// The input list changes (from CoreMIDI's thread, its locks held): Devices with the new MIDI list and the outputs.
+	rig.inputs.push_back({"Later", 33});
+	std::thread([&] {
+		std::vector<pump::MidiInputDevice> list = rig.inputs;
+		rig.midi->options.onInputsChanged(list);
+	}).join();
+	CHECK(rig.sender.waitFor(epb::FromEngine::kDevices, &msg, &at));
+	CHECK(msg.devices().midi_inputs_size() == 3 && msg.devices().midi_inputs(2) == "Later");
+	CHECK(msg.devices().audio_outputs_size() == 1);
+}
+
+void testNoMidiBackend() {
+	Rig rig(false);
+	epb::FromEngine msg;
+	size_t at = 0;
+	CHECK(rig.sender.waitFor(epb::FromEngine::kDevices, &msg, &at));
+	CHECK(msg.devices().midi_inputs_size() == 0);
+	epb::ToEngine all;
+	all.mutable_set_devices(); // every input: nothing to say
+	rig.send(all);
+	epb::ToEngine named;
+	named.mutable_set_devices()->add_midi_inputs("Keys");
+	rig.send(named);
+	CHECK(rig.sender.waitFor(epb::FromEngine::kError, &msg, &at));
+	CHECK(msg.error().command() == "set_devices");
+	CHECK(rig.sender.count(epb::FromEngine::kError) == 1);
+}
+
+void testFreeze() {
+	Rig rig;
+	CHECK(static_cast<bool>(rig.firmware.onFreeze));
+	rig.firmware.onFreeze({"E380", "the firmware froze", "setup 1=SYNTHS/A.XML"});
+	epb::FromEngine msg;
+	size_t at = 0;
+	CHECK(rig.sender.waitFor(epb::FromEngine::kFreeze, &msg, &at));
+	CHECK(msg.freeze().code() == "E380" && msg.freeze().loaded() == "setup 1=SYNTHS/A.XML");
+}
+
+void testDevicesReporter() {
+	srv::DevicesReporter reporter;
+	RecordingSender sender;
+	reporter.setMidiInputs({"Keys"}); // before start: kept, nothing sent
+	CHECK(sender.size() == 0);
+	reporter.start(sender);
+	CHECK(sender.count(epb::FromEngine::kDevices) == 1);
+	reporter.setAudioOutputs({"Speakers"});
+	reporter.setAudioOutputs({"Speakers"}); // unchanged: nothing
+	CHECK(sender.count(epb::FromEngine::kDevices) == 2);
+	reporter.stop();
+	reporter.setMidiInputs({});
+	CHECK(sender.count(epb::FromEngine::kDevices) == 2);
+}
+
+} // namespace
+
+int main() {
+	testDevicesReporter();
+	testCapabilitiesAndBeforeTheCard();
+	testSetupAndAuditionOneAtATimeInOrder();
+	testBootFailureAndRetry();
+	testNotesMidiInAndActivity();
+	testMidiDevices();
+	testNoMidiBackend();
+	testFreeze();
+	if (gFailures != 0) {
+		std::fprintf(stderr, "test_live_unit: %d failure(s)\n", gFailures);
+		return 1;
+	}
+	std::fprintf(stderr, "test_live_unit: PASS\n");
+	return 0;
+}
