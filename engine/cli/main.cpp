@@ -2,6 +2,7 @@
 //
 // Subcommands:
 //   serve  --socket PATH [--audio null|default|NAME] [--capture WAV] [--card FOLDER] [--card-cache DIR] [--trace]
+//          [--midi-virtual-name NAME] [--no-midi]   SetCard boots the live firmware (E12)
 //   render --card FOLDER --preset PATH (--midi FILE.mid | --notes LIST) --out WAV [--audio null]
 //   tone [--audio null|default|NAME] [--capture WAV] ...   a test tone through the audio output (E21)
 //   outputs                                                the audio outputs, one per line (E21)
@@ -13,18 +14,22 @@
 //   list   --card FOLDER [--card-cache DIR]   the Catalog and Genres as protocol frames (E15, spec §6.3)
 
 #include "cli/audio_cmd.h"
+#include "cli/serve_live.h"
 #include "cli/piece_cmd.h"
 #include "cli/play_cmd.h"
 #include "cli/render_cmd.h"
 #include "engine_version.h"
 #include "server/handler.h"
 #include "pump/audio_output.h"
+#include "pump/midi_in.h"
 #include "pump/mixer.h"
 #include "pump/output_switch.h"
+#include "server/live_handler.h"
 #include "server/pieces_handler.h"
 #include "server/player_handler.h"
 #include "server/server.h"
 
+#include <atomic>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -66,10 +71,15 @@ void printUsage() {
 	std::fprintf(stderr,
 	             "usage:\n"
 	             "  deluge-engine serve --socket PATH [--audio null|default|NAME] [--capture WAV] [--card FOLDER]\n"
-	             "                      [--card-cache DIR] [--trace]\n"
+	             "                      [--card-cache DIR] [--trace] [--midi-virtual-name NAME] [--no-midi]\n"
 	             "      --capture WAV: with --audio null, every frame the player plays goes to WAV (tests)\n"
+	             "      SetCard boots the live firmware on the card; MIDI in: every input and the virtual input\n"
+	             "      \"Deluge Engine\" (--midi-virtual-name), until SetDevices names some; --no-midi: none.\n"
+	             "      A SetCard naming another card once the firmware runs ends serve with status 75 (restart).\n"
 	             "      test options: --test-worker-arg ARG (repeatable), --test-list-arg ARG (repeatable),\n"
-	             "      --worker-stall-s S (default 60)\n");
+	             "      --worker-stall-s S (default 60), --fifo FRAMES (the live FIFO target, default 512),\n"
+	             "      --test-freeze-note N, --test-stall-note N (a Note on with\n"
+	             "      that number freezes the firmware with code TEST, or stalls the engine thread: HANG)\n");
 	deluge::engine::cli::printListUsage();
 	deluge::engine::cli::printRenderUsage();
 	deluge::engine::cli::printPlayUsage();
@@ -84,6 +94,9 @@ int cmdServe(int argc, char** argv) {
 	deluge::engine::server::PiecesConfig pieces;
 	pieces.binary = gSelfPath;
 	deluge::engine::pump::OutputOptions outputOptions;
+	deluge::engine::cli::ServeLiveOptions liveOptions;
+	std::string midiVirtualName(deluge::engine::pump::kVirtualInputName);
+	bool midiIn = true;
 
 	for (int i = 0; i < argc; ++i) {
 		const char* arg = argv[i];
@@ -148,6 +161,37 @@ int cmdServe(int argc, char** argv) {
 		else if (std::strcmp(arg, "--trace") == 0) {
 			config.trace = true;
 		}
+		else if (std::strcmp(arg, "--no-midi") == 0) {
+			midiIn = false;
+		}
+		else if (std::strcmp(arg, "--midi-virtual-name") == 0) {
+			if (i + 1 >= argc || argv[i + 1][0] == '\0') {
+				std::fprintf(stderr, "serve: --midi-virtual-name requires a name\n");
+				return 2;
+			}
+			midiVirtualName = argv[++i];
+		}
+		else if (std::strcmp(arg, "--fifo") == 0) {
+			char* end = nullptr;
+			const long n = i + 1 < argc ? std::strtol(argv[i + 1], &end, 10) : -1;
+			if (i + 1 >= argc || *end != '\0' || n < 128 || n > 3072) {
+				std::fprintf(stderr, "serve: --fifo takes 128-3072 frames\n");
+				return 2;
+			}
+			++i;
+			liveOptions.fifoTargetFrames = static_cast<size_t>(n);
+		}
+		else if (std::strcmp(arg, "--test-freeze-note") == 0 || std::strcmp(arg, "--test-stall-note") == 0) {
+			char* end = nullptr;
+			const long n = i + 1 < argc ? std::strtol(argv[i + 1], &end, 10) : -1;
+			if (i + 1 >= argc || *end != '\0' || n < 0 || n > 127) {
+				std::fprintf(stderr, "serve: %s takes a note number 0-127\n", arg);
+				return 2;
+			}
+			++i;
+			(std::strcmp(arg, "--test-freeze-note") == 0 ? liveOptions.testFreezeNote : liveOptions.testStallNote) =
+			    static_cast<int>(n);
+		}
 		else if (std::strcmp(arg, "--help") == 0 || std::strcmp(arg, "-h") == 0) {
 			printUsage();
 			return 0;
@@ -189,16 +233,45 @@ int cmdServe(int argc, char** argv) {
 		std::fprintf(stderr, "serve: audio output: %s\n", outputs.description().c_str());
 	}
 
+	// The live firmware (E12) plays into the same mixer as the player; built before the handlers, gone after them.
+	liveOptions.cardCacheDir = pieces.cardCacheDir;
+	deluge::engine::cli::ServeLive live(mixer, liveOptions);
+
 	pieces.cardFolder = config.cardFolder;
 	deluge::engine::server::PiecesHandler piecesHandler(std::move(pieces));
+	auto devices = std::make_shared<deluge::engine::server::DevicesReporter>();
 	deluge::engine::server::PlayerConfig player;
 	player.cardFolder = [&piecesHandler] { return piecesHandler.cardFolder(); };
 	player.listOutputs = [] { return pump::listOutputs(); };
 	player.watchOutputs = [](std::function<void(const std::vector<pump::OutputDevice>&)> onChange) {
 		return pump::watchOutputs(std::move(onChange));
 	};
-	deluge::engine::server::PlayerHandler handler(mixer, outputs, std::move(player), piecesHandler);
-	return deluge::engine::server::runServer(config, handler);
+	player.devices = devices;
+	deluge::engine::server::PlayerHandler playerHandler(mixer, outputs, std::move(player), piecesHandler);
+
+	deluge::engine::server::LiveConfig liveConfig;
+	liveConfig.devices = devices;
+	liveConfig.midiVirtualName = midiVirtualName;
+	if (midiIn) {
+		liveConfig.openMidi = [](pump::MidiSink& sink, const pump::MidiInputOptions& o, std::string* e) {
+			return pump::openMidiInput(sink, o, e);
+		};
+		liveConfig.listMidi = [](std::string* e) { return pump::listMidiInputs(e); };
+	}
+	std::atomic<bool> restart{false};
+	liveConfig.onRestart = [&restart] {
+		restart = true; // the protocol or the live thread; read after runServer returns
+		deluge::engine::server::requestServerStop();
+	};
+	deluge::engine::server::LiveHandler handler(live, std::move(liveConfig), playerHandler);
+	const int status = deluge::engine::server::runServer(config, handler);
+	const std::string summary = live.summary();
+	if (!summary.empty()) {
+		std::fprintf(stderr, "serve: live: %s backend_late_wakes=%llu\n", summary.c_str(),
+		             static_cast<unsigned long long>(outputs.lateWakes()));
+	}
+	// EX_TEMPFAIL: the GUI restarts the Engine (spec §7.7) and sends the card again to the new one.
+	return status == 0 && restart.load() ? 75 : status;
 }
 
 int dispatch(int argc, char** argv) {

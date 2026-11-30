@@ -271,6 +271,7 @@ STEPS = {
 
 
 def main(argv=None):
+    sys.stdout.reconfigure(line_buffering=True)  # step lines show as they happen in a redirected log
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--only", help="comma-separated steps: " + ", ".join(STEPS))
     ap.add_argument("--firmware-dir", help="build against this firmware checkout instead of the submodule")

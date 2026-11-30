@@ -23,4 +23,8 @@ int serveClientFd(int clientFd, const ServerConfig& config, RequestHandler& hand
 // Listens on `config.socketPath`, accepts one client, serves the protocol, and unlinks the socket on exit.
 int runServer(const ServerConfig& config, RequestHandler& handler);
 
+// Any thread: the protocol loop (serveClientFd, runServer) ends within a heartbeat interval, as on SIGTERM:
+// onShutdown runs, the socket goes.
+void requestServerStop();
+
 } // namespace deluge::engine::server

@@ -276,6 +276,26 @@ class PlayerTests(unittest.TestCase):
         self.assertEqual(sounding, [(MARK_A, int(9.6 * SAMPLE_RATE), self.a_frames - int(9.6 * SAMPLE_RATE)),
                                     (MARK_A, int(9.8 * SAMPLE_RATE), self.a_frames - int(9.8 * SAMPLE_RATE))])
 
+    def test_a_seek_after_the_end_finds_a_deleted_file_gone(self):
+        """E16 review: an ended Render gets no ticks, so a file deleted after its end is found at the Seek, before any
+        of it plays again."""
+        doomed = Path(self.tmp.name) / "ended.wav"
+        write_ramp(doomed, 1.0, MARK_A)
+        with Session(self.tmp.name) as s:
+            s.send(play=pb.Play(wav_path=str(doomed), position_s=0.5))
+            s.wait_for(lambda m: kind(m) == "position" and m.position.time_s >= 1.0, timeout=15)
+            time.sleep(0.2)
+            os.remove(doomed)
+            after = s.mark()
+            s.send(seek=pb.Seek(position_s=0.2))
+            _, _, err = s.wait_for(lambda m: kind(m) == "error", since=after, timeout=10)
+            self.assertEqual(err.error.command, "play")
+            self.assertIn(str(doomed), err.error.message)
+            self.assertEqual(s.since(after, "position"), [])
+            frames = self.finish(s)
+        sounding = [r for r in segments(frames) if r[0] != 0]
+        self.assertEqual(sounding, [(MARK_A, int(0.5 * SAMPLE_RATE), int(0.5 * SAMPLE_RATE))])
+
     def test_deleting_the_playing_file_stops_playback_cleanly(self):
         doomed = Path(self.tmp.name) / "doomed.wav"
         write_ramp(doomed, 10.0, MARK_A)
@@ -384,6 +404,9 @@ class PlayerTests(unittest.TestCase):
 
     def test_an_output_that_fails_to_open_leaves_serve_running(self):
         """A name that matches no output fails at the lookup, before anything is opened (E21)."""
+        # Not --audio null, so nothing pins the null output: this test must send no SetDevices. The OutputSwitch plays
+        # the system default after a failed select, which would reach the speakers (AGENTS.md). The switch's
+        # fallbacks are tested with a fake opener in tests/pump/test_player.cpp.
         with Session(self.tmp.name, audio=NO_SUCH_OUTPUT, capture=False) as s:
             s.wait_for(lambda m: kind(m) == "devices")
             s.send(play=pb.Play(wav_path=str(self.a), position_s=0.0))

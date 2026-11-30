@@ -1,0 +1,35 @@
+// Devices{audio_outputs, midi_inputs} (spec §7.4): sent at start and whenever either list changes. Every message
+// carries both lists (the GUI replaces both on each one), so the audio side (PlayerHandler, E16) and the MIDI side
+// (LiveHandler, E12) report through one DevicesReporter.
+#pragma once
+
+#include "server/handler.h"
+
+#include <mutex>
+#include <string>
+#include <vector>
+
+namespace deluge::engine::server {
+
+class DevicesReporter {
+public:
+	// Any thread. Once started, a list that differs from the last one sends Devices; before start() it is only kept.
+	void setAudioOutputs(std::vector<std::string> names);
+	void setMidiInputs(std::vector<std::string> names);
+	// Sends Devices with both lists now, and from then on whenever one changes. `sender` stays valid until stop().
+	void start(MessageSender& sender);
+	void stop();
+
+	std::vector<std::string> audioOutputs() const;
+	std::vector<std::string> midiInputs() const;
+
+private:
+	void sendLocked();
+
+	mutable std::mutex mutex_;
+	MessageSender* sender_ = nullptr;
+	std::vector<std::string> audio_;
+	std::vector<std::string> midi_;
+};
+
+} // namespace deluge::engine::server

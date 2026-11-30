@@ -455,7 +455,7 @@ bool pullUntil(Mixer& mixer, int64_t* expect, bool* inOrder, Done done) {
 	int32_t buf[256 * 2];
 	const auto t0 = std::chrono::steady_clock::now();
 	while (!done()) {
-		if (std::chrono::steady_clock::now() - t0 > std::chrono::seconds(3)) {
+		if (std::chrono::steady_clock::now() - t0 > std::chrono::seconds(10)) { // a limit, not a speed: CI's VM is slow
 			return false;
 		}
 		mixer.pull(buf, 256);
@@ -591,6 +591,172 @@ void testPumpCountsMidiTheEngineDrops() {
 	pump.stop();
 }
 
+// E12: a second producer (serve's Note messages, posted from the protocol thread) beside the MIDI input's
+// single-producer queue. Its messages arrive whole and in order, between whole messages of the other queue, and on
+// the engine thread.
+void testPumpPostMidiFromASecondProducer() {
+	Mixer mixer;
+	FakeEngine engine;
+	PumpOptions options;
+	options.fifoTargetFrames = 2048;
+	Pump pump(engine, mixer, options);
+	std::string err;
+	CHECK(pump.start(&err));
+	constexpr int kEach = 300; // 900 bytes a side: more than one drain's chunk, so the two queues interleave
+	std::thread input([&] {
+		for (int i = 0; i < kEach; ++i) {
+			const uint8_t msg[3] = {0x90, static_cast<uint8_t>(i & 0x7F), 1};
+			while (!pump.pushMidi(msg, 3)) {
+				std::this_thread::yield();
+			}
+		}
+	});
+	std::thread notes([&] {
+		for (int i = 0; i < kEach; ++i) {
+			const uint8_t msg[3] = {0x81, static_cast<uint8_t>(i & 0x7F), 2};
+			while (!pump.postMidi(msg, 3)) {
+				std::this_thread::yield();
+			}
+		}
+	});
+	int64_t expect = 0;
+	bool inOrder = true;
+	CHECK(pullUntil(mixer, &expect, &inOrder, [&] { return engine.midiCount() == 6 * kEach; }));
+	input.join();
+	notes.join();
+	{
+		std::lock_guard<std::mutex> lock(engine.mutex);
+		CHECK(engine.midiOnEngineThread);
+		int nextOn = 0;
+		int nextOff = 0;
+		bool whole = engine.midiBytes.size() == 6 * kEach;
+		for (size_t i = 0; whole && i + 2 < engine.midiBytes.size(); i += 3) {
+			const uint8_t* m = &engine.midiBytes[i];
+			if (m[0] == 0x90 && m[2] == 1) {
+				whole = m[1] == (nextOn++ & 0x7F);
+			}
+			else if (m[0] == 0x81 && m[2] == 2) {
+				whole = m[1] == (nextOff++ & 0x7F);
+			}
+			else {
+				whole = false;
+			}
+		}
+		CHECK(whole && nextOn == kEach && nextOff == kEach);
+	}
+	pump.stop();
+}
+
+// Review round 1: a SysEx the MIDI input delivers in pieces isn't cut by a posted Note: the Note waits for its F7.
+void testPumpPostMidiWaitsForAnOpenSysEx() {
+	Mixer mixer;
+	FakeEngine engine;
+	PumpOptions options;
+	options.fifoTargetFrames = 2048;
+	// This tests the hold, not its limit (testPumpPostMidiHoldEnds): a limit far past the check, so a thread the VM
+	// wakes late can't end the hold before the check looks.
+	options.sysexHoldLimit = std::chrono::seconds(10);
+	Pump pump(engine, mixer, options);
+	std::string err;
+	CHECK(pump.start(&err));
+	const uint8_t first[3] = {0xF0, 0x7D, 0x01};
+	const uint8_t note[3] = {0x91, 60, 100};
+	const uint8_t last[2] = {0x02, 0xF7};
+	CHECK(pump.pushMidi(first, 3));
+	int64_t expect = 0;
+	bool inOrder = true;
+	CHECK(pullUntil(mixer, &expect, &inOrder, [&] { return engine.midiCount() == 3; }));
+	CHECK(pump.postMidi(note, 3));
+	const uint64_t until = mixer.framesPulled() + 1024; // ~12 ms of pulls: well inside the hold's limit
+	CHECK(pullUntil(mixer, &expect, &inOrder, [&] { return mixer.framesPulled() >= until; }));
+	CHECK(engine.midiCount() == 3); // held while the SysEx is open
+	CHECK(pump.pushMidi(last, 2));
+	CHECK(pullUntil(mixer, &expect, &inOrder, [&] { return engine.midiCount() == 8; }));
+	{
+		std::lock_guard<std::mutex> lock(engine.mutex);
+		const std::vector<uint8_t> want = {0xF0, 0x7D, 0x01, 0x02, 0xF7, 0x91, 60, 100};
+		CHECK(engine.midiBytes == want);
+	}
+	pump.stop();
+}
+
+// Review rounds 2-3: a SysEx whose end never comes (a lost F7 piece, an input unplugged mid-dump) holds Notes only for
+// PumpOptions::sysexHoldLimit of input silence. Once the hold has ended without its F7, the rest of that SysEx (data
+// bytes) never reaches the firmware: after the Note's status byte the parser would read them as Note Ons by running
+// status. The next status byte from the input (its F7, or any message) ends the cut.
+void testPumpPostMidiHoldEnds() {
+	Mixer mixer;
+	FakeEngine engine;
+	PumpOptions options;
+	options.fifoTargetFrames = 2048;
+	Pump pump(engine, mixer, options);
+	std::string err;
+	CHECK(pump.start(&err));
+	const uint8_t open[3] = {0xF0, 0x7D, 0x01};
+	const uint8_t note[3] = {0x91, 60, 100};
+	const uint8_t rest[4] = {0x02, 0x03, 0x04, 0x05};
+	const uint8_t end[1] = {0xF7};
+	const auto t0 = std::chrono::steady_clock::now();
+	CHECK(pump.pushMidi(open, 3));
+	int64_t expect = 0;
+	bool inOrder = true;
+	CHECK(pullUntil(mixer, &expect, &inOrder, [&] { return engine.midiCount() == 3; }));
+	CHECK(pump.postMidi(note, 3));
+	CHECK(pullUntil(mixer, &expect, &inOrder, [&] { return engine.midiCount() == 6; }));
+	const auto held = std::chrono::steady_clock::now() - t0;
+	// At least the limit (t0 is before the push, so this holds however late threads wake); well under the 10 s
+	// pullUntil allows, so a hold that never ended fails.
+	CHECK(held >= options.sysexHoldLimit && held < std::chrono::seconds(5));
+	const uint64_t droppedBefore = pump.midiBytesDropped();
+	CHECK(pump.pushMidi(rest, 4));
+	CHECK(pump.pushMidi(end, 1));
+	CHECK(pullUntil(mixer, &expect, &inOrder, [&] { return engine.midiCount() == 7; }));
+	const uint8_t on[3] = {0x92, 64, 90}; // the next message plays as usual
+	CHECK(pump.pushMidi(on, 3));
+	CHECK(pullUntil(mixer, &expect, &inOrder, [&] { return engine.midiCount() == 10; }));
+	{
+		std::lock_guard<std::mutex> lock(engine.mutex);
+		const std::vector<uint8_t> want = {0xF0, 0x7D, 0x01, 0x91, 60, 100, 0xF7, 0x92, 64, 90};
+		CHECK(engine.midiBytes == want);
+	}
+	CHECK(pump.midiBytesDropped() == droppedBefore + 4);
+	pump.stop();
+}
+
+// Review rounds 2-3: a push the input's queue dropped (maybe the F7) ends the hold at once, however long the limit,
+// and cuts the input's stream the same way.
+void testPumpDroppedPushEndsTheHold() {
+	Mixer mixer;
+	FakeEngine engine;
+	PumpOptions options;
+	options.fifoTargetFrames = 2048;
+	options.sysexHoldLimit = std::chrono::seconds(10);
+	Pump pump(engine, mixer, options);
+	std::string err;
+	CHECK(pump.start(&err));
+	const uint8_t open[3] = {0xF0, 0x7D, 0x01};
+	const uint8_t note[3] = {0x91, 60, 100};
+	CHECK(pump.pushMidi(open, 3));
+	int64_t expect = 0;
+	bool inOrder = true;
+	CHECK(pullUntil(mixer, &expect, &inOrder, [&] { return engine.midiCount() == 3; }));
+	std::vector<uint8_t> big(8192, 0x01);
+	CHECK(!pump.pushMidi(big.data(), big.size())); // more than the queue holds: dropped
+	const auto t1 = std::chrono::steady_clock::now();
+	CHECK(pump.postMidi(note, 3));
+	CHECK(pullUntil(mixer, &expect, &inOrder, [&] { return engine.midiCount() == 6; }));
+	CHECK(std::chrono::steady_clock::now() - t1 < std::chrono::seconds(5)); // the 10 s limit didn't end it
+	const uint8_t tail[3] = {0x05, 0x06, 0xF7};
+	CHECK(pump.pushMidi(tail, 3));
+	CHECK(pullUntil(mixer, &expect, &inOrder, [&] { return engine.midiCount() == 7; }));
+	{
+		std::lock_guard<std::mutex> lock(engine.mutex);
+		const std::vector<uint8_t> want = {0xF0, 0x7D, 0x01, 0x91, 60, 100, 0xF7};
+		CHECK(engine.midiBytes == want);
+	}
+	pump.stop();
+}
+
 // The ticket's watchdog test at the spec's numbers: the engine thread stalls under a pulling backend, and the HANG
 // comes within 3 s.
 int pumpHangTest() {
@@ -649,6 +815,10 @@ int main(int argc, char** argv) {
 		testPump();
 		testPumpStopGivesUpOnAStuckEngine();
 		testPumpCountsMidiTheEngineDrops();
+		testPumpPostMidiFromASecondProducer();
+		testPumpPostMidiWaitsForAnOpenSysEx();
+		testPumpPostMidiHoldEnds();
+		testPumpDroppedPushEndsTheHold();
 		if (failures == 0) {
 			std::printf("all passed\n");
 		}

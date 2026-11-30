@@ -39,6 +39,9 @@ bool writeAll(int fd, const void* data, size_t size) {
 			pfd.fd = fd;
 			pfd.events = POLLOUT;
 			int pr = ::poll(&pfd, 1, 5000);
+			if (pr < 0 && errno == EINTR) {
+				continue; // a signal (SIGCHLD from a render worker): not an error
+			}
 			if (pr <= 0 || (pfd.revents & (POLLERR | POLLHUP | POLLNVAL))) {
 				return false;
 			}
@@ -86,6 +89,9 @@ ReadStatus readExact(int fd, void* dst, size_t size) {
 			pfd.fd = fd;
 			pfd.events = POLLIN;
 			int pr = ::poll(&pfd, 1, 5000);
+			if (pr < 0 && errno == EINTR) {
+				continue;
+			}
 			if (pr <= 0) {
 				return ReadStatus::IoError;
 			}

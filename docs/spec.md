@@ -195,7 +195,7 @@ The spike in [#42](https://github.com/gismya/deluge-engine/issues/42) proved thi
   3. Set its MIDI input (`Instrument::midiInput`) to the channel, with no device, so any input matches.
   4. For a Kit, also set the first-row note to 36. Note 36 then plays the first drum, 37 the second, and so on.
 - **One change at a time.** Setup changes run on the engine thread, one after another. A preset load yields to the scheduler, which runs host tasks again, so the command queue must never start a command while another is running.
-- **Changing a binding:** load the new preset beside the old one, move the binding to it, release the old preset's notes, and free the old preset after its tail (2 s). That leaves no gap, and notes held on other channels are unaffected. Don't use `Song::replaceInstrument`: it cuts the old notes dead, which clicks.
+- **Changing a binding:** load the new preset beside the old one, move the binding to it, release the old preset's notes, and free the old preset once its tail is silent (every Sound skips rendering: no voice, delay or mod FX tail left), or at the latest 30 s after its release. That leaves no gap, and notes held on other channels are unaffected. Don't use `Song::replaceInstrument`: it cuts the old notes dead, which clicks.
 - **MIDI during a load** reaches the old preset, and those notes are released with it. A held note doesn't carry over to the new preset. Both are accepted.
 - **Changes from the GUI.** The GUI sends the whole Setup each time (§7.3). The Engine compares it with what is loaded and changes only the bindings that differ.
 - **Errors per binding:** a missing file, a preset that fails to load, a missing sample. The other bindings still load.
@@ -303,7 +303,7 @@ GUI to Engine:
 |---|---|---|
 | `SetCard` | `folder` | build or refresh the card image, send `CardStatus`, then `Catalog` and `Genres` |
 | `SetSetup` | `bindings[]{channel, path}` | apply the Setup (§5), answer `SetupApplied` |
-| `Audition` | `path, note, velocity, ms` | play a sound briefly (§5) |
+| `Audition` | `path, note, velocity, ms` | play a sound briefly (§5). `ms` 0: a sample plays to its end, a preset for 1 s |
 | `Note` | `channel, note, velocity, on` | as MIDI from the on-screen keyboard |
 | `SetDevices` | `audio_output, midi_inputs[]` | pick the output and the inputs. Empty means the system default output and every input. |
 | `Shutdown` | | exit with status 0 |

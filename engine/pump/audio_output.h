@@ -52,6 +52,9 @@ public:
 	// The null backend: how often its timer woke more than a period late, so it started its schedule again from then
 	// rather than pull the missed periods in a burst. Devices: 0.
 	virtual uint64_t lateWakes() const { return 0; }
+	// The device it plays to (CoreAudio's AudioObjectID, as OutputDevice::id has it), or 0: the null backend, or one
+	// that follows the system default.
+	virtual uint32_t deviceId() const { return 0; }
 };
 
 // Makes the backend for `spec`. A Named spec that matches no output fails here, before any device is opened, with
@@ -65,6 +68,9 @@ struct OutputDevice {
 	std::string name;
 	std::string uid; // stable across reconnects; unique
 	bool isDefault = false;
+	// CoreAudio's AudioObjectID: a device unplugged and plugged back in comes back under the same name and UID with a
+	// new one, and an output bound to the old one plays nowhere (#83).
+	uint32_t id = 0;
 
 	bool operator==(const OutputDevice&) const = default;
 };
