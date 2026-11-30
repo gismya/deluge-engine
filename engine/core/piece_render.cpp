@@ -16,6 +16,8 @@ constexpr size_t kChunkFrames = kSampleRate / 100; // 10 ms: how often events ar
 constexpr double kEntryLimitSeconds = 60.0;        // virtual time the entry may take to send gen_perform_entered
 constexpr double kSettleSeconds = 0.5;             // after gen_perform_entered, before PLAY
 constexpr double kStartLimitSeconds = 10.0;        // virtual time from PLAY to gen_start
+// After the length: events stamped inside it (a gen_section) can arrive a buttons-task turn later. Not recorded.
+constexpr double kTailEventsSeconds = 0.5;
 constexpr int kQueueFullRetries = 6000;            // 60 s of 10 ms steps
 
 constexpr const char* kKeyNames[12] = {"C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"};
@@ -84,6 +86,7 @@ public:
 		Callbacks hooks;
 		hooks.onTestEvent = [this](std::string_view event) { onEvent(event); };
 		hooks.onError = [this](std::string_view message) { log("engine: " + std::string(message)); };
+		hooks.onFreeze = cb_.onFreeze;
 		engine_.setCallbacks(std::move(hooks));
 		chunk_.resize(kChunkFrames * kChannels);
 
@@ -143,6 +146,10 @@ public:
 			return take();
 		}
 		flushBucket();
+		const double tailFrom = engine_.virtualSeconds();
+		while (engine_.virtualSeconds() - tailFrom < kTailEventsSeconds && !failed_) {
+			step(); // the audio is complete: emitFrom() takes nothing more
+		}
 		finishResult();
 		readNotes();
 		result_.ok = true;
@@ -204,6 +211,7 @@ private:
 			startFrame_ = std::max(frame, recordFrom_);
 			result_.playVirtualSeconds = sent;
 			engine_.resetPeakVoiceCount();
+			overrunsAtStart_ = engine_.dmaOverruns();
 			log("gen_start at " + fixed(sent, 4) + " s virtual: " + std::string(event));
 		}
 	}
@@ -323,7 +331,7 @@ private:
 	void finishResult() {
 		result_.recipe = engine_.currentRecipe();
 		result_.peakVoices = engine_.peakVoiceCount();
-		result_.dmaOverruns = engine_.dmaOverruns();
+		result_.dmaOverruns = engine_.dmaOverruns() - overrunsAtStart_;
 		for (const auto& [frame, event] : events_) {
 			PieceSound sound;
 			if (frame <= startFrame_ && parsePieceSound(event, result_.recipe, &sound)) {
@@ -372,6 +380,7 @@ private:
 	uint64_t recordFrom_ = 0;         // the global frame `pending_` starts at
 	std::vector<int32_t> pending_;    // audio from PLAY until gen_start's frame is known
 	uint64_t startFrame_ = 0;
+	uint64_t overrunsAtStart_ = 0;
 	uint64_t targetFrames_ = 0;
 	uint64_t bucketFrames_ = 1;
 	uint64_t bucketFill_ = 0;
@@ -411,6 +420,18 @@ std::vector<std::string> pieceRecipeLines(const PieceRequest& request) {
 	lines.push_back("next recipe genre " + request.genre);
 	lines.push_back("next recipe seed " + std::to_string(request.seed));
 	lines.push_back("next recipe entropy " + std::to_string(request.entropy.value_or(request.seed)));
+	for (int32_t m = 0; m < kNumMacros; ++m) {
+		if (request.macros[m]) {
+			lines.push_back("next recipe macro " + std::to_string(m) + " " + std::to_string(*request.macros[m]));
+		}
+	}
+	const std::pair<const char*, const std::optional<int32_t>*> numbers[] = {
+	    {"tempo", &request.tempoHundredths}, {"key", &request.key}, {"scale", &request.scale}, {"swing", &request.swing}};
+	for (const auto& [name, value] : numbers) {
+		if (value->has_value()) {
+			lines.push_back(std::string("next recipe ") + name + " " + std::to_string(**value));
+		}
+	}
 	for (const PiecePick& pick : request.picks) {
 		lines.push_back(std::string("next recipe ") + (pick.lane ? "lane " : "part ") + std::to_string(pick.index) + " "
 		                + pick.path);
@@ -500,6 +521,21 @@ std::string pieceResultJson(const PieceRequest& request, const PieceResult& resu
 	jsonString(o, request.genre);
 	o += ", \"seed\": " + std::to_string(request.seed);
 	o += ", \"entropy\": " + std::to_string(request.entropy.value_or(request.seed));
+	for (int32_t m = 0; m < kNumMacros; ++m) {
+		if (request.macros[m]) {
+			o += std::string(", \"") + kMacroNames[m] + "\": " + std::to_string(*request.macros[m]);
+		}
+	}
+	if (request.tempoHundredths) {
+		o += ", \"tempo\": " + fixed(*request.tempoHundredths / 100.0, 2);
+	}
+	const std::pair<const char*, const std::optional<int32_t>*> numbers[] = {
+	    {"key", &request.key}, {"scale", &request.scale}, {"swing", &request.swing}};
+	for (const auto& [name, value] : numbers) {
+		if (value->has_value()) {
+			o += std::string(", \"") + name + "\": " + std::to_string(**value);
+		}
+	}
 	o += ", \"seconds\": " + fixed(request.seconds, 3) + ", \"picks\": [";
 	for (size_t i = 0; i < request.picks.size(); ++i) {
 		const PiecePick& p = request.picks[i];
@@ -563,7 +599,7 @@ std::string pieceResultJson(const PieceRequest& request, const PieceResult& resu
 		o += "{\"name\": ";
 		jsonString(o, s.name);
 		o += ", \"occurrence\": " + std::to_string(s.occurrence) + ", \"bar\": " + std::to_string(s.bar)
-		     + ", \"seconds\": " + fixed(s.seconds, 6) + "}";
+		     + ", \"time_s\": " + fixed(s.seconds, 6) + "}";
 	}
 	o += result.sections.empty() ? "],\n" : "\n  ],\n";
 
@@ -616,6 +652,7 @@ std::string pieceResultJson(const PieceRequest& request, const PieceResult& resu
 	o += "  \"dma_overruns\": " + std::to_string(result.dmaOverruns) + ",\n";
 	o += "  \"sample_rate\": " + std::to_string(kSampleRate) + ",\n";
 	o += "  \"frames\": " + std::to_string(result.frames) + ",\n";
+	o += "  \"duration_s\": " + fixed(static_cast<double>(result.frames) / kSampleRate, 6) + ",\n";
 	o += "  \"play_virtual_seconds\": " + fixed(result.playVirtualSeconds, 6) + ",\n";
 	o += "  \"peaks\": [";
 	for (size_t i = 0; i < result.peaks.size(); ++i) {

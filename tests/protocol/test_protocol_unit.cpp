@@ -2,6 +2,7 @@
 
 #include "server/framing.h"
 #include "server/handler.h"
+#include "server/render_messages.h"
 #include "server/server.h"
 
 #include <chrono>
@@ -196,6 +197,124 @@ void testFormatTrace() {
 	CHECK(text.find('\n') == std::string::npos);
 }
 
+// E15: a RenderPiece as the render worker's command line (spec §6.4, §7.5).
+void testWorkerArgs() {
+	srv::WorkerSetup setup{"/cards/cc0", "/tmp/cache", {"--test-freeze-at", "6"}};
+	epb::RenderPiece req;
+	req.set_id("A");
+	req.set_wav_path("/r/a b.wav");
+	epb::Recipe* r = req.mutable_recipe();
+	r->set_genre("techno-dub");
+	r->set_seed(42);
+	epb::SoundPick* part = r->add_picks();
+	part->set_part(6);
+	part->set_path("SYNTHS/a=b c.XML");
+	epb::SoundPick* lane = r->add_picks();
+	lane->set_lane(14);
+	lane->set_path("SAMPLES/x.wav");
+	r->add_picks()->set_lane(3); // no path: left to the roll
+	std::vector<std::string> args;
+	std::string error;
+	CHECK(srv::workerArgs(req, setup, &args, &error));
+	const std::vector<std::string> want = {
+	    "render", "--piece", "--frames", "A", "--audio", "null", "--card", "/cards/cc0", "--card-cache", "/tmp/cache",
+	    "--genre", "techno-dub", "--seed", "42", "--pick", "part:6=SYNTHS/a=b c.XML", "--pick", "lane:14=SAMPLES/x.wav",
+	    "--length", "60.000000", "--out", "/r/a b.wav", "--test-freeze-at", "6"};
+	CHECK(args == want);
+
+	r->set_entropy(7);
+	r->add_macros(0);
+	r->add_macros(10);
+	r->add_macros(20);
+	r->add_macros(50);
+	r->set_tempo(124.5);
+	r->set_key(11);
+	r->set_scale(1);
+	r->set_swing(-49);
+	req.set_length_s(2.5);
+	CHECK(srv::workerArgs(req, setup, &args, &error));
+	auto has = [&](const std::string& flag, const std::string& value) {
+		for (size_t i = 0; i + 1 < args.size(); ++i) {
+			if (args[i] == flag && args[i + 1] == value) {
+				return true;
+			}
+		}
+		return false;
+	};
+	CHECK(has("--entropy", "7") && has("--macros", "0,10,20,50") && has("--tempo", "124.50") && has("--key", "11")
+	      && has("--scale", "1") && has("--swing", "-49") && has("--length", "2.500000"));
+
+	auto refused = [&](auto edit) {
+		epb::RenderPiece bad = req;
+		edit(bad);
+		std::vector<std::string> out;
+		std::string why;
+		return !srv::workerArgs(bad, setup, &out, &why) && !why.empty();
+	};
+	CHECK(refused([](epb::RenderPiece& b) { b.clear_id(); }));
+	CHECK(refused([](epb::RenderPiece& b) { b.clear_wav_path(); }));
+	CHECK(refused([](epb::RenderPiece& b) { b.mutable_recipe()->clear_genre(); }));
+	CHECK(refused([](epb::RenderPiece& b) { b.set_length_s(1200.5); }));
+	CHECK(refused([](epb::RenderPiece& b) { b.set_length_s(-1); }));
+	CHECK(refused([](epb::RenderPiece& b) { b.mutable_recipe()->add_macros(1); }));
+	CHECK(refused([](epb::RenderPiece& b) { b.mutable_recipe()->set_macros(0, 51); }));
+	CHECK(refused([](epb::RenderPiece& b) { b.mutable_recipe()->set_tempo(9.99); }));
+	CHECK(refused([](epb::RenderPiece& b) { b.mutable_recipe()->set_key(12); }));
+	CHECK(refused([](epb::RenderPiece& b) { b.mutable_recipe()->set_scale(12); }));
+	CHECK(refused([](epb::RenderPiece& b) { b.mutable_recipe()->set_swing(50); }));
+	CHECK(refused([](epb::RenderPiece& b) { b.mutable_recipe()->mutable_picks(0)->set_part(7); }));
+	CHECK(refused([](epb::RenderPiece& b) { b.mutable_recipe()->mutable_picks(1)->set_lane(15); }));
+	CHECK(refused([](epb::RenderPiece& b) { b.mutable_recipe()->add_picks()->set_path("X"); }));
+	std::vector<std::string> out;
+	CHECK(!srv::workerArgs(req, srv::WorkerSetup{}, &out, &error) && error.find("SetCard") != std::string::npos);
+}
+
+// E15: a finished render as RenderDone (spec §7.5).
+void testRenderDone() {
+	deluge::engine::core::PieceRequest request;
+	request.seed = 5;
+	deluge::engine::core::PieceResult result;
+	result.frames = 44100 * 3;
+	result.recipe.genre = "techno-dub";
+	result.recipe.seed = 5;
+	result.recipe.tempoHundredths = 12250;
+	result.recipe.scaleName = "minor";
+	result.recipe.scale = 1;
+	result.recipe.macros[2] = 30;
+	deluge::engine::core::RecipePartPick drums;
+	drums.index = 0;
+	drums.name = "DRUMS";
+	drums.lanes = {{0, "KICK", "SAMPLES/k.wav"}, {4, "CLOSED HAT", ""}};
+	deluge::engine::core::RecipePartPick sub;
+	sub.index = 1;
+	sub.name = "SUB";
+	sub.pick = "SYNTHS/s.XML";
+	result.recipe.parts = {drums, sub};
+	result.sections = {{"INTRO", 0, 0, 0.0}, {"GROOVE", 0, 8, 15.5}};
+	result.peaks = {{-0.5f, 0.25f}};
+	result.notes = {{0, 0, 0, 24, 0.0, 0.125, 36, 100}, {1, -1, 96, 48, 0.5, 0.25, 40, 90}};
+	result.warnings = {{0, "DRUMS", 4, "CLOSED HAT", "silent", ""}, {1, "SUB", -1, "", "fallback", "SYNTHS/f.XML"}};
+	result.soundsMissing = 2;
+	result.peakVoices = 9;
+	const epb::FromEngine msg = srv::renderDoneMessage("A", "/r/a.wav", request, result);
+	CHECK(msg.has_render_done());
+	const epb::RenderDone& d = msg.render_done();
+	CHECK(d.id() == "A" && d.wav_path() == "/r/a.wav" && d.duration_s() == 3.0 && d.peak_voices() == 9);
+	CHECK(d.recipe().genre() == "techno-dub" && d.recipe().seed() == 5 && d.recipe().entropy() == 5);
+	CHECK(d.recipe().tempo() == 122.5 && d.recipe().scale() == 1 && d.recipe().scale_name() == "minor");
+	CHECK(d.recipe().macros_size() == 4 && d.recipe().macros(2) == 30);
+	CHECK(d.recipe().picks_size() == 3 && d.recipe().picks(0).lane() == 0 && d.recipe().picks(0).path() == "SAMPLES/k.wav"
+	      && d.recipe().picks(1).lane() == 4 && d.recipe().picks(1).path().empty() && d.recipe().picks(2).has_part()
+	      && d.recipe().picks(2).part() == 1 && d.recipe().picks(2).path() == "SYNTHS/s.XML");
+	CHECK(d.sections_size() == 2 && d.sections(1).name() == "GROOVE" && d.sections(1).time_s() == 15.5);
+	CHECK(d.peaks_size() == 1 && d.peaks(0).min() == -0.5f && d.peaks(0).max() == 0.25f);
+	CHECK(d.notes_size() == 2 && d.notes(0).has_lane() && d.notes(0).lane() == 0 && d.notes(0).length_s() == 0.125
+	      && d.notes(0).pitch() == 36 && d.notes(1).has_part() && d.notes(1).part() == 1 && d.notes(1).start_s() == 0.5
+	      && d.notes(1).velocity() == 90);
+	CHECK(d.warnings_size() == 3 && d.warnings(0) == "DRUMS CLOSED HAT: silent"
+	      && d.warnings(1) == "SUB: fallback SYNTHS/f.XML" && d.warnings(2) == "2 sound(s) missing on the card");
+}
+
 } // namespace
 
 int main() {
@@ -204,6 +323,8 @@ int main() {
 	testSocketpairProtoRoundTrip();
 	testServeLoopAndExtensionSeam();
 	testFormatTrace();
+	testWorkerArgs();
+	testRenderDone();
 	if (gFailures != 0) {
 		std::fprintf(stderr, "test_protocol_unit: %d failure(s)\n", gFailures);
 		return 1;

@@ -1,15 +1,14 @@
 // deluge-engine CLI entrypoint (spec §3.9, §7.1).
 //
 // Subcommands:
-//   serve  --socket PATH [--audio null|default|NAME] [--card FOLDER] [--trace]
+//   serve  --socket PATH [--audio null|default|NAME] [--card FOLDER] [--card-cache DIR] [--trace]
 //   render --card FOLDER --preset PATH (--midi FILE.mid | --notes LIST) --out WAV [--audio null]
 //   tone [--audio null|default|NAME] [--capture WAV] ...   a test tone through the audio output (E21)
 //   outputs                                                the audio outputs, one per line (E21)
 //   play   --card FOLDER --preset PATH [--audio ...] [--midi-file FILE.mid | --notes LIST]   real time (E8)
 //   render --piece --card FOLDER --genre NAME --seed N [--pick ...] --out WAV   a Piece offline (E14)
 //   probe  --card FOLDER --din-udp LISTEN:SEND [--pace F]   DIN MIDI over UDP for the firmware's probe (E14)
-//
-// Later tickets add `list` (E15) here.
+//   list   --card FOLDER [--card-cache DIR]   the Catalog and Genres as protocol frames (E15, spec §6.3)
 
 #include "cli/audio_cmd.h"
 #include "cli/piece_cmd.h"
@@ -17,18 +16,54 @@
 #include "cli/render_cmd.h"
 #include "engine_version.h"
 #include "server/handler.h"
+#include "server/pieces_handler.h"
 #include "server/server.h"
 
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <limits.h>
+#include <stdlib.h>
+#include <string>
+#include <unistd.h>
 
 namespace {
+
+std::string gSelfPath; // this executable, for serve's render workers and list helper
+
+// argv[0] as an absolute path: as given when it holds a '/', else found on PATH.
+std::string resolveSelf(const char* argv0) {
+	std::string candidate = argv0 != nullptr ? argv0 : "";
+	if (candidate.find('/') == std::string::npos) {
+		const char* path = std::getenv("PATH");
+		std::string dirs = path != nullptr ? path : "";
+		size_t from = 0;
+		while (from <= dirs.size()) {
+			const size_t colon = dirs.find(':', from);
+			const std::string dir = dirs.substr(from, colon == std::string::npos ? std::string::npos : colon - from);
+			const std::string full = (dir.empty() ? "." : dir) + "/" + candidate;
+			if (::access(full.c_str(), X_OK) == 0) {
+				candidate = full;
+				break;
+			}
+			if (colon == std::string::npos) {
+				break;
+			}
+			from = colon + 1;
+		}
+	}
+	char resolved[PATH_MAX];
+	return ::realpath(candidate.c_str(), resolved) != nullptr ? std::string(resolved) : candidate;
+}
 
 void printUsage() {
 	std::fprintf(stderr,
 	             "usage:\n"
-	             "  deluge-engine serve --socket PATH [--audio null|default|NAME] [--card FOLDER] [--trace]\n");
+	             "  deluge-engine serve --socket PATH [--audio null|default|NAME] [--card FOLDER] [--card-cache DIR]\n"
+	             "                      [--trace]\n"
+	             "      test options: --test-worker-arg ARG (repeatable), --test-list-arg ARG (repeatable),\n"
+	             "      --worker-stall-s S (default 60)\n");
+	deluge::engine::cli::printListUsage();
 	deluge::engine::cli::printRenderUsage();
 	deluge::engine::cli::printPlayUsage();
 	deluge::engine::cli::printProbeUsage();
@@ -39,6 +74,8 @@ int cmdServe(int argc, char** argv) {
 	deluge::engine::server::ServerConfig config;
 	config.engineVersion = DELUGE_ENGINE_VERSION;
 	config.firmwareCommit = DELUGE_FIRMWARE_COMMIT;
+	deluge::engine::server::PiecesConfig pieces;
+	pieces.binary = gSelfPath;
 
 	for (int i = 0; i < argc; ++i) {
 		const char* arg = argv[i];
@@ -67,6 +104,32 @@ int cmdServe(int argc, char** argv) {
 			}
 			config.cardFolder = argv[++i];
 		}
+		else if (std::strcmp(arg, "--card-cache") == 0 || std::strcmp(arg, "--test-worker-arg") == 0
+		         || std::strcmp(arg, "--test-list-arg") == 0 || std::strcmp(arg, "--worker-stall-s") == 0) {
+			if (i + 1 >= argc) {
+				std::fprintf(stderr, "serve: %s requires a value\n", arg);
+				return 2;
+			}
+			const char* v = argv[++i];
+			if (std::strcmp(arg, "--card-cache") == 0) {
+				pieces.cardCacheDir = v;
+			}
+			else if (std::strcmp(arg, "--test-worker-arg") == 0) {
+				pieces.workerExtraArgs.emplace_back(v);
+			}
+			else if (std::strcmp(arg, "--test-list-arg") == 0) {
+				pieces.listExtraArgs.emplace_back(v);
+			}
+			else {
+				char* end = nullptr;
+				const double seconds = std::strtod(v, &end);
+				if (*end != '\0' || !(seconds > 0.0 && seconds <= 3600.0)) {
+					std::fprintf(stderr, "serve: --worker-stall-s takes more than 0 and at most 3600 seconds\n");
+					return 2;
+				}
+				pieces.stallTimeout = std::chrono::milliseconds(static_cast<long long>(seconds * 1000.0));
+			}
+		}
 		else if (std::strcmp(arg, "--trace") == 0) {
 			config.trace = true;
 		}
@@ -85,7 +148,8 @@ int cmdServe(int argc, char** argv) {
 		return 2;
 	}
 
-	deluge::engine::server::RequestHandler handler;
+	pieces.cardFolder = config.cardFolder;
+	deluge::engine::server::PiecesHandler handler(std::move(pieces));
 	return deluge::engine::server::runServer(config, handler);
 }
 
@@ -103,6 +167,9 @@ int dispatch(int argc, char** argv) {
 	}
 	if (std::strcmp(cmd, "play") == 0) {
 		return deluge::engine::cli::cmdPlay(argc - 2, argv + 2);
+	}
+	if (std::strcmp(cmd, "list") == 0) {
+		return deluge::engine::cli::cmdList(argc - 2, argv + 2);
 	}
 	if (std::strcmp(cmd, "probe") == 0) {
 		return deluge::engine::cli::cmdProbe(argc - 2, argv + 2);
@@ -125,6 +192,7 @@ int dispatch(int argc, char** argv) {
 } // namespace
 
 int main(int argc, char** argv) {
+	gSelfPath = resolveSelf(argc > 0 ? argv[0] : nullptr);
 	const int status = dispatch(argc, argv);
 	// The Deluge firmware never exits, so its global destructors (e.g. FileReader::~FileReader) must not run.
 	// dispatch() has already destroyed all local RAII resources (such as serve's socket file guard).

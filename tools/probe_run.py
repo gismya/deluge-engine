@@ -88,7 +88,11 @@ def main(argv=None):
         scripts.append(str(path))
 
     listen, send = free_udp_port(), free_udp_port()
-    cmd = [a.engine, "probe", "--din-udp", f"{listen}:{send}", "--pace", str(a.pace), "--audio", "null"]
+    # A backstop of its own: the Engine stops after the whole run's virtual time plus a margin, even if this script is
+    # killed before it can stop the Engine.
+    backstop = a.timeout * a.pace + 60
+    cmd = [a.engine, "probe", "--din-udp", f"{listen}:{send}", "--pace", str(a.pace), "--audio", "null",
+           "--seconds", f"{backstop:.0f}"]
     cmd += ["--card", a.card] if a.card else ["--card-image", a.card_image]
     if a.card_cache:
         cmd += ["--card-cache", a.card_cache]

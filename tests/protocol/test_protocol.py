@@ -51,7 +51,7 @@ class ProtocolServeTests(unittest.TestCase):
             self.assertEqual(hello.protocol_version, 1)
             self.assertTrue(hello.engine_version, "engine_version should be non-empty")
             self.assertTrue(hello.firmware_commit, "firmware_commit should be non-empty")
-            self.assertEqual(list(hello.capabilities), [])
+            self.assertEqual(list(hello.capabilities), ["pieces", "render"])  # E15
 
             heartbeats = []
             deadline = time.monotonic() + 2.1
@@ -78,13 +78,10 @@ class ProtocolServeTests(unittest.TestCase):
 
     def test_unimplemented_messages_reply_with_error_naming_command(self):
         cases = [
-            ("set_card", engine_pb2.ToEngine(set_card=engine_pb2.SetCard(folder="/tmp/card"))),
             ("set_setup", engine_pb2.ToEngine(set_setup=engine_pb2.SetSetup())),
             ("audition", engine_pb2.ToEngine(audition=engine_pb2.Audition(path="SYNTHS/A.XML", note=60, velocity=100, ms=200))),
             ("note", engine_pb2.ToEngine(note=engine_pb2.Note(channel=1, note=60, velocity=100, on=True))),
             ("set_devices", engine_pb2.ToEngine(set_devices=engine_pb2.SetDevices())),
-            ("render_piece", engine_pb2.ToEngine(render_piece=engine_pb2.RenderPiece(id="r1", length_s=10.0, wav_path="/tmp/x.wav"))),
-            ("cancel_render", engine_pb2.ToEngine(cancel_render=engine_pb2.CancelRender(id="r1"))),
             ("play", engine_pb2.ToEngine(play=engine_pb2.Play(wav_path="/tmp/x.wav", position_s=0.0))),
             ("seek", engine_pb2.ToEngine(seek=engine_pb2.Seek(position_s=1.0))),
             ("stop", engine_pb2.ToEngine(stop=engine_pb2.Stop())),
@@ -102,9 +99,10 @@ class ProtocolServeTests(unittest.TestCase):
 
     def test_trace_logs_messages_in_protobuf_text_format(self):
         with engine_client.EngineClient(engine_binary(), audio="null", trace=True) as client:
-            client.send(engine_pb2.ToEngine(set_card=engine_pb2.SetCard(folder="/tmp/trace-card")))
+            client.send(engine_pb2.ToEngine(set_setup=engine_pb2.SetSetup(
+                bindings=[engine_pb2.SetupBinding(channel=1, path="SYNTHS/trace-card.XML")])))
             reply, _ = client.recv_until(lambda m: m.WhichOneof("kind") == "error", timeout=5.0)
-            self.assertEqual(reply.error.command, "set_card")
+            self.assertEqual(reply.error.command, "set_setup")
             # Wait for at least one heartbeat so trace output includes it.
             hb, _ = client.recv_until(lambda m: m.WhichOneof("kind") == "heartbeat", timeout=5.0)
             self.assertEqual(hb.WhichOneof("kind"), "heartbeat")
@@ -113,8 +111,8 @@ class ProtocolServeTests(unittest.TestCase):
             stderr = client.stderr_text()
             self.assertIn("hello {", stderr)
             self.assertIn("protocol_version: 1", stderr)
-            self.assertIn("set_card {", stderr)
-            self.assertIn("/tmp/trace-card", stderr)
+            self.assertIn("set_setup {", stderr)
+            self.assertIn("SYNTHS/trace-card.XML", stderr)
             self.assertIn("error {", stderr)
             self.assertIn("heartbeat {", stderr)
             self.assertIn("shutdown {", stderr)

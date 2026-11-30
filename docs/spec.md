@@ -218,7 +218,7 @@ next recipe lane 0 SAMPLES/DRUMS/Snare/909 Snare.wav
 ```
 
 - **Seed.** The GUI's one Seed number sets both `seed` and `entropy`. `entropy` is what the firmware rolls the tempo, key, scale and unset Sound picks from, so one number fixes the whole Piece. The message can carry a separate entropy (§7.5), and v1's GUI never does.
-- **Sound picks.** `part P PATH` takes the roster index (0 to 5) and `lane L PATH` the lane's index in the firmware's `Lane` order (0 to 14). A Part or lane with no pick is rolled from the Palette.
+- **Sound picks.** `part P PATH` takes the roster index (0 to 6: the pinned firmware has 7 Parts, kMaxParts) and `lane L PATH` the lane's index in the firmware's `Lane` order (0 to 14). A Part or lane with no pick is rolled from the Palette.
 - **Other fields** (the four macros, tempo, key, scale, swing) are in the message and optional. v1's GUI leaves them out, so the roll sets them.
 - The firmware answers `gen_next_recipe taken` once the Recipe is the one that plays. A render that doesn't see it fails.
 - Palette override files on the card are not used for picks: they also change later re-rolls. Recipe files exist in the firmware now. Loading one is a later, second route.
@@ -259,7 +259,7 @@ If a table can't be read from host code without a firmware change, add a getter 
 
 - The live Engine starts one worker process per `RenderPiece`. At most two run at once. More wait in a queue.
 - A worker's stdout carries its progress and result as protocol frames. The live Engine passes them on.
-- A worker writes to `<path>.part` and renames it when the render is done. `CancelRender` kills the worker and removes the `.part` file.
+- A worker writes to `<path>.part` and renames it when the render is done. `CancelRender` kills the worker and removes the `.part` file. Then the Engine sends `RenderFailed{id, error: "cancelled"}`.
 - Live sound never stops for a render, and A and B render in parallel.
 
 ### 6.5 Playing and keeping Renders

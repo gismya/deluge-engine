@@ -18,6 +18,16 @@ namespace deluge::engine::core {
 constexpr double kMaxPieceSeconds = 20.0 * 60.0; // spec §6.2: at most 20 minutes
 constexpr double kDefaultPieceSeconds = 60.0;
 constexpr size_t kPeakPairs = 2000; // about 2000 min/max pairs for the waveform (spec §6.2)
+// `next recipe part P` takes a roster index below kPieceParts, `next recipe lane L` one below kPieceLanes: the firmware's
+// kMaxParts and kNumLanes (perform_state.cpp static_asserts both).
+constexpr int32_t kPieceParts = 7;
+constexpr int32_t kPieceLanes = 15;
+// The firmware's ranges for the optional Recipe fields (`next recipe macro|tempo|key|scale|swing`).
+constexpr int32_t kPieceMacroPoints = 50;
+constexpr int32_t kPieceMinTempo = 10 * 100; // hundredths of a BPM
+constexpr int32_t kPieceMaxTempo = 999 * 100;
+constexpr int32_t kPieceScales = 12;
+constexpr int32_t kPieceMaxSwing = 49;
 
 // A Sound pick: `next recipe part P PATH` (roster index) or `next recipe lane L PATH` (the firmware's Lane order).
 struct PiecePick {
@@ -31,6 +41,12 @@ struct PieceRequest {
 	uint32_t seed = 0;              // sets `seed` and, unless `entropy` is given, `entropy` too (spec §6.1)
 	std::optional<uint32_t> entropy;
 	std::vector<PiecePick> picks;
+	// Optional fields (spec §6.1, §7.5): unset ones are rolled. Each becomes one `next recipe` line.
+	std::optional<int32_t> macros[kNumMacros]; // OLED points 0 to 50: Energy, Density, Complexity, Motion
+	std::optional<int32_t> tempoHundredths;    // kPieceMinTempo to kPieceMaxTempo
+	std::optional<int32_t> key;                // pitch class 0 to 11
+	std::optional<int32_t> scale;              // the firmware's Scale enum, 0 to 11
+	std::optional<int32_t> swing;              // -49 to 49
 	double seconds = kDefaultPieceSeconds; // audio from gen_start
 	// The test-port lines that enter Perform from boot (engine/cli/piece_entry.txt): '#' comments and blank lines
 	// skipped. They stop at the DISCARD SONG? prompt's OK; renderPiece() presses PLAY itself.
@@ -43,8 +59,7 @@ struct PieceSection {
 	std::string name; // INTRO, GROOVE ... as gen_section names it
 	int32_t occurrence = 0;
 	int32_t bar = 0;       // the Piece's bar it starts on (bar 0 at PLAY)
-	double seconds = 0.0;  // when its event arrived, from gen_start (the test port sends events from the buttons task:
-	                       // a few ms after the Section line)
+	double seconds = 0.0;  // its time from gen_start, from the event's stamp (RenderDone's time_s)
 };
 
 // What one Part or lane played, from its gen_sound event at the entry.
@@ -67,8 +82,8 @@ struct PieceResult {
 	std::vector<PieceSection> sections;
 	std::vector<std::pair<float, float>> peaks; // min, max per bucket, -1..1, over both channels
 	uint64_t frames = 0;
-	int32_t peakVoices = 0;
-	uint64_t dmaOverruns = 0;
+	int32_t peakVoices = 0;  // from gen_start
+	uint64_t dmaOverruns = 0; // from gen_start
 	double playVirtualSeconds = 0.0; // virtual time of gen_start since boot
 	bool sawRecipeTaken = false;
 	// Notes per Part and lane (spec §6.2): "perform_log" (Perform's log replayed as Capture replays it, source 1), or
@@ -86,6 +101,8 @@ struct PieceCallbacks {
 	std::function<void(std::string_view line)> onLog;
 	// Every test event as it arrives, with the virtual time (seconds since boot).
 	std::function<void(double virtualSeconds, std::string_view event)> onEvent;
+	// The Engine's freeze callback while the render runs (renderPiece() sets the Engine's callbacks).
+	std::function<void(std::string_view code, std::string_view loaded, std::string_view backtrace)> onFreeze;
 };
 
 // The entry text's lines, comments and blanks skipped.
