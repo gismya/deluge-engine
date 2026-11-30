@@ -363,6 +363,42 @@ class RunBootTest(unittest.TestCase):
         self.assertEqual(boots, [1, 2, 3])
         self.assertEqual(left, ["d", "e"])
 
+    def test_a_job_renders_a_late_reference_once_more_in_a_fresh_boot(self):
+        """run_job(): a Reference refused for a late exchange or a late clocked line (a host hiccup) is rendered once
+        more in a boot of its own; one refused for anything else is not."""
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp = Path(tmp)
+            presets = [{"card_path": f"SYNTHS/{n}.XML", "kind": "synth", "key": n, "files": [],
+                        "script": script.build("synth", f"SYNTHS/{n}.XML"), "wav": str(tmp / f"{n}.wav"),
+                        "meta": str(tmp / f"{n}.json")} for n in ("late", "clock", "dire", "fine")]
+            errors = {"late": {"exchanges": {"late": ["state: 2 steps"]}},
+                      "clock": {"error": "sample clock: a clocked line ran after its wait's due sample: refused"},
+                      "dire": {"error": "cpu_direness 1 during the capture: refused (spec 9.5)"}}
+            boots = []
+
+            def boot(_mods, _job, _card, tag, group, _log):
+                boots.append((tag, [p["key"] for p in group]))
+                for p in group:
+                    again = tag.endswith(("-r1", "-r2", "-r3"))
+                    meta = {"ok": again or p["key"] not in errors, **({} if again else errors.get(p["key"], {}))}
+                    Path(p["meta"]).write_text(json.dumps(meta))
+                return [], False
+
+            job = {"firmware_dir": str(FIRMWARE), "elf": "x", "scratch": str(tmp / "s"), "sd_image": "x",
+                   "tag": "t", "presets": presets}
+            gen = SimpleNamespace(log=lambda _text: None)
+            with mock.patch.object(reference, "_modules", return_value=(None, None, gen, None)), \
+                    mock.patch.object(reference, "render_timing_address", return_value=None), \
+                    mock.patch.object(reference, "prepare_card", return_value=0), \
+                    mock.patch.object(reference, "run_boot", side_effect=boot), \
+                    mock.patch.object(reference.signal, "signal"):
+                code = reference.run_job(job)
+            self.assertEqual([b for b in boots if "-r" in b[0]], [("t-r1", ["late"]), ("t-r2", ["clock"])])
+            self.assertEqual(len([b for b in boots if "-b" in b[0]]), 4)
+            self.assertEqual(code, 1, "the direness refusal stands")
+            self.assertFalse(json.loads((tmp / "dire.json").read_text())["ok"])
+            self.assertTrue(json.loads((tmp / "late.json").read_text())["ok"])
+
     def test_direness_is_sampled_faster_than_the_firmware_decays_it(self):
         self.assertLess(reference.STATE_EVERY_MS, reference.DIRENESS_HOLD_MS,
                         "cpuDireness drops by 1 125 ms after it last rose (kSampleRate >> 3)")

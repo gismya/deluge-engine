@@ -67,6 +67,25 @@ def worst(other, ref=None, lines=SYNTH):
     return metrics.compare(ref, other)["worst"]
 
 
+
+class SegmentTest(unittest.TestCase):
+    """Since the sample clock (seam S8) notes start exactly on their script times, so a note's segment ends exactly
+    where the next note starts. A render whose onsets the matcher places a few ms off must not take the next note's
+    attack into the last envelope window of the one before (E23: 100 dB "differences" between the Engine's own two
+    window sizes)."""
+
+    def test_a_segment_ends_at_the_next_notes_onset_on_its_own_render(self):
+        notes = metrics.notes_of(SYNTH)
+        self.assertEqual(metrics.segment_ends(notes, [100, 200 + metrics.ms(2500) - 132, 999999]),
+                         [200 + metrics.ms(2500) - 132, 200 + metrics.ms(2500) - 132 + metrics.ms(2500),
+                          999999 + metrics.ms(notes[2].end_ms - notes[2].on_ms)])
+
+    def test_next_note_early_does_not_leak_into_the_segment_before(self):
+        ref = Cached.features()
+        early = metrics.analyse(synth(SYNTH, jitter_s=-0.003), SYNTH, align_to=ref)
+        got = metrics.compare(ref, early)["notes"][0]
+        self.assertLess(got["envelope_db"], 0.5, "note 0's last window holds none of note 1's attack")
+
 class NotesTest(unittest.TestCase):
     def test_synth_notes_are_the_scripts_three(self):
         notes = metrics.notes_of(SYNTH)

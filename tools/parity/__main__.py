@@ -165,7 +165,7 @@ def main(argv=None):
             verdict(results)
             known = [r for r in results if r.status == "fail" and r.known and not r.regression]
             if known:
-                print(f"known failures, no worse ({tier.KNOWN_FAILURES.name}, listed for E7): "
+                print(f"known failures, no worse ({tier.KNOWN_FAILURES.name}): "
                       + ", ".join(r.preset for r in known))
             worse = tier.regressions(results)
             for r in worse:
@@ -197,7 +197,7 @@ def main(argv=None):
             return 1
         tier.report(results, title="pack", path=tier.PACK_REPORT, presets=presets,
                     meta={"firmware": meta["firmware_commit"]}, known=tier.load_known(),
-                    notes=[tier.REPEATABILITY_NOTE] + tier.factory_summary())
+                    notes=[tier.REPEATABILITY_NOTE, tier.TRIED_NOTE] + tier.factory_summary())
         judged = [r for r in results if not r.excluded]
         print(f"stored {len(written)} of {len(judged)} References in {tier.PACK_REFS}, "
               f"{len(tier.load_known())} known failures in {tier.KNOWN_FAILURES} "

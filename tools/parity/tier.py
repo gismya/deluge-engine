@@ -315,7 +315,7 @@ def write_known(results, path=KNOWN_FAILURES, commit=None):
     entries = {r.preset: known_entry(r) for r in results if r.status == "fail"}
     data = {
         "about": "The pack/ synths the smoke Parity tier knows fail (spec §9.5: a failed preset stays failed, at its "
-                 "tolerance; listed for E7). Per preset: the metrics over tolerance with the Engine's worst value "
+                 "tolerance; see docs/implementation-notes.md, E7 and E23, for what was tried). Per preset: the metrics over tolerance with the Engine's worst value "
                  f"({SIGNIFICANT} significant digits), and those whose self-variation is above half the tolerance "
                  "(listen too). CI fails on any other failure, on a metric over tolerance not named here, and on a "
                  "named one now larger. Written by `python3 -m tools.parity store`, which refuses to make an entry "
@@ -530,7 +530,6 @@ def _cell(worst, m):
     return f"**{text}**" if v > metrics.TOLERANCES[m] else text
 
 
-
 REPEATABILITY_NOTE = (
     "A Reference repeats to the byte for the same job: the same card clone (it holds every file of the job's "
     "presets, so a preset rendered in another job boots from another card) and the same script; each preset has a "
@@ -560,6 +559,10 @@ def stamp_note(results):
             f"the Reference: {exact} of {len(gaps)} presets exact; range {min(gaps)} to {max(gaps)} samples, median "
             f"{sorted(gaps)[len(gaps) // 2]}. The Engine starts its lead-in on the first render window boundary at or "
             "after the Reference's start sample."]
+
+
+TRIED_NOTE = ("What was tried on the known failures, and why they stay failed: docs/implementation-notes.md, the E7 and "
+              "E23 sections.")
 
 
 FACTORY_RESULTS = REPORT_ROOT / "full" / "results.json"
@@ -620,7 +623,7 @@ def report(results, *, title, path, presets, meta=None, notes=(), known=None):
         lines += ["", "## Regressions (the gate fails on these)", ""]
         lines += [f"- **{r.preset}**: " + "; ".join(r.regression) for r in regressed]
     if known is not None:
-        lines += ["", f"## Known failures ({KNOWN_FAILURES.relative_to(ROOT)}, listed for E7)", ""]
+        lines += ["", f"## Known failures ({KNOWN_FAILURES.relative_to(ROOT)}: failures that stay failed; the gate fails only if one gets worse)", ""]
         lines += [f"- **{name}**: " + ", ".join(f"{metrics.LABELS[m]} {metrics.fmt(_value(v))}"
                                               for m, v in entry["over"].items())
                   + (f"; self-varies: {', '.join(metrics.LABELS[m] for m in entry['self_varies'])}"

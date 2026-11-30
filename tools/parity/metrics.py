@@ -4,7 +4,8 @@ A render is analysed alone into its features (`analyse`), so a Reference can be 
 stored References) and compared later (`compare`). Per render:
 
 - **The notes** come from its script: each group of note-ons at one time is a note (a chord is one), held until its
-  note-offs, and its segment runs until the next note's onset (or the end), so it includes the release.
+  note-offs, and its segment runs until the next note's onset (or the end), so it includes the release. On a render
+  the segment ends at the next note's onset as found on that render, if that comes before the script's time.
 - **Onsets, aligned by envelope.** The first note's onset is the first 1 ms window at or above ONSET_DB (the lead-in
   is silent), and the script puts every other note at a known time after it. That is a Reference's onsets, and it
   keeps each note's attack envelope (ATTACK_MS of 10 ms Hann windows every 0.5 ms, from 20 ms before the onset:
@@ -322,6 +323,14 @@ def release(sig, off, end, peak_db):
     return {"state": "beyond", "s": round((max(last, off) - off) / RATE, 5)}
 
 
+def segment_ends(notes, found):
+    """Where each note's segment ends on a render whose onsets are `found`: its script length after its onset, but
+    never past the next note's onset on the same render. Notes on the sample clock start exactly on their script
+    times, so a matched onset a few ms late would otherwise take the next note's attack into the last window."""
+    ends = [onset + ms(note.end_ms - note.on_ms) for note, onset in zip(notes, found)]
+    return [min(end, nxt) for end, nxt in zip(ends, found[1:])] + ends[len(found) - 1:]
+
+
 def analyse(wav, lines, align_to=None):
     """The features of one render (a WAV path, or (left, right) scaled to full scale 1) of the script `lines`; with
     `align_to` (the Reference's features), its onsets matched to the Reference's."""
@@ -331,9 +340,9 @@ def analyse(wav, lines, align_to=None):
     out = []
     if align_to is not None and len(align_to["notes"]) != len(notes):
         raise ValueError(f"{len(notes)} notes against the Reference's {len(align_to['notes'])}: not the same script")
-    for note, onset in zip(notes, onsets(sig, notes, align_to)):
-        end = onset + ms(note.end_ms - note.on_ms)
-        off = onset + ms(note.off_ms - note.on_ms)
+    found = onsets(sig, notes, align_to)
+    for note, onset, end in zip(notes, found, segment_ends(notes, found)):
+        off = min(end, onset + ms(note.off_ms - note.on_ms))
         env = [round(sig.hann_db(s + ENV_WINDOW // 2, onset, end), 3)
                for s in range(onset, min(end, sig.n) - ENV_WINDOW + 1, ENV_WINDOW)]
         el, er = sig.energy(onset, end)
