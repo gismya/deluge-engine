@@ -192,31 +192,34 @@ class PieceBar extends StatelessWidget {
     final narrow = width < (live ? 1040 : 900);
     // At the window's 640 dp minimum, Play live leaves the genre menu little
     // room: it drops its label, and Play live says Live.
-    final tight = width < 720;
+    final tight = live && width < 720;
     final genre = model.activeGenre;
     final played = model.playedRecipe;
     final running = model.backendStatus == BackendStatus.running;
     // The facts take the free space themselves (left-aligned).
     final facts = width >= 1360 && played != null;
+    final genreMenu = genre == null
+        ? null
+        : ConstrainedBox(
+            constraints: BoxConstraints(maxWidth: narrow ? 200 : 240),
+            child: AppMenu<String>(
+              key: const ValueKey('piece-genre'),
+              value: genre.id,
+              items: {for (final g in model.genres) g.id: g.name},
+              onChanged: (id) => unawaited(model.setGenre(id)),
+              label: tight ? null : 'Genre',
+            ),
+          );
     final controls = <Widget>[
       // The genre, the Seed and the facts take the free space, so the
-      // buttons end at the right edge; the genre menu shrinks when short.
+      // buttons end at the right edge. The genre menu shrinks when short;
+      // with the facts (≥ 1360 dp) it has room and keeps its width, so the
+      // facts get all the rest rather than half.
       Expanded(
         child: Row(
           children: [
-            if (genre != null)
-              Flexible(
-                child: ConstrainedBox(
-                  constraints: BoxConstraints(maxWidth: narrow ? 200 : 240),
-                  child: AppMenu<String>(
-                    key: const ValueKey('piece-genre'),
-                    value: genre.id,
-                    items: {for (final g in model.genres) g.id: g.name},
-                    onChanged: (id) => unawaited(model.setGenre(id)),
-                    label: tight ? null : 'Genre',
-                  ),
-                ),
-              ),
+            if (genreMenu != null)
+              facts ? genreMenu : Flexible(child: genreMenu),
             const SizedBox(width: 8),
             SeedField(model: model),
             if (facts) ...[
@@ -261,9 +264,12 @@ class PieceBar extends StatelessWidget {
           tight ? 'Live' : (model.livePlaying ? 'Stop live' : 'Play live'),
           key: const ValueKey('piece-live'),
           icon: model.livePlaying ? Icons.stop_rounded : Icons.sensors_rounded,
-          tooltip:
-              'The Engine plays the Piece live, so a new pick is heard '
-              'at once',
+          // The short label reads the same either way: the tooltip (and so
+          // the semantics label) names the state.
+          tooltip: model.livePlaying
+              ? 'Stop live (L)'
+              : 'Play live (L): the Engine plays the Piece live, so a new '
+                    'pick is heard at once',
           onTap: running ? () => unawaited(model.toggleLive()) : null,
         ),
         const SizedBox(width: 8),

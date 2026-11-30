@@ -1,3 +1,5 @@
+import 'dart:io';
+
 import 'package:deluge_engine_gui/backend/fake_backend.dart';
 import 'package:deluge_engine_gui/main.dart';
 import 'package:deluge_engine_gui/model/app_model.dart';
@@ -9,8 +11,9 @@ import 'package:material_ui/material_ui.dart';
 import 'golden_helper.dart';
 import 'piece_helper.dart';
 
-/// The app's minimum window (`MainFlutterWindow.swift`), and the small sizes
-/// G7 met on CI runners.
+/// The app's minimum content size, the Flutter view without the title bar
+/// (`contentMinSize` in `MainFlutterWindow.swift`), and the small sizes G7
+/// met on CI runners.
 const _sizes = [
   Size(640, 560),
   Size(640, 720),
@@ -127,5 +130,72 @@ void main() {
         },
       );
     }
+
+    testWidgets('the Piece screen\'s lists can be scrolled to at ${_name(size)}', (
+      tester,
+    ) async {
+      final env = await pumpPiece(
+        tester,
+        size: size,
+        capabilities: const [
+          'setups',
+          'audition',
+          'pieces',
+          'render',
+          'play_live',
+        ],
+      );
+      await renderA(env);
+      final model = env.model;
+      final row = model.slots.first.key;
+      final lastRow = model.slots.last.key;
+      Future<void> reach(String key) async {
+        final f = byKey(key);
+        await tester.ensureVisible(f);
+        await tester.pump();
+        final r = tester.getRect(f);
+        expect(r.top, greaterThanOrEqualTo(0), reason: key);
+        expect(r.bottom, lessThanOrEqualTo(size.height), reason: key);
+      }
+
+      for (final tab in PieceTab.values) {
+        model.setPieceTab(tab);
+        model.selectSlot('part:1');
+        model.setPickerOpen(true);
+        await env.settle();
+        await reach('picker-search');
+        await reach('preset-row-SYNTHS/001 Sync Bass.XML');
+        final prefix = tab == PieceTab.compare ? 'slot-row-' : 'timeline-row-';
+        await reach('$prefix$row');
+        // The rows' own list (the nearest Scrollable; held by its widget, as
+        // the first row leaves the tree on the way) scrolls to the last row.
+        final list = find.byWidget(
+          tester.widget(
+            find
+                .ancestor(of: byKey('$prefix$row'), matching: find.byType(Scrollable))
+                .first,
+          ),
+        );
+        await tester.scrollUntilVisible(
+          byKey('$prefix$lastRow'),
+          40,
+          scrollable: list,
+        );
+        await reach('$prefix$lastRow');
+      }
+      await tester.pump(const Duration(seconds: 1));
+    });
   }
+
+  test('the macOS window\'s content minimum is the smallest size tested', () {
+    final swift = File('macos/Runner/MainFlutterWindow.swift').readAsStringSync();
+    final min = _sizes.first;
+    expect(
+      swift,
+      contains(
+        'contentMinSize = NSSize(width: ${min.width.toInt()}, '
+        'height: ${min.height.toInt()})',
+      ),
+    );
+  });
 }

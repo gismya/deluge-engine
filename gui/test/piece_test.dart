@@ -289,6 +289,72 @@ void main() {
     expect(find.text('Stop live'), findsOneWidget);
   });
 
+  Finder genreLabel() =>
+      find.descendant(of: byKey('piece-genre'), matching: find.text('Genre'));
+
+  testWidgets('below 720 dp without Play live the genre menu keeps its label', (
+    tester,
+  ) async {
+    await pumpPiece(
+      tester,
+      size: const Size(700, 720),
+      capabilities: const ['pieces', 'render', 'audition'],
+    );
+    expect(genreLabel(), findsOneWidget);
+  });
+
+  testWidgets('below 720 dp with Play live the genre menu drops its label', (
+    tester,
+  ) async {
+    await pumpPiece(
+      tester,
+      size: const Size(700, 720),
+      capabilities: const ['pieces', 'render', 'audition', 'play_live'],
+    );
+    expect(genreLabel(), findsNothing);
+    expect(find.text('Live'), findsOneWidget);
+  });
+
+  testWidgets('the short Live button tells playing from stopped in its tooltip', (
+    tester,
+  ) async {
+    final env = await pumpPiece(
+      tester,
+      size: const Size(640, 560),
+      capabilities: const ['pieces', 'render', 'audition', 'play_live'],
+    );
+    final live = byKey('piece-live');
+    expect(
+      find.descendant(of: live, matching: find.byType(Tooltip)),
+      findsOneWidget,
+    );
+    String tip() => tester
+        .widget<Tooltip>(find.descendant(of: live, matching: find.byType(Tooltip)))
+        .message!;
+    expect(tip(), startsWith('Play live (L)'));
+    await env.tap(live);
+    expect(env.model.livePlaying, isTrue);
+    expect(find.text('Live'), findsOneWidget);
+    expect(tip(), startsWith('Stop live (L)'));
+  });
+
+  testWidgets('at 1360 dp the tempo and key take all the free width', (
+    tester,
+  ) async {
+    final env = await pumpPiece(
+      tester,
+      size: const Size(1360, 900),
+      capabilities: const ['pieces', 'render', 'audition', 'play_live'],
+    );
+    await renderA(env);
+    final facts = tester.getRect(byKey('piece-facts'));
+    final auto = tester.getRect(byKey('piece-auto-render'));
+    final genre = tester.getRect(byKey('piece-genre'));
+    // The genre menu keeps its own width; the facts run up to Auto-render.
+    expect(facts.right, moreOrLessEquals(auto.left, epsilon: 0.5));
+    expect(genre.width, lessThanOrEqualTo(240));
+  });
+
   testWidgets('the closed picker opens on the row it names', (tester) async {
     final env = await pumpPiece(tester, size: const Size(1100, 720));
     await renderA(env);

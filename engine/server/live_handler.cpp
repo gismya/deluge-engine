@@ -217,6 +217,7 @@ void LiveHandler::setCard(const proto::ToEngine& msg, MessageSender& sender) {
 		}
 	}
 	if (changed) {
+		// The GUI (AppModel._isRestartReply) knows this reply by its end, "; it restarts to play " + folder.
 		const std::string text = "the live Engine plays the card it started on (" + playing
 		                         + "); it restarts to play " + folder;
 		std::fprintf(stderr, "serve: %s\n", text.c_str());
