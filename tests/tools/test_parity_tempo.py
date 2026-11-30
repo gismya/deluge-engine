@@ -2,6 +2,8 @@
 No delugemu, no Engine, nothing from the factory card."""
 
 import array
+import contextlib
+import io
 import math
 import random
 import tempfile
@@ -9,7 +11,7 @@ import unittest
 import wave
 from pathlib import Path
 
-from tools.parity import tempo_grid
+from tools.parity import piece_reference, tempo_grid
 
 RATE = tempo_grid.RATE
 BPM = 120.0
@@ -49,6 +51,19 @@ class PhasesTest(unittest.TestCase):
         self.assertEqual(round(found[0][0]), 12)
         self.assertAlmostEqual(found[0][1], -23.2, delta=0.5)
 
+    def test_the_lost_frames_put_back_as_silence_bring_the_render_back_on_the_grid(self):
+        # E29: the worker records the loss at the end of the 100 ms step that lost it (13.0 s here, cut at 12.97 s).
+        lossy = kicks(24.0, drop_at_s=12.97, drop_frames=1024)
+        back = piece_reference.put_back(lossy, piece_reference.lost_gaps([[13.0, 1024]]))
+        lags = tempo_grid.phases(back, BPM, span_s=6.0, max_ms=40)
+        self.assertEqual([lag for _, _, lag in lags], [0.0] * 4)
+
+    def test_a_loss_inside_a_sections_first_span_is_invisible(self):
+        # Each span is measured against its Section's first: a cut inside that first span (1 s in, most of the span
+        # after it) moves the shape every span is held against, so no span reads the 11.7 ms the cut moved them.
+        lags = tempo_grid.phases(kicks(24.0, drop_at_s=1.0, drop_frames=516), BPM, span_s=6.0, max_ms=40)
+        self.assertTrue(all(abs(lag) <= 1.0 for _, _, lag in lags), lags)
+
     def test_a_render_running_slow_drifts_later(self):
         lags = tempo_grid.phases(kicks(24.0, slow_ppm=500.0), BPM, span_s=6.0, max_ms=40)
         late = [lag for _, _, lag in lags]
@@ -59,6 +74,11 @@ class PhasesTest(unittest.TestCase):
         self.assertEqual(tempo_grid.spans(20.0, 6.0, sections=[0.0, 7.5]),
                          [(0, 0.0, 6.0), (1, 7.5, 13.5), (1, 13.5, 19.5)])
         self.assertEqual(tempo_grid.spans(13.0, 6.0), [(0, 0.0, 6.0), (0, 6.0, 12.0)])
+
+    def test_a_first_section_starting_within_one_bin_starts_at_zero(self):
+        # The Engine's first Section starts 68 us in: no empty Section 0 before it, and no span at 68 us.
+        self.assertEqual(tempo_grid.spans(20.0, 6.0, sections=[6.8e-05, 7.5]),
+                         [(0, 0.0, 6.0), (1, 7.5, 13.5), (1, 13.5, 19.5)])
 
     def test_each_section_is_measured_against_its_own_first_span(self):
         quiet = kicks(12.0)
@@ -87,6 +107,30 @@ class WavTest(unittest.TestCase):
             result = Path(tmp) / "r.json"
             result.write_text('{"recipe": {"tempo": 117.0}, "sections": [{"time_s": 0.0}, {"time_s": 32.8}]}')
             self.assertEqual(tempo_grid.recipe_grid(result), (117.0, [0.0, 32.8]))
+
+    def test_restore_puts_back_the_losses_the_metadata_next_to_a_wav_records(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "ref-d0.wav"
+            mono = kicks(18.0, drop_at_s=9.97, drop_frames=1024)
+            with wave.open(str(path), "wb") as w:
+                w.setnchannels(2)
+                w.setsampwidth(3)
+                w.setframerate(RATE)
+                frames = bytearray()
+                for v in mono:
+                    b = int(round(v * 8388607)).to_bytes(3, "little", signed=True)
+                    frames += b + b
+                w.writeframes(bytes(frames))
+            out = io.StringIO()
+            with contextlib.redirect_stdout(out):
+                tempo_grid.main(["--bpm", str(BPM), "--span", "6", str(path)])
+            self.assertIn("-23.", out.getvalue())
+            path.with_suffix(".json").write_text('{"dump_lost": [[10.0, 1024]], "dump_lost_frames": 1024}')
+            out = io.StringIO()
+            with contextlib.redirect_stdout(out):
+                tempo_grid.main(["--bpm", str(BPM), "--span", "6", "--restore", str(path)])
+            self.assertIn("1024 frames put back", out.getvalue())
+            self.assertIn(f"{path}: no step", out.getvalue())
 
 
 if __name__ == "__main__":

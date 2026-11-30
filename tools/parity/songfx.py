@@ -202,7 +202,8 @@ def update_repo_report(path=tier.PACK_REPORT, *, previous=None, **kwargs):
                       + ["", REPORT_END]) + "\n"
     if REPORT_BEGIN in text and REPORT_END in text:
         head, rest = text.split(REPORT_BEGIN, 1)
-        text = head + block + rest.split(REPORT_END, 1)[1].lstrip("\n")
+        after = rest.split(REPORT_END, 1)[1].lstrip("\n")
+        text = head + block + ("\n" + after if after else "")  # the blank line before what follows stays
     else:
         text = text.rstrip("\n") + "\n\n## Song FX\n\n" + block
     path.write_text(text)
