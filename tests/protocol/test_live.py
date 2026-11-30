@@ -456,10 +456,14 @@ class LivePieceTests(unittest.TestCase):
     def test_another_piece_a_failed_piece_and_auditions_while_one_plays(self):
         """PlayPiece while a Piece plays leaves it for the new one; a preset Audition meanwhile is refused and a
         SetSetup waits for StopPiece. A Piece that can't start answers ErrorReply{play_piece}, and the Setup comes
-        back."""
+        back. The Setup holds a Kit, whose free yields to the scheduler once per row."""
+        from tests.core.test_engine import make_cc0_card_with_kit  # noqa: E402
+        card = self.tmp / "card"
+        make_cc0_card_with_kit(card)
+        kit = "KITS/TEST CC0 KIT.XML"
         with Live(self.tmp) as live:
-            live.set_card()
-            self.assertEqual(live.apply((1, SINE)), [(1, True, "")])
+            live.set_card(card)
+            self.assertEqual(live.apply((1, SINE), (10, kit)), [(1, True, ""), (10, True, "")])
             self.play_piece(live, seed=1)
             live.heartbeats_until(lambda h: h.voices > 0, timeout=STEP_TIMEOUT_S)
             playing = len(live.seen)
@@ -484,6 +488,19 @@ class LivePieceTests(unittest.TestCase):
             live.send(note(2, 48, True))
             live.heartbeats_until(lambda h: h.voices > 0, timeout=10)
             live.send(note(2, 48, False))
+            live.heartbeats_until(lambda h: h.voices == 0, timeout=30)
+            # The Kit back as before: into a Piece and out again.
+            self.assertEqual(live.apply((1, SINE), (10, kit)), [(1, True, ""), (10, True, "")])
+            self.play_piece(live, seed=3)
+            live.heartbeats_until(lambda h: h.voices > 0, timeout=STEP_TIMEOUT_S)
+            live.send(pb.ToEngine(stop_piece=pb.StopPiece()))
+            applied = live.recv_until(lambda m: kind(m) == "setup_applied", timeout=STEP_TIMEOUT_S)
+            self.assertEqual([(r.channel, r.ok) for r in applied.setup_applied.results], [(1, True), (10, True)])
+            live.heartbeats_until(lambda h: h.voices == 0, timeout=30)
+            live.send(note(10, 36, True))
+            live.heartbeats_until(lambda h: h.voices > 0, timeout=10)
+            live.send(note(10, 36, False))
+            self.assertFalse([m for m in live.seen if kind(m) == "freeze"])
             self.assertEqual(live.client.shutdown(timeout=20.0), 0)
 
 
