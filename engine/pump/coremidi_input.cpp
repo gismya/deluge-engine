@@ -102,6 +102,7 @@ public:
 
 	// The client, or 0 with `err` when CoreMIDI couldn't be reached.
 	MIDIClientRef client(std::string* err) {
+		std::lock_guard<std::mutex> lock(startMutex_); // the thread may still finish after a start that timed out
 		if (client_ == 0 && err != nullptr) {
 			*err = error_;
 		}
@@ -121,13 +122,18 @@ public:
 	}
 	// Runs `fn` once on the hub's thread, soon (CFRunLoopPerformBlock).
 	void post(std::function<void()> fn) {
-		if (runLoop_ == nullptr) {
+		CFRunLoopRef rl = nullptr;
+		{
+			std::lock_guard<std::mutex> lock(startMutex_);
+			rl = runLoop_;
+		}
+		if (rl == nullptr) {
 			return;
 		}
-		CFRunLoopPerformBlock(runLoop_, kCFRunLoopDefaultMode, ^{
+		CFRunLoopPerformBlock(rl, kCFRunLoopDefaultMode, ^{
 		  fn();
 		});
-		CFRunLoopWakeUp(runLoop_);
+		CFRunLoopWakeUp(rl);
 	}
 
 private:
