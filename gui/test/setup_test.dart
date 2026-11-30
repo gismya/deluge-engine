@@ -72,6 +72,25 @@ Finder _row(String path) => find.byKey(ValueKey('preset-row-$path'));
 Finder _rowPlay(String path) => find.byKey(ValueKey('preset-audition-$path'));
 
 void main() {
+  // A CI runner's small screen gives a window near 1024 × 640 (G7: the integration test failed there with 16 pads
+  // overflowing by 7 px). The pads and the header lay out without overflowing in small windows, picker beside
+  // (≥ 900 wide) or below. (At the window's 640 × 560 minimum the picker below overflows; a follow-up.)
+  for (final size in const [Size(1024, 640), Size(900, 600), Size(1100, 560), Size(640, 720)]) {
+    testWidgets('the pads fit at ${size.width.toInt()} × ${size.height.toInt()}, with an error showing', (
+      tester,
+    ) async {
+      final env = await _pumpSetup(tester, size: size, setupErrors: {2: 'The preset failed to load'});
+      env.model.selectChannel(1);
+      await tester.pump();
+      final overflow = tester.takeException();
+      expect(overflow, isNull, reason: overflow is FlutterError ? overflow.toStringDeep() : '$overflow');
+      for (var c = 1; c <= 16; c++) {
+        expect(_pad(c), findsOneWidget);
+      }
+      expect(find.byKey(const ValueKey('setup-pad-activity-1')), findsOneWidget);
+    });
+  }
+
   testWidgets('shows 16 pads with preset, kind and the bound count', (
     tester,
   ) async {

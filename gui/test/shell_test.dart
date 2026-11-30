@@ -127,6 +127,49 @@ void main() {
     expect(find.textContaining('E380'), findsOneWidget);
   });
 
+  testWidgets('a card change the Engine restarts for (exit 75) shows no error and loads the new card',
+      (tester) async {
+    tester.view.physicalSize = const Size(1280, 800);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+
+    final backend = FakeBackend(
+      stepDelay: Duration.zero,
+      restartDelay: const Duration(milliseconds: 200),
+      restartOnCardChange: true,
+    );
+    final store = MemoryStateStore(
+      initial: const AppDocumentState(cardFolder: '~/Music/Deluge card'),
+    );
+    final model = AppModel(backend: backend, store: store);
+    final picker = _StubFolderPicker('~/Music/Other card');
+
+    await tester.pumpWidget(DelugeEngineApp(model: model, folderPicker: picker));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 50));
+    expect(model.cardState, CardState.ready);
+
+    // The card pill opens the folder picker; the Engine restarts to play the new card.
+    await tester.tap(find.byType(CardPill));
+    await tester.pump();
+    await tester.pump();
+    expect(model.backendStatus, BackendStatus.restarting);
+    expect(find.text('Restarting the Engine to load the card…'), findsWidgets);
+    expect(find.textContaining('froze'), findsNothing);
+    expect(find.textContaining('EXIT'), findsNothing);
+    expect(find.textContaining('Last error'), findsNothing);
+    expect(find.textContaining('set_card'), findsNothing);
+
+    await tester.pump(const Duration(milliseconds: 250));
+    await tester.pump();
+    expect(model.backendStatus, BackendStatus.running);
+    expect(model.cardFolder, '~/Music/Other card');
+    expect(model.cardState, CardState.ready);
+    expect(find.textContaining('froze'), findsNothing);
+    expect(find.textContaining('Last error'), findsNothing);
+    expect(find.textContaining('Last freeze'), findsNothing);
+  });
+
   testWidgets('three freezes in a minute stop with a Restart button',
       (tester) async {
     tester.view.physicalSize = const Size(1280, 800);
