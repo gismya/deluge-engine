@@ -69,14 +69,13 @@ class AppModel extends ChangeNotifier {
   /// A restart the Engine asked for (exit 75, spec §7.7) is under way.
   bool _restartPlanned = false;
 
-  /// The card folder this Engine was sent first: it boots its firmware on it,
-  /// and another card means a restart (exit 75). Null until one is sent, and
-  /// again after a set_card error that no restart explains.
-  String? _engineCard;
-
-  /// A card change was sent that the Engine answers with
-  /// `ErrorReply{set_card}` and a planned restart; that reply isn't an error.
-  bool _cardChangeRestart = false;
+  /// The card folders sent to this Engine since it started. serve answers a
+  /// SetCard naming another card than the one its firmware booted on with
+  /// `ErrorReply{set_card}` "…; it restarts to play FOLDER" and exits 75
+  /// (`engine/server/live_handler.cpp`). That reply, for a card sent here, is
+  /// part of a planned restart, not an error. Any other set_card error
+  /// shows, whatever was sent before it arrived.
+  final Set<String> _cardsSent = <String>{};
 
   // ---- Card & Backend-supplied lists (spec §7.3, §7.4) ----
   String? _cardFolder;
@@ -267,9 +266,9 @@ class AppModel extends ChangeNotifier {
   bool get rendering => _pendingRenders.isNotEmpty;
 
   /// The slot the newest pending render will fill when it lands, as
-  /// [_onRenderDone] chooses: A when there's no A of its genre (unless an
-  /// older pending render of that genre gets there first), else B. Null
-  /// when none runs.
+  /// [_onRenderDone] chooses: A when there's no A of its genre and no older
+  /// pending render of that genre (which is meant for A), else B. Null when
+  /// none runs.
   String? get renderingInto {
     if (_pendingRenders.isEmpty) return null;
     return _slotFor(_pendingRenders.keys.last);
@@ -368,7 +367,7 @@ class AppModel extends ChangeNotifier {
       _lastFreeze = event.freeze;
     }
     _restartPlanned = event.planned && event.status == BackendStatus.restarting;
-    if (event.status != BackendStatus.running) _engineCard = null;
+    if (event.status != BackendStatus.running) _cardsSent.clear();
 
     switch (event.status) {
       case BackendStatus.starting:
@@ -376,7 +375,6 @@ class AppModel extends ChangeNotifier {
       case BackendStatus.running:
         _hello = backend.hello;
         _versionMismatchMessage = null;
-        _cardChangeRestart = false;
         if (event.planned) {
           _statusMessage = 'Engine restarted. Loading the card…';
         } else if (event.isRestart) {
@@ -444,7 +442,7 @@ class AppModel extends ChangeNotifier {
         _cardProgressTotal = 0;
         _cardError = null;
         notifyListeners();
-        _engineCard = folder;
+        _cardsSent.add(folder);
         await backend.setCard(folder);
       }
     } catch (e) {
@@ -477,7 +475,6 @@ class AppModel extends ChangeNotifier {
           case pb.CardStatus_State.ready:
             _cardState = CardState.ready;
             _cardError = null;
-            _cardChangeRestart = false; // the Engine took the card as it is
             _statusMessage = 'Engine ready';
             if (_setupBindings.isNotEmpty) {
               unawaited(_sendCurrentSetup());
@@ -532,6 +529,7 @@ class AppModel extends ChangeNotifier {
         if (_pendingRenders.containsKey(rf.id)) {
           _lastRenderFailureSlot = _slotFor(rf.id);
           _pendingRenders.remove(rf.id);
+          _promoteLoneB();
           _lastRenderFailure = rf;
           final code = rf.freezeCode.isNotEmpty ? ' (${rf.freezeCode})' : '';
           _lastError = 'Render failed$code: ${rf.error}';
@@ -554,15 +552,11 @@ class AppModel extends ChangeNotifier {
         }
       case pb.FromEngine_Kind.error:
         if (msg.error.command == 'set_card' &&
-            (_cardChangeRestart || _restartPlanned)) {
+            (_restartPlanned || _isRestartReply(msg.error.message))) {
           // The Engine restarts to play the new card (exit 75): expected.
           _statusMessage = 'Restarting the Engine to load the card…';
           break;
         }
-        // A set_card error no restart explains: the firmware didn't start (a
-        // boot that fails before it starts leaves serve up, and the next
-        // SetCard boots again), so the next card isn't a change that restarts.
-        if (msg.error.command == 'set_card') _engineCard = null;
         _lastError = '${msg.error.command}: ${msg.error.message}';
         _statusMessage = _lastError!;
         if (msg.error.command == 'audition') _endAudition();
@@ -573,6 +567,11 @@ class AppModel extends ChangeNotifier {
     }
     notifyListeners();
   }
+
+  /// Whether [message] is serve's reply to a card change it restarts for,
+  /// naming a card sent to this Engine (see [_cardsSent]).
+  bool _isRestartReply(String message) =>
+      _cardsSent.any((f) => message.endsWith('; it restarts to play $f'));
 
   // ---- Document & View Actions ----
 
@@ -590,9 +589,7 @@ class AppModel extends ChangeNotifier {
 
     await saveDocumentState();
     if (_backendStatus == BackendStatus.running) {
-      final booted = _engineCard;
-      _cardChangeRestart = booted != null && booted != trimmed;
-      _engineCard ??= trimmed;
+      _cardsSent.add(trimmed);
       try {
         await backend.setCard(trimmed);
       } catch (e) {
@@ -913,7 +910,8 @@ class AppModel extends ChangeNotifier {
   }
 
   /// Renders the working Piece. Its result becomes B, or A when there is no
-  /// A of this genre. An [auto] render cancels the older auto-renders that
+  /// A of this genre and no older render of it pending ([_slotFor]). An
+  /// [auto] render cancels the older auto-renders that
   /// haven't finished (spec §8).
   Future<void> renderB({bool auto = false}) async {
     if (_disposed || _backendStatus != BackendStatus.running) return;
@@ -948,6 +946,7 @@ class AppModel extends ChangeNotifier {
     } catch (e) {
       if (_disposed) return;
       _pendingRenders.remove(id);
+      _promoteLoneB();
       _activeRenders.remove(id);
       _lastError = 'Failed to start a render: $e';
       _statusMessage = _lastError!;
@@ -957,6 +956,7 @@ class AppModel extends ChangeNotifier {
 
   void _cancelRender(String id) {
     _pendingRenders.remove(id);
+    _promoteLoneB();
     _activeRenders.remove(id);
     unawaited(backend.cancelRender(id).catchError((Object _) {}));
     // The Engine removes its `.part` file; a WAV that got finished anyway
@@ -969,15 +969,41 @@ class AppModel extends ChangeNotifier {
       renderFiles.delete(renderFiles.wavPathFor(id));
     }
     _pendingRenders.clear();
+    _promoteLoneB();
+  }
+
+  /// Moves B to A when B has no A of its genre and no older render of its
+  /// genre is still to land in A: the render meant for A failed or was
+  /// cancelled after B finished. A then holds a good Render, so it no
+  /// longer reads as failed (the failure stays on the status line).
+  void _promoteLoneB() {
+    final b = slotBDone;
+    if (b == null) return;
+    if (slotADone?.recipe.genre == b.recipe.genre) return;
+    final bNumber = _renderNumber(b.id);
+    final aStillToCome = _pendingRenders.entries.any(
+      (e) =>
+          e.value.genre == b.recipe.genre && _renderNumber(e.key) < bNumber,
+    );
+    if (aStillToCome) return;
+    _slotAId = _slotBId;
+    _slotBId = null;
+    _ab = 'A';
+    if (_lastRenderFailureSlot == 'A') _lastRenderFailureSlot = null;
+    _saveDocumentStateInBackground();
   }
 
   void _onRenderDone(pb.RenderDone done) {
     _activeRenders.remove(done.id);
-    if (_pendingRenders.remove(done.id) == null) {
+    if (!_pendingRenders.containsKey(done.id)) {
       // Cancelled, or from before a restart: not wanted.
       renderFiles.delete(done.wavPath);
       return;
     }
+    // The slot it was started for, so a B that finishes before its A
+    // doesn't take A's place.
+    final slot = _slotFor(done.id);
+    _pendingRenders.remove(done.id);
     try {
       renderFiles.saveDone(done);
     } catch (e) {
@@ -1005,13 +1031,21 @@ class AppModel extends ChangeNotifier {
       }
     }
 
-    final a = slotADone;
     final b = slotBDone;
     var landed = true;
-    if (a == null || a.recipe.genre != done.recipe.genre) {
+    if (slot == 'A') {
       _slotAId = done.id;
-      _slotBId = null;
-      _ab = 'A';
+      if (b != null &&
+          b.recipe.genre == done.recipe.genre &&
+          _renderNumber(b.id) > _renderNumber(done.id)) {
+        // A newer render landed in B first: it stays B, and this one fills
+        // A quietly while B is the selected slot. With A selected (empty,
+        // so B played on), A takes over playback.
+        landed = _ab == 'A';
+      } else {
+        _slotBId = null;
+        _ab = 'A';
+      }
     } else if (b != null &&
         b.recipe.genre == done.recipe.genre &&
         _renderNumber(b.id) > _renderNumber(done.id)) {
