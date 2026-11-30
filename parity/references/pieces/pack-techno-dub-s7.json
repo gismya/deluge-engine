@@ -123,42 +123,51 @@
   "gen_sound FX IMPACT pick mode=0 prio=0 SYNTHS/GENERATIVE/FX/GEN Impact Boom.XML",
   "gen_row_level FX SIREN volume=76 played=198443040"
  ],
- "lag_ms": 2,
- "seconds_judged": 29.998,
+ "lag_ms": 1,
+ "seconds_judged": 29.999,
  "reference": {
-  "rms": -24.2969,
+  "rms": -24.2987,
   "balance": 0.0083,
   "windows": [
    -26.9141,
    -26.6014,
    -26.2784,
    -25.0003,
-   -23.5151,
-   -22.8115,
-   -22.484
+   -23.539,
+   -22.8231,
+   -22.4644
   ],
   "bands": [
-   -32.1483,
-   -24.21,
-   -27.5477,
-   -34.9423,
-   -32.0065,
-   -35.8825,
-   -42.2108,
-   -53.5675,
-   -55.7212
+   -32.1416,
+   -24.223,
+   -27.5762,
+   -34.9675,
+   -32.0046,
+   -35.8848,
+   -42.2181,
+   -53.5901,
+   -55.7093
   ]
  },
+ "tail": [],
  "calibration": {
-  "rms": 0.0025,
+  "rms": 0.0024,
   "window": 0.1349,
   "band": 0.0969,
-  "balance": 0.0004
+  "balance": 0.0004,
+  "tail": null
  },
  "engine": {
-  "rms": 0.0093,
+  "rms": 0.0077,
   "window": 0.0949,
-  "band": 0.1249,
-  "balance": 0.0006
- }
+  "band": 0.0975,
+  "balance": 0.0006,
+  "tail": null
+ },
+ "dump_lost": [
+  [
+   16.5,
+   516
+  ]
+ ]
 }
