@@ -398,15 +398,19 @@ class StoredCheckTest(unittest.TestCase):
     def test_the_same_render_passes(self):
         r, regressions = self.check()
         self.assertEqual(regressions, [])
+        self.assertEqual(r.status, "pass")
+        self.assertEqual(r.checks["notes"]["status"], "pass")
 
     def test_the_stored_references_dump_losses_are_a_reason_not_a_regression(self):
-        self.stored["dump_lost"] = [[16.4, 516]]
+        # The stored levels are the Reference's with the silence put back (E29); the windows holding it are named.
+        self.stored["dump_lost"] = [[5.05, 516]]
         r, regressions = self.check()
         self.assertEqual(regressions, [])
         self.assertEqual(r.checks["levels"]["status"], "pass")
-        self.assertTrue(any("lost 516 frames" in reason for reason in r.checks["levels"]["reasons"]))
+        reasons = r.checks["levels"]["reasons"]
+        self.assertTrue(any("lost 516 frames" in reason for reason in reasons))
+        self.assertIn("silence put back (E29): the Reference's 516 frames at 5 s, in 4 s window 2", reasons)
         self.assertEqual(r.status, "pass")
-        self.assertEqual(r.checks["notes"]["status"], "pass")
 
     def test_a_check_that_stops_running_is_a_regression(self):
         # gen_emu.py check timing out or killed reads as "not run": CI must not stay green on it.
@@ -581,13 +585,122 @@ class DumpLossTest(unittest.TestCase):
         self.assertEqual(watch.dump_lost(), [[0.7, 516]])  # 1.3 s after the watch began, PLAY 0.6 s in
 
     def test_the_reason_says_how_much_and_where(self):
-        self.assertIsNone(piece.dump_lost_reason({}))
         self.assertIsNone(piece.dump_lost_reason({"dump_lost": []}))
-        self.assertIsNone(piece.dump_lost_reason(None))
         text = piece.dump_lost_reason({"dump_lost": [[26.8, 1024], [53.7, 924]]})
         self.assertIn("lost 1948 frames (44.2 ms)", text)
         self.assertIn("1024 at 26.8 s, 924 at 53.7 s", text)
-        self.assertIn("E28", text)
+        self.assertIn("put back as silence", text)
+
+    def test_a_reference_captured_before_the_measurement_says_nothing_was_put_back(self):
+        for meta in ({}, None, {"dump_lost": None}):
+            self.assertIn("not measured", piece.dump_lost_reason(meta))
+
+
+def cut(audio, places):
+    """`audio` as delugemu's dump would hand it over: [(seconds, frames)] cut out, the file topped up at the end (the
+    capture runs on until it has its length) with the same signal's continuation."""
+    left, right = array.array("d", audio.left), array.array("d", audio.right)
+    for seconds, frames in sorted(places, reverse=True):
+        a = int(round(seconds * RATE))
+        del left[a:a + frames], right[a:a + frames]
+    return piece.Audio(left, right)
+
+
+class SilenceTest(unittest.TestCase):
+    """E29 (decision #17): delugemu's lost frames go back in as silence where they were lost, before alignment."""
+
+    def test_each_loss_goes_back_as_silence_mid_step_and_the_file_keeps_its_length(self):
+        # A loss is recorded at the end of the 100 ms step that lost it: it goes back in the middle of that step.
+        ramp = list(range(1, 44101 * 2))
+        out = piece_reference.put_back(array.array("d", ramp), piece_reference.lost_gaps([[1.05, 3], [0.15, 2]]))
+        self.assertEqual(piece_reference.lost_gaps([[1.05, 3], [0.15, 2]]), [(4410, 2), (44100, 3)])
+        self.assertEqual(len(out), len(ramp))
+        self.assertEqual(list(out[4408:4414]), [4409.0, 4410.0, 0.0, 0.0, 4411.0, 4412.0])
+        self.assertEqual(list(out[44098:44106]), [44097.0, 44098.0, 0.0, 0.0, 0.0, 44099.0, 44100.0, 44101.0])
+        self.assertEqual(out[-1], ramp[-6], "the frames pushed past the end are dropped")
+        self.assertEqual(piece_reference.lost_gaps([[0.0, 512]]), [(0, 512)], "never before the file")
+
+    def test_nothing_lost_or_not_measured_leaves_the_audio_as_it_is(self):
+        a = tone(1.0)
+        for meta in ({"dump_lost": []}, {}, None):
+            back, gaps = piece.restore_dump_lost(a, meta)
+            self.assertIs(back, a)
+            self.assertEqual(gaps, [])
+
+    def test_a_reference_that_lost_frames_aligns_after_they_go_back_and_not_before(self):
+        engine = tone(16.0)
+        places = [(5.0, 1500), (10.0, 1500)]  # 34 ms each: 68 ms in all, past the ±50 ms alignment
+        reference = cut(engine, places)
+        meta = {"dump_lost": [[5.05, 1500], [10.05, 1500]]}  # as the worker records them: the lossy step's end
+        _, before = piece.level_check(reference, engine)
+        self.assertEqual(before["lag_ms"], 34, "one lag fits only the stretch between the losses")
+        restored, gaps = piece.restore_dump_lost(reference, meta)
+        self.assertEqual(restored.n, reference.n)
+        self.assertEqual(gaps, [(int(5.0 * RATE), 1500), (int(10.0 * RATE), 1500)])
+        silent = {i for start, frames in gaps for i in range(start, start + frames)}
+        self.assertTrue(all(restored.left[i] == 0.0 if i in silent else restored.left[i] == engine.left[i]
+                            for i in range(restored.n)), "the Engine's timeline, but for the silence")
+        _, after = piece.level_check(restored, engine, gaps=gaps)
+        self.assertEqual(after["lag_ms"], 0)
+        self.assertGreater(after["correlation"], before["correlation"] + 0.1)
+
+    def test_the_windows_holding_silence_are_named(self):
+        ref = tone(16.0)
+        gaps = [(int(5.0 * RATE), 1500), (int(11.99 * RATE), 1500)]  # the second straddles windows 3 and 4
+        _, details = piece.level_check(ref, ref, events=[("break", 8.0)], gaps=gaps,
+                                       other_gaps=[(int(1.0 * RATE), 600)])
+        self.assertEqual([(g["side"], g["windows"]) for g in details["gaps"]],
+                         [("reference", [2]), ("reference", [3, 4]), ("other", [1])])
+        self.assertEqual(details["gaps"][1]["tail"], [["break", 8.0, 1], ["break", 8.0, 2]])
+        lines = piece.gap_reasons(details)
+        self.assertEqual(lines[0], "silence put back (E29): the Reference's 1500 frames at 5 s, in 4 s window 2")
+        self.assertIn("in 4 s windows 3, 4 and tail windows 1, 2 after the break at 8 s", lines[1])
+        self.assertEqual(lines[2], "silence put back (E29): the other's 600 frames at 1 s, in 4 s window 1")
+
+    def test_a_gap_in_the_other_is_named_in_the_references_time(self):
+        ref = tone(10.0)
+        lead = int(0.031 * RATE)
+        other = piece.Audio(array.array("d", [0.0] * lead) + ref.left, array.array("d", [0.0] * lead) + ref.right)
+        _, details = piece.level_check(ref, other, other_gaps=[(int(4.01 * RATE), 300)])
+        self.assertEqual(details["lag_ms"], 31)
+        self.assertEqual(details["gaps"][0]["seconds"], 3.979)
+        self.assertEqual(details["gaps"][0]["windows"], [1])
+
+    def test_analyse_puts_back_the_references_and_the_twins_losses(self):
+        engine = tone(14.0)
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp = Path(tmp)
+            paths = {k: tmp / f"{k}.wav" for k in ("ref", "twin", "engine")}
+            write_wav24(paths["ref"], cut(engine, [(5.0, 1500), (10.0, 1500)]))
+            write_wav24(paths["twin"], cut(engine, [(5.5, 1400), (10.5, 1600)]))
+            write_wav24(paths["engine"], engine)
+            ref_meta = {"recipe_file": FIRMWARE_RECIPE, "events": [], "dump_lost": [[5.05, 1500], [10.05, 1500]]}
+            twin_meta = {"dump_lost": [[5.55, 1400], [10.55, 1600]]}
+            with mock.patch.object(piece, "check_notes", return_value=("pass", [])):
+                r = piece.analyse(piece.PACK_PIECE, paths["ref"], ref_meta, paths["twin"], paths["engine"],
+                                  ENGINE_RECIPE, [], "render", str(tmp), twin_meta=twin_meta)
+        self.assertEqual(r.details["engine"]["lag_ms"], 0)
+        self.assertEqual(r.details["calibration"]["lag_ms"], 0)
+        self.assertEqual(r.checks["levels"]["status"], "pass", r.checks["levels"]["reasons"])
+        reasons = r.checks["levels"]["reasons"]
+        self.assertIn("the Reference's 1500 frames at 5 s, in 4 s window 2", " ".join(reasons))
+        self.assertIn("twin vs Reference: silence put back (E29): the twin's 1600 frames at 10.5 s, in 4 s window 3",
+                      reasons)
+        self.assertFalse(any("edge" in reason for reason in reasons))
+
+    def test_a_reference_captured_before_the_measurement_is_captured_again(self):
+        p = piece.Piece("techno-dub", 7)
+        with tempfile.TemporaryDirectory() as tmp:
+            wav, meta = p.ref_paths(tmp, "c", 0)
+            wav.parent.mkdir(parents=True)
+            wav.write_bytes(b"x")
+            info = {"ok": True, "key": p.key("c", "card", 0), "cpu_direness_max": 0, "recipe_file": "<r/>"}
+            meta.write_text(json.dumps(info))
+            self.assertIsNone(piece.cached(p, tmp, "c", "card", 0), "no dump_lost: captured before E28")
+            meta.write_text(json.dumps(dict(info, dump_lost=[])))
+            self.assertIsNotNone(piece.cached(p, tmp, "c", "card", 0))
+            meta.write_text(json.dumps(dict(info, dump_lost=None)))  # an ELF without the sample timer: as it is
+            self.assertIsNotNone(piece.cached(p, tmp, "c", "card", 0))
 
 
 class StoredFileTest(unittest.TestCase):

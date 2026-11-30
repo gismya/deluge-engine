@@ -56,7 +56,8 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from tools.parity import driver, dsp, firmware, procs, wavfile
-from tools.parity.piece_reference import FORMAT as WORKER_FORMAT, PLAY_AFTER_WATCH_S, event_text, garbled
+from tools.parity.piece_reference import FORMAT as WORKER_FORMAT, PLAY_AFTER_WATCH_S, event_text, garbled, lost_gaps, \
+    put_back
 
 SEEDS = (7, 12345)
 SECONDS = 60.0
@@ -129,6 +130,33 @@ def read_audio(path):
     scale = 1.0 / float(1 << 31)
     return Audio(array.array("d", (v * scale for v in samples[0::2])),
                  array.array("d", (v * scale for v in samples[1::2])))
+
+
+def restore_dump_lost(audio, meta):
+    """E29 (decision #17): a delugemu capture on the firmware's timeline. Its dump lost frames the firmware rendered
+    (E28: the metadata's `dump_lost`); each goes back as that many frames of silence where it was lost
+    (piece_reference.lost_gaps()), the file keeping its length. Returns (Audio, gaps [(first frame, frames)]); the
+    audio as it is when nothing was lost or the capture predates the measurement."""
+    lost = (meta or {}).get("dump_lost")
+    if not lost:
+        return audio, []
+    gaps = lost_gaps(lost, RATE)
+    return Audio(put_back(audio.left, gaps), put_back(audio.right, gaps)), gaps
+
+
+def _windows_holding(start, frames, origin, end, span_s=WINDOW_S, total_s=None):
+    """1-based numbers of the judged 4 s windows from `origin` (stopping at `end`; the TAIL_S after it with
+    `total_s`) that hold any of [start, start + frames)."""
+    w = int(span_s * RATE)
+    stop = end if total_s is None else min(origin + int(total_s * RATE), end)
+    out = []
+    for k, s in enumerate(range(origin, stop, w)):
+        e = min(s + w, stop)
+        if e - s < MIN_WINDOW_S * RATE:
+            break
+        if start < e and start + frames > s:
+            out.append(k + 1)
+    return out
 
 
 def envelope(audio):
@@ -331,10 +359,12 @@ def tail_levels(audio, start, end):
     return out
 
 
-def level_check(ref, other, events=(), on="reference"):
+def level_check(ref, other, events=(), on="reference", gaps=(), other_gaps=()):
     """Aligns `other` to `ref` and compares their levels: (metrics, details). `events` ([(kind, seconds)]: Drops and
     Breaks) adds the tail windows, the TAIL_S after each (details["tail"], each event's time in the Reference's);
-    `on` says whose time the events are in ("other": the Engine's own sections, moved by the alignment)."""
+    `on` says whose time the events are in ("other": the Engine's own sections, moved by the alignment). `gaps` and
+    `other_gaps` ([(first frame, frames)] in each file's own time: restore_dump_lost()) are silence put back:
+    details["gaps"] names the windows holding each, every window still judged (E29)."""
     lag_ms, corr = align(envelope(ref), envelope(other))
     lag = int(round(lag_ms * RATE / 1000.0))
     r0, o0, n = overlap(ref, other, lag)
@@ -348,10 +378,48 @@ def level_check(ref, other, events=(), on="reference"):
         if rt:
             tail.append({"kind": kind, "seconds": round((r0 + off) / RATE, 3), "reference": rt, "other": ot})
     details = {"lag_ms": lag_ms, "correlation": round(corr, 4), "seconds": round(n / RATE, 3), "reference": a,
-               "other": b, "at_edge": abs(lag_ms) == ALIGN_MS, "tail": tail}
+               "other": b, "at_edge": abs(lag_ms) == ALIGN_MS, "tail": tail,
+               "gaps": gap_windows([("reference", g, f) for g, f in gaps]
+                                   + [("other", g - lag, f) for g, f in other_gaps], r0, n, tail)}
     out = compare(a, b)
     out["tail"] = tail_metric(tail, details)
     return out, details
+
+
+def gap_windows(gaps, r0, n, tail=()):
+    """Which judged windows of a level_check hold each gap ([(side, first frame in the Reference's time, frames)]):
+    [{"side", "seconds" (Reference time), "frames", "windows" (4 s windows, 1-based), "tail" ([kind, event seconds,
+    tail window])}]."""
+    out = []
+    for side, start, frames in gaps:
+        tails = [[e["kind"], e["seconds"], j]
+                 for e in tail for j in _windows_holding(start, frames, int(round(e["seconds"] * RATE)), r0 + n,
+                                                         total_s=TAIL_S)]
+        out.append({"side": side, "seconds": round(start / RATE, 3), "frames": frames,
+                    "windows": _windows_holding(start, frames, r0, r0 + n), "tail": tails})
+    return out
+
+
+def _numbers(values):
+    return ", ".join(str(v) for v in values)
+
+
+def gap_reasons(details, other="other"):
+    """Report lines naming the windows that hold silence put back (E29), one per gap of details["gaps"]."""
+    out = []
+    for g in details.get("gaps") or []:
+        where = []
+        if g["windows"]:
+            where.append(f"4 s window{'s' if len(g['windows']) > 1 else ''} {_numbers(g['windows'])}")
+        events = {}
+        for kind, seconds, j in g["tail"]:
+            events.setdefault((kind, seconds), []).append(j)
+        where += [f"tail window{'s' if len(js) > 1 else ''} {_numbers(js)} after the {kind} at {seconds:g} s"
+                  for (kind, seconds), js in events.items()]
+        name = "the Reference's" if g["side"] == "reference" else f"the {other}'s"
+        out.append(f"silence put back (E29): {name} {g['frames']} frames at {g['seconds']:g} s, "
+                   + ("in " + " and ".join(where) if where else "outside the judged windows"))
+    return out
 
 
 def over(worst, scale=1.0):
@@ -546,6 +614,8 @@ def cached(piece, cache_root, commit, card_id, delay_ms):
         return None
     if delay_ms == 0 and not info.get("recipe_file"):  # check 1 needs it: capture again
         return None
+    if "dump_lost" not in info:  # captured before E28: check 3 needs the dump's losses (the audio comes out the same)
+        return None
     return wav, info
 
 
@@ -643,10 +713,11 @@ class PieceResult:
 
 
 def analyse(piece, ref_wav, ref_meta, twin_wav, engine_wav, engine_recipe, engine_evts, render, scratch, fw=None,
-            engine_result=None):
+            engine_result=None, twin_meta=None):
     """All three checks of one Piece from its renders (any of the twin's may be None). `engine_result`: the Engine's
-    result file, whose sections place the tail windows (its Drops and Breaks; none: no tail window). Returns a
-    PieceResult."""
+    result file, whose sections place the tail windows (its Drops and Breaks; none: no tail window). Check 3 reads
+    the Reference and the twin with the frames delugemu's dump lost put back as silence (restore_dump_lost(), from
+    `ref_meta` and `twin_meta`); check 2 reads the WAVs as captured. Returns a PieceResult."""
     r = PieceResult(piece.genre, piece.seed)
     r.wavs = {"reference": str(ref_wav), "engine": str(engine_wav)}
     r.checks["recipe"] = dict(zip(("status", "reasons"), check_recipe(engine_recipe, engine_evts, ref_meta)))
@@ -656,38 +727,44 @@ def analyse(piece, ref_wav, ref_meta, twin_wav, engine_wav, engine_recipe, engin
     if status == "fail" and ref_status != "pass":
         reasons = reasons + [f"the Reference fails gen_emu.py check too ({ref_status}): not the Engine's alone"]
     r.checks["notes"] = {"status": status, "reasons": reasons}
-    ref = read_audio(ref_wav)
+    ref, gaps = restore_dump_lost(read_audio(ref_wav), ref_meta)
     r.engine, r.details["engine"] = level_check(ref, read_audio(engine_wav), result_tail_events(engine_result),
-                                                on="other")
+                                                on="other", gaps=gaps)
     cal = None
     if twin_wav is not None:
         # The twin's tail windows at the Reference's times of the Engine's events (the same Recipe, check 1).
         events = [(e["kind"], e["seconds"]) for e in r.details["engine"]["tail"]]
-        cal, r.details["calibration"] = level_check(ref, read_audio(twin_wav), events)
+        twin, twin_gaps = restore_dump_lost(read_audio(twin_wav), twin_meta)
+        cal, r.details["calibration"] = level_check(ref, twin, events, gaps=gaps, other_gaps=twin_gaps)
         r.calibration = cal
     status, reasons = judge(r.engine, cal)
     reasons += unjudged_reasons(r.details["engine"])
     if r.details["engine"]["at_edge"]:
         reasons.append(f"alignment at the edge of ±{ALIGN_MS} ms: the files may sit further apart")
-    lost = dump_lost_reason(ref_meta)
-    if lost:
-        reasons.append(lost)
-    r.checks["levels"] = {"status": status, "reasons": reasons}
+    reasons.append(dump_lost_reason(ref_meta))
+    reasons += gap_reasons(r.details["engine"])
+    if twin_wav is not None:
+        reasons.append("twin: " + dump_lost_reason(twin_meta))
+        reasons += ["twin vs Reference: " + line for line in gap_reasons(r.details["calibration"], other="twin")]
+    r.checks["levels"] = {"status": status, "reasons": [line for line in reasons if line and line != "twin: "]}
     return r
 
 
 def dump_lost_reason(meta):
-    """What delugemu's dump lost of the Reference's audio (E28), None if nothing or not measured (a capture older than
-    the measurement)."""
+    """What delugemu's dump lost of a capture's audio (E28) and that it went back as silence (E29); None if it lost
+    nothing. A capture older than the measurement (no `dump_lost`, or None: an ELF without the sample timer) says
+    so: nothing was put back."""
     lost = (meta or {}).get("dump_lost")
+    if lost is None:
+        return ("delugemu's dump losses not measured (a capture older than E28, or an ELF without "
+                "AudioEngine::audioSampleTimer): nothing put back; the capture may run early after phrase boundaries")
     if not lost:
         return None
     total = sum(frames for _, frames in lost)
     places = ", ".join(f"{frames} at {seconds:g} s" for seconds, frames in lost[:8]) + (" ..." if len(lost) > 8 else "")
     return (f"delugemu's dump lost {total} frames ({total * 1000.0 / RATE:.1f} ms) the firmware rendered, in "
-            f"{len(lost)} place{'s' if len(lost) != 1 else ''} (frames at about Piece time: {places}): the Reference "
-            "runs that much early after each, while the Engine holds the Recipe's tempo (E28); the one alignment "
-            "lag can't fit both sides of a loss")
+            f"{len(lost)} place{'s' if len(lost) != 1 else ''} (frames at about Piece time: {places}), put back as "
+            "silence there before alignment (E28, E29)")
 
 
 def dire_summary(meta):
@@ -895,7 +972,7 @@ def run(pieces, *, engine, jobs, sd_image=driver.SD_IMAGE, delugemu=driver.DELUG
                 twin_errors[p.name] = refusal(twin_meta)
             jobs_in.append((p, ref[0], ref[1], twin[0] if twin else None, wav,
                             recipe.read_text() if recipe.exists() else "", engine_events(err), render,
-                            str(Path(scratch) / "check"), fw, _result))
+                            str(Path(scratch) / "check"), fw, _result, twin[1] if twin else None))
         engine_s = time.monotonic() - t0
         t0 = time.monotonic()
         with concurrent.futures.ProcessPoolExecutor(max(1, min(jobs, 4))) as pool:
@@ -943,9 +1020,11 @@ NOTES = [
     "Check 3's metric cells are the Engine against the Reference; Self-var. lists the metrics where the twin is "
     "more than half a tolerance from the Reference; Lag is the Engine's alignment to the Reference.",
     "delugemu's SSIF dump loses whole 128-frame rings the firmware rendered, a few at Perform's phrase boundaries "
-    "(E28): the Reference then runs early by them while the Engine holds the Recipe's tempo, so one alignment lag "
-    "fits a long Piece only in part. A Reference captured since E28 lists its losses in a check-3 reason "
-    "(`python3 -m tools.parity.tempo_grid` measures any render against the Recipe's beat grid).",
+    "(E28): the capture runs early by them while the Engine holds the Recipe's tempo. The worker records each loss, "
+    "and check 3 puts it back as that much silence where it was lost, in the Reference and in the twin, before "
+    "alignment and metrics (E29, decision #17). Every window is still judged and the tolerances and the ±50 ms "
+    "alignment are unchanged; the reasons name each window that holds put-back silence. The stored WAVs are the "
+    "captures as they came (`python3 -m tools.parity.tempo_grid --restore` reads them as check 3 does).",
 ]
 
 
@@ -1064,10 +1143,11 @@ def stored_check(engine, out_dir, path=PACK_STORED, card_cache=None, fw=None, re
     r.engine["tail"] = tail_metric(tail, r.details["engine"])
     r.calibration = stored["calibration"] or {}
     status, reasons = judge(r.engine, stored["calibration"])
-    lost = dump_lost_reason(stored)
-    if lost:
-        reasons.append(lost)
-    r.checks["levels"] = {"status": status, "reasons": reasons}
+    # The stored levels are the Reference's with its losses put back (E29): name the windows holding them.
+    reasons.append(dump_lost_reason(stored))
+    gaps = [("reference", g, f) for g, f in lost_gaps(stored.get("dump_lost") or [], RATE)]
+    reasons += gap_reasons({"gaps": gap_windows(gaps, r0, n, tail)})
+    r.checks["levels"] = {"status": status, "reasons": [line for line in reasons if line]}
     regressions = []
     for n_check, check in enumerate(("recipe", "notes", "levels"), 1):
         now = r.checks.get(check, {}).get("status", "not run")

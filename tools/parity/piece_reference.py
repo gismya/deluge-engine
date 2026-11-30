@@ -37,6 +37,7 @@ when the capture is whole, so the cache never holds half a Reference.
 """
 
 import argparse
+import array
 import json
 import os
 import re
@@ -53,6 +54,8 @@ DIRENESS = "AudioEngine::cpuDireness"
 SAMPLE_TIMER = "AudioEngine::audioSampleTimer"
 DUMP_FRAME = 8  # S32LE stereo, as DELUGEMU_SSIF_DUMP writes it
 DUMP_LOSS_FRAMES = 64  # a step whose dump grew this much less than the sample timer lost audio (edges move ±16)
+RATE = 44100
+LOSS_STEP_S = 0.1  # gen_emu's STEP: the run_to steps the watch reads after; a loss lies in the step it's recorded at
 PLAY_AFTER_WATCH_S = 0.6  # check_perform_plays() presses PLAY after check_part_focus()'s two 300 ms waits
 SAVED = re.compile(r"gen_recipe_save quick saved name=(.+)$")
 SAVE_TRIES = 3  # SAVE taps before the quick save is given up on
@@ -112,6 +115,32 @@ def dump_losses(rows, frame=DUMP_FRAME, least=DUMP_LOSS_FRAMES):
         else:
             run = None
     return losses
+
+
+def lost_gaps(lost, rate=RATE):
+    """Where each recorded loss (`dump_lost`: [[Piece seconds, frames]]) goes back, as [(first frame, frames)] on the
+    firmware's timeline (Piece time: the Reference with its earlier losses put back), in order. A loss is recorded at
+    the end of the run_to step whose dump fell short (LOSS_STEP_S, to the 0.1 s it's rounded to); it goes back in
+    that step's middle, so at most about 0.1 s of audio around it sits its frames early or late."""
+    return sorted((max(0, int(round((seconds - LOSS_STEP_S / 2) * rate))), int(frames)) for seconds, frames in lost)
+
+
+def put_back(samples, gaps):
+    """`samples` (an array.array of one channel) with each gap of lost_gaps() put back as zeros, the length kept: the
+    samples the gaps push past the end are dropped (the capture ran on to fill its length; the Engine's render has
+    none of them)."""
+    out = samples[:0]
+    taken = 0  # input samples copied so far
+    for start, frames in gaps:
+        if len(out) >= len(samples):
+            break
+        copy = max(0, start - len(out))
+        out += samples[taken:taken + copy]
+        taken += copy
+        out += array.array(samples.typecode, [0]) * frames
+    out += samples[taken:taken + max(0, len(samples) - len(out))]
+    del out[len(samples):]
+    return out
 
 
 class DirenessWatch:
