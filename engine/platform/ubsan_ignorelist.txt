@@ -25,3 +25,12 @@ src:*/src/deluge/model/sample/sample_low_level_reader.cpp
 # clusters[0] == nullptr), comparing (uintptr_t)currentPlayPos >= interpolationBufferSize.
 [pointer-overflow]
 src:*/src/deluge/model/sample/sample_low_level_reader.cpp
+
+# The DX7 engine's operator phases are int32_t accumulators that wrap a full turn modulo 2^32 by design (MSFA, from
+# Dexed): fm_core.cpp:117 (FmCore::render, param.phase += param.freq * n), EngineMkI.cpp:229 (EngineMkI::compute_fb3,
+# phase[2] += freq) and fm_op_kernel.cpp:128 (FmOpKernel::compute_fb, phase += freq). GCC for the Cortex-A9 and clang
+# for arm64 both emit plain 32-bit adds, which wrap (E20).
+[signed-integer-overflow]
+src:*/src/deluge/dsp/dx/fm_core.cpp
+src:*/src/deluge/dsp/dx/EngineMkI.cpp
+src:*/src/deluge/dsp/dx/fm_op_kernel.cpp
