@@ -63,7 +63,8 @@ public:
 	// after framesPulled() has moved. A thread that acts on the backend's clock (play's MIDI-file feed) waits on it
 	// rather than on a timer: macOS coalesces a busy default-priority thread's timers, which then wake hundreds of ms
 	// late, while a release wakes the waiter at once. release() is an atomic and a wake, no lock: safe on the audio
-	// thread. Null: no signal.
+	// thread. Null: no signal. Set it back to null after the backend stops and before the semaphore is destroyed:
+	// the mixer keeps only the pointer, and a later pull would release a dead semaphore.
 	void setPullSignal(std::counting_semaphore<>* signal) { pullSignal_.store(signal, std::memory_order_release); }
 
 private:
