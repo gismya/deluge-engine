@@ -38,7 +38,8 @@ def unit_binary():
 
 class ProtocolUnitTests(unittest.TestCase):
     def test_cpp_unit_suite(self):
-        r = subprocess.run([str(unit_binary())], capture_output=True, text=True, timeout=TIMEOUT_S)
+        # 0.3 s normally; the limit is generous because a loaded machine once stalled it past 20 s.
+        r = subprocess.run([str(unit_binary())], capture_output=True, text=True, timeout=120)
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
 
 

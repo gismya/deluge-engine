@@ -408,10 +408,23 @@ void LiveHandler::markActivity(const uint8_t* bytes, size_t len) {
 	}
 }
 
+uint32_t ActivityThrottle::take(uint32_t seen, Clock::time_point now) {
+	pending_ |= seen;
+	uint32_t out = 0;
+	for (uint32_t ch = 0; ch < 16; ++ch) {
+		if ((pending_ & (1u << ch)) == 0 || (everSent_[ch] && now - lastSent_[ch] < interval_)) {
+			continue; // too soon: it goes on a later call
+		}
+		pending_ &= ~(1u << ch);
+		lastSent_[ch] = now;
+		everSent_[ch] = true;
+		out |= 1u << ch;
+	}
+	return out;
+}
+
 void LiveHandler::runReports() {
-	using Clock = std::chrono::steady_clock;
-	std::array<Clock::time_point, 16> lastSent{};
-	uint32_t pending = 0;
+	ActivityThrottle throttle(config_.activityInterval);
 	std::unique_lock<std::mutex> lock(reportMutex_);
 	while (!reportStopping_) {
 		reportCv_.wait_for(lock, config_.activityInterval);
@@ -426,14 +439,12 @@ void LiveHandler::runReports() {
 			             inputs->empty() ? "none" : quotedList(*inputs).c_str());
 			config_.devices->setMidiInputs(std::move(*inputs));
 		}
-		pending |= activity_.exchange(0, std::memory_order_relaxed);
-		const Clock::time_point now = Clock::now();
+		const uint32_t report =
+		    throttle.take(activity_.exchange(0, std::memory_order_relaxed), ActivityThrottle::Clock::now());
 		for (uint32_t ch = 0; ch < 16; ++ch) {
-			if ((pending & (1u << ch)) == 0 || now - lastSent[ch] < config_.activityInterval) {
-				continue; // too soon: it goes on a later turn (spec §7.4: at most 10 a second per channel)
+			if ((report & (1u << ch)) == 0) {
+				continue;
 			}
-			pending &= ~(1u << ch);
-			lastSent[ch] = now;
 			proto::FromEngine out;
 			out.mutable_midi_activity()->set_channel(ch + 1);
 			send(out);

@@ -73,6 +73,23 @@ enum class BootResult {
 	FailedForGood, // once the firmware had started: it can't boot again in this process, so serve must restart
 };
 
+// MidiActivity's rate limit (spec §7.4: at most 10 a second per channel), apart from its clock so it can be tested
+// with made-up times. One thread.
+class ActivityThrottle {
+public:
+	using Clock = std::chrono::steady_clock;
+	explicit ActivityThrottle(std::chrono::milliseconds interval) : interval_(interval) {}
+	// `seen`: the channels (a bit each, 0-based) with MIDI since the last call. Returns the channels to report now:
+	// each at most once per interval; one seen too soon waits for a later call (it isn't lost).
+	uint32_t take(uint32_t seen, Clock::time_point now);
+
+private:
+	std::chrono::milliseconds interval_;
+	std::array<Clock::time_point, 16> lastSent_{};
+	std::array<bool, 16> everSent_{};
+	uint32_t pending_ = 0;
+};
+
 // The firmware running in real time (serve: core::Engine on the pump's engine thread, in the output's mixer).
 class LiveFirmware {
 public:

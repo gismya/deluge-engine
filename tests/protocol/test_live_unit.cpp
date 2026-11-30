@@ -45,7 +45,7 @@ public:
 		return true;
 	}
 	// The first message of `kind` after index `from` (and its index), waiting up to `timeout`.
-	bool waitFor(epb::FromEngine::KindCase kind, epb::FromEngine* out, size_t* from, std::chrono::milliseconds timeout = 2s,
+	bool waitFor(epb::FromEngine::KindCase kind, epb::FromEngine* out, size_t* from, std::chrono::milliseconds timeout = 10s,
 	             const std::function<bool(const epb::FromEngine&)>& match = nullptr) {
 		std::unique_lock<std::mutex> lock(mutex_);
 		const auto deadline = std::chrono::steady_clock::now() + timeout;
@@ -182,7 +182,7 @@ public:
 		std::lock_guard<std::mutex> lock(mutex_);
 		return ran_;
 	}
-	bool waitRan(size_t n, std::chrono::milliseconds timeout = 2s) {
+	bool waitRan(size_t n, std::chrono::milliseconds timeout = 10s) {
 		std::unique_lock<std::mutex> lock(mutex_);
 		return cv_.wait_for(lock, timeout, [&] { return ran_.size() >= n; });
 	}
@@ -308,7 +308,7 @@ struct Rig {
 		send(m);
 	}
 	bool waitBooted() {
-		for (int i = 0; i < 200 && !handler->booted(); ++i) {
+		for (int i = 0; i < 2000 && !handler->booted(); ++i) { // up to 10 s: a limit, not a speed
 			std::this_thread::sleep_for(5ms);
 		}
 		return handler->booted();
@@ -399,7 +399,7 @@ void testSetupAndAuditionOneAtATimeInOrder() {
 	CHECK(rig.firmware.get(&FakeFirmware::boots).size() == 1);
 	// Another card once booted: the firmware can't follow, so serve restarts.
 	rig.setCard("/cards/other");
-	CHECK(rig.sender.waitFor(epb::FromEngine::kError, &msg, &at, 2s,
+	CHECK(rig.sender.waitFor(epb::FromEngine::kError, &msg, &at, 10s,
 	                         [](const epb::FromEngine& m) { return m.error().command() == "set_card"; }));
 	CHECK(rig.cardChanges == 1 && rig.next.count(epb::ToEngine::kSetCard) == 2);
 
@@ -435,7 +435,7 @@ void testBootFailureForGoodRestarts() {
 	size_t at = 0;
 	CHECK(rig.sender.waitFor(epb::FromEngine::kError, &msg, &at));
 	CHECK(msg.error().command() == "set_card" && msg.error().message().find("restarts") != std::string::npos);
-	for (int i = 0; i < 200 && rig.cardChanges == 0; ++i) {
+	for (int i = 0; i < 2000 && rig.cardChanges == 0; ++i) {
 		std::this_thread::sleep_for(5ms);
 	}
 	CHECK(rig.cardChanges == 1 && !rig.handler->booted());
@@ -486,23 +486,65 @@ void testNotesMidiInAndActivity() {
 	rig.note(1, 128, true);
 	CHECK(rig.sender.waitFor(epb::FromEngine::kError, &msg, &at));
 
-	// MIDI in through the input's sink reaches the firmware; activity at most once per 100 ms per channel.
+	// MIDI in through the input's sink reaches the firmware and shows as MidiActivity, at most once per 100 ms per
+	// channel. The throttle's exact behaviour is testActivityThrottle's (made-up times); here, with real threads on a
+	// machine that may wake them late, only what holds whatever the scheduling: some activity, and no more than one per
+	// interval over the time measured from the first push to the count.
+	CHECK(rig.sender.count(epb::FromEngine::kMidiActivity,
+	                       [](const epb::FromEngine& m) { return m.midi_activity().channel() == 5; })
+	      == 0);
 	const auto t0 = std::chrono::steady_clock::now();
-	const size_t before = rig.sender.count(epb::FromEngine::kMidiActivity,
-	                                       [](const epb::FromEngine& m) { return m.midi_activity().channel() == 5; });
-	CHECK(before == 0);
-	while (std::chrono::steady_clock::now() - t0 < 520ms) {
+	while (std::chrono::steady_clock::now() - t0 < 500ms) {
 		const uint8_t on[3] = {0x94, 64, 100};
 		CHECK(rig.midi->sink.push(on, 3));
 		std::this_thread::sleep_for(2ms);
 	}
-	std::this_thread::sleep_for(150ms);
+	CHECK(rig.sender.waitFor(epb::FromEngine::kMidiActivity, &msg, &at, 10s,
+	                         [](const epb::FromEngine& m) { return m.midi_activity().channel() == 5; }));
+	std::this_thread::sleep_for(300ms); // a last one may still be pending
 	const size_t ch5 = rig.sender.count(epb::FromEngine::kMidiActivity,
 	                                    [](const epb::FromEngine& m) { return m.midi_activity().channel() == 5; });
-	std::fprintf(stderr, "MidiActivity for channel 5 over ~0.52 s of MIDI: %zu\n", ch5);
-	CHECK(ch5 >= 3 && ch5 <= 7);
+	const auto elapsed = std::chrono::steady_clock::now() - t0;
+	const size_t most = static_cast<size_t>(elapsed / 100ms) + 1;
+	std::fprintf(stderr, "MidiActivity for channel 5: %zu in %.2f s (at most %zu)\n", ch5,
+	             std::chrono::duration<double>(elapsed).count(), most);
+	CHECK(ch5 >= 1 && ch5 <= most);
 	const std::vector<uint8_t> midi = rig.firmware.get(&FakeFirmware::midi);
-	CHECK(midi.size() >= 30 && midi[0] == 0x94);
+	CHECK(midi.size() >= 3 && midi.size() % 3 == 0 && midi[0] == 0x94);
+}
+
+// The rate limit with made-up times (spec §7.4: at most 10 a second per channel), exactly.
+void testActivityThrottle() {
+	using T = srv::ActivityThrottle::Clock::time_point;
+	srv::ActivityThrottle throttle(100ms);
+	const T t0{};
+	const uint32_t ch5 = 1u << 4;
+	const uint32_t ch3 = 1u << 2;
+	CHECK(throttle.take(ch5, t0) == ch5);            // the first: at once
+	CHECK(throttle.take(ch5, t0 + 10ms) == 0);       // too soon: waits
+	CHECK(throttle.take(ch3, t0 + 50ms) == ch3);     // another channel has its own limit
+	CHECK(throttle.take(0, t0 + 99ms) == 0);
+	CHECK(throttle.take(0, t0 + 100ms) == ch5);      // the waiting one, once its interval is up
+	CHECK(throttle.take(0, t0 + 300ms) == 0);        // nothing new: nothing
+	CHECK(throttle.take(ch5 | ch3, t0 + 300ms) == (ch5 | ch3));
+	// MIDI every 2 ms for a second, a call every 100 ms (a late wake now and then): never two within 100 ms.
+	srv::ActivityThrottle steady(100ms);
+	int sent = 0;
+	T last{};
+	bool spaced = true;
+	for (int ms = 0; ms <= 1000; ms += 2) {
+		const bool call = ms % 100 == 0 || ms == 530 || ms == 550; // two extra early wakes
+		if (!call) {
+			continue;
+		}
+		const T now = t0 + std::chrono::milliseconds(ms);
+		if (steady.take(ch5, now) != 0) {
+			spaced = spaced && (sent == 0 || now - last >= 100ms);
+			last = now;
+			++sent;
+		}
+	}
+	CHECK(spaced && sent == 11);
 }
 
 void testMidiDevices() {
@@ -585,6 +627,7 @@ void testDevicesReporter() {
 
 int main() {
 	testDevicesReporter();
+	testActivityThrottle();
 	testCapabilitiesAndBeforeTheCard();
 	testSetupAndAuditionOneAtATimeInOrder();
 	testBootFailureAndRetry();

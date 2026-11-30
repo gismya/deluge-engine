@@ -73,8 +73,9 @@ class Live:
 
     def __init__(self, tmp, *extra):
         self.tmp = Path(tmp)
+        # connect_timeout: a limit, not a speed (a loaded machine took over 5 s to start serve once).
         self.client = engine_client.EngineClient(
-            engine_binary(), audio="null",
+            engine_binary(), audio="null", connect_timeout=30.0,
             extra_args=["--card-cache", str(self.tmp / "cache"), "--no-midi", *extra])
         self.seen = []
 
@@ -115,7 +116,7 @@ class Live:
         applied = self.recv_until(lambda m: kind(m) == "setup_applied", timeout=timeout)
         return [(r.channel, r.ok, r.error) for r in applied.setup_applied.results]
 
-    def heartbeats_until(self, predicate, timeout=10):
+    def heartbeats_until(self, predicate, timeout=30):  # a limit, not a speed (ASan on CI's VM)
         return self.recv_until(lambda m: kind(m) == "heartbeat" and predicate(m.heartbeat), timeout=timeout)
 
     def stderr(self):
@@ -125,7 +126,7 @@ class Live:
 class LiveUnitTests(unittest.TestCase):
     def test_cpp_unit_suite(self):
         """tests/protocol/test_live_unit.cpp: the LiveHandler against a fake firmware and MIDI input."""
-        r = subprocess.run([str(build_dir() / "test_live_unit")], capture_output=True, text=True, timeout=60)
+        r = subprocess.run([str(build_dir() / "test_live_unit")], capture_output=True, text=True, timeout=120)
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
 
 
@@ -253,6 +254,8 @@ class LiveServeTests(unittest.TestCase):
         loud = [i for i in range(0, len(left), 64) if abs(left[i]) > 256]
         self.assertTrue(loud, "the held note never sounded")
         first, last = loud[0], loud[-1]
+        # The note was on 0.5 s (wall) before the RenderPiece and 0.5 s after RenderDone. The null backend's clock can
+        # fall behind the wall by its late wakes (CI: 2, under 25 ms each), far inside that margin.
         self.assertGreater((last - first) / 44100, render_s, "the note didn't sound for the whole render")
         # A dropout: a 10 ms window with nothing above -90 dBFS inside the held note.
         win = 441
@@ -329,7 +332,7 @@ class LiveMidiTests(unittest.TestCase):
         name = f"deluge-engine test serve {uuid.uuid4().hex[:8]}"
         with tempfile.TemporaryDirectory(prefix="deluge-e12-midi-") as tmp:
             client = engine_client.EngineClient(
-                engine_binary(), audio="null",
+                engine_binary(), audio="null", connect_timeout=30.0,
                 extra_args=["--card-cache", str(Path(tmp) / "cache"), "--midi-virtual-name", name])
             with client:
                 live = Live.__new__(Live)

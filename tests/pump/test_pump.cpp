@@ -455,7 +455,7 @@ bool pullUntil(Mixer& mixer, int64_t* expect, bool* inOrder, Done done) {
 	int32_t buf[256 * 2];
 	const auto t0 = std::chrono::steady_clock::now();
 	while (!done()) {
-		if (std::chrono::steady_clock::now() - t0 > std::chrono::seconds(3)) {
+		if (std::chrono::steady_clock::now() - t0 > std::chrono::seconds(10)) { // a limit, not a speed: CI's VM is slow
 			return false;
 		}
 		mixer.pull(buf, 256);
@@ -653,6 +653,9 @@ void testPumpPostMidiWaitsForAnOpenSysEx() {
 	FakeEngine engine;
 	PumpOptions options;
 	options.fifoTargetFrames = 2048;
+	// This tests the hold, not its limit (testPumpPostMidiHoldEnds): a limit far past the check, so a thread the VM
+	// wakes late can't end the hold before the check looks.
+	options.sysexHoldLimit = std::chrono::seconds(10);
 	Pump pump(engine, mixer, options);
 	std::string err;
 	CHECK(pump.start(&err));
@@ -701,7 +704,9 @@ void testPumpPostMidiHoldEnds() {
 	CHECK(pump.postMidi(note, 3));
 	CHECK(pullUntil(mixer, &expect, &inOrder, [&] { return engine.midiCount() == 6; }));
 	const auto held = std::chrono::steady_clock::now() - t0;
-	CHECK(held >= options.sysexHoldLimit && held < std::chrono::seconds(1));
+	// At least the limit (t0 is before the push, so this holds however late threads wake); well under the 10 s
+	// pullUntil allows, so a hold that never ended fails.
+	CHECK(held >= options.sysexHoldLimit && held < std::chrono::seconds(5));
 	const uint64_t droppedBefore = pump.midiBytesDropped();
 	CHECK(pump.pushMidi(rest, 4));
 	CHECK(pump.pushMidi(end, 1));
@@ -740,7 +745,7 @@ void testPumpDroppedPushEndsTheHold() {
 	const auto t1 = std::chrono::steady_clock::now();
 	CHECK(pump.postMidi(note, 3));
 	CHECK(pullUntil(mixer, &expect, &inOrder, [&] { return engine.midiCount() == 6; }));
-	CHECK(std::chrono::steady_clock::now() - t1 < std::chrono::seconds(2));
+	CHECK(std::chrono::steady_clock::now() - t1 < std::chrono::seconds(5)); // the 10 s limit didn't end it
 	const uint8_t tail[3] = {0x05, 0x06, 0xF7};
 	CHECK(pump.pushMidi(tail, 3));
 	CHECK(pullUntil(mixer, &expect, &inOrder, [&] { return engine.midiCount() == 7; }));
