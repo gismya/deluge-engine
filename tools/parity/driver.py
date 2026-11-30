@@ -31,9 +31,20 @@ QEMU = (Path.home() / "source" / "delugemu-nightly" / "DelugEmu-macos-arm64" / "
 ENGINE = ROOT / "build" / "release" / "deluge-engine"
 
 MAX_INSTANCES = 4  # delugemu instances at once (spec §9.2; the shared machine's limit)
-BOOT_TIMEOUT_S = 300  # per delugemu job: the boot (up to 3 tries) and the card
+BOOT_TIMEOUT_S = 300  # per delugemu boot (up to 3 tries) and, once a job, the card
 PRESET_TIMEOUT_S = 120  # per preset in a job, wall clock
 ENGINE_TIMEOUT_S = 180
+# Spec §9.1's render-window check: the Engine at two host window sizes, set by the virtual clock's ticks per timer
+# read. 33 (the default, ~1 us) gives windows of about 8 samples on GEN Sine Sub; 330 about 59. At 1000 the clock
+# outruns the audio routine: the DMA overruns (the sink takes frames nobody rendered), so that render is not a window
+# size but a broken render. A render with any overrun is refused (overruns()).
+WINDOW_TICKS_PER_READ = (33, 330)
+
+
+def overruns(stderr):
+    """The DMA overruns `deluge-engine render` reports on its "wrote ..." line (0 if it reports none)."""
+    m = re.search(r"overruns (\d+)", stderr or "")
+    return int(m.group(1)) if m else 0
 
 # Spec §9.2's budget: the full tier is 171 synths and 43 kits, each rendered twice (calibration), in 3 hours.
 FULL_TIER_PRESETS = 214
@@ -51,6 +62,7 @@ class Preset:
     lines: list  # the script
     preset_hash: str
     script_hash: str
+    calibration: bool = False
     timings: dict = field(default_factory=dict)
 
     @property
@@ -88,7 +100,8 @@ def card_root_of(path):
     raise ValueError(f"{path} is not under a SYNTHS or KITS folder: pass --card")
 
 
-def make_preset(path, card=None):
+def make_preset(path, card=None, calibration=False):
+    """The Preset for a preset file; `calibration`: its calibration twin, whose script starts 37 ms later."""
     path = Path(path).resolve()
     root = Path(card).resolve() if card else card_root_of(path)
     try:
@@ -97,8 +110,9 @@ def make_preset(path, card=None):
         raise ValueError(f"{path} is not on the card {root}") from None
     kind = scripts.preset_kind(card_path)
     files = scripts.preset_files(root, card_path)
-    lines = scripts.build(kind, card_path, path.read_bytes())
-    return Preset(root, card_path, kind, files, lines, scripts.preset_hash(files), scripts.script_hash(lines))
+    lines = scripts.build(kind, card_path, path.read_bytes(), calibration=calibration)
+    return Preset(root, card_path, kind, files, lines, scripts.preset_hash(files), scripts.script_hash(lines),
+                  calibration=calibration)
 
 
 def card_presets(card, kinds=("SYNTHS", "KITS")):
@@ -162,7 +176,7 @@ def run_references(presets, *, cache_root, commit, card_id, elf, fw, sd_image, d
                 "files": [[cp, str(local)] for cp, local in p.files],
                 "wav": str(stem.with_suffix(".wav")), "meta": str(stem.with_suffix(".json")),
             })
-        deadline = BOOT_TIMEOUT_S * reference.MAX_BOOTS + PRESET_TIMEOUT_S * len(batch)
+        deadline = (BOOT_TIMEOUT_S + PRESET_TIMEOUT_S) * len(batch)  # a boot per preset (reference.PRESETS_PER_BOOT)
         job = {"firmware_dir": str(fw), "elf": str(elf), "sd_image": str(sd_image), "delugemu": str(delugemu),
                "qemu": str(qemu), "scratch": str(job_dir), "tag": f"parity{os.getpid()}-{i}", "presets": entries,
                "deadline_s": deadline}
@@ -170,9 +184,11 @@ def run_references(presets, *, cache_root, commit, card_id, elf, fw, sd_image, d
         path.write_text(json.dumps(job, indent=1))
         jobs.append((path, job_dir / "worker.log", deadline))
 
+    slots = slot_pool(fw)
+
     def work(item):
         path, log_path, deadline = item
-        return path, log_path, run_worker(path, log_path, deadline)
+        return path, log_path, run_held(path, log_path, deadline, take=slots.take, log=log)
 
     codes = []
     with concurrent.futures.ThreadPoolExecutor(len(jobs)) as pool:
@@ -192,33 +208,67 @@ def run_references(presets, *, cache_root, commit, card_id, elf, fw, sd_image, d
     return metas, boots, len(batches)
 
 
+def slot_pool(fw):
+    """The firmware's emu_slots module (an flock pool), which run_held() uses on the parity pool's own folder."""
+    folder = str(firmware.scripts_dir(fw))
+    if folder not in sys.path:
+        sys.path.insert(0, folder)
+    import emu_slots  # noqa: E402 - on the path just set
+
+    return emu_slots
+
+
+def slot_message(text):
+    """emu_slots' lines in the parity pool's words: its "real-time emulator slot" and DELUGE_EMU_SLOTS are the
+    firmware's own pool, which doesn't size this one."""
+    if text.startswith("waiting for a real-time emulator slot"):
+        return (f"reference: waiting for a parity delugemu slot: all {reference.SLOTS} are in use or other parity "
+                f"runs wait first (the pool is {reference.SLOT_FOLDER}; DELUGE_EMU_SLOTS doesn't size it)")
+    return "reference: " + text.replace("a real-time emulator slot", "a parity delugemu slot")
+
+
+def run_held(job_path, log_path, deadline, *, take, log, run=None):
+    """Runs one Reference worker while it holds one of the machine's parity slots (`take`, emu_slots.take): the
+    worker's deadline and the driver's start only once the slot is held, so a wait for a slot never eats them."""
+    run = run or run_worker
+    with take(size=reference.SLOTS, folder=str(reference.SLOT_FOLDER), out=lambda text: log(slot_message(text))):
+        return run(job_path, log_path, deadline)
+
+
 def run_worker(job_path, log_path, deadline, grace=procs.GRACE_S, cmd=None):
     """Runs one Reference worker on `job_path`. The worker ends itself at `deadline` (SIGALRM, closing delugemu);
-    past that plus `grace` the driver stops its group, then anything still running from its job folder (run.sh and
-    qemu are in a session of their own). Returns the exit code or "timeout"."""
+    past that plus `grace` the driver stops its group, then anything still running on its card clone (run.sh and
+    qemu are in a session of their own, and both name the clone). Returns the exit code or "timeout"."""
     job_dir = Path(job_path).parent
     cmd = cmd or [sys.executable, "-m", "tools.parity.reference", str(job_path)]
     with open(log_path, "w") as fh:
-        code, _ = procs.run_bounded(cmd, timeout=deadline + grace, grace=grace, marker=str(job_dir) + "/", cwd=ROOT,
-                                    stdout=fh, stderr=subprocess.STDOUT)
+        code, _ = procs.run_bounded(cmd, timeout=deadline + grace, grace=grace, marker=str(job_dir / reference.CARD_NAME),
+                                    cwd=ROOT, stdout=fh, stderr=subprocess.STDOUT)
     return code
 
 
-def run_engine(preset, engine, out_wav, scratch, card_cache=None):
-    """The Engine side: the session lines and the script through `deluge-engine render --script` (inject route)."""
-    script_file = Path(scratch) / (re.sub(r"[^A-Za-z0-9._-]+", "_", preset.name) + ".script.txt")
+def run_engine(preset, engine, out_wav, scratch, card_cache=None, ticks_per_read=None, start_sample=None):
+    """The Engine side: the session lines and the script through `deluge-engine render --script` (inject route).
+    `ticks_per_read` sets the host render window (WINDOW_TICKS_PER_READ); `start_sample` is the Reference's audio
+    sample timer as its play lines went in, where the Engine starts its own (a free-running LFO's phase at the
+    first note follows it)."""
+    script_file = Path(scratch) / (safe_name(preset) + ".script.txt")
     script_file.write_text(scripts.text(list(scripts.SESSION_LINES) + preset.lines))
     cmd = [str(engine), "render", "--card", str(preset.card_root), "--script", str(script_file), "--out",
            str(out_wav), "--audio", "null"]
     if card_cache:
         cmd += ["--card-cache", str(card_cache)]
+    if ticks_per_read:
+        cmd += ["--ticks-per-read", str(ticks_per_read)]
+    if start_sample is not None:
+        cmd += ["--start-sample", str(start_sample)]
     t = time.monotonic()
     code, err = procs.run_bounded(cmd, timeout=ENGINE_TIMEOUT_S, grace=5, capture=True)
     return code, err, time.monotonic() - t
 
 
 def safe_name(preset):
-    return re.sub(r"[^A-Za-z0-9._-]+", "_", f"{preset.kind}-{preset.name}")
+    return re.sub(r"[^A-Za-z0-9._-]+", "_", f"{preset.kind}-{preset.name}") + ("-cal" if preset.calibration else "")
 
 
 def speed_report(metas, boots, measured, instances):
@@ -289,6 +339,7 @@ def render(presets, *, out, jobs, sd_image, delugemu, qemu, engine, cache_root, 
             shutil.copyfile(wav, dst)
             entry["reference_wav"] = str(dst)
             entry["cpu_direness"] = info["cpu_direness"]
+            entry["start_sample"] = info.get("start_sample")
         if engine_side:
             dst = out / f"{name}.engine.wav"
             code, err, wall = run_engine(p, engine, dst, scratch, card_cache)
@@ -309,8 +360,8 @@ def render(presets, *, out, jobs, sd_image, delugemu, qemu, engine, cache_root, 
     speed = speed_report(metas, boots, instances, jobs) if metas else None
     if speed:
         log(speed["line"])
-    summary = {"firmware_commit": commit, "card_image": str(sd_image), "card_image_id": card_id, "elapsed_s": round(time.monotonic() - t0, 1), "presets": results,
-               "speed": speed}
+    summary = {"firmware_commit": commit, "card_image": str(sd_image), "card_image_id": card_id,
+               "elapsed_s": round(time.monotonic() - t0, 1), "presets": results, "speed": speed}
     (out / "run.json").write_text(json.dumps(summary, indent=1) + "\n")
     failed = [r for r in results if "reference_wav" not in r or (engine_side and "engine_wav" not in r)]
     if failed or os.environ.get("PARITY_KEEP_SCRATCH"):

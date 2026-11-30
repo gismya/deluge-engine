@@ -6,19 +6,34 @@ A job is one boot: the test-port ELF, the master card image, and a list of prese
 files to put on the card (the preset and its samples) and where its WAV and metadata go. The worker clones the master
 card, writes the files the clone lacks, boots delugemu with gen_emu.py's boot() and session (test port on, icount),
 sends the session lines once, then per preset: the load (waited out by its preset_loaded event), the play lines, and
-the capture, read from delugemu's SSIF dump. Every STATE_EVERY_MS of the capture's virtual time it asks the test port
-for its state and keeps the highest cpu_direness: a Reference rendered above 0 is refused (spec §9.5). The firmware
-takes 1 off cpuDireness every 125 ms of audio (audio_engine.cpp, kSampleRate >> 3), so a sample every 100 ms sees any
-non-zero value. Each preset's WAV and its metadata JSON go to a temporary name and are renamed into place only when
-the preset is done, so the cache never holds half a Reference.
+the capture, read from delugemu's SSIF dump. It asks the test port for its state on a fixed grid of the capture's
+virtual time, one request every STATE_EVERY_MS (50 ms) from the first, and keeps the highest cpu_direness: a Reference
+rendered above 0 is refused (spec §9.5). The firmware takes 1 off cpuDireness only once 125 ms of audio have passed
+since it last changed (audio_engine.cpp, kSampleRate >> 3), so a spike is seen if no span from one request to the
+next reply is longer than that (the firmware answers somewhere between the two). capture() records the longest such
+span, and a Reference whose longest span is over DIRENESS_HOLD_MS is refused too. Each preset's WAV and its metadata
+JSON go to a temporary name and are renamed into place only when the preset is done, so the cache never holds half a
+Reference.
 
-A preset that raises (a test port that stops answering, a frozen firmware) gets failed metadata; that boot ends and a
-new one takes the presets after it, at most MAX_BOOTS boots a job. The job's deadline (SIGALRM) and SIGTERM from the
-driver raise JobAbort, which no preset catches, so the `finally` that closes delugemu always runs. Each boot holds one
-of the machine's PARITY_SLOTS delugemu slots (emu_slots.take(), an flock pool shared by every parity run).
+Before each load the worker runs delugemu until its output is silent (settle()): the Engine, booted fresh for every
+render, starts from silence. (In a shared boot the last preset's tail ran into the next lead-in.) It waits before the
+load, not after it: a free-running LFO's phase at the first note follows the time from the load, and the Engine
+plays at once. A Reference whose lead-in never falls silent is refused.
+
+Each preset gets a delugemu boot of its own (PRESETS_PER_BOOT). Settling to silence isn't enough: some state
+outlives a preset in one boot (with its reverb send, GEN Melodica rendered third in a boot was 7.4 dB off the Engine
+in its 10 ms envelope; alone in a fresh boot, 0.12 dB). The Engine boots fresh for every render, so the Reference
+does too. A boot costs about 3 s of wall time against about 30 s for the capture.
+
+A preset that raises (a test port that stops answering, a frozen firmware) gets failed metadata and ends its boot;
+after MAX_BROKEN_BOOTS boots in a row that ended so, the job gives up on the rest. The job's deadline (SIGALRM) and SIGTERM from the
+driver raise JobAbort, which no preset catches, so the `finally` that closes delugemu always runs. A job runs one boot
+at a time, and the driver holds one of the machine's SLOTS parity slots for the whole worker (driver.run_held(),
+emu_slots.take() on SLOT_FOLDER, an flock pool shared by every parity run), so the deadline starts once it is held.
 """
 
 import argparse
+import array
 import json
 import os
 import signal
@@ -28,9 +43,15 @@ from pathlib import Path
 
 from tools.parity import firmware, script as scripts, wavfile
 
-STATE_EVERY_MS = 100  # virtual time between direness samples: below the firmware's 125 ms decay step
+STATE_EVERY_MS = 50  # virtual time between state requests, on a fixed grid (a reply takes 10-30 ms more)
+DIRENESS_HOLD_MS = 125  # a cpuDireness rise holds at least this long (audio_engine.cpp, kSampleRate >> 3)
+SETTLE_STEP_MS = 100  # the silence settle() waits for: a whole step of it
+SETTLE_LIMIT_MS = 30000  # a tail still sounding after this refuses the Reference
+SILENT_PEAK = 1 << 11  # S32 samples: -120 dBFS; the firmware's idle output is exact zeros
+CARD_NAME = "card.img"  # the job's card clone in its folder: the driver's marker for what the worker launched
 STATE_LIMIT_STEPS = 200  # LINK_STEP_MS steps a state reply may take
-MAX_BOOTS = 3  # per job: the first, and a new boot after each preset that raised
+PRESETS_PER_BOOT = 1  # a fresh boot per preset: no state carried from the last one (see the docstring)
+MAX_BROKEN_BOOTS = 3  # boots in a row that ended on a preset that raised: the emulator is broken, stop
 SLOTS = 4  # delugemu instances at once on this machine, across every parity run (spec §9.2, the shared Mac)
 SLOT_FOLDER = Path.home() / ".cache" / "deluge-engine" / "parity-slots"
 
@@ -90,35 +111,102 @@ def stepped_state(deluge_probe, gen_emu, emu):
     raise TimeoutError("no reply to the test port's state request")
 
 
+class StateSampler:
+    """The capture's state samples: the highest cpu_direness and voice count, and the longest span from one request
+    to the next reply (ms of virtual time), the longest a direness spike could go unseen. It takes every state request
+    from the start sample's on (start_sample()), so the play lines' injects are inside a span it measures."""
+
+    def __init__(self, deluge_probe, gen_emu, emu):
+        self.probe, self.gen_emu, self.emu = deluge_probe, gen_emu, emu
+        self.direness = 0
+        self.voices = 0
+        self.gap_ms = 0.0
+        self.last_request = None
+        self.state = None  # the last reply
+
+    def due(self):
+        """Whether STATE_EVERY_MS has passed since the last request."""
+        return self.last_request is not None and self.emu.t - self.last_request >= STATE_EVERY_MS * self.gen_emu.MS
+
+    def sample(self):
+        """Asks for the state now. Returns the request's virtual time (ns); the reply is in self.state."""
+        request = self.emu.t
+        state = self.state = stepped_state(self.probe, self.gen_emu, self.emu)
+        if self.last_request is not None:
+            self.gap_ms = max(self.gap_ms, (self.emu.t - self.last_request) / self.gen_emu.MS)
+        self.last_request = request
+        self.direness = max(self.direness, int(state.get("cpu_direness", 0)))
+        self.voices = max(self.voices, int(state.get("voices", 0)))
+        return request
+
+
+def settle(gen_emu, emu):
+    """Runs the emulator until a whole SETTLE_STEP_MS of its output is silent (peak under SILENT_PEAK). Returns the
+    milliseconds it ran, or None if it was still sounding after SETTLE_LIMIT_MS."""
+    waited = 0
+    while waited < SETTLE_LIMIT_MS:
+        pos = emu.dump_size()
+        emu.wait(SETTLE_STEP_MS)
+        waited += SETTLE_STEP_MS
+        frames = (emu.dump_size() - pos) // gen_emu.FRAME
+        if frames <= 0:
+            continue
+        samples = array.array("i")
+        samples.frombytes(emu.audio(pos, frames / wavfile.RATE)[: frames * gen_emu.FRAME])
+        if max(max(samples, default=0), -min(samples, default=0)) <= SILENT_PEAK:
+            return waited
+    return None
+
+
+def start_sample(sampler):
+    """The firmware's audio sample timer now, from the test port's state (the sampler's first request, so its
+    cpu_direness counts): the request goes out, the firmware reads the timer somewhere before its reply, and the play
+    lines go in at the reply. So the middle of that span."""
+    request = sampler.sample()
+    return int(sampler.state["sample_timer"]) + round((sampler.emu.t - request) / sampler.gen_emu.MS
+                                                      * wavfile.RATE / 1000 / 2)
+
+
 def capture(mods, emu, lines):
-    """Loads and plays one script. Returns (load event, PCM S32LE, highest cpu_direness, voices peak)."""
+    """Loads and plays one script. Returns {"event": the load event, "pcm": S32LE, "direness": the highest
+    cpu_direness, "voices": the voices peak, "gap_ms": the longest sampling gap, "settle_ms": ms waited for silence
+    before the load (None if it never came), "start_sample": the firmware's audio sample timer as the play lines went
+    in (the Engine plays from the same, render --start-sample)}."""
     deluge_probe, _, gen_emu, preset_emu = mods
     load_line, play = lines[0], scripts.play_lines(lines)
     kind, path = load_line.split(" ", 2)[1:]
+    settled = settle(gen_emu, emu)  # before the load: nothing of it runs on into the capture
     event = preset_emu.load(emu, kind, path)
     if event is None or not event.startswith("preset_loaded "):
-        return event, b"", None, None
+        return {"event": event, "pcm": b"", "direness": None, "voices": None, "gap_ms": None, "settle_ms": settled,
+                "start_sample": None}
+    sampler = StateSampler(deluge_probe, gen_emu, emu)
+    started = start_sample(sampler)
     start = emu.dump_size()
-    for line in play:
+    for n, line in enumerate(play):
+        if n and sampler.due():  # the injects take ~10 ms each: keep the grid's spans through them
+            sampler.sample()
         preset_emu.inject(emu, line)
     ms = scripts.played_ms(play)
     end = emu.t + ms * gen_emu.MS
-    direness = 0
-    voices = 0
-    while emu.t < end:
-        state = stepped_state(deluge_probe, gen_emu, emu)
-        direness = max(direness, int(state.get("cpu_direness", 0)))
-        voices = max(voices, int(state.get("voices", 0)))
-        emu.run_to(min(end, emu.t + STATE_EVERY_MS * gen_emu.MS))
+    while True:
+        request = sampler.sample()
+        if emu.t >= end:
+            break
+        emu.run_to(min(end, request + STATE_EVERY_MS * gen_emu.MS))  # the grid: a slow reply doesn't shift it
     gen_emu.run_for_audio(emu, start, ms / 1000)
-    state = stepped_state(deluge_probe, gen_emu, emu)
-    direness = max(direness, int(state.get("cpu_direness", 0)))
-    return event, emu.audio(start, ms / 1000), direness, voices
+    sampler.sample()
+    return {"event": event, "pcm": emu.audio(start, ms / 1000), "direness": sampler.direness,
+            "voices": sampler.voices, "gap_ms": sampler.gap_ms, "settle_ms": settled, "start_sample": started}
 
 
-def reference_meta(preset, event, frames, direness, voices, wall, boot_s, before, error=None):
+def reference_meta(preset, event, frames, direness, voices, wall, boot_s, before, error=None, gap_ms=None,
+                   settle_ms=0, start_sample=None):
     """The metadata saved with a Reference. ok only when the preset loaded, audio came out and cpu_direness stayed 0
-    for the whole capture (spec §9.5: a Reference rendered above 0 is refused)."""
+    for the whole capture (spec §9.5: a Reference rendered above 0 is refused), sampled often enough to know it
+    (`gap_ms`, the longest span from one state request to the next reply, at most DIRENESS_HOLD_MS)."""
+    gap_bad = gap_ms is not None and gap_ms > DIRENESS_HOLD_MS
+    loud = bool(frames) and settle_ms is None
     meta = {
         "card_path": preset["card_path"],
         "kind": preset["kind"],
@@ -126,12 +214,15 @@ def reference_meta(preset, event, frames, direness, voices, wall, boot_s, before
         "load_event": event,
         "cpu_direness": direness,
         "voices_peak": voices,
+        "direness_gap_ms": round(gap_ms, 1) if gap_ms is not None else None,
+        "settle_ms": settle_ms,
+        "start_sample": start_sample,
         "wall_seconds": round(wall, 3),
         "boot_wall_seconds": round(boot_s, 3) if boot_s is not None else None,
         "audio_seconds": scripts.played_ms(scripts.play_lines(preset["script"])) / 1000,
         "frames": frames,
         "presets_before_in_boot": before,
-        "ok": bool(frames) and direness == 0,
+        "ok": bool(frames) and direness == 0 and not gap_bad and not loud,
     }
     if error:
         meta["error"] = error
@@ -139,6 +230,11 @@ def reference_meta(preset, event, frames, direness, voices, wall, boot_s, before
         meta["error"] = f"load failed: {event or 'no preset_load event'}"
     elif direness != 0:
         meta["error"] = f"cpu_direness {direness} during the capture: refused (spec 9.5)"
+    elif loud:
+        meta["error"] = f"the last preset's tail never fell silent in {SETTLE_LIMIT_MS} ms: the lead-in isn't silent"
+    elif gap_bad:
+        meta["error"] = (f"direness sampling gap {gap_ms:.0f} ms is over {DIRENESS_HOLD_MS} ms: a spike could hide "
+                         "(spec 9.5)")
     return meta
 
 
@@ -151,8 +247,8 @@ def publish(tmp_wav, wav, meta, meta_path):
 
 
 def run_boot(mods, job, card, tag, presets, log):
-    """One delugemu boot that renders `presets` in order. Returns the presets it didn't get to: those after one that
-    raised (it has failed metadata), or [] when it got through them all."""
+    """One delugemu boot that renders `presets` in order. Returns (the presets it didn't get to, whether one raised):
+    those after one that raised (it has failed metadata), or [] when it got through them all."""
     _deluge_probe, _fat_image, gen_emu, preset_emu = mods
     out = Path(job["scratch"])
     args = argparse.Namespace(card=job["sd_image"], delugemu=job["delugemu"], qemu=job["qemu"])
@@ -166,24 +262,26 @@ def run_boot(mods, job, card, tag, presets, log):
         for n, preset in enumerate(presets):
             t = time.monotonic()
             try:
-                event, pcm, direness, voices = capture(mods, emu, preset["script"])
+                got = capture(mods, emu, preset["script"])
             except Exception as error:  # noqa: BLE001 - the firmware or the link broke: this boot is done
                 meta = reference_meta(preset, None, 0, None, None, time.monotonic() - t, None, n,
                                       error=f"{type(error).__name__}: {error}")
                 publish(None, preset["wav"], meta, preset["meta"])
                 log(f"FAIL {preset['card_path']}: {meta['error']}; ending this boot")
-                return presets[n + 1:]
+                return presets[n + 1:], True
             wall = time.monotonic() - t
-            meta = reference_meta(preset, event, len(pcm) // gen_emu.FRAME, direness, voices, wall,
-                                  boot_s if n == 0 else None, n)
+            meta = reference_meta(preset, got["event"], len(got["pcm"]) // gen_emu.FRAME, got["direness"],
+                                  got["voices"], wall, boot_s if n == 0 else None, n, gap_ms=got["gap_ms"],
+                                  settle_ms=got["settle_ms"], start_sample=got["start_sample"])
             tmp_wav = None
             if meta["ok"]:
                 tmp_wav = Path(preset["wav"] + ".tmp")
-                wavfile.write_s32_as_24(tmp_wav, pcm)
+                wavfile.write_s32_as_24(tmp_wav, got["pcm"])
             publish(tmp_wav, preset["wav"], meta, preset["meta"])
-            log(f"{'ok' if meta['ok'] else 'FAIL'} {preset['card_path']}: {wall:.1f} s wall, direness {direness}"
+            log(f"{'ok' if meta['ok'] else 'FAIL'} {preset['card_path']}: {wall:.1f} s wall, direness "
+                f"{got['direness']}, start sample {got['start_sample']}"
                 + (f", {meta['error']}" if not meta["ok"] else ""))
-        return []
+        return [], False
     finally:
         t_close = time.monotonic()
         emu.close()
@@ -194,6 +292,20 @@ def run_boot(mods, job, card, tag, presets, log):
                 os.remove(dump)
 
 
+def run_presets(presets, boot, per_boot=PRESETS_PER_BOOT):
+    """Renders `presets` `per_boot` to a boot (`boot(group, n)` returns (left, raised)). Returns the presets left
+    once MAX_BROKEN_BOOTS boots in a row have ended on one that raised ([] when all were tried)."""
+    queue, n, broken = list(presets), 0, 0
+    while queue:
+        n += 1
+        left, raised = boot(queue[:per_boot], n)
+        queue = left + queue[per_boot:]
+        broken = broken + 1 if raised else 0
+        if broken >= MAX_BROKEN_BOOTS:
+            return queue
+    return []
+
+
 def run_job(job):
     signal.signal(signal.SIGTERM, _abort)
     signal.signal(signal.SIGALRM, _abort)
@@ -202,11 +314,9 @@ def run_job(job):
     fw = Path(job["firmware_dir"])
     mods = _modules(fw)
     _deluge_probe, fat_image, gen_emu, _preset_emu = mods
-    import emu_slots  # noqa: E402 - on the path _modules() set
-
     out = Path(job["scratch"])
     out.mkdir(parents=True, exist_ok=True)
-    card = out / "card.img"
+    card = out / CARD_NAME
     log = gen_emu.log
     remaining = list(job["presets"])
     try:
@@ -214,15 +324,11 @@ def run_job(job):
         t0 = time.monotonic()
         written = prepare_card(fat_image, gen_emu, job["sd_image"], str(card), files)
         log(f"card: cloned, wrote {written} files in {time.monotonic() - t0:.1f} s")
-        for boot in range(1, MAX_BOOTS + 1):
-            if not remaining:
-                break
-            with emu_slots.take(size=job.get("slots", SLOTS), folder=str(job.get("slot_folder", SLOT_FOLDER)),
-                                out=log):
-                remaining = run_boot(mods, job, card, f"{job['tag']}-b{boot}", remaining, log)
+        remaining = run_presets(remaining, lambda group, n: run_boot(mods, job, card, f"{job['tag']}-b{n}", group,
+                                                                     log))
         for preset in remaining:
             meta = reference_meta(preset, None, 0, None, None, 0.0, None, -1,
-                                  error=f"not run: {MAX_BOOTS} boots each ended on a failed preset")
+                                  error=f"not run: {MAX_BROKEN_BOOTS} boots in a row ended on a failed preset")
             publish(None, preset["wav"], meta, preset["meta"])
     finally:
         signal.alarm(0)
