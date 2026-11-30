@@ -1,8 +1,11 @@
-// Scalar port of src/deluge/dsp/dx/neon_fm_kernel.s (ARMv7 NEON assembly, can't build for arm64), from the spike.
-// UNTESTED: it is here so the DX7 code links. E20 checks it, or replaces it, against the ARM build.
+// The computer's build of the firmware's DX7 operator kernel, `neon_fm_kernel` (src/deluge/dsp/dx/neon_fm_kernel.s,
+// ARMv7 NEON assembly, which can't build for arm64): a scalar C port from the spike, checked by E20
+// (tests/platform/test_fm_kernel.*: hand-worked values, and every sample against a second reading of the assembly).
 // Same arithmetic in the same order: integer phase, float cubic-in-t^2 sine, float gain ramp stepped per 4 samples,
 // truncating float->q24 conversion, ones-complement sign via XOR. ARMv7 NEON flushes denormals and never fuses
 // multiply-add; the pragmas keep clang from fusing or reassociating (the build uses -ffast-math).
+// One difference: for a count of 4 the assembly computes and writes 12 samples (it needs n >= 12); this writes 4.
+// FmCore never reads past its count, so the extra samples change nothing.
 #include <stdint.h>
 
 #pragma clang fp contract(off)

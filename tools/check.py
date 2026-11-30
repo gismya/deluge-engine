@@ -8,8 +8,9 @@
 Steps, in order (each has a timeout, and the first failure stops the run):
   guards         the factory-content guard, the protobuf codegen check, the tool tests, the startup text-hash guard
   gui            Flutter pub get, analyze, widget/golden tests, and macOS app build in gui/
-  asan           configure and build build/asan (ASan + UBSan, -O1), check its includes, run platform, storage, core,
-                 smoke, protocol, pump (audio output, real-time `play`, MIDI input), setup (Setups and the audition:
+  asan           configure and build build/asan (ASan + UBSan, -O1), check its includes, run platform (with the DX7
+                 kernel's test_fm_kernel), storage, core, smoke (the smoke Parity tier: pack/ and the DX7 test card),
+                 protocol, pump (audio output, real-time `play`, MIDI input), setup (Setups and the audition:
                  `render --setup`, `play --setup`; a Kit's notes from 36 to its rows) and piece (`render --piece`,
                  the probe route) tests
   release        the same for build/release (-O2)
