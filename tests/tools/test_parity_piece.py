@@ -379,9 +379,9 @@ class StoredCheckTest(unittest.TestCase):
         self.tmp.cleanup()
 
     def check(self, gain_db=0.0, recipe=ENGINE_RECIPE, events="event 1.0 gen_sound SUB - pick X\n", code=0,
-              notes=("pass", ["ok"]), render="generator_render"):
+              notes=("pass", ["ok"]), render="generator_render", audio=None):
         self.path.write_text(json.dumps(self.stored))
-        audio = tone(9.0, gain_db=gain_db)
+        audio = tone(9.0, gain_db=gain_db) if audio is None else audio
 
         def fake(p, engine, card, out_dir, card_cache=None):
             self.assertEqual(p.picks, (("part", 1, "SYNTHS/GENERATIVE/GEN Dub Sub.XML"),))
@@ -466,6 +466,53 @@ class StoredCheckTest(unittest.TestCase):
             self.assertEqual(code, 1, check)
             write_stored.assert_not_called()
             cached.assert_not_called()
+
+    def tail_case(self, lag_s):
+        """A stored pack Piece with a made-up Break at 5 s (Reference time) and a stored lag: the Reference and the
+        Engine's render are the same signal, 10 dB quieter from the Break on, the Engine's `lag_s` later (earlier if
+        negative). Returns the live level_check's details for the same pair, the tail values stored_check must
+        reproduce."""
+        def stepped(delay_s):
+            audio = tone(14.0, delay_s=delay_s)
+            at = int(round((5.0 + delay_s) * RATE))
+            g = 10 ** (-10 / 20)
+            for ch in (audio.left, audio.right):
+                for i in range(at, len(ch)):
+                    ch[i] *= g
+            return piece.Audio(audio.left, audio.right)  # Audio keeps running sums: build it after the change
+
+        ref, engine = stepped(max(0.0, -lag_s)), stepped(max(0.0, lag_s))
+        _, details = piece.level_check(ref, engine, events=[("break", 5.0 + max(0.0, -lag_s))])
+        self.assertEqual(details["lag_ms"], round(lag_s * 1000))
+        self.assertEqual(len(details["tail"]), 1)
+        self.stored.update(seconds=14.0, lag_ms=details["lag_ms"], seconds_judged=details["seconds"],
+                           reference=details["reference"],
+                           tail=[{k: e[k] for k in ("kind", "seconds", "reference")} for e in details["tail"]])
+        self.stored["engine"]["tail"] = 0.0
+        return engine, details
+
+    def test_the_stored_tail_windows_follow_the_stored_lag(self):
+        # E26: stored_check finds the Engine's tail windows at the stored Reference's Drop/Break times moved by the
+        # stored alignment: the same windows the live level_check measures, for a lag either way.
+        for lag_s in (0.031, -0.024):
+            with self.subTest(lag_s=lag_s):
+                engine, details = self.tail_case(lag_s)
+                r, regressions = self.check(audio=engine)
+                self.assertEqual(regressions, [])
+                self.assertEqual(r.details["engine"]["tail"], details["tail"])
+                self.assertEqual(len(r.details["engine"]["tail"][0]["other"]), 2, "two 4 s windows in the 8 s")
+                self.assertEqual(r.engine["tail"], 0.0)
+
+    def test_a_tail_change_over_tolerance_is_a_regression(self):
+        engine, _ = self.tail_case(0.031)
+        at = int(round(5.031 * RATE))
+        g = 10 ** (2.0 / 20)
+        for ch in (engine.left, engine.right):
+            for i in range(at, at + int(piece.TAIL_S * RATE)):
+                ch[i] *= g
+        r, regressions = self.check(audio=piece.Audio(engine.left, engine.right))
+        self.assertGreater(r.engine["tail"], piece.TOLERANCES["tail"])
+        self.assertTrue(any(line.startswith("tail ") for line in regressions), regressions)
 
     def test_a_known_failure_may_stay_but_not_grow(self):
         self.stored["checks"]["levels"] = "fail"
