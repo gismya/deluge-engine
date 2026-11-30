@@ -33,8 +33,8 @@ class ParitySmokeTierTest(unittest.TestCase):
             r = subprocess.run([sys.executable, "-m", "tools.parity", "smoke", "--engine", str(engine_binary()),
                                 "--out", tmp, "--card-cache", str(Path(tmp) / "cards")],
                                cwd=ROOT, capture_output=True, text=True, timeout=TIMEOUT_S)
-            report = Path(tmp, "report.md").read_text() if Path(tmp, "report.md").exists() else "(no report)"
-            sys.stderr.write(report)
+            for report in (Path(tmp, "report.md"), Path(tmp, "dx7", "report.md")):
+                sys.stderr.write(report.read_text() if report.exists() else f"(no {report.relative_to(tmp)})\n")
             self.assertEqual(r.returncode, 0, r.stdout[-4000:] + r.stderr[-4000:])
             for out, refs, known_file in ((Path(tmp), "pack", "known-failures.json"),
                                           (Path(tmp, "dx7"), "dx7", "dx7-known-failures.json")):

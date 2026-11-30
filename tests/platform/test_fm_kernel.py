@@ -95,7 +95,7 @@ class FmKernelTests(unittest.TestCase):
         r = run("--dump")
         self.assertEqual(r.returncode, 0, r.stderr)
         cases = parse_dump(r.stdout)
-        self.assertEqual(len(cases), 7)
+        self.assertEqual(len(cases), 8)
         for name, n, phase0, freq, gain1, dgain, rows in cases:
             inp = [row[0] for row in rows]
             bus = [row[1] for row in rows]

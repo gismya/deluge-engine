@@ -188,6 +188,11 @@ target_compile_definitions(firmware PUBLIC ${FW_DEFINES})
 target_compile_options(firmware PUBLIC ${FW_FLAGS} ${SAN_FLAGS} PRIVATE ${FW_PRIVATE_FLAGS})
 target_include_directories(firmware PUBLIC ${FW_INCLUDES})
 target_link_libraries(firmware PUBLIC argon etl::etl)
+# The DX7 engine's operator phases are int32_t accumulators that wrap a full turn modulo 2^32 by design (MSFA, from
+# Dexed). -fwrapv makes that wrap defined here instead of UB the optimiser may use (E25). Clang's UBSan still checks
+# signed overflow under -fwrapv, so ubsan_ignorelist.txt keeps its exemptions for the same three files.
+set_source_files_properties("${FW}/src/deluge/dsp/dx/fm_core.cpp" "${FW}/src/deluge/dsp/dx/EngineMkI.cpp"
+  "${FW}/src/deluge/dsp/dx/fm_op_kernel.cpp" PROPERTIES COMPILE_OPTIONS -fwrapv)
 
 # The hardware stand-ins (spec §3.5).
 add_library(engine_platform OBJECT ${PLATFORM_SOURCES})

@@ -72,7 +72,10 @@ UNCOVERED_TYPES = ("wavetable",)
 DX7_NOTE = ("DX7 Fixed Pluck is the card's one preset with oscillator key sync off: at each note the firmware starts "
             "every operator's phase from getNoise() (DxVoice::oscUnSync), so where the modulators sit against the "
             "carrier depends on the random generator's state, which differs between delugemu and the Engine. The same "
-            "preset with key sync on (otherwise identical) passed (E20, local run). It stays failed at its tolerance "
+            "preset with key sync on (otherwise identical) passed (E20, local run). getNoise() also sets every "
+            "operator's per-voice detune at each DX7 note, key sync or not (DxVoice::init, dx7note.cpp:258); it moves "
+            "the pitch only with the preset's dx7randomdetune above 0, which no preset on the DX7 test card sets. It "
+            "stays failed at its tolerance "
             "and on the listening list (spec §9.5); its blind pairs are in ~/.cache/deluge-engine/listening/dx7/.")
 
 

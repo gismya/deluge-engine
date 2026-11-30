@@ -176,6 +176,9 @@ void dump() {
 	dumpCase("quiet", 28, 0x2AAAAAA, 0x00010000, 0x00000100, 3, true, true);
 	dumpCase("loud", 12, 0x3000000, 0x00333333, 0x7F000000, 0x10000, false, true);
 	dumpCase("four", 4, 0x123, 0x00222222, 0x01000000, -0x100, true, true);
+	// Gains near 2^25 (2.0): the float32 sum gain + step rounds at every group, so a port that works each group's gain
+	// out exactly, (gain1 + (i & ~3 | j) * dgain) / 2^24, drifts from the assembly's running sum (E25).
+	dumpCase("hot-ramp", 132, 0x1234567, 0x00345678, 0x01FFFFFF, 0x3333, true, true);
 }
 
 } // namespace
