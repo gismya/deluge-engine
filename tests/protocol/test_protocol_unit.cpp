@@ -5,9 +5,13 @@
 #include "server/render_messages.h"
 #include "server/server.h"
 
+#include <atomic>
 #include <chrono>
+#include <condition_variable>
 #include <cstdio>
 #include <cstdlib>
+#include <mutex>
+#include <poll.h>
 #include <string>
 #include <sys/socket.h>
 #include <thread>
@@ -187,6 +191,105 @@ void testServeLoopAndExtensionSeam() {
 	CHECK(handler.shutdownCount == 1);
 }
 
+// Reads one frame if one starts within `waitMs` (a limit for a broken build, not a speed): false when none does.
+bool readWithin(int fd, epb::FromEngine& msg, int waitMs) {
+	struct pollfd pfd {};
+	pfd.fd = fd;
+	pfd.events = POLLIN;
+	if (::poll(&pfd, 1, waitMs) <= 0) {
+		return false;
+	}
+	return srv::readProtoFrame(fd, msg) == srv::ReadStatus::Ok;
+}
+
+// onShutdown blocks until the test lets it go, as LiveHandler's does while a first boot builds the card image.
+class SlowShutdownHandler final : public srv::RequestHandler {
+public:
+	srv::HeartbeatStats heartbeatStats() const override { return {5, 0.5f, 1}; }
+	void handle(const epb::ToEngine& msg, srv::MessageSender& sender) override {
+		if (msg.kind_case() == epb::ToEngine::kSetCard && stopOnSetCard) {
+			srv::requestServerStop(); // what LiveHandler's onRestart does on a card change
+			return;
+		}
+		srv::RequestHandler::handle(msg, sender);
+	}
+	void onShutdown() override {
+		std::unique_lock<std::mutex> lock(mutex);
+		inside = true;
+		cv.wait(lock, [&] { return released; });
+		++shutdownCount;
+	}
+	void release() {
+		{
+			std::lock_guard<std::mutex> lock(mutex);
+			released = true;
+		}
+		cv.notify_all();
+	}
+	bool stopOnSetCard = false;
+	std::atomic<bool> inside{false};
+	std::atomic<int> shutdownCount{0};
+
+private:
+	std::mutex mutex;
+	std::condition_variable cv;
+	bool released = false;
+};
+
+// E24 (spec §7.7): Heartbeats go on while onShutdown waits, until it returns; then the socket closes. Without them a
+// card change during the first card build looked like a HANG to the app instead of a planned restart. No timing: the
+// handler is held until the test has seen the Heartbeats, and each read has a 10 s limit.
+void testHeartbeatsWhileShuttingDown(bool byStop) {
+	int fds[2];
+	CHECK(::socketpair(AF_UNIX, SOCK_STREAM, 0, fds) == 0);
+	srv::ServerConfig cfg;
+	cfg.heartbeatInterval = std::chrono::milliseconds(25);
+	SlowShutdownHandler handler;
+	handler.stopOnSetCard = byStop;
+	int serverRc = -1;
+	std::thread serverThread([&]() { serverRc = srv::serveClientFd(fds[0], cfg, handler); });
+
+	epb::FromEngine msg;
+	CHECK(readWithin(fds[1], msg, 10000) && msg.kind_case() == epb::FromEngine::kHello);
+	epb::ToEngine stop;
+	if (byStop) {
+		stop.mutable_set_card()->set_folder("/cards/other");
+	}
+	else {
+		stop.mutable_shutdown();
+	}
+	CHECK(srv::writeProtoFrame(fds[1], stop));
+	// Heartbeats sent before the stop may still be unread (one or two: this thread reads as they come), so count only
+	// those read after onShutdown was inside, and want more than could have been waiting.
+	int duringShutdown = 0;
+	while (duringShutdown < 5) {
+		const bool wasInside = handler.inside.load();
+		if (!readWithin(fds[1], msg, 10000)) {
+			std::fprintf(stderr, "no Heartbeat while onShutdown waits (inside=%d)\n", handler.inside.load() ? 1 : 0);
+			CHECK(false);
+			break;
+		}
+		CHECK(msg.kind_case() == epb::FromEngine::kHeartbeat);
+		CHECK(msg.heartbeat().voices() == 5);
+		if (wasInside) {
+			++duringShutdown;
+		}
+	}
+	CHECK(handler.shutdownCount.load() == 0);
+	handler.release();
+	serverThread.join(); // returns once onShutdown has; runServer then closes the socket
+	::close(fds[0]);
+	// Nothing after the Heartbeats already on their way.
+	srv::ReadStatus st;
+	do {
+		st = srv::readProtoFrame(fds[1], msg);
+	} while (st == srv::ReadStatus::Ok && msg.kind_case() == epb::FromEngine::kHeartbeat);
+	CHECK(st == srv::ReadStatus::Eof);
+	::close(fds[1]);
+	CHECK(serverRc == 0);
+	CHECK(handler.shutdownCount.load() == 1);
+}
+
 void testFormatTrace() {
 	epb::FromEngine msg;
 	msg.mutable_hello()->set_protocol_version(1);
@@ -325,6 +428,9 @@ int main() {
 	testFormatTrace();
 	testWorkerArgs();
 	testRenderDone();
+	testHeartbeatsWhileShuttingDown(false);
+	// Last: requestServerStop() stays set for the process.
+	testHeartbeatsWhileShuttingDown(true);
 	if (gFailures != 0) {
 		std::fprintf(stderr, "test_protocol_unit: %d failure(s)\n", gFailures);
 		return 1;

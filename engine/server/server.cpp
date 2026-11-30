@@ -5,6 +5,7 @@
 #include <atomic>
 #include <cerrno>
 #include <chrono>
+#include <condition_variable>
 #include <csignal>
 #include <cstdio>
 #include <cstring>
@@ -14,6 +15,7 @@
 #include <sys/socket.h>
 #include <sys/stat.h>
 #include <sys/un.h>
+#include <thread>
 #include <unistd.h>
 
 namespace deluge::engine::server {
@@ -84,6 +86,53 @@ private:
 	std::string path_;
 };
 
+proto::FromEngine heartbeatMessage(const HeartbeatStats& stats) {
+	proto::FromEngine out;
+	auto* hb = out.mutable_heartbeat();
+	hb->set_voices(stats.voices);
+	hb->set_cpu_load(stats.cpuLoad);
+	hb->set_underruns(stats.underruns);
+	return out;
+}
+
+// Spec §7.7: Heartbeat comes from the protocol thread, so a long wait elsewhere never looks like a hang. The handler's
+// onShutdown can wait a long time: LiveHandler's waits for a first boot to finish, card image build included (it has
+// no cancel). So it runs on a thread of its own, and this one goes on sending Heartbeats every `interval` until it
+// returns; only then does the socket close (runServer). The app then sees the Engine alive until the socket closes and
+// reads the exit status within its 1 s grace (G7): a card change during the first card build is a planned restart
+// (75), not a HANG. The Heartbeats repeat `last` (the stats of the last one sent): heartbeatStats isn't called while
+// onShutdown takes the handler apart. A send that fails (the client has gone) ends the Heartbeats, not the wait.
+void shutDownWithHeartbeats(RequestHandler& handler, MessageSender& sender, std::chrono::milliseconds interval,
+                            std::chrono::steady_clock::time_point nextHeartbeat, const HeartbeatStats& last) {
+	std::mutex mutex;
+	std::condition_variable cv;
+	bool done = false;
+	std::thread stopper([&] {
+		handler.onShutdown();
+		{
+			std::lock_guard<std::mutex> lock(mutex);
+			done = true;
+		}
+		cv.notify_all();
+	});
+	const proto::FromEngine heartbeat = heartbeatMessage(last);
+	bool sending = true;
+	std::unique_lock<std::mutex> lock(mutex);
+	while (!cv.wait_until(lock, nextHeartbeat, [&] { return done; })) {
+		if (sending) {
+			lock.unlock();
+			sending = sender.send(heartbeat);
+			lock.lock();
+		}
+		const auto now = std::chrono::steady_clock::now();
+		do {
+			nextHeartbeat += interval;
+		} while (nextHeartbeat <= now);
+	}
+	lock.unlock();
+	stopper.join();
+}
+
 void disableSigpipe(int fd) {
 #ifdef SO_NOSIGPIPE
 	int one = 1;
@@ -127,6 +176,9 @@ int serveClientFd(int clientFd, const ServerConfig& config, RequestHandler& hand
 
 	const auto interval = std::max(config.heartbeatInterval, std::chrono::milliseconds(1));
 	auto nextHeartbeat = std::chrono::steady_clock::now() + interval;
+	HeartbeatStats lastStats = handler.heartbeatStats();
+	// The ways out once connected: Heartbeats go on until onShutdown returns (spec §7.7).
+	auto shutDown = [&] { shutDownWithHeartbeats(handler, sender, interval, nextHeartbeat, lastStats); };
 
 	FrameBuffer rx;
 	uint8_t chunk[8192];
@@ -151,7 +203,7 @@ int serveClientFd(int clientFd, const ServerConfig& config, RequestHandler& hand
 				continue;
 			}
 			std::fprintf(stderr, "serve: poll failed: %s\n", std::strerror(errno));
-			handler.onShutdown();
+			shutDown();
 			return 1;
 		}
 
@@ -194,7 +246,7 @@ int serveClientFd(int clientFd, const ServerConfig& config, RequestHandler& hand
 				if (n > 0) {
 					rx.append(chunk, static_cast<size_t>(n));
 					if (takeFrames() == Next::Stop) {
-						handler.onShutdown();
+						shutDown();
 						return 0;
 					}
 					continue;
@@ -213,21 +265,16 @@ int serveClientFd(int clientFd, const ServerConfig& config, RequestHandler& hand
 				break;
 			}
 			if (eof) {
-				handler.onShutdown();
+				shutDown();
 				return 0;
 			}
 		}
 
 		const auto after = std::chrono::steady_clock::now();
 		if (after >= nextHeartbeat) {
-			const HeartbeatStats stats = handler.heartbeatStats();
-			proto::FromEngine hbEnvelope;
-			auto* hb = hbEnvelope.mutable_heartbeat();
-			hb->set_voices(stats.voices);
-			hb->set_cpu_load(stats.cpuLoad);
-			hb->set_underruns(stats.underruns);
-			if (!sender.send(hbEnvelope)) {
-				handler.onShutdown();
+			lastStats = handler.heartbeatStats();
+			if (!sender.send(heartbeatMessage(lastStats))) {
+				handler.onShutdown(); // the client has gone: nobody to send Heartbeats to
 				return 0;
 			}
 			do {
@@ -236,7 +283,7 @@ int serveClientFd(int clientFd, const ServerConfig& config, RequestHandler& hand
 		}
 	}
 
-	handler.onShutdown();
+	shutDown();
 	return 0;
 }
 

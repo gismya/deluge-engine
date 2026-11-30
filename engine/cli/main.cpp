@@ -79,7 +79,8 @@ void printUsage() {
 	             "      test options: --test-worker-arg ARG (repeatable), --test-list-arg ARG (repeatable),\n"
 	             "      --worker-stall-s S (default 60), --fifo FRAMES (the live FIFO target, default 512),\n"
 	             "      --test-freeze-note N, --test-stall-note N (a Note on with\n"
-	             "      that number freezes the firmware with code TEST, or stalls the engine thread: HANG)\n");
+	             "      that number freezes the firmware with code TEST, or stalls the engine thread: HANG),\n"
+	             "      --test-boot-gate FILE (the first boot waits until FILE exists, like a slow card build)\n");
 	deluge::engine::cli::printListUsage();
 	deluge::engine::cli::printRenderUsage();
 	deluge::engine::cli::printPlayUsage();
@@ -180,6 +181,13 @@ int cmdServe(int argc, char** argv) {
 			}
 			++i;
 			liveOptions.fifoTargetFrames = static_cast<size_t>(n);
+		}
+		else if (std::strcmp(arg, "--test-boot-gate") == 0) {
+			if (i + 1 >= argc || argv[i + 1][0] == '\0') {
+				std::fprintf(stderr, "serve: --test-boot-gate takes a file path\n");
+				return 2;
+			}
+			liveOptions.testBootGate = argv[++i];
 		}
 		else if (std::strcmp(arg, "--test-freeze-note") == 0 || std::strcmp(arg, "--test-stall-note") == 0) {
 			char* end = nullptr;
