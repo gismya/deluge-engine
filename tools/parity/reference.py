@@ -15,6 +15,14 @@ span, and a Reference whose longest span is over DIRENESS_HOLD_MS is refused too
 JSON go to a temporary name and are renamed into place only when the preset is done, so the cache never holds half a
 Reference.
 
+A Reference repeats to the byte only if every test-port exchange plays out at the same virtual times in every run
+(exchange()): each request in the firmware's receive ring before the VM runs on (deliver(), which watches the ring's
+write position rather than sleeping), each reply read in the step it was sent in, after a wall-clock wait long enough
+for QEMU to hand it over (REPLY_WALL_S), and the play lines sent at a virtual time fixed by the load's own length
+(load()), not by when the host read its event. Each exchange's steps are counted (Exchanges); a Reference where one took more than REPLY_STEPS
+is refused, and the job renders it once more in a fresh boot. The first play line and the start sample's state request
+go in together (start_play()), so the sample timer is read as the line is queued.
+
 Before each load the worker runs delugemu until its output is silent (settle()): the Engine, booted fresh for every
 render, starts from silence. (In a shared boot the last preset's tail ran into the next lead-in.) It waits before the
 load, not after it: a free-running LFO's phase at the first note follows the time from the load, and the Engine
@@ -36,7 +44,9 @@ import argparse
 import array
 import json
 import os
+import re
 import signal
+import subprocess
 import sys
 import time
 from pathlib import Path
@@ -89,35 +99,185 @@ def prepare_card(fat_image, gen_emu, master, card, files):
     return written
 
 
-def stepped_state(deluge_probe, gen_emu, emu):
-    """The test port's state under icount: the request, then the VM in LINK_STEP_MS steps until the reply.
-    (TestPort.state() waits on the wall clock, which never moves a stopped VM.)"""
+REPLY_WALL_S = 0.5  # wall-clock time a reply the VM sent in a step may take to reach us (8 ms alone, 27 ms busy)
+REPLY_STEPS = 1  # LINK_STEP_MS steps any test-port reply takes when the exchange went as it should
+LOAD_MARGIN_MS = 200  # virtual time after the load's end (its event's ms=) before the play lines go in
+LOAD_STEP_MS = 20  # virtual time between looks for the load's event
+
+
+class Exchanges:
+    """The test-port exchanges of one Reference and the LINK_STEP_MS steps each took. Under icount every exchange is
+    the same in every run only if each reply is read in the step it was sent in (REPLY_STEPS): a reply read a step
+    late moves every later line, and with them the start sample and the Reference's audio. `late` lists those that
+    weren't, and reference_meta() refuses a Reference with any."""
+
+    def __init__(self):
+        self.count = 0
+        self.max_steps = 0
+        self.late = []  # "what: N steps"
+
+    def add(self, what, steps, allowed=REPLY_STEPS):
+        self.count += 1
+        self.max_steps = max(self.max_steps, steps)
+        if steps > allowed:
+            self.late.append(f"{what}: {steps} steps")
+
+    def summary(self):
+        return {"count": self.count, "max_steps": self.max_steps, "late": list(self.late)}
+
+
+MIDI_RX_CRDA = 0xE820055C  # delugemu's DMAC channel 13 (MIDI receive) CRDA: where its next byte goes in the ring
+DELIVER_LIMIT_S = 10.0  # wall clock a request may take to reach the firmware's receive ring
+DELIVER_POLL_S = 0.001
+
+
+def _crda(emu):
+    """The MIDI receive ring's write position, read over QMP while the VM is stopped."""
+    return int(emu.s.q.hmp(f"xp /1wx {MIDI_RX_CRDA:#x}").split(":")[1].split()[0], 16)
+
+
+def deliver(deluge_probe, emu, msg):
+    """Sends `msg` to delugemu's DIN MIDI and returns once delugemu has put it in the firmware's receive ring, so it
+    reaches the firmware at the virtual time the VM runs on from. (gen_emu's IcountLink sleeps 0.1 s and hopes: under
+    load a request now and then went in a fraction of a ms into the next step, and the Reference moved.) QEMU reads
+    the datagram and pushes all its bytes into the ring in one go, so the ring's write position moving means it's in."""
+    before = _crda(emu)
+    deluge_probe.UdpLink.send(emu.port.link, msg)
+    end = time.monotonic() + DELIVER_LIMIT_S
+    while _crda(emu) == before:
+        if time.monotonic() > end:
+            raise TimeoutError(f"delugemu didn't take a MIDI message in {DELIVER_LIMIT_S} s")
+        time.sleep(DELIVER_POLL_S)
+
+
+def _subscribe(deluge_probe, emu):
+    deliver(deluge_probe, emu, deluge_probe.LOG_ON)
+
+
+def _reply(deluge_probe, seq, codes):
+    return lambda m: m[:6] == deluge_probe.HDR + [0x02] and m[6] in codes and m[7] == seq
+
+
+def _send(deluge_probe, emu, command, payload):
+    seq = emu.port._next_seq()
+    deliver(deluge_probe, emu, deluge_probe.HDR + [0x02, command, seq] + emu.port.key + list(payload) + [0xF7])
+    return seq
+
+
+def exchange(deluge_probe, gen_emu, emu, what, sends, exchanges, limit=STATE_LIMIT_STEPS):
+    """Sends each (command, payload, reply codes) of `sends` while the VM is stopped, so all reach the firmware at
+    one virtual time, then runs the VM in LINK_STEP_MS steps until every reply is in. After each step it waits up to
+    REPLY_WALL_S of wall clock for them: QEMU hands a reply to its UDP socket a few ms after the step ends (about 8 ms
+    alone, up to 27 ms with 4 instances running), and a read that gave up sooner (deluge_probe's 5 ms) ran another
+    step on about half the state requests, which moved everything after it. Returns the replies in order; records
+    the steps in `exchanges` under `what`."""
     port = emu.port
-    seq = port._next_seq()
-    port.link.send(deluge_probe.HDR + [0x02, deluge_probe.STATE, seq] + port.key + [0xF7])
-    for _ in range(STATE_LIMIT_STEPS):
+    pending = [(n, _reply(deluge_probe, _send(deluge_probe, emu, command, payload), codes))
+               for n, (command, payload, codes) in enumerate(sends)]
+    replies = [None] * len(sends)
+    for steps in range(1, limit + 1):
         emu.wait(gen_emu.LINK_STEP_MS)
-        msg = port.receive_until(
-            lambda m: m[:6] == deluge_probe.HDR + [0x02]
-            and m[6] in (deluge_probe.STATUS_REPLY, deluge_probe.STATE_REPLY)
-            and m[7] == seq,
-            0.005,
-        )
-        if msg is None:
-            continue
-        if msg[6] == deluge_probe.STATUS_REPLY:
-            raise RuntimeError("state: status " + str(msg[8]))
-        return json.loads(bytes(msg[8:-1]).decode("ascii"))
-    raise TimeoutError("no reply to the test port's state request")
+        while pending:
+            msg = port.receive_until(lambda m: any(match(m) for _, match in pending), REPLY_WALL_S)
+            if msg is None:
+                break
+            n = next(n for n, match in pending if match(msg))
+            replies[n] = msg
+            pending = [(k, match) for k, match in pending if k != n]
+        if not pending:
+            exchanges.add(what, steps)
+            return replies
+    raise TimeoutError(f"no reply to {what} in {limit} steps of {gen_emu.LINK_STEP_MS} ms")
+
+
+def _state(deluge_probe, msg):
+    if msg[6] == deluge_probe.STATUS_REPLY:
+        raise RuntimeError("state: status " + str(msg[8]))
+    return json.loads(bytes(msg[8:-1]).decode("ascii"))
+
+
+def _queued(deluge_probe, line, msg):
+    if msg[8] != deluge_probe.QUEUED:
+        raise RuntimeError(f"test port: {deluge_probe.InjectRejected(line, msg[8])}")
+
+
+def _state_send(deluge_probe):
+    return deluge_probe.STATE, [], (deluge_probe.STATUS_REPLY, deluge_probe.STATE_REPLY)
+
+
+def _inject_send(deluge_probe, line):
+    return deluge_probe.INJECT, line.encode("ascii"), (deluge_probe.STATUS_REPLY,)
+
+
+def stepped_state(deluge_probe, gen_emu, emu, exchanges):
+    """The test port's state under icount (TestPort.state() waits on the wall clock, which never moves a stopped
+    VM)."""
+    (msg,) = exchange(deluge_probe, gen_emu, emu, "state", [_state_send(deluge_probe)], exchanges)
+    return _state(deluge_probe, msg)
+
+
+def stepped_inject(deluge_probe, gen_emu, emu, line, exchanges):
+    """Queues one line under icount (as gen_emu.send_recipe(), whose 5 ms read loses replies; see exchange())."""
+    _subscribe(deluge_probe, emu)
+    (msg,) = exchange(deluge_probe, gen_emu, emu, repr(line), [_inject_send(deluge_probe, line)], exchanges,
+                      gen_emu.REPLY_LIMIT_MS // gen_emu.LINK_STEP_MS)
+    _queued(deluge_probe, line, msg)
+
+
+def stepped_start(deluge_probe, gen_emu, emu, line, exchanges):
+    """Queues `line` and asks for the state in the same step (see start_play()). Returns the state."""
+    _subscribe(deluge_probe, emu)
+    queued, reply = exchange(deluge_probe, gen_emu, emu, f"{line!r} with the start sample's state",
+                             [_inject_send(deluge_probe, line), _state_send(deluge_probe)], exchanges)
+    _queued(deluge_probe, line, queued)
+    return _state(deluge_probe, reply)
+
+
+LOAD_MS = re.compile(r"\bms=(\d+)\b")
+
+
+def load(mods, emu, kind, path, exchanges, limit_s=30):
+    """Sends "load KIND PATH", waits for its preset_loaded or preset_load_failed event (None after `limit_s` of
+    virtual time), and returns it without its time stamp. The VM then stands at a virtual time fixed by the load's own
+    length (the event's ms=, firmware time): LOAD_MARGIN_MS after it ended, on the LOAD_STEP_MS grid from the load
+    line. The event is read on the wall clock and may be read a step or two late; that no longer moves the play
+    lines. One read later than the margin is recorded in `exchanges` as late."""
+    deluge_probe, _, gen_emu, _ = mods
+    seen = len(emu.port.events)  # a short load sends its event before the inject's reply is read
+    sent = emu.t
+    stepped_inject(deluge_probe, gen_emu, emu, f"load {kind} {path}", exchanges)
+    end = sent + limit_s * gen_emu.SEC
+    while True:
+        emu.port.pump(0.01)
+        event = next((line.partition(": ")[2] for line in emu.port.events[seen:]
+                      if line.partition(": ")[2].startswith("preset_load")), None)
+        if event is not None:
+            break
+        seen = len(emu.port.events)
+        if emu.t >= end:
+            gen_emu.log(f"no preset_load event in {limit_s} s of virtual time")
+            return None
+        emu.wait(LOAD_STEP_MS)
+    took = LOAD_MS.search(event)
+    if not event.startswith("preset_loaded ") or took is None:
+        return event
+    after = gen_emu.LINK_STEP_MS + int(took.group(1)) + 1 + LOAD_MARGIN_MS  # taken in the inject's step; ms rounds down
+    ready = sent + -(-after // LOAD_STEP_MS) * LOAD_STEP_MS * gen_emu.MS
+    if emu.t > ready:
+        exchanges.add(f"the load's event, read {(emu.t - ready) / gen_emu.MS:.0f} ms past its margin", 2, 1)
+    else:
+        emu.run_to(ready)
+    return event
 
 
 class StateSampler:
     """The capture's state samples: the highest cpu_direness and voice count, and the longest span from one request
     to the next reply (ms of virtual time), the longest a direness spike could go unseen. It takes every state request
-    from the start sample's on (start_sample()), so the play lines' injects are inside a span it measures."""
+    from the start sample's on (start_play()), so the play lines' injects are inside a span it measures."""
 
-    def __init__(self, deluge_probe, gen_emu, emu):
+    def __init__(self, deluge_probe, gen_emu, emu, exchanges):
         self.probe, self.gen_emu, self.emu = deluge_probe, gen_emu, emu
+        self.exchanges = exchanges
         self.direness = 0
         self.voices = 0
         self.gap_ms = 0.0
@@ -128,10 +288,15 @@ class StateSampler:
         """Whether STATE_EVERY_MS has passed since the last request."""
         return self.last_request is not None and self.emu.t - self.last_request >= STATE_EVERY_MS * self.gen_emu.MS
 
-    def sample(self):
-        """Asks for the state now. Returns the request's virtual time (ns); the reply is in self.state."""
+    def sample(self, first_line=None):
+        """Asks for the state now (after queuing `first_line`, in the same step). Returns the request's virtual time
+        (ns); the reply is in self.state."""
         request = self.emu.t
-        state = self.state = stepped_state(self.probe, self.gen_emu, self.emu)
+        if first_line is None:
+            state = stepped_state(self.probe, self.gen_emu, self.emu, self.exchanges)
+        else:
+            state = stepped_start(self.probe, self.gen_emu, self.emu, first_line, self.exchanges)
+        self.state = state
         if self.last_request is not None:
             self.gap_ms = max(self.gap_ms, (self.emu.t - self.last_request) / self.gen_emu.MS)
         self.last_request = request
@@ -158,35 +323,75 @@ def settle(gen_emu, emu):
     return None
 
 
-def start_sample(sampler):
-    """The firmware's audio sample timer now, from the test port's state (the sampler's first request, so its
-    cpu_direness counts): the request goes out, the firmware reads the timer somewhere before its reply, and the play
-    lines go in at the reply. So the middle of that span."""
-    request = sampler.sample()
-    return int(sampler.state["sample_timer"]) + round((sampler.emu.t - request) / sampler.gen_emu.MS
-                                                      * wavfile.RATE / 1000 / 2)
+RENDER_TIMING = "TestPort::renderTiming"  # counts, samples, maxCounts, culls, lastCulled, hist[7] (test_port_render.h)
 
 
-def capture(mods, emu, lines):
+def render_timing_address(fw, elf):
+    """Where the ELF keeps TestPort::renderTiming (its symbol), or None."""
+    nm = firmware.toolchain_root(fw) / "toolchain" / "current" / "arm-none-eabi-gcc" / "bin" / "arm-none-eabi-nm"
+    try:
+        out = subprocess.run([str(nm), "-C", str(elf)], capture_output=True, text=True, timeout=120, check=True).stdout
+    except (OSError, subprocess.SubprocessError):
+        return None
+    for line in out.splitlines():
+        parts = line.split(" ", 2)
+        if len(parts) == 3 and parts[2] == RENDER_TIMING:
+            return int(parts[0], 16)
+    return None
+
+
+def read_windows(emu, address):
+    """(samples, renders) the firmware has rendered since boot, from TestPort::renderTiming in its RAM (its samples,
+    and its histogram of render times, one count a render), or None without an address."""
+    if address is None:
+        return None
+    text = emu.s.q.hmp(f"xp /12wx {address:#x}")
+    words = [int(w, 16) for line in text.splitlines() if ":" in line for w in line.split(":", 1)[1].split()]
+    return words[1], sum(words[5:12])
+
+
+def window_mean(before, after):
+    """The mean render window in samples between two read_windows(), or None."""
+    if before is None or after is None or after[1] <= before[1]:
+        return None
+    return round((after[0] - before[0]) / (after[1] - before[1]), 2)
+
+
+def start_play(sampler, first_line):
+    """Queues the first play line and asks for the state in the same step (both reach the firmware at one virtual
+    time, and the test port answers them in one pass), so the state's sample timer is the firmware's audio sample
+    timer as that line was queued: the start sample, which the Engine plays from (render --start-sample). The line is
+    the lead-in's wait, which holds every later line back, so the notes' timing follows from it alone. The sampler's
+    first request: its cpu_direness counts. (Exact to the sample only once the firmware stamps when the queue takes
+    the line; until then it may be early by the time from queuing the line to taking it, a task's turn.)"""
+    sampler.sample(first_line)
+    return int(sampler.state["sample_timer"])
+
+
+def capture(mods, emu, lines, exchanges=None, timing=None):
     """Loads and plays one script. Returns {"event": the load event, "pcm": S32LE, "direness": the highest
     cpu_direness, "voices": the voices peak, "gap_ms": the longest sampling gap, "settle_ms": ms waited for silence
     before the load (None if it never came), "start_sample": the firmware's audio sample timer as the play lines went
-    in (the Engine plays from the same, render --start-sample)}."""
-    deluge_probe, _, gen_emu, preset_emu = mods
+    in (the Engine plays from the same, render --start-sample), "exchanges": the test-port exchanges' steps,
+    "render_window": the firmware's mean render window over the capture, in samples (None without `timing`, the
+    address of TestPort::renderTiming)}."""
+    deluge_probe, _, gen_emu, _ = mods
+    exchanges = exchanges if exchanges is not None else Exchanges()
     load_line, play = lines[0], scripts.play_lines(lines)
     kind, path = load_line.split(" ", 2)[1:]
     settled = settle(gen_emu, emu)  # before the load: nothing of it runs on into the capture
-    event = preset_emu.load(emu, kind, path)
+    event = load(mods, emu, kind, path, exchanges)
     if event is None or not event.startswith("preset_loaded "):
         return {"event": event, "pcm": b"", "direness": None, "voices": None, "gap_ms": None, "settle_ms": settled,
-                "start_sample": None}
-    sampler = StateSampler(deluge_probe, gen_emu, emu)
-    started = start_sample(sampler)
-    start = emu.dump_size()
-    for n, line in enumerate(play):
-        if n and sampler.due():  # the injects take ~10 ms each: keep the grid's spans through them
+                "start_sample": None, "exchanges": exchanges.summary()}
+    sampler = StateSampler(deluge_probe, gen_emu, emu, exchanges)
+    windows = read_windows(emu, timing)
+    start = emu.dump_size()  # the first play line reaches the firmware at this virtual time
+    started = start_play(sampler, play[0])
+    for line in play[1:]:
+        if sampler.due():  # the injects take ~10 ms each: keep the grid's spans through them
             sampler.sample()
-        preset_emu.inject(emu, line)
+        stepped_inject(deluge_probe, gen_emu, emu, line, exchanges)
     ms = scripts.played_ms(play)
     end = emu.t + ms * gen_emu.MS
     while True:
@@ -196,17 +401,22 @@ def capture(mods, emu, lines):
         emu.run_to(min(end, request + STATE_EVERY_MS * gen_emu.MS))  # the grid: a slow reply doesn't shift it
     gen_emu.run_for_audio(emu, start, ms / 1000)
     sampler.sample()
+    windows = window_mean(windows, read_windows(emu, timing))
     return {"event": event, "pcm": emu.audio(start, ms / 1000), "direness": sampler.direness,
-            "voices": sampler.voices, "gap_ms": sampler.gap_ms, "settle_ms": settled, "start_sample": started}
+            "voices": sampler.voices, "gap_ms": sampler.gap_ms, "settle_ms": settled, "start_sample": started,
+            "exchanges": exchanges.summary(), "render_window": windows}
 
 
 def reference_meta(preset, event, frames, direness, voices, wall, boot_s, before, error=None, gap_ms=None,
-                   settle_ms=0, start_sample=None):
+                   settle_ms=0, start_sample=None, exchanges=None, render_window=None):
     """The metadata saved with a Reference. ok only when the preset loaded, audio came out and cpu_direness stayed 0
     for the whole capture (spec §9.5: a Reference rendered above 0 is refused), sampled often enough to know it
-    (`gap_ms`, the longest span from one state request to the next reply, at most DIRENESS_HOLD_MS)."""
+    (`gap_ms`, the longest span from one state request to the next reply, at most DIRENESS_HOLD_MS), and every
+    test-port exchange took the steps it should (`exchanges`, Exchanges.summary(): none late), so the Reference
+    repeats."""
     gap_bad = gap_ms is not None and gap_ms > DIRENESS_HOLD_MS
     loud = bool(frames) and settle_ms is None
+    late = (exchanges or {}).get("late") or []
     meta = {
         "card_path": preset["card_path"],
         "kind": preset["kind"],
@@ -222,7 +432,9 @@ def reference_meta(preset, event, frames, direness, voices, wall, boot_s, before
         "audio_seconds": scripts.played_ms(scripts.play_lines(preset["script"])) / 1000,
         "frames": frames,
         "presets_before_in_boot": before,
-        "ok": bool(frames) and direness == 0 and not gap_bad and not loud,
+        "exchanges": exchanges,
+        "render_window": render_window,
+        "ok": bool(frames) and direness == 0 and not gap_bad and not loud and not late,
     }
     if error:
         meta["error"] = error
@@ -235,6 +447,9 @@ def reference_meta(preset, event, frames, direness, voices, wall, boot_s, before
     elif gap_bad:
         meta["error"] = (f"direness sampling gap {gap_ms:.0f} ms is over {DIRENESS_HOLD_MS} ms: a spike could hide "
                          "(spec 9.5)")
+    elif late:
+        meta["error"] = (f"{len(late)} test-port exchange(s) took more than {REPLY_STEPS} link step: "
+                         + "; ".join(late[:3]) + ". This Reference may not repeat: refused")
     return meta
 
 
@@ -249,7 +464,7 @@ def publish(tmp_wav, wav, meta, meta_path):
 def run_boot(mods, job, card, tag, presets, log):
     """One delugemu boot that renders `presets` in order. Returns (the presets it didn't get to, whether one raised):
     those after one that raised (it has failed metadata), or [] when it got through them all."""
-    _deluge_probe, _fat_image, gen_emu, preset_emu = mods
+    _deluge_probe, _fat_image, gen_emu, _preset_emu = mods
     out = Path(job["scratch"])
     args = argparse.Namespace(card=job["sd_image"], delugemu=job["delugemu"], qemu=job["qemu"])
     t_boot = time.monotonic()
@@ -257,12 +472,14 @@ def run_boot(mods, job, card, tag, presets, log):
     boot_s = time.monotonic() - t_boot
     log(f"boot {tag}: {boot_s:.1f} s wall")
     try:
+        session = Exchanges()  # the session lines' exchanges count with the boot's first preset
         for line in scripts.SESSION_LINES:
-            preset_emu.inject(emu, line)
+            stepped_inject(mods[0], gen_emu, emu, line, session)
         for n, preset in enumerate(presets):
             t = time.monotonic()
             try:
-                got = capture(mods, emu, preset["script"])
+                got = capture(mods, emu, preset["script"], session if n == 0 else Exchanges(),
+                              job.get("render_timing"))
             except Exception as error:  # noqa: BLE001 - the firmware or the link broke: this boot is done
                 meta = reference_meta(preset, None, 0, None, None, time.monotonic() - t, None, n,
                                       error=f"{type(error).__name__}: {error}")
@@ -272,7 +489,8 @@ def run_boot(mods, job, card, tag, presets, log):
             wall = time.monotonic() - t
             meta = reference_meta(preset, got["event"], len(got["pcm"]) // gen_emu.FRAME, got["direness"],
                                   got["voices"], wall, boot_s if n == 0 else None, n, gap_ms=got["gap_ms"],
-                                  settle_ms=got["settle_ms"], start_sample=got["start_sample"])
+                                  settle_ms=got["settle_ms"], start_sample=got["start_sample"],
+                                  exchanges=got.get("exchanges"), render_window=got.get("render_window"))
             tmp_wav = None
             if meta["ok"]:
                 tmp_wav = Path(preset["wav"] + ".tmp")
@@ -290,6 +508,12 @@ def run_boot(mods, job, card, tag, presets, log):
             dump = out / (gen_emu.boot_name(tag, attempt) + ".s32")
             if dump.exists():
                 os.remove(dump)
+
+
+def late_exchange(meta_path):
+    """Whether the Reference at `meta_path` was refused for a late test-port exchange."""
+    meta = json.loads(Path(meta_path).read_text())
+    return not meta.get("ok") and bool((meta.get("exchanges") or {}).get("late"))
 
 
 def run_presets(presets, boot, per_boot=PRESETS_PER_BOOT):
@@ -313,6 +537,7 @@ def run_job(job):
         signal.alarm(int(job["deadline_s"]))
     fw = Path(job["firmware_dir"])
     mods = _modules(fw)
+    job["render_timing"] = render_timing_address(fw, job["elf"])
     _deluge_probe, fat_image, gen_emu, _preset_emu = mods
     out = Path(job["scratch"])
     out.mkdir(parents=True, exist_ok=True)
@@ -326,6 +551,11 @@ def run_job(job):
         log(f"card: cloned, wrote {written} files in {time.monotonic() - t0:.1f} s")
         remaining = run_presets(remaining, lambda group, n: run_boot(mods, job, card, f"{job['tag']}-b{n}", group,
                                                                      log))
+        again = [p for p in job["presets"] if p not in remaining and late_exchange(p["meta"])]
+        if again:  # a host hiccup made it unrepeatable: once more, in a fresh boot
+            log(f"rendering {len(again)} again: a test-port exchange was late")
+            remaining += run_presets(again, lambda group, n: run_boot(mods, job, card, f"{job['tag']}-r{n}", group,
+                                                                      log))
         for preset in remaining:
             meta = reference_meta(preset, None, 0, None, None, 0.0, None, -1,
                                   error=f"not run: {MAX_BROKEN_BOOTS} boots in a row ended on a failed preset")

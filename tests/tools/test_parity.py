@@ -13,6 +13,7 @@ import time
 import unittest
 import wave
 from pathlib import Path
+from types import SimpleNamespace
 from unittest import mock
 
 from tools.parity import driver, firmware, procs, reference, script, wavfile
@@ -296,14 +297,16 @@ class RunBootTest(unittest.TestCase):
             mods = (None, None, gen, FakePresetEmu)
             job = {"scratch": str(tmp), "sd_image": "x", "delugemu": "x", "qemu": "x", "elf": "x"}
 
-            def capture(_mods, _emu, lines):
+            def capture(_mods, _emu, lines, _exchanges, _timing):
                 if "b.XML" in lines[0]:
                     raise TimeoutError("no reply to the test port's state request")
                 return {"event": "preset_loaded type=synth", "pcm": b"\1" * 8 * 100, "direness": 0, "voices": 1,
-                        "gap_ms": 60, "settle_ms": 100, "start_sample": 1000}
+                        "gap_ms": 60, "settle_ms": 100, "start_sample": 1000,
+                        "exchanges": {"count": 20, "max_steps": 1, "late": []}}
 
             FakeEmu.closed = 0
-            with mock.patch.object(reference, "capture", side_effect=capture):
+            with mock.patch.object(reference, "capture", side_effect=capture), \
+                    mock.patch.object(reference, "stepped_inject"):
                 left, raised = reference.run_boot(mods, job, tmp / "card.img", "t-b1", presets, lambda _: None)
             self.assertTrue(raised)
             self.assertEqual([p["card_path"] for p in left], ["SYNTHS/c.XML"], "the presets after it are left")
@@ -426,19 +429,20 @@ class DirenessSamplingTest(unittest.TestCase):
         emu = ClockEmu()
         requests = []
 
-        def state(_probe, _gen, e):
+        def state(_probe, _gen, e, _exchanges, *_line):
             requests.append(e.t)
             e.t += reply_ms(len(requests)) * ClockGenEmu.MS
             return {"cpu_direness": direness(len(requests)), "voices": 2,
                     "sample_timer": 44100 * e.t // 1_000_000_000}
 
-        class SlowInject(ClockPresetEmu):
-            @staticmethod
-            def inject(e, line):
-                e.t += inject_ms * ClockGenEmu.MS
+        def inject(_probe, _gen, e, _line, _exchanges):
+            e.t += inject_ms * ClockGenEmu.MS
 
-        mods = (None, None, ClockGenEmu, SlowInject)
-        with mock.patch.object(reference, "stepped_state", side_effect=state):
+        mods = (None, None, ClockGenEmu, None)
+        with mock.patch.object(reference, "stepped_state", side_effect=state), \
+                mock.patch.object(reference, "stepped_start", side_effect=state), \
+                mock.patch.object(reference, "stepped_inject", side_effect=inject), \
+                mock.patch.object(reference, "load", return_value="preset_loaded type=synth ms=5"):
             got = reference.capture(mods, emu, script.build("synth", "SYNTHS/A.XML"))
         self.last = got
         return requests[1:], got["direness"], got["gap_ms"]  # the first asks for the start sample
@@ -470,6 +474,212 @@ class DirenessSamplingTest(unittest.TestCase):
         meta = reference.reference_meta(preset, "preset_loaded type=synth", 100, 0, 1, 9.0, None, 0, gap_ms=gap)
         self.assertFalse(meta["ok"])
         self.assertIn("sampling gap", meta["error"])
+
+
+FakeProbe = SimpleNamespace(HDR=[0xF0, 0x00, 0x21, 0x7B, 0x01], INJECT=0x10, STATE=0x11, STATUS_REPLY=0x50,
+                            STATE_REPLY=0x51, QUEUED=0, InjectRejected=lambda line, status: f"{line!r}: {status}",
+                            LOG_ON=[0xF0, 0x00, 0x21, 0x7B, 0x01, 0x03, 0x00, 0x01, 0xF7],
+                            UdpLink=SimpleNamespace(send=lambda link, msg: link.send(msg)))
+
+
+class LinkGenEmu(ClockGenEmu):
+    SEC = 1_000_000_000
+    REPLY_LIMIT_MS = 2000
+
+    @staticmethod
+    def log(_text):
+        pass
+
+
+class LinkEmu(ClockEmu):
+    """A stand-in delugemu with a test port under icount. A request's reply goes out `reply_ms` of virtual time after
+    the request reached the firmware, and reaches the host `latency_s` of wall clock after the step it went out in
+    (QEMU hands it over from its main loop); a read that gives up sooner misses it. A "load" line's event goes out
+    10 + `load_ms` ms after the line and is seen `event_lag` wall-clock reads (pumps) after it went out."""
+
+    def __init__(self, latency_s=0.0, reply_ms=lambda kind: 5, load_ms=123, event_lag=0, deliver_polls=0):
+        super().__init__()
+        self.latency_s, self.reply_ms, self.load_ms, self.event_lag = latency_s, reply_ms, load_ms, event_lag
+        self.deliver_polls = deliver_polls  # ring reads before QEMU's main loop takes a datagram
+        self.crda = 0x20001000  # the MIDI receive ring's write position
+        self.in_flight = []  # [ring reads left, msg]
+        self.sent = []  # (virtual ns, what) as each request reached the firmware
+        emu_ = self
+
+        class Qmp:
+            def hmp(self, line):
+                assert line == f"xp /1wx {reference.MIDI_RX_CRDA:#x}", line
+                for item in list(emu_.in_flight):
+                    if item[0] == 0:
+                        emu_.in_flight.remove(item)
+                        emu_.crda += len(item[1])
+                        emu_.receive_request(item[1])
+                    else:
+                        item[0] -= 1
+                return f"00000000e820055c: {emu_.crda:#010x}\r\n"
+
+        self.s = SimpleNamespace(q=Qmp())
+        self.outbox = []  # (virtual ns it went out, msg)
+        self.pending_events = []  # [virtual ns, pumps left, line]
+        emu = self
+
+        class Link:
+            def send(self, msg):
+                emu.in_flight.append([emu.deliver_polls, list(msg)])
+
+        class Port:
+            key = []
+            events = []
+            link = Link()
+            seq = 0
+
+            def _next_seq(self):
+                Port.seq = (Port.seq + 1) & 0x7F
+                return Port.seq
+
+            def subscribe(self):
+                pass
+
+            def receive_until(self, match, timeout):
+                if timeout < emu.latency_s:
+                    return None
+                for item in emu.outbox:
+                    if item[0] <= emu.t and match(item[1]):
+                        emu.outbox.remove(item)
+                        return item[1]
+                return None
+
+            def pump(self, seconds):
+                for item in list(emu.pending_events):
+                    if item[0] <= emu.t:
+                        if item[1] == 0:
+                            emu.pending_events.remove(item)
+                            self.events.append(item[2])
+                        else:
+                            item[1] -= 1
+
+        self.port = Port()
+        self.port.events = []
+
+    def receive_request(self, msg):
+        if msg == FakeProbe.LOG_ON:
+            return
+        command, seq = msg[6], msg[7]
+        hdr = FakeProbe.HDR + [0x02]
+        if command == FakeProbe.STATE:
+            self.sent.append((self.t, "state"))
+            out = self.t + self.reply_ms("state") * ClockGenEmu.MS
+            body = json.dumps({"sample_timer": 44100 * out // 1_000_000_000 - 3, "cpu_direness": 0, "voices": 1})
+            self.outbox.append((out, hdr + [FakeProbe.STATE_REPLY, seq] + list(body.encode()) + [0xF7]))
+            return
+        line = bytes(msg[8:-1]).decode()
+        self.sent.append((self.t, line))
+        out = self.t + self.reply_ms("inject") * ClockGenEmu.MS
+        self.outbox.append((out, hdr + [FakeProbe.STATUS_REPLY, seq, FakeProbe.QUEUED, 0xF7]))
+        if line.startswith("load "):
+            at = self.t + (10 + self.load_ms) * ClockGenEmu.MS
+            self.pending_events.append([at, self.event_lag, f"{at / 1e9:.4f}: preset_loaded type=synth "
+                                                            f"ms={self.load_ms} path=x"])
+
+
+class ExchangeTest(unittest.TestCase):
+    """E6 found delugemu References that didn't repeat: the start sample moved by whole 5 ms steps. A reply reached the
+    host a few ms after its step (8 ms alone, up to 27 ms with 4 instances) and deluge_probe's 5 ms read missed it,
+    so the VM ran another 10 ms step and every later line went in later."""
+
+    MODS = (FakeProbe, None, LinkGenEmu, None)
+
+    def test_a_reply_that_reaches_the_host_late_is_still_read_in_its_step(self):
+        emu, exchanges = LinkEmu(latency_s=0.03), reference.Exchanges()
+        state = reference.stepped_state(FakeProbe, LinkGenEmu, emu, exchanges)
+        self.assertEqual(state["voices"], 1)
+        self.assertEqual(emu.t, LinkGenEmu.LINK_STEP_MS * LinkGenEmu.MS, "one step")
+        self.assertEqual(exchanges.summary(), {"count": 1, "max_steps": 1, "late": []})
+        self.assertGreaterEqual(reference.REPLY_WALL_S, 10 * 0.027, "a wide margin over the latency measured")
+
+    def test_a_reply_that_takes_another_step_is_late(self):
+        emu, exchanges = LinkEmu(reply_ms=lambda kind: 15), reference.Exchanges()
+        reference.stepped_inject(FakeProbe, LinkGenEmu, emu, "midi 9f 3c 64", exchanges)
+        self.assertEqual(exchanges.summary()["late"], ["'midi 9f 3c 64': 2 steps"])
+        preset = {"card_path": "SYNTHS/A.XML", "kind": "synth", "key": "k",
+                  "script": script.build("synth", "SYNTHS/A.XML")}
+        meta = reference.reference_meta(preset, "preset_loaded type=synth", 100, 0, 1, 9.0, None, 0, gap_ms=60,
+                                        exchanges=exchanges.summary())
+        self.assertFalse(meta["ok"])
+        self.assertIn("may not repeat", meta["error"])
+        self.assertEqual(meta["exchanges"]["late"], ["'midi 9f 3c 64': 2 steps"])
+
+    def test_a_request_goes_in_only_once_delugemu_has_taken_it(self):
+        """The VM must not run on until the request's bytes are in the firmware's receive ring: a request that QEMU's
+        main loop took late reached the firmware mid-step."""
+        for polls in (0, 5):
+            emu = LinkEmu(deliver_polls=polls)
+            reference.stepped_state(FakeProbe, LinkGenEmu, emu, reference.Exchanges())
+            self.assertEqual(emu.sent, [(0, "state")])
+
+    def test_the_play_lines_go_in_where_the_load_says_not_where_its_event_was_read(self):
+        ends = []
+        for lag in (0, 1, 3):
+            emu, exchanges = LinkEmu(event_lag=lag), reference.Exchanges()
+            event = reference.load(self.MODS, emu, "synth", "SYNTHS/A.XML", exchanges)
+            self.assertTrue(event.startswith("preset_loaded "), event)
+            self.assertEqual(exchanges.late, [])
+            ends.append(emu.t)
+        self.assertEqual(len(set(ends)), 1, ends)
+        self.assertGreaterEqual(ends[0], (10 + 123 + reference.LOAD_MARGIN_MS) * ClockGenEmu.MS)
+
+    def test_a_load_event_read_past_the_margin_is_late(self):
+        emu, exchanges = LinkEmu(event_lag=reference.LOAD_MARGIN_MS // reference.LOAD_STEP_MS + 2), \
+            reference.Exchanges()
+        reference.load(self.MODS, emu, "synth", "SYNTHS/A.XML", exchanges)
+        self.assertEqual(len(exchanges.late), 1)
+        self.assertIn("load", exchanges.late[0])
+
+    def test_the_start_sample_is_read_with_the_first_play_line(self):
+        emu = LinkEmu()
+        sampler = reference.StateSampler(FakeProbe, LinkGenEmu, emu, reference.Exchanges())
+        started = reference.start_play(sampler, "wait 500")
+        self.assertEqual([t for t, _ in emu.sent], [0, 0], "the line and the request reach the firmware together")
+        self.assertEqual([what for _, what in emu.sent], ["wait 500", "state"])
+        self.assertEqual(started, 44100 * 5 // 1000 - 3, "the state's own sample timer")
+
+    def test_a_capture_plays_out_the_same_however_late_the_host_reads(self):
+        runs = []
+        for latency_s, lag, polls in ((0.0, 0, 0), (0.03, 2, 3)):
+            emu = LinkEmu(latency_s=latency_s, event_lag=lag, deliver_polls=polls)
+            with mock.patch.object(reference, "settle", return_value=100):
+                got = reference.capture(self.MODS, emu, script.build("synth", "SYNTHS/A.XML"))
+            self.assertEqual(got["exchanges"]["late"], [])
+            runs.append((emu.sent, got["start_sample"]))
+        self.assertEqual(runs[0], runs[1])
+
+    def test_the_firmware_render_window_is_read_from_its_ram(self):
+        """delugemu's render window (E6 left it unknown): TestPort::renderTiming's samples and render-time histogram,
+        read over QMP before and after the capture."""
+        dumps = iter(["20240508: 0x0092af10 0x0003b540 0x00000228 0x00000000\r\n"
+                      "20240518: 0x00000000 0x00007b13 0x00000000 0x00000000\r\n"
+                      "20240528: 0x00000000 0x00000000 0x00000000 0x00000000\r\n",
+                      "20240508: 0x0374f539 0x0009e986 0x0000093d 0x00000000\r\n"
+                      "20240518: 0x00000000 0x00011997 0x00000002 0x00000000\r\n"
+                      "20240528: 0x00000000 0x00000000 0x00000000 0x00000000\r\n"])
+        emu = SimpleNamespace(s=SimpleNamespace(q=SimpleNamespace(hmp=lambda line: next(dumps))))
+        before, after = reference.read_windows(emu, 0x20240508), reference.read_windows(emu, 0x20240508)
+        self.assertEqual(before, (0x3B540, 0x7B13))
+        self.assertEqual(reference.window_mean(before, after), round((0x9E986 - 0x3B540) / (0x11997 + 2 - 0x7B13), 2))
+        self.assertIsNone(reference.read_windows(emu, None))
+        self.assertIsNone(reference.window_mean(None, after))
+
+    def test_the_engine_render_window_is_read_from_its_stderr(self):
+        self.assertEqual(driver.window_mean("x\nrender windows: 4800 renders, mean 8.5 samples\n"), 8.5)
+        self.assertIsNone(driver.window_mean("no such line"))
+
+    def test_a_late_reference_is_rendered_once_more(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            meta = Path(tmp) / "a.json"
+            meta.write_text(json.dumps({"ok": False, "exchanges": {"late": ["state: 2 steps"]}}))
+            self.assertTrue(reference.late_exchange(meta))
+            meta.write_text(json.dumps({"ok": False, "error": "cpu_direness 1", "exchanges": {"late": []}}))
+            self.assertFalse(reference.late_exchange(meta))
 
 
 # A stand-in worker: it starts a child in a session of its own, as gen_emu.launch_with_midi() starts run.sh and qemu,

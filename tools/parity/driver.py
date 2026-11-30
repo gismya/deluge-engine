@@ -41,6 +41,12 @@ ENGINE_TIMEOUT_S = 180
 WINDOW_TICKS_PER_READ = (33, 330)
 
 
+def window_mean(stderr):
+    """The mean render window `deluge-engine render` reports ("render windows: N renders, mean M samples"), or None."""
+    m = re.search(r"render windows: \d+ renders, mean ([0-9.]+) samples", stderr or "")
+    return float(m.group(1)) if m else None
+
+
 def overruns(stderr):
     """The DMA overruns `deluge-engine render` reports on its "wrote ..." line (0 if it reports none)."""
     m = re.search(r"overruns (\d+)", stderr or "")
@@ -340,6 +346,7 @@ def render(presets, *, out, jobs, sd_image, delugemu, qemu, engine, cache_root, 
             entry["reference_wav"] = str(dst)
             entry["cpu_direness"] = info["cpu_direness"]
             entry["start_sample"] = info.get("start_sample")
+            entry["render_window"] = info.get("render_window")
         if engine_side:
             dst = out / f"{name}.engine.wav"
             code, err, wall = run_engine(p, engine, dst, scratch, card_cache)
