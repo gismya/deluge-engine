@@ -14,7 +14,10 @@ stored References) and compared later (`compare`). Per render:
   its attack envelope best matches the Reference's (least squared dB difference, level removed; on a tie the onset
   the script gives). Each side processes a note-on at its next render window, and a threshold on a slow attack or a
   loud tail fires at different points on two renders; matching the whole attack does not. Every feature is taken
-  from the note's onset, so two renders are compared onset to onset whatever their start.
+  from the note's onset, so two renders are compared onset to onset whatever their start. So the timing between
+  notes is not judged, up to MATCH_MS a note: each note is measured from its own matched onset, and its segment ends
+  at the next onset found on that render, so a note that starts up to MATCH_MS early or late on one side reads the
+  same.
 - **Level:** the segment's RMS, both channels. **Stereo balance:** left energy over right, in dB. **RMS envelope:**
   one value per 10 ms window of the segment, each the RMS under a 20 ms Hann centred on its window. A plain 10 ms
   RMS of a steady C2 sine moves ±0.5 dB with the oscillator's phase (the window holds 1.3 periods), and phase is
