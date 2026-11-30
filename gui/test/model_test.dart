@@ -182,6 +182,82 @@ void main() {
       expect(debugJson['lastFreeze']['code'], 'E380');
     });
 
+    test('a card change the Engine answers with a planned restart (exit 75) loads the new card, no error shown',
+        () async {
+      final store = MemoryStateStore(
+        initial: const AppDocumentState(
+          cardFolder: '/Volumes/DELUGE',
+          setupBindings: {1: 'SYNTHS/165 Acid Arp.XML'},
+        ),
+      );
+      final backend = FakeBackend(
+        stepDelay: Duration.zero,
+        restartDelay: const Duration(milliseconds: 20),
+        restartOnCardChange: true,
+      );
+      final model = AppModel(backend: backend, store: store);
+      addTearDown(model.disposeAsync);
+      final statuses = <String>[];
+      model.addListener(() => statuses.add(model.statusMessage));
+
+      await model.init();
+      await Future<void>.delayed(const Duration(milliseconds: 30));
+      expect(model.cardState, CardState.ready);
+
+      backend.sentMessages.clear();
+      await model.setCardFolder('/Volumes/OTHER');
+      expect(model.backendStatus, BackendStatus.restarting);
+      expect(model.restartPlanned, isTrue);
+      await Future<void>.delayed(const Duration(milliseconds: 80));
+
+      expect(model.backendStatus, BackendStatus.running);
+      expect(model.restartPlanned, isFalse);
+      expect(model.cardFolder, '/Volumes/OTHER');
+      expect(model.cardState, CardState.ready);
+      expect(model.lastError, isNull);
+      expect(model.lastFreeze, isNull);
+      expect(statuses.where((m) => m.contains('froze') || m.contains('EXIT')), isEmpty);
+      expect(statuses.where((m) => m.contains('set_card')), isEmpty);
+
+      // The new Engine got the new card, then the Setup again.
+      final cards = backend.sentMessages
+          .where((m) => m.whichKind() == pb.ToEngine_Kind.setCard)
+          .map((m) => m.setCard.folder)
+          .toList();
+      expect(cards, ['/Volumes/OTHER', '/Volumes/OTHER']);
+      final kinds = backend.sentMessages.map((m) => m.whichKind()).toList();
+      expect(kinds.lastIndexOf(pb.ToEngine_Kind.setSetup),
+          greaterThan(kinds.lastIndexOf(pb.ToEngine_Kind.setCard)));
+      expect(model.statusMessage, isNot(contains('froze')));
+    });
+
+    test('a set_card ErrorReply that no card change explains is still an error', () async {
+      final backend = FakeBackend(
+        stepDelay: Duration.zero,
+        restartDelay: Duration.zero,
+      );
+      final model = AppModel(
+        backend: backend,
+        store: MemoryStateStore(
+          initial: const AppDocumentState(cardFolder: '/Volumes/DELUGE'),
+        ),
+      );
+      addTearDown(model.disposeAsync);
+      await model.init();
+      await Future<void>.delayed(const Duration(milliseconds: 30));
+
+      backend.emitEvent(
+        pb.FromEngine(
+          error: pb.ErrorReply(
+            command: 'set_card',
+            message: "the live Engine didn't start on /Volumes/DELUGE: boom; it restarts to try again",
+          ),
+        ),
+      );
+      await Future<void>.delayed(Duration.zero);
+      expect(model.lastError, contains("didn't start"));
+    });
+
     Future<(AppModel, FakeBackend)> readyModel({
       List<String>? capabilities,
       Map<int, String> bindings = const {},

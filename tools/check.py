@@ -12,9 +12,9 @@ Steps, in order (each has a timeout, and the first failure stops the run):
                  smoke, protocol, pump (audio output, real-time `play`, MIDI input), setup (Setups and the audition:
                  `render --setup`, `play --setup`) and piece (`render --piece`, the probe route) tests
   release        the same for build/release (-O2)
-  gui-e2e        the GUI's integration test (gui/integration_test/): builds the app with build/release's Engine inside
-                 and drives the Piece flow on a card folder of pack/'s CC0 files, `--audio null` (G5). Needs the
-                 release step's build; it opens a window
+  gui-e2e        the GUI's integration tests (gui/integration_test/): builds the app with build/release's Engine inside
+                 and drives the Piece flow (G5) and the Setup flow with a card change and an Engine kill (G7) on a card
+                 folder of pack/'s CC0 files, `--audio null`. Needs the release step's build; it opens a window
   pointer-keys   the firmware's PointerKeyTests (tests/unit/pointer_keys), built natively: 64-bit, which the
                  firmware's own CI never runs (it builds its tests -m32)
 
@@ -194,17 +194,24 @@ class Checker:
 
     @staticmethod
     def sweep_bundle_engines(gui_dir):
-        """An Engine the test app started must exit with it. Kills any still running from the test build's bundle
-        and returns their pids."""
-        bundle = str(gui_dir / "build/macos/Build/Products/Debug/Deluge Engine.app/Contents/MacOS/deluge-engine")
-        out = subprocess.run(["pgrep", "-f", bundle], capture_output=True, text=True).stdout.split()
-        pids = [int(p) for p in out if p.isdigit() and int(p) != os.getpid()]
-        for pid in pids:
-            try:
-                os.kill(pid, 9)
-            except ProcessLookupError:
-                pass
-        return pids
+        """An Engine the test app started must exit with it. Kills the test build's app if it's still running (a
+        `flutter test` timeout kills only flutter), then any Engine still running from its bundle, and returns the
+        Engines' pids."""
+        macos = gui_dir / "build/macos/Build/Products/Debug/Deluge Engine.app/Contents/MacOS"
+
+        def kill_all(executable):
+            out = subprocess.run(["pgrep", "-f", str(executable)], capture_output=True, text=True).stdout.split()
+            pids = [int(p) for p in out if p.isdigit() and int(p) != os.getpid()]
+            for pid in pids:
+                try:
+                    os.kill(pid, 9)
+                except ProcessLookupError:
+                    pass
+            return pids
+
+        if kill_all(macos / "Deluge Engine"):
+            time.sleep(0.5)  # its Engines see the socket close; what's left is swept below
+        return kill_all(macos / "deluge-engine")
 
     def engine(self, name, cmake_args):
         build_dir = ROOT / "build" / name

@@ -382,6 +382,8 @@ class RestartVeil extends StatelessWidget {
     final loadedSuffix =
         freeze != null && freeze.loaded.isNotEmpty ? ' · ${freeze.loaded}' : '';
     final crashed = status == BackendStatus.crashed;
+    // A restart the Engine asked for (exit 75 on a card change) isn't a freeze.
+    final planned = !crashed && model.restartPlanned;
 
     return Stack(
       children: [
@@ -428,7 +430,9 @@ class RestartVeil extends StatelessWidget {
                         child: Text(
                           crashed
                               ? 'The Engine froze ($code$loadedSuffix) 3 times in a minute and stopped.'
-                              : 'The Engine froze ($code$loadedSuffix). Restarting and reloading your Setup…',
+                              : planned
+                                  ? 'Restarting the Engine to load the card…'
+                                  : 'The Engine froze ($code$loadedSuffix). Restarting and reloading your Setup…',
                           style: t.bodyM,
                         ),
                       ),

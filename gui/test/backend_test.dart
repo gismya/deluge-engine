@@ -914,4 +914,204 @@ while True:
       );
     });
   });
+
+  // serve exits with status 75 when the firmware can't boot again in its process: a SetCard naming another card
+  // once booted, or a boot that failed after the firmware started (decision #13, spec §7.7). The GUI restarts it as
+  // planned: no freeze, no "EXIT(75)", and the restart policy's window isn't spent.
+  group('EngineBackend: exit 75 is a planned restart', () {
+    late Directory tempDir;
+
+    setUp(() {
+      tempDir = Directory('/tmp').createTempSync('de_gui_75_');
+    });
+
+    tearDown(() {
+      if (tempDir.existsSync()) tempDir.deleteSync(recursive: true);
+    });
+
+    String hex(pb.FromEngine msg) =>
+        encodeFrame(msg).map((b) => b.toRadixString(16).padLeft(2, '0')).join();
+
+    /// A Python stand-in for serve: Hello, a Heartbeat every 100 ms, and on its first [exitRuns] runs it answers the
+    /// first frame it gets ([onConnect]: at once) with ErrorReply{set_card}, closes the socket, then exits [status]
+    /// 50 ms later, as serve does. Later runs stay up. Each run appends its PID to runs.log.
+    File engineScript({
+      required int status,
+      int exitRuns = 1,
+      bool onConnect = false,
+    }) {
+      final runs = File(p.join(tempDir.path, 'runs.log'));
+      final hello = hex(
+        pb.FromEngine(
+          hello: pb.Hello(
+            protocolVersion: pb.ProtocolVersion.PROTOCOL_VERSION_CURRENT.value,
+            engineVersion: 'exit75-test',
+            capabilities: ['setups'],
+          ),
+        ),
+      );
+      final heartbeat = hex(pb.FromEngine(heartbeat: pb.Heartbeat()));
+      final error = hex(
+        pb.FromEngine(
+          error: pb.ErrorReply(
+            command: 'set_card',
+            message: 'the live Engine plays the card it started on (A); it restarts to play B',
+          ),
+        ),
+      );
+      final script = File(p.join(tempDir.path, 'engine75.py'));
+      script.writeAsStringSync('''#!/usr/bin/env python3
+import os, socket, sys, threading, time
+runs_log = "${runs.path}"
+run = 0
+if os.path.exists(runs_log):
+    with open(runs_log) as f:
+        run = len([l for l in f if l.strip()])
+with open(runs_log, "a") as f:
+    f.write(f"{os.getpid()}\\n")
+sock_path = sys.argv[sys.argv.index("--socket") + 1]
+if os.path.exists(sock_path):
+    os.unlink(sock_path)
+srv = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+srv.bind(sock_path)
+srv.listen(1)
+conn, _ = srv.accept()
+lock = threading.Lock()
+def send(h):
+    with lock:
+        conn.sendall(bytes.fromhex(h))
+send("$hello")
+def beat():
+    try:
+        while True:
+            send("$heartbeat")
+            time.sleep(0.1)
+    except OSError:
+        pass
+threading.Thread(target=beat, daemon=True).start()
+if run < $exitRuns:
+    if not ${onConnect ? 'True' : 'False'}:
+        conn.recv(4096)
+    send("$error")
+    with lock:
+        conn.shutdown(socket.SHUT_RDWR)
+        conn.close()
+    time.sleep(0.05)
+    os._exit($status)
+while conn.recv(4096):
+    pass
+os._exit(0)
+''');
+      Process.runSync('chmod', ['+x', script.path]);
+      return script;
+    }
+
+    List<int> runPids() {
+      final f = File(p.join(tempDir.path, 'runs.log'));
+      if (!f.existsSync()) return const [];
+      return f
+          .readAsLinesSync()
+          .map((l) => int.tryParse(l.trim()))
+          .whereType<int>()
+          .toList();
+    }
+
+    Future<void> until(String what, bool Function() done) async {
+      final end = DateTime.now().add(const Duration(seconds: 10));
+      while (!done()) {
+        if (DateTime.now().isAfter(end)) fail('timed out waiting for $what');
+        await Future<void>.delayed(const Duration(milliseconds: 20));
+      }
+    }
+
+    test('a card change ending in exit 75 restarts the Engine with no freeze', () async {
+      final script = engineScript(status: 75);
+      final backend = EngineBackend(
+        executablePath: script.path,
+        audioBackend: 'null',
+        restartDelay: const Duration(milliseconds: 20),
+      );
+      final events = <BackendLifecycleEvent>[];
+      backend.lifecycle.listen(events.add);
+      addTearDown(backend.dispose);
+
+      await backend.start();
+      expect(backend.status, BackendStatus.running);
+      final first = backend.activeProcessPid;
+
+      await backend.setCard('/cards/B');
+      await until(
+        'the second Engine',
+        () =>
+            backend.status == BackendStatus.running &&
+            backend.activeProcessPid != null &&
+            backend.activeProcessPid != first,
+      );
+
+      final restarting =
+          events.where((e) => e.status == BackendStatus.restarting).toList();
+      expect(restarting, isNotEmpty);
+      expect(restarting.every((e) => e.planned), isTrue);
+      expect(restarting.every((e) => e.freeze == null), isTrue);
+      expect(backend.lastFreeze, isNull);
+      expect(events.last.status, BackendStatus.running);
+      expect(events.last.isRestart, isTrue);
+      expect(events.last.planned, isTrue);
+      expect(runPids(), hasLength(2));
+    });
+
+    test('another exit status after the socket closes is a failure named EXIT(n)', () async {
+      final script = engineScript(status: 3);
+      final backend = EngineBackend(
+        executablePath: script.path,
+        audioBackend: 'null',
+        restartDelay: const Duration(milliseconds: 20),
+      );
+      final events = <BackendLifecycleEvent>[];
+      backend.lifecycle.listen(events.add);
+      addTearDown(backend.dispose);
+
+      await backend.start();
+      final first = backend.activeProcessPid;
+      await backend.setCard('/cards/B');
+      await until(
+        'the second Engine',
+        () =>
+            backend.status == BackendStatus.running &&
+            backend.activeProcessPid != first,
+      );
+
+      expect(backend.lastFreeze?.code, 'EXIT(3)');
+      final restarting =
+          events.where((e) => e.status == BackendStatus.restarting).toList();
+      expect(restarting.any((e) => e.planned), isFalse);
+      expect(restarting.first.freeze?.code, 'EXIT(3)');
+    });
+
+    test('planned restarts leave the freeze window alone, up to their own limit', () async {
+      // Every run exits 75 at once: a boot that fails after the firmware started, again and again. Three planned
+      // restarts are allowed in the window; the fourth exit counts as a failure, and three failures stop it.
+      final script = engineScript(status: 75, exitRuns: 1000, onConnect: true);
+      final backend = EngineBackend(
+        executablePath: script.path,
+        audioBackend: 'null',
+        restartDelay: const Duration(milliseconds: 10),
+        plannedRestartPolicy: RestartPolicy(maxFailuresInWindow: 4),
+      );
+      final events = <BackendLifecycleEvent>[];
+      backend.lifecycle.listen(events.add);
+      addTearDown(backend.dispose);
+
+      await backend.start();
+      await until('the restarts to stop', () => backend.status == BackendStatus.crashed);
+
+      expect(backend.lastFreeze?.code, 'EXIT(75)');
+      final planned = events
+          .where((e) => e.status == BackendStatus.restarting && e.freeze == null && e.planned)
+          .length;
+      expect(planned, greaterThanOrEqualTo(3));
+      // 1 first run + 3 planned restarts + 2 failure restarts; the 3rd failure stops it.
+      expect(runPids(), hasLength(6));
+    });
+  });
 }

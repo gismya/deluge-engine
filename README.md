@@ -5,7 +5,7 @@ The Deluge community firmware's sound code, built for macOS, with an app to driv
 The app, Deluge Engine, does two things:
 
 - **Pieces.** Pick a Generative-mode genre and a Seed, and the app renders the Piece to a WAV. Change the sound on one Part or drum lane and render again, then play the two Renders, A and B, and switch between them at the same point to hear what the change did. The Timeline tab shows each Part's notes across the Piece's Sections. Each Render shows its peak voice count, so you can see when a Piece would cull voices on the Deluge.
-- **Setups.** Bind Synth and Kit presets to MIDI channels and play them from a MIDI keyboard or a DAW, several at once, as a rack of Deluges would. The Setup screen is built, but the Engine doesn't play Setups yet: that's ticket E12 (#28).
+- **Setups.** Bind Synth and Kit presets to MIDI channels and play them from a MIDI keyboard or a DAW, several at once, as a rack of Deluges would.
 
 It is work in progress: [docs/spec.md](docs/spec.md) is the plan, and the GitHub issues track what's left.
 
@@ -34,6 +34,15 @@ Options:
 
 Without `--audio null` the Engine plays on the system's default output. The app's Setup screen picks another output and the MIDI inputs.
 
+## Playing a Setup
+
+1. Choose **Setup** in the top bar. The 16 pads are the 16 MIDI channels.
+2. Tap a pad, then pick a preset in the picker beside the pads: the pad shows it, and the Engine loads it on that channel. The picker plays each preset you pick; a row's ▶ plays it without binding it. A pad whose preset didn't load turns red and says why. Its × clears it.
+3. Play the selected pad's channel on the audition keyboard under the pads, or from a MIDI keyboard or DAW on that channel. The pad lights when MIDI reaches it, and the top bar shows the voice count.
+4. The menus above the pads choose the audio output and the MIDI input (every input, or one). The Engine also offers a virtual MIDI input, "Deluge Engine", for a DAW on this Mac.
+
+The app saves the Setup. If the Engine freezes or quits, the app restarts it and loads the card and the Setup again; after 3 freezes in a minute it stops and offers a Restart button. Choosing another card folder restarts the Engine too, because the firmware starts once per process: the app does that by itself and loads the new card and your Setup.
+
 ## The card folder
 
 On first start the app asks for a **card folder**: a folder laid out like a Deluge SD card, with `SYNTHS`, `KITS` and `SAMPLES` in it. A copy of your Deluge's card is the usual choice. The Engine reads presets and samples from it and lists the genres' Sound Palettes from what it finds there. It doesn't change the folder: it builds a disk image of it (FAT32, as the Deluge reads its card) under `~/Library/Caches/deluge-engine/cards/`, about 2 GB on paper and much less on disk, and refreshes the image when the folder changes.
@@ -44,7 +53,7 @@ The app keeps its documents (card folder, Setup, Pieces, settings) in `~/Library
 
 ## Unsigned and local
 
-The app is built on your Mac, for your Mac. It isn't distributed, so it has no Developer ID signature and isn't notarised. The build signs it ad hoc (`codesign -s -`), which Apple Silicon needs to run it, and macOS runs an app you built yourself without asking. Copied to another Mac it would need Gatekeeper's "Open Anyway", and the Engine links Homebrew's protobuf libraries, which that Mac would need too. App Sandbox is off, so the app can read any card folder and start the Engine.
+The app is built on your Mac, for your Mac. It isn't distributed, so it has no Developer ID signature and isn't notarised. The build signs it ad hoc (`codesign -s -`), which Apple Silicon needs to run it, and macOS runs an app you built yourself without asking. Copied to another Mac it would need Gatekeeper's "Open Anyway", and the Engine links Homebrew's protobuf and abseil libraries, which that Mac would need too. App Sandbox is off, so the app can read any card folder and start the Engine.
 
 ## For developers
 

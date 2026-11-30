@@ -56,13 +56,25 @@ class BackendLifecycleEvent {
     this.freeze,
     this.errorMessage,
     this.isRestart = false,
+    this.planned = false,
   });
 
   final BackendStatus status;
   final FreezeInfo? freeze;
   final String? errorMessage;
   final bool isRestart;
+
+  /// A restart the Engine asked for, not a failure: it exited with
+  /// [kPlannedRestartExitStatus] because its firmware can't boot again in the
+  /// same process (spec §7.7). Set on the `restarting` events and on the
+  /// `running` event that ends that restart; [freeze] is null on them.
+  final bool planned;
 }
+
+/// The exit status (EX_TEMPFAIL) with which `serve` asks to be restarted: a
+/// `SetCard` naming another card once its firmware booted, or a boot that
+/// failed after the firmware started (spec §7.7).
+const int kPlannedRestartExitStatus = 75;
 
 /// Protocol-level interface between the GUI and a Backend (`EngineBackend` or
 /// `FakeBackend`, spec §8).
