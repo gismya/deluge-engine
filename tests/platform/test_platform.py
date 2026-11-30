@@ -26,6 +26,23 @@ class PlatformLayerTests(unittest.TestCase):
         r = run_tool("--unit")
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
 
+    def test_gma_addresses_are_the_same_on_every_run(self):
+        # E22: the firmware orders a Kit's drums by their pointers' low 32 bits, so the allocator's addresses
+        # (modulo 4 GiB) must not change from run to run, whatever malloc does.
+        runs = [run_tool("--gma-addresses") for _ in range(3)]
+        for r in runs:
+            self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertGreater(len(runs[0].stdout.split()), 100)
+        self.assertEqual(runs[0].stdout, runs[1].stdout)
+        self.assertEqual(runs[0].stdout, runs[2].stdout)
+
+    @unittest.skipUnless("asan" in str(binary()), "ASan build only")
+    def test_asan_still_sees_gma_overflow_and_use_after_free(self):
+        for mode in ("--gma-overflow", "--gma-use-after-free"):
+            r = run_tool(mode)
+            self.assertNotEqual(r.returncode, 0, mode + ": " + r.stderr)
+            self.assertIn("AddressSanitizer", r.stderr, mode)
+
     def test_real_wall_clock_pacing(self):
         r = run_tool("--pace-real", timeout=FREEZE_TIMEOUT_S)
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)

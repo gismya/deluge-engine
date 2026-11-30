@@ -5,6 +5,8 @@
 //   --freeze-display CODE         triggers display->freezeWithError(CODE) and expects exit 70
 //   --freeze-callback CODE        verifies FreezeCallbackFn runs before exit 70
 //   --freeze-s002                 triggers real firmware String S002 freeze and expects exit 70
+//   --gma-addresses               prints the low 32 bits of a fixed sequence of GMA blocks (the same on every run)
+//   --gma-overflow | --gma-use-after-free  touches a GMA block wrongly (ASan must report it)
 #include "OSLikeStuff/scheduler_api.h"
 #include "OSLikeStuff/timers_interrupts/clock_type.h"
 #include "definitions.h"
@@ -21,6 +23,7 @@
 #include <cstdlib>
 #include <cstring>
 #include <new>
+#include <thread>
 #include <vector>
 
 extern "C" {
@@ -435,6 +438,81 @@ void testAllocatorLiveBytes() {
 	CHECK(plat::gmaLiveBlocks() == baseBlocks);
 }
 
+// A freed block of a size comes back for the next block of that size class, so a steady alloc/free loop (a Cluster
+// loaded, stolen, loaded again) doesn't grow the arena.
+void testAllocatorReusesFreedBlocks() {
+	auto& gma = GeneralMemoryAllocator::get();
+	void* first = gma.alloc(32768 + 64, false, true, nullptr);
+	gma.dealloc(first);
+	const size_t arena = plat::gmaArenaBytes();
+	for (int i = 0; i < 10000; ++i) {
+		void* p = gma.alloc(32768 + 64, false, true, nullptr);
+		CHECK(p != nullptr);
+		CHECK((reinterpret_cast<uintptr_t>(p) & 15u) == 0);
+		gma.dealloc(p);
+	}
+	CHECK(plat::gmaArenaBytes() == arena);
+	// Sizes up to the header's limit work; the bytes are the caller's.
+	void* big = gma.alloc(64u << 20, false, false, nullptr);
+	CHECK(big != nullptr);
+	CHECK(gma.getAllocatedSize(big) == (64u << 20));
+	std::memset(big, 0x5A, 64u << 20);
+	gma.dealloc(big);
+}
+
+// The same calls give the same addresses, modulo 4 GiB, in every process (E22): the firmware orders some lists by a
+// pointer's low 32 bits (Kit::drumsWithRenderingActive), so malloc's per-run addresses changed a Piece's bytes.
+// Another thread's malloc churn and a varying malloc history before the first block must change nothing.
+int printGmaAddresses() {
+	std::vector<void*> noise;
+	for (int i = 0; i < 1 + (static_cast<int>(reinterpret_cast<uintptr_t>(&noise) >> 4) & 63); ++i) {
+		noise.push_back(std::malloc(48 + i * 16));
+	}
+	std::thread churn([] {
+		std::vector<void*> v;
+		for (int i = 0; i < 20000; ++i) {
+			v.push_back(std::malloc(16 + (i % 512)));
+			if (v.size() > 64) {
+				std::free(v.front());
+				v.erase(v.begin());
+			}
+		}
+		for (void* p : v) {
+			std::free(p);
+		}
+	});
+	auto& gma = GeneralMemoryAllocator::get();
+	std::vector<void*> blocks;
+	const uint32_t sizes[] = {sizeof(void*) * 70, 24, 4096, 32768 + 64, 1001, 200, 2u << 20, 96};
+	for (int round = 0; round < 40; ++round) {
+		for (const uint32_t size : sizes) {
+			blocks.push_back(gma.alloc(size + round * 4, false, (round + size) % 3 == 0, nullptr));
+		}
+		for (size_t i = round % 3; i < blocks.size(); i += 5) {
+			if (blocks[i] != nullptr) {
+				gma.dealloc(blocks[i]);
+				blocks[i] = nullptr;
+			}
+		}
+	}
+	churn.join();
+	for (void* p : blocks) {
+		// (printf is a firmware macro here.)
+		const auto low = static_cast<uint32_t>(reinterpret_cast<uintptr_t>(p));
+		char line[10];
+		for (int i = 0; i < 8; ++i) {
+			line[i] = "0123456789abcdef"[(low >> (28 - 4 * i)) & 15u];
+		}
+		line[8] = '\n';
+		line[9] = 0;
+		std::fputs(line, stdout);
+	}
+	for (void* p : noise) {
+		std::free(p);
+	}
+	return 0;
+}
+
 // ---- Test 4: FPCR.FZ and erased-flash defaults
 void testFlushToZeroAndFlashDefaults() {
 	plat::enableFlushToZero();
@@ -524,11 +602,31 @@ int main(int argc, char** argv) {
 		testAllocatorF3Contract();
 		testAllocatorLruEviction();
 		testAllocatorLiveBytes();
+		testAllocatorReusesFreedBlocks();
 		testFlushToZeroAndFlashDefaults();
 		testBootAndScheduler();
 		std::fprintf(stderr, "test_platform --unit: %d failures\n", gFailures);
 		std::fflush(nullptr);
 		std::_Exit(gFailures == 0 ? 0 : 1);
+	}
+	if (std::strcmp(mode, "--gma-addresses") == 0) {
+		const int status = printGmaAddresses();
+		std::fflush(nullptr);
+		std::_Exit(status);
+	}
+	if (std::strcmp(mode, "--gma-overflow") == 0 || std::strcmp(mode, "--gma-use-after-free") == 0) {
+		auto& gma = GeneralMemoryAllocator::get();
+		auto* p = static_cast<volatile char*>(gma.alloc(100, false, false, nullptr));
+		if (std::strcmp(mode, "--gma-overflow") == 0) {
+			p[100] = 1;
+		}
+		else {
+			gma.dealloc(const_cast<char*>(p));
+			p[0] = 1;
+		}
+		std::fprintf(stderr, "not caught\n");
+		std::fflush(nullptr);
+		std::_Exit(0);
 	}
 	if (std::strcmp(mode, "--pace-real") == 0) {
 		testRealWallClockPace();

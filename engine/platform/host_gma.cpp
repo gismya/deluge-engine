@@ -3,8 +3,17 @@
 //
 // The firmware's allocator carves fixed SDRAM/on-chip regions (linker symbols, 0x0C000000..0x10000000) and keeps
 // its free-list as 2x uint32_t multi-word keys {length, address}, so it can't hold a 64-bit address without a
-// rework. On the host every allocation goes to malloc with the firmware's 4-byte header layout in front, so code
-// that reads the header (getAllocatedSize, getRegion) still works.
+// rework. On the host every allocation comes from one arena, with the firmware's 4-byte header layout in front, so
+// code that reads the header (getAllocatedSize, getRegion) still works.
+//
+// The arena gives the same addresses, modulo 4 GiB, on every run (E22). Firmware lists ordered by a pointer's low 32
+// bits (Kit::drumsWithRenderingActive: the order a Kit renders its drums in) followed malloc's addresses, which
+// change from run to run with ASLR and with which CPU's malloc magazine served the call, so the same Piece rendered
+// to different bytes now and then. The arena is 4 GiB, aligned to 4 GiB, carves blocks in size classes from its start
+// and reuses a class's freed blocks first in, first out: the same calls give the same offsets.
+//
+// Under ASan the arena poisons each block's prefix, tail redzone, and the whole block once freed, so overflows and
+// use-after-free on firmware memory are still reported (FIFO reuse keeps a freed block poisoned as long as it can).
 //
 // Stealable allocations (sample Clusters, WaveTableBandData, unused AudioFiles) are tracked against a configurable
 // byte budget (default 1 GiB, spec §3.5). When a stealable allocation would exceed the budget, queued Stealables are
@@ -12,12 +21,169 @@
 #include "memory/general_memory_allocator.h"
 #include "memory/memory_region.h"
 #include "platform/host_platform.h"
+#include <array>
 #include <cstdlib>
 #include <cstring>
+#include <deque>
+#include <mutex>
+#include <sys/mman.h>
+
+#if defined(__has_feature)
+#if __has_feature(address_sanitizer)
+#define HOST_GMA_ASAN 1
+#endif
+#endif
+#if defined(__SANITIZE_ADDRESS__) && !defined(HOST_GMA_ASAN)
+#define HOST_GMA_ASAN 1
+#endif
+#ifdef HOST_GMA_ASAN
+#include <sanitizer/asan_interface.h>
+#endif
 
 namespace {
 
 constexpr size_t kPrefix = 16; // keeps 16-byte alignment for the caller; header word sits in the last 4 bytes
+
+// ---- The arena (E22): deterministic addresses.
+// 4 GiB, aligned to 4 GiB: an offset is then its address's low 32 bits, and no two live blocks share those. 64 times
+// the Deluge's SDRAM; virtual, so a page costs memory only once touched.
+constexpr size_t kArenaReserve = size_t{1} << 32;
+constexpr size_t kArenaAlign = size_t{1} << 32;
+constexpr size_t kRedzone = 16;                    // after each block's bytes; poisoned under ASan
+constexpr size_t kSmallStep = 16;                  // classes of 16, 32, ... 1024 bytes, then 4 a power of two
+constexpr size_t kSmallMax = 1024;
+constexpr size_t kNumSmallClasses = kSmallMax / kSmallStep;
+constexpr size_t kNumClasses = kNumSmallClasses + 4 * 24;
+constexpr size_t kReleasePagesFrom = size_t{1} << 20; // freed blocks this big give their pages back
+
+struct Arena {
+	char* base = nullptr;
+	size_t top = 0;
+	std::array<std::deque<char*>, kNumClasses> freeBlocks;
+};
+
+std::mutex gArenaMutex; // the firmware allocates from one thread; this only keeps a stray caller from corrupting it
+
+Arena& arena() {
+	static Arena* a = new Arena; // never destroyed: firmware globals may free after static destructors run
+	return *a;
+}
+
+void poison(const void* p, size_t n) {
+#ifdef HOST_GMA_ASAN
+	__asan_poison_memory_region(p, n);
+#else
+	(void)p;
+	(void)n;
+#endif
+}
+
+void unpoison(const void* p, size_t n) {
+#ifdef HOST_GMA_ASAN
+	__asan_unpoison_memory_region(p, n);
+#else
+	(void)p;
+	(void)n;
+#endif
+}
+
+bool reserveArena(Arena& a) {
+	if (a.base != nullptr) {
+		return true;
+	}
+	const size_t length = kArenaReserve + kArenaAlign;
+	void* mapped = mmap(nullptr, length, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANON, -1, 0);
+	if (mapped == MAP_FAILED) {
+		return false;
+	}
+	const auto start = reinterpret_cast<uintptr_t>(mapped);
+	const uintptr_t aligned = (start + kArenaAlign - 1) & ~(kArenaAlign - 1);
+	if (aligned > start) {
+		munmap(mapped, aligned - start);
+	}
+	const uintptr_t end = start + length;
+	if (end > aligned + kArenaReserve) {
+		munmap(reinterpret_cast<void*>(aligned + kArenaReserve), end - (aligned + kArenaReserve));
+	}
+	a.base = reinterpret_cast<char*>(aligned);
+	return true;
+}
+
+// The size class of a block of `bytes` (16-byte multiples), and the class's block size.
+size_t sizeClass(size_t bytes, size_t* classBytes) {
+	if (bytes <= kSmallMax) {
+		const size_t c = (bytes + kSmallStep - 1) / kSmallStep;
+		*classBytes = c * kSmallStep;
+		return c - 1;
+	}
+	int k = 63 - __builtin_clzll(static_cast<unsigned long long>(bytes - 1)); // 2^k < bytes <= 2^(k+1)
+	const size_t pow = size_t{1} << k;
+	const size_t step = pow / 4;
+	const size_t sub = (bytes - pow + step - 1) / step; // 1..4
+	*classBytes = pow + sub * step;
+	return kNumSmallClasses + static_cast<size_t>(k - 10) * 4 + (sub - 1);
+}
+
+size_t classBytesOf(size_t cls) {
+	if (cls < kNumSmallClasses) {
+		return (cls + 1) * kSmallStep;
+	}
+	const size_t pow = size_t{1} << (10 + (cls - kNumSmallClasses) / 4);
+	return pow + ((cls - kNumSmallClasses) % 4 + 1) * (pow / 4);
+}
+
+// Where a block's class index sits: the word before the header, in the same 8-byte granule (never poisoned).
+uint32_t* classWordOf(void* address) {
+	return reinterpret_cast<uint32_t*>(static_cast<char*>(address) - 8);
+}
+
+void* arenaAlloc(size_t size) {
+	size_t classBytes = 0;
+	const size_t cls = sizeClass(kPrefix + size + kRedzone, &classBytes);
+	if (cls >= kNumClasses) {
+		return nullptr;
+	}
+	std::lock_guard<std::mutex> lock(gArenaMutex);
+	Arena& a = arena();
+	char* block = nullptr;
+	if (!a.freeBlocks[cls].empty()) {
+		block = a.freeBlocks[cls].front();
+		a.freeBlocks[cls].pop_front();
+	}
+	else {
+		if (!reserveArena(a) || a.top + classBytes > kArenaReserve) {
+			return nullptr;
+		}
+		block = a.base + a.top;
+		a.top += classBytes;
+	}
+	char* address = block + kPrefix;
+	poison(block, kPrefix - 8);
+	unpoison(address - 8, size + 8);
+	poison(address + size, classBytes - kPrefix - size);
+	*classWordOf(address) = static_cast<uint32_t>(cls);
+	return address;
+}
+
+void arenaFree(void* address) {
+	const uint32_t cls = *classWordOf(address);
+	if (cls >= kNumClasses) {
+		std::abort(); // not an arena block, or its header was overwritten
+	}
+	const size_t classBytes = classBytesOf(cls);
+	char* block = static_cast<char*>(address) - kPrefix;
+	std::lock_guard<std::mutex> lock(gArenaMutex);
+	if (classBytes >= kReleasePagesFrom) {
+		constexpr uintptr_t kPage = 16384;
+		const uintptr_t from = (reinterpret_cast<uintptr_t>(block) + kPage - 1) & ~(kPage - 1);
+		const uintptr_t to = (reinterpret_cast<uintptr_t>(block) + classBytes) & ~(kPage - 1);
+		if (to > from) {
+			madvise(reinterpret_cast<void*>(from), to - from, MADV_FREE);
+		}
+	}
+	poison(block, classBytes);
+	arena().freeBlocks[cls].push_back(block);
+}
 
 size_t gStealableBudgetBytes = deluge::engine::platform::kDefaultStealableBudgetBytes;
 size_t gStealableBytesUsed = 0;
@@ -103,11 +269,10 @@ void* GeneralMemoryAllocator::alloc(uint32_t requiredSize, bool, bool makeSteala
 	if (makeStealable) {
 		evictStealablesToFit(*this, size, thingNotToStealFrom);
 	}
-	char* block = static_cast<char*>(std::malloc(kPrefix + size + 4));
-	if (block == nullptr) {
+	void* address = arenaAlloc(size);
+	if (address == nullptr) {
 		return nullptr;
 	}
-	void* address = block + kPrefix;
 	*headerOf(address) = (makeStealable ? SPACE_HEADER_STEALABLE : SPACE_HEADER_ALLOCATED)
 	                     | static_cast<uint32_t>(size & SPACE_SIZE_MASK);
 	if (makeStealable) {
@@ -136,7 +301,7 @@ void GeneralMemoryAllocator::dealloc(void* address) {
 	}
 	gLiveBytes = gLiveBytes >= size ? (gLiveBytes - size) : 0;
 	gLiveBlocks = gLiveBlocks > 0 ? gLiveBlocks - 1 : 0;
-	std::free(static_cast<char*>(address) - kPrefix);
+	arenaFree(address);
 }
 void GeneralMemoryAllocator::deallocExternal(void* address) {
 	dealloc(address);
@@ -250,6 +415,11 @@ size_t gmaLiveBytes() {
 
 size_t gmaLiveBlocks() {
 	return gLiveBlocks;
+}
+
+size_t gmaArenaBytes() {
+	std::lock_guard<std::mutex> lock(gArenaMutex);
+	return arena().top;
 }
 
 } // namespace deluge::engine::platform
