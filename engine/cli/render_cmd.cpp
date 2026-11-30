@@ -1,6 +1,7 @@
 // `deluge-engine render` CLI subcommand (E4, spec §3.9).
 // Renders a Synth or Kit preset driven by `--midi FILE.mid` or `--notes LIST` to a 44.1 kHz stereo 24-bit WAV.
 #include "cli/render_cmd.h"
+#include "cli/piece_cmd.h"
 #include "core/engine.h"
 #include "core/midi_input.h"
 #include "core/test_script.h"
@@ -156,9 +157,15 @@ void printRenderUsage() {
 	             "  deluge-engine render --card FOLDER --script FILE --out WAV [--card-image FILE] [--card-cache DIR]\n"
 	             "                       [--pace F] [--audio null]\n"
 	             "      FILE: test-port lines (Parity, spec 9.1): loads, then midi/wait lines; captures their waits\n");
+	printPieceUsage();
 }
 
 int cmdRender(int argc, char** argv) {
+	for (int i = 0; i < argc; ++i) {
+		if (std::strcmp(argv[i], "--piece") == 0) {
+			return cmdRenderPiece(argc, argv);
+		}
+	}
 	std::string cardFolder;
 	std::string cardImage;
 	std::string cardCacheDir;

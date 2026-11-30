@@ -4,6 +4,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <string>
 
 namespace deluge::hid {
 class Display;
@@ -48,6 +49,16 @@ uint64_t dmaOverruns();
 bool injectDinMidi(const uint8_t* bytes, size_t len);
 size_t pendingDinMidiBytes();
 void clearDinMidi();
+
+// DIN over UDP (spec §3.7, `--din-udp LISTEN:SEND`): raw MIDI bytes in UDP datagrams on 127.0.0.1, both ways, framed
+// as delugemu's MIDI bridge frames them, for the firmware's deluge_probe.py --udp LISTEN:SEND. The probe binds LISTEN
+// and sends to SEND, so the Engine binds SEND and sends to LISTEN. Incoming datagrams join the DIN ring above; what
+// the firmware sends on DIN leaves in a datagram per flush. Engine thread.
+bool openDinUdp(int probeListenPort, int probeSendPort, std::string* errorOut = nullptr);
+void closeDinUdp();
+bool dinUdpOpen();
+uint64_t dinUdpBytesIn();
+uint64_t dinUdpBytesOut();
 
 // ---- Allocator: stealable byte budget and LRU eviction (spec §3.5)
 constexpr size_t kDefaultStealableBudgetBytes = 1024ull * 1024 * 1024; // 1 GiB

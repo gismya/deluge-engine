@@ -6,10 +6,13 @@
 //   tone [--audio null|default|NAME] [--capture WAV] ...   a test tone through the audio output (E21)
 //   outputs                                                the audio outputs, one per line (E21)
 //   play   --card FOLDER --preset PATH [--audio ...] [--midi-file FILE.mid | --notes LIST]   real time (E8)
+//   render --piece --card FOLDER --genre NAME --seed N [--pick ...] --out WAV   a Piece offline (E14)
+//   probe  --card FOLDER --din-udp LISTEN:SEND [--pace F]   DIN MIDI over UDP for the firmware's probe (E14)
 //
-// Later tickets add `render --piece` (E14) and `list` (E15) here.
+// Later tickets add `list` (E15) here.
 
 #include "cli/audio_cmd.h"
+#include "cli/piece_cmd.h"
 #include "cli/play_cmd.h"
 #include "cli/render_cmd.h"
 #include "engine_version.h"
@@ -28,6 +31,7 @@ void printUsage() {
 	             "  deluge-engine serve --socket PATH [--audio null|default|NAME] [--card FOLDER] [--trace]\n");
 	deluge::engine::cli::printRenderUsage();
 	deluge::engine::cli::printPlayUsage();
+	deluge::engine::cli::printProbeUsage();
 	deluge::engine::cli::printAudioUsage();
 }
 
@@ -99,6 +103,9 @@ int dispatch(int argc, char** argv) {
 	}
 	if (std::strcmp(cmd, "play") == 0) {
 		return deluge::engine::cli::cmdPlay(argc - 2, argv + 2);
+	}
+	if (std::strcmp(cmd, "probe") == 0) {
+		return deluge::engine::cli::cmdProbe(argc - 2, argv + 2);
 	}
 	if (std::strcmp(cmd, "tone") == 0) {
 		return deluge::engine::cli::cmdTone(argc - 2, argv + 2);

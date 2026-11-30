@@ -1,13 +1,14 @@
 // Engine core unit and integration tests (E4, spec §3.7 & §3.9).
 //
 // Modes:
-//   --unit-pure                                 WAV24, --notes, SMF and --script parser unit tests (no boot)
+//   --unit-pure                                 WAV24, --notes, SMF, --script and Piece helper unit tests (no boot)
 //   --unit-engine PACK_DIR KIT_CARD_DIR TMP     Engine API, MIDI follow, preset swap, Kit, TestPort inject/sink
 //   --test-freeze PACK_DIR TMP                  Freeze callback invocation + exit code 70
 //   --load-all-twice CARD_DIR CACHE_DIR         Boot once, load every Synth & Kit preset twice and render a note
 //   --load-many CARD_DIR CACHE_DIR N            The same, with as many passes as N loads take; memory must not grow
 #include "core/engine.h"
 #include "core/midi_input.h"
+#include "core/piece_render.h"
 #include "core/test_script.h"
 #include "core/wav.h"
 
@@ -293,8 +294,112 @@ void testScriptParser() {
 	CHECK(!core::parseTestScript("load song SONGS/A.XML\nwait 5\n", &script, &err));
 }
 
+std::vector<uint8_t> readAll(const std::string& path) {
+	std::ifstream in(path, std::ios::binary);
+	return std::vector<uint8_t>(std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>());
+}
+
+// WavWriter24 writes the same bytes as writeWav24 for the same frames, whatever the append sizes.
+void testWavWriter24(const std::string& tmpDir) {
+	std::vector<int32_t> frames(2 * 10000);
+	for (size_t i = 0; i < frames.size(); ++i) {
+		frames[i] = static_cast<int32_t>((i * 2654435761u) ^ 0x5A5A5A5Au);
+	}
+	const std::string whole = tmpDir + "/whole.wav";
+	const std::string streamed = tmpDir + "/streamed.wav";
+	CHECK(core::writeWav24(whole, frames.data(), 10000));
+	core::WavWriter24 w;
+	CHECK(w.open(streamed));
+	CHECK(w.append(frames.data(), 1));
+	CHECK(w.append(frames.data() + 2, 4500));
+	CHECK(w.append(frames.data() + 2 * 4501, 5499));
+	CHECK(w.frames() == 10000);
+	CHECK(w.finish());
+	CHECK(readAll(whole) == readAll(streamed));
+	CHECK(!w.append(frames.data(), 1)); // finished
+}
+
+core::CurrentRecipeInfo pieceRecipeFixture() {
+	core::CurrentRecipeInfo r;
+	r.exists = true;
+	r.genre = "techno-dub";
+	r.seed = 7;
+	r.tempoHundredths = 11700;
+	r.keyRoot = 5;
+	r.scale = 1;
+	r.scaleName = "minor";
+	core::RecipePartPick drums;
+	drums.index = 0;
+	drums.name = "DRUMS";
+	drums.role = "drums";
+	drums.lanes = {{0, "KICK", "SAMPLES/K.wav"}, {4, "CLOSED HAT", ""}, {9, "PERC 1", ""}, {10, "PERC 2", ""}};
+	core::RecipePartPick sub;
+	sub.index = 1;
+	sub.name = "SUB";
+	sub.role = "bass";
+	sub.pick = "SYNTHS/A B.XML";
+	r.parts = {drums, sub};
+	return r;
+}
+
+void testPieceHelpers() {
+	// Entry lines: comments, blanks and surrounding space go.
+	const std::vector<std::string> entry = core::pieceEntryLines("# c\n\n  button SHIFT down \r\nwait 100\n#x\n");
+	CHECK(entry.size() == 2 && entry[0] == "button SHIFT down" && entry[1] == "wait 100");
+
+	// Recipe lines (spec 6.1): the Seed sets seed and entropy; picks keep their paths with spaces.
+	core::PieceRequest request;
+	request.genre = "techno-dub";
+	request.seed = 12345;
+	request.picks = {{false, 3, "SYNTHS/002 Basic Square Bass.XML"}, {true, 0, "SAMPLES/DRUMS/Snare/909 Snare.wav"}};
+	std::vector<std::string> lines = core::pieceRecipeLines(request);
+	CHECK(lines.size() == 5);
+	CHECK(lines.size() == 5 && lines[0] == "next recipe genre techno-dub" && lines[1] == "next recipe seed 12345"
+	      && lines[2] == "next recipe entropy 12345" && lines[3] == "next recipe part 3 SYNTHS/002 Basic Square Bass.XML"
+	      && lines[4] == "next recipe lane 0 SAMPLES/DRUMS/Snare/909 Snare.wav");
+	request.entropy = 9;
+	lines = core::pieceRecipeLines(request);
+	CHECK(lines.size() == 5 && lines[2] == "next recipe entropy 9");
+
+	// gen_sound events, against the genre's part and lane names (which hold spaces).
+	const core::CurrentRecipeInfo recipe = pieceRecipeFixture();
+	core::PieceSound sound;
+	CHECK(core::parsePieceSound("gen_sound DRUMS CLOSED HAT silent mode=4 prio=2 -", recipe, &sound));
+	CHECK(sound.part == 0 && sound.lane == 4 && sound.laneName == "CLOSED HAT" && sound.source == "silent"
+	      && sound.path.empty());
+	CHECK(core::parsePieceSound("gen_sound DRUMS PERC 1 pick mode=0 prio=2 SAMPLES/DRUMS/Other/GEN Ping 1.wav", recipe,
+	                            &sound));
+	CHECK(sound.lane == 9 && sound.source == "pick" && sound.path == "SAMPLES/DRUMS/Other/GEN Ping 1.wav");
+	CHECK(core::parsePieceSound("gen_sound SUB - fallback mode=3 prio=2 arp=0 SYNTHS/GEN Dub Sub.XML porta=-1 vol=5",
+	                            recipe, &sound));
+	CHECK(sound.part == 1 && sound.lane == -1 && sound.source == "fallback" && sound.path == "SYNTHS/GEN Dub Sub.XML");
+	CHECK(core::parsePieceSound("gen_sound SUB - default mode=3 prio=2 arp=0 - porta=-1 vol=5", recipe, &sound));
+	CHECK(sound.source == "default" && sound.path.empty());
+	CHECK(!core::parsePieceSound("gen_sound_level SUB volume=76 lower played=1 preset=2", recipe, &sound));
+	CHECK(!core::parsePieceSound("gen_sound LEAD - pick mode=1 prio=1 arp=0 X porta=0 vol=0", recipe, &sound));
+	CHECK(!core::parsePieceSound("gen_sound DRUMS COWBELL pick mode=0 prio=2 X", recipe, &sound));
+
+	// The JSON: the same bytes for the same result, -0 printed as 0, strings escaped.
+	core::PieceResult result;
+	result.ok = true;
+	result.recipe = recipe;
+	result.recipe.parts[1].pick = "SYNTHS/\"q\"\\x.XML";
+	result.sections = {{"INTRO", 0, 0, 0.0}, {"GROOVE", 0, 8, 16.410256}};
+	result.peaks = {{-0.00001f, 0.5f}, {-1.0f, 1.0f}};
+	result.frames = 441000;
+	const std::string json = core::pieceResultJson(request, result);
+	CHECK(json == core::pieceResultJson(request, result));
+	CHECK(json.find("[0.0000, 0.5000]") != std::string::npos);
+	CHECK(json.find("-0.0000") == std::string::npos);
+	CHECK(json.find("\"SYNTHS/\\\"q\\\"\\\\x.XML\"") != std::string::npos);
+	CHECK(json.find("\"name\": \"GROOVE\", \"occurrence\": 0, \"bar\": 8, \"seconds\": 16.410256") != std::string::npos);
+	CHECK(json.find("\"notes\": {\"source\": \"none\"") != std::string::npos);
+}
+
 int runPureTests(const std::string& tmpDir) {
 	testWav24(tmpDir);
+	testWavWriter24(tmpDir);
+	testPieceHelpers();
 	testNotesParser();
 	testMidiParser();
 	testScriptParser();

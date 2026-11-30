@@ -10,10 +10,16 @@
 #include "fatfs/diskio.h"
 #include "fatfs/ff.h"
 #include "platform/host_platform.h"
+#include <arpa/inet.h>
+#include <cerrno>
 #include <chrono>
 #include <cstdio>
 #include <cstring>
+#include <fcntl.h>
+#include <netinet/in.h>
+#include <sys/socket.h>
 #include <thread>
+#include <unistd.h>
 
 extern "C" {
 #include "RZA1/ostm/ostm.h"
@@ -182,12 +188,37 @@ void enableInputBuffer(uint8_t, uint8_t) {
 }
 
 // ---- UART (PIC and DIN MIDI): DIN MIDI bytes injected by the host are consumed by MidiEngine::checkIncomingSerialMidi
-// through uartGetCharWithTiming(TIMING_CAPTURE_ITEM_MIDI, ...).
+// through uartGetCharWithTiming(TIMING_CAPTURE_ITEM_MIDI, ...). With openDinUdp() (spec §3.7's DIN over UDP), raw MIDI
+// bytes also arrive in UDP datagrams and what the firmware sends on DIN leaves in them, framed as delugemu's MIDI
+// bridge frames them, so the firmware's deluge_probe.py --udp LISTEN:SEND talks to the Engine unchanged.
 constexpr size_t kDinMidiRingSize = 65536; // power of two
 uint8_t gDinMidiRing[kDinMidiRingSize];
 size_t gDinMidiHead = 0;
 size_t gDinMidiTail = 0;
 uint32_t gDinMidiRxTime = 0;
+
+static int gDinUdpSock = -1;
+static sockaddr_in gDinUdpPeer{};
+static uint64_t gDinUdpBytesIn = 0;
+static uint64_t gDinUdpBytesOut = 0;
+
+// Moves one waiting datagram into the DIN ring, if there is room for all of it (a datagram is never split).
+static void pollDinUdp() {
+	if (gDinUdpSock < 0) {
+		return;
+	}
+	uint8_t datagram[4096];
+	const ssize_t n = recv(gDinUdpSock, datagram, sizeof(datagram), MSG_PEEK);
+	if (n <= 0 || static_cast<size_t>(n) > kDinMidiRingSize - (gDinMidiTail - gDinMidiHead)) {
+		return;
+	}
+	const ssize_t got = recv(gDinUdpSock, datagram, sizeof(datagram), 0);
+	for (ssize_t i = 0; i < got; ++i) {
+		gDinMidiRing[gDinMidiTail & (kDinMidiRingSize - 1)] = datagram[i];
+		++gDinMidiTail;
+	}
+	gDinUdpBytesIn += static_cast<uint64_t>(got > 0 ? got : 0);
+}
 
 struct UartItem uartItems[NUM_UART_ITEMS];
 uint8_t picTxBuffer[PIC_TX_BUFFER_SIZE];
@@ -196,6 +227,9 @@ uint8_t uartGetChar(int32_t, char*) {
 	return 0;
 }
 uint32_t* uartGetCharWithTiming(int32_t item, char* out) {
+	if (item == TIMING_CAPTURE_ITEM_MIDI && gDinMidiHead == gDinMidiTail) {
+		pollDinUdp();
+	}
 	if (item == TIMING_CAPTURE_ITEM_MIDI && gDinMidiHead != gDinMidiTail) {
 		*out = static_cast<char>(gDinMidiRing[gDinMidiHead & (kDinMidiRingSize - 1)]);
 		++gDinMidiHead;
@@ -206,14 +240,33 @@ uint32_t* uartGetCharWithTiming(int32_t item, char* out) {
 }
 void uartPutCharBack(int32_t) {
 }
+// bufferMIDIUart() wraps the write position with PIC_TX_BUFFER_SIZE (sio_char.h), so the stand-in does too.
+static uint32_t dinTxFullness(int32_t item) {
+	return static_cast<uint32_t>(uartItems[item].txBufferWritePos - uartItems[item].txBufferReadPos)
+	       & (PIC_TX_BUFFER_SIZE - 1);
+}
 void uartFlushIfNotSending(int32_t item) {
+	if (item == UART_ITEM_MIDI && gDinUdpSock >= 0) {
+		uint8_t out[PIC_TX_BUFFER_SIZE];
+		const uint32_t n = dinTxFullness(item);
+		for (uint32_t i = 0; i < n; ++i) {
+			out[i] = static_cast<uint8_t>(
+			    midiTxBuffer[(uartItems[item].txBufferReadPos + i) & (PIC_TX_BUFFER_SIZE - 1)]);
+		}
+		if (n > 0) {
+			(void)sendto(gDinUdpSock, out, n, 0, reinterpret_cast<const sockaddr*>(&gDinUdpPeer), sizeof(gDinUdpPeer));
+			gDinUdpBytesOut += n;
+		}
+	}
 	uartItems[item].txBufferReadPos = uartItems[item].txBufferWritePos;
 }
-int32_t uartGetTxBufferFullnessByItem(int32_t) {
-	return 0;
+// Without a UDP link the DIN port drops what it sends at once (always empty), as before.
+int32_t uartGetTxBufferFullnessByItem(int32_t item) {
+	return gDinUdpSock >= 0 && item == UART_ITEM_MIDI ? static_cast<int32_t>(dinTxFullness(item)) : 0;
 }
-int32_t uartGetTxBufferSpace(int32_t) {
-	return 1024;
+int32_t uartGetTxBufferSpace(int32_t item) {
+	return gDinUdpSock >= 0 && item == UART_ITEM_MIDI ? PIC_TX_BUFFER_SIZE - 1 - static_cast<int32_t>(dinTxFullness(item))
+	                                                  : 1024;
 }
 void uartSetBaudRate(uint8_t, uint32_t) {
 }
@@ -386,6 +439,60 @@ size_t pendingDinMidiBytes() {
 void clearDinMidi() {
 	gDinMidiHead = 0;
 	gDinMidiTail = 0;
+}
+
+bool openDinUdp(int probeListenPort, int probeSendPort, std::string* errorOut) {
+	closeDinUdp();
+	auto fail = [&](const char* what) {
+		if (errorOut != nullptr) {
+			*errorOut = std::string(what) + ": " + std::strerror(errno);
+		}
+		closeDinUdp();
+		return false;
+	};
+	if (probeListenPort <= 0 || probeListenPort > 65535 || probeSendPort <= 0 || probeSendPort > 65535) {
+		errno = EINVAL;
+		return fail("--din-udp ports");
+	}
+	gDinUdpSock = socket(AF_INET, SOCK_DGRAM, 0);
+	if (gDinUdpSock < 0) {
+		return fail("socket");
+	}
+	// The probe binds LISTEN and sends to SEND, so the Engine binds SEND and sends to LISTEN.
+	sockaddr_in me{};
+	me.sin_family = AF_INET;
+	me.sin_port = htons(static_cast<uint16_t>(probeSendPort));
+	me.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+	if (bind(gDinUdpSock, reinterpret_cast<const sockaddr*>(&me), sizeof(me)) != 0) {
+		return fail("bind");
+	}
+	if (fcntl(gDinUdpSock, F_SETFL, O_NONBLOCK) != 0) {
+		return fail("fcntl");
+	}
+	gDinUdpPeer = me;
+	gDinUdpPeer.sin_port = htons(static_cast<uint16_t>(probeListenPort));
+	gDinUdpBytesIn = 0;
+	gDinUdpBytesOut = 0;
+	return true;
+}
+
+void closeDinUdp() {
+	if (gDinUdpSock >= 0) {
+		close(gDinUdpSock);
+	}
+	gDinUdpSock = -1;
+}
+
+bool dinUdpOpen() {
+	return gDinUdpSock >= 0;
+}
+
+uint64_t dinUdpBytesIn() {
+	return gDinUdpBytesIn;
+}
+
+uint64_t dinUdpBytesOut() {
+	return gDinUdpBytesOut;
 }
 
 } // namespace deluge::engine::platform
