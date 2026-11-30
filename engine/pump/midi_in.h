@@ -128,7 +128,9 @@ struct MidiInputOptions {
 	// hear each other.
 	std::string virtualName = std::string(kVirtualInputName);
 	// The new list, whenever an input comes or goes or is renamed, from the backend's notification thread. An input
-	// the selection takes is connected before this runs.
+	// the selection takes is connected before this runs. It runs with the backend's locks held (the hub's listener
+	// lock, or the lock its first catch-up look takes): hand the list on to another thread and return. Never block on
+	// or call this MidiInput (select, connected, destroying it) from inside it, nor open or destroy another one.
 	std::function<void(const std::vector<MidiInputDevice>&)> onInputsChanged;
 };
 

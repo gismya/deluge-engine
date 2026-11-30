@@ -16,6 +16,7 @@
 #include <condition_variable>
 #include <map>
 #include <mutex>
+#include <set>
 #include <thread>
 
 namespace deluge::engine::pump {
@@ -109,9 +110,11 @@ public:
 		return client_;
 	}
 
-	// `fn` runs on the hub's thread after every change notification. Remove before `fn`'s captures go: when
-	// removeListener returns, `fn` isn't running and won't run again. Never call these from inside `fn`.
-	int addListener(std::function<void()> fn) {
+	// `fn` runs on the hub's thread after every change notification, with listenersMutex_ held; `removed` is the
+	// source a removal notification names (0 otherwise). Remove before `fn`'s captures go: when removeListener
+	// returns, `fn` isn't running and won't run again. Never call these from inside `fn`.
+	using Listener = std::function<void(MIDIEndpointRef removed)>;
+	int addListener(Listener fn) {
 		std::lock_guard<std::mutex> lock(listenersMutex_);
 		listeners_[++nextId_] = std::move(fn);
 		return nextId_;
@@ -155,11 +158,15 @@ private:
 		CFStringRef name = cfString("deluge-engine");
 		const OSStatus st = MIDIClientCreateWithBlock(name, &client, ^(const MIDINotification* n) {
 		  switch (n->messageID) {
+		  case kMIDIMsgObjectRemoved: {
+			  const auto* r = reinterpret_cast<const MIDIObjectAddRemoveNotification*>(n);
+			  notify(r->childType == kMIDIObjectType_Source ? static_cast<MIDIEndpointRef>(r->child) : 0);
+			  break;
+		  }
 		  case kMIDIMsgSetupChanged:
 		  case kMIDIMsgObjectAdded:
-		  case kMIDIMsgObjectRemoved:
 		  case kMIDIMsgPropertyChanged:
-			  notify();
+			  notify(0);
 			  break;
 		  default:
 			  break;
@@ -184,10 +191,10 @@ private:
 		CFRunLoopRun();
 	}
 
-	void notify() {
+	void notify(MIDIEndpointRef removed) {
 		std::lock_guard<std::mutex> lock(listenersMutex_);
 		for (auto& [id, fn] : listeners_) {
-			fn();
+			fn(removed);
 		}
 	}
 
@@ -199,7 +206,7 @@ private:
 	CFRunLoopRef runLoop_ = nullptr;
 
 	std::mutex listenersMutex_;
-	std::map<int, std::function<void()>> listeners_;
+	std::map<int, Listener> listeners_;
 	int nextId_ = 0;
 };
 
@@ -210,7 +217,7 @@ SInt32 stableId(const std::string& name) {
 	for (unsigned char c : name) {
 		h = (h ^ c) * 16777619u;
 	}
-	return static_cast<SInt32>(h | 0x40000000u); // positive and non-zero
+	return static_cast<SInt32>((h & 0x7FFFFFFFu) | 0x40000000u); // positive and non-zero
 }
 
 class CoreMidiInput : public MidiInput {
@@ -255,12 +262,12 @@ public:
 			std::lock_guard<std::mutex> lock(mutex_);
 			tracker_.update(infos(sources()));
 		}
-		listener_ = hub.addListener([this] { inputsChanged(); });
+		listener_ = hub.addListener([this](MIDIEndpointRef removed) { inputsChanged(removed); });
 		// A change between the list above and the listener would never be reported: look again on the hub's thread.
 		hub.post([this, alive = alive_] {
 			std::lock_guard<std::mutex> lock(alive->mutex);
 			if (!alive->closed) {
-				inputsChanged();
+				inputsChanged(0);
 			}
 		});
 		return true;
@@ -299,21 +306,27 @@ public:
 	uint64_t bytesDropped() const override { return receiver_->bytesDropped(); }
 
 private:
-	// The hub's thread: an input came, went or was renamed.
-	void inputsChanged() {
+	// The hub's thread: an input came, went or was renamed (`removed`: the source a removal names, or 0).
+	// The connections are brought up to date on every notification, even when the list looks the same: a source
+	// disposed and made again at once under the same name and unique ID is a new endpoint that needs connecting,
+	// and the list (names and IDs) doesn't show it. Only onInputsChanged waits for a real change in the list.
+	void inputsChanged(MIDIEndpointRef removed) {
 		std::vector<MidiInputDevice> list;
+		bool changed = false;
 		{
 			std::lock_guard<std::mutex> lock(mutex_);
+			if (removed != 0) {
+				// Gone: forget it, so a new endpoint CoreMIDI might give the same ref is connected afresh.
+				connections_.erase(removed);
+			}
 			const std::vector<FoundSource> found = sources();
 			list = infos(found);
-			if (!tracker_.update(list)) {
-				return;
-			}
+			changed = tracker_.update(list);
 			if (selected_) {
 				applyLocked(found);
 			}
 		}
-		if (options_.onInputsChanged) {
+		if (changed && options_.onInputsChanged) {
 			options_.onInputsChanged(list);
 		}
 	}
@@ -321,27 +334,22 @@ private:
 	std::vector<std::string> applyLocked(const std::vector<FoundSource>& found) {
 		selected_ = true;
 		const SelectionMatch m = matchSelection(selection_, infos(found));
-		std::map<int32_t, MIDIEndpointRef> next;
+		std::set<MIDIEndpointRef> next;
 		std::vector<MidiInputDevice> nextList;
 		for (const FoundSource& s : found) {
 			const bool take = std::find(m.take.begin(), m.take.end(), s.info) != m.take.end();
 			if (!take) {
 				continue;
 			}
-			auto it = connections_.find(s.info.uniqueId);
-			if (it != connections_.end() && it->second == s.ref) {
-				next[s.info.uniqueId] = s.ref;
-				connections_.erase(it);
-				nextList.push_back(s.info);
-				continue;
-			}
-			if (MIDIPortConnectSource(port_, s.ref, nullptr) == noErr) {
-				next[s.info.uniqueId] = s.ref;
+			// Keyed by endpoint, not unique ID: an ID can be missing (0) or shared, and a source made again under
+			// the same ID is a new endpoint.
+			if (connections_.erase(s.ref) != 0 || MIDIPortConnectSource(port_, s.ref, nullptr) == noErr) {
+				next.insert(s.ref);
 				nextList.push_back(s.info);
 			}
 		}
 		// What is left was connected and isn't wanted now (or has gone: CoreMIDI then refuses, harmlessly).
-		for (const auto& [id, ref] : connections_) {
+		for (MIDIEndpointRef ref : connections_) {
 			MIDIPortDisconnectSource(port_, ref);
 		}
 		connections_ = std::move(next);
@@ -365,7 +373,7 @@ private:
 	MidiInputSelection selection_;
 	bool selected_ = false; // nothing is connected before the first select()
 	MidiInputListTracker tracker_;
-	std::map<int32_t, MIDIEndpointRef> connections_; // unique ID -> the source connected under it
+	std::set<MIDIEndpointRef> connections_; // the sources connected to port_
 	std::vector<MidiInputDevice> connectedList_;
 };
 

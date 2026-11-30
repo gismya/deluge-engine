@@ -398,6 +398,61 @@ bool hasInput(const std::vector<MidiInputDevice>& list, const std::string& name)
 	return std::any_of(list.begin(), list.end(), [&](const MidiInputDevice& d) { return d.name == name; });
 }
 
+// A virtual source named `name`, with unique ID `id` (0: CoreMIDI's own).
+MIDIEndpointRef makeSource(MIDIClientRef client, const std::string& name, SInt32 id) {
+	MIDIEndpointRef src = 0;
+	CFStringRef cfName = cfString(name);
+	const OSStatus st = MIDISourceCreateWithProtocol(client, cfName, kMIDIProtocol_1_0, &src);
+	CFRelease(cfName);
+	if (st != noErr) {
+		std::printf("MIDISourceCreateWithProtocol '%s': %d\n", name.c_str(), static_cast<int>(st));
+		return 0;
+	}
+	if (id != 0 && MIDIObjectSetIntegerProperty(src, kMIDIPropertyUniqueID, id) != noErr) {
+		std::printf("couldn't give '%s' the unique ID %d\n", name.c_str(), static_cast<int>(id));
+	}
+	return src;
+}
+
+bool waitConnected(const MidiInput& in, const std::string& name, std::chrono::milliseconds wait) {
+	const auto until = std::chrono::steady_clock::now() + wait;
+	while (!hasInput(in.connected(), name)) {
+		if (std::chrono::steady_clock::now() >= until) {
+			return false;
+		}
+		std::this_thread::sleep_for(std::chrono::milliseconds(10));
+	}
+	return true;
+}
+
+// Sends `msg` from `src` every 100 ms until it reaches the engine (the backend connects a new source on CoreMIDI's
+// notification, which comes a little after the source exists). True when it arrived, and only whole copies of it.
+bool sendUntilArrives(FakeEngine& engine, MIDIEndpointRef src, const Bytes& msg, std::chrono::milliseconds wait) {
+	const size_t before = engine.count();
+	const auto until = std::chrono::steady_clock::now() + wait;
+	EventList events({msg});
+	Bytes got;
+	do {
+		if (MIDIReceivedEventList(src, events.list()) != noErr) {
+			return false;
+		}
+		got = engine.waitFor(before, msg.size(), std::chrono::milliseconds(100));
+	} while (got.size() < msg.size() && std::chrono::steady_clock::now() < until);
+	std::this_thread::sleep_for(std::chrono::milliseconds(150)); // copies still on their way
+	got = engine.waitFor(before, 0, std::chrono::milliseconds(0));
+	if (got.empty() || got.size() % msg.size() != 0) {
+		printBytes("unexpected", got);
+		return false;
+	}
+	for (size_t i = 0; i < got.size(); i += msg.size()) {
+		if (!std::equal(msg.begin(), msg.end(), got.begin() + static_cast<long>(i))) {
+			printBytes("unexpected", got);
+			return false;
+		}
+	}
+	return true;
+}
+
 int loopbackTest() {
 	constexpr auto kWait = std::chrono::milliseconds(5000);
 	const std::string tag = std::to_string(getpid());
@@ -511,11 +566,37 @@ int loopbackTest() {
 	CHECK(lists.waitUntil([&](const auto& l) { return !hasInput(l, sourceName); }, kWait));
 	CHECK(!hasInput(in->connected(), sourceName));
 
+	// 6. A named input that isn't there yet: select() says it's missing, and it connects when it appears.
+	const std::string laterName = "deluge-engine test later " + tag;
+	CHECK((in->select(MidiInputSelection{false, {laterName}}) == std::vector<std::string>{laterName}));
+	MIDIEndpointRef later = makeSource(client, laterName, 0);
+	CHECK(later != 0);
+	CHECK(waitConnected(*in, laterName, kWait));
+	CHECK(sendUntilArrives(engine, later, {0x95, 0x44, 0x54}, kWait));
+	MIDIEndpointDispose(later);
+
+	// 7. A source disposed and made again at once under the same name and unique ID (apps with a stable ID for
+	// their virtual source do this) is a new endpoint: it is connected again and its bytes arrive.
+	const std::string againName = "deluge-engine test again " + tag;
+	const SInt32 againId = static_cast<SInt32>(0x50000000 | (getpid() & 0x0FFFFFFF));
+	CHECK(in->select(MidiInputSelection{}).empty());
+	MIDIEndpointRef again = makeSource(client, againName, againId);
+	CHECK(again != 0);
+	CHECK(waitConnected(*in, againName, kWait));
+	CHECK(sendUntilArrives(engine, again, {0x96, 0x45, 0x55}, kWait));
+	for (int round = 0; round < 3; ++round) {
+		CHECK(MIDIEndpointDispose(again) == noErr);
+		again = makeSource(client, againName, againId); // no gap
+		CHECK(again != 0);
+		CHECK(sendUntilArrives(engine, again, {0x97, 0x46, static_cast<uint8_t>(0x56 + round)}, kWait));
+	}
+	MIDIEndpointDispose(again);
+
 	CHECK(in->bytesDropped() == 0);
 	CHECK(pump.midiBytesDropped() == 0);
 	std::printf("received %llu bytes\n", static_cast<unsigned long long>(in->bytesReceived()));
 
-	// 6. Closed: the virtual input is gone.
+	// 8. Closed: the virtual input is gone.
 	in.reset();
 	CHECK(findDestination(virtualName, std::chrono::milliseconds(0)) == 0);
 
