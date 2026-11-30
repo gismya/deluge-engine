@@ -35,6 +35,12 @@ ROOT = driver.ROOT
 PACK_REFS = ROOT / "parity" / "references" / "pack"
 PACK_REPORT = ROOT / "parity" / "report.md"
 KNOWN_FAILURES = ROOT / "parity" / "known-failures.json"
+# The CC0 DX7 test card (E20, tools/dx7_card.py): no factory or pack/ synth uses the DX7 oscillator, so its synths
+# are stored and gated like pack/'s, in their own folder, known-failures list and report.
+DX7_CARD = ROOT / "tests" / "fixtures" / "dx7-card"
+DX7_REFS = ROOT / "parity" / "references" / "dx7"
+DX7_KNOWN = ROOT / "parity" / "dx7-known-failures.json"
+DX7_REPORT = ROOT / "parity" / "dx7-report.md"
 CACHE = Path.home() / ".cache" / "deluge-engine"
 LISTEN_ROOT = CACHE / "listening"
 REPORT_ROOT = CACHE / "parity"
@@ -46,7 +52,7 @@ STORED_FORMAT = 2  # 2: the Engine's worst values stored too, readable JSON
 SIGNIFICANT = 4  # digits a stored metric value keeps; the gate compares at this rounding
 
 # Spec §9.1's local smoke presets: about 12 factory presets covering each sound type. The factory card has no
-# wavetable or DX7 synth, so those two types are covered by none (the report says so).
+# wavetable or DX7 synth: the DX7 test card covers DX7, and wavetable is covered by none (the report says so).
 FACTORY_SMOKE = (
     ("SYNTHS/000 Rich Saw Bass.XML", "subtractive, saw"),
     ("SYNTHS/017 Impact Saw Lead.XML", "subtractive, analog saw"),
@@ -61,7 +67,13 @@ FACTORY_SMOKE = (
     ("KITS/000 TR-808.XML", "kit"),
     ("KITS/003 TR-909.XML", "kit"),
 )
-UNCOVERED_TYPES = ("wavetable", "DX7")
+UNCOVERED_TYPES = ("wavetable",)
+# What E20 found on the DX7 test card, for its report (parity/dx7-report.md).
+DX7_NOTE = ("DX7 Fixed Pluck is the card's one preset with oscillator key sync off: at each note the firmware starts "
+            "every operator's phase from getNoise() (DxVoice::oscUnSync), so where the modulators sit against the "
+            "carrier depends on the random generator's state, which differs between delugemu and the Engine. The same "
+            "preset with key sync on (otherwise identical) passed (E20, local run). It stays failed at its tolerance "
+            "and on the listening list (spec §9.5); its blind pairs are in ~/.cache/deluge-engine/listening/dx7/.")
 
 
 @dataclass
@@ -340,9 +352,12 @@ def load_known(path=KNOWN_FAILURES):
 
 def write_known(results, path=KNOWN_FAILURES, commit=None):
     entries = {r.preset: known_entry(r) for r in results if r.status == "fail"}
+    dx7 = Path(path) == DX7_KNOWN
+    which = "DX7 test card's synths (tests/fixtures/dx7-card)" if dx7 else "pack/ synths"
+    tried = "E20" if dx7 else "E7 and E23"
     data = {
-        "about": "The pack/ synths the smoke Parity tier knows fail (spec §9.5: a failed preset stays failed, at its "
-                 "tolerance; see docs/implementation-notes.md, E7 and E23, for what was tried). Per preset: the metrics over tolerance with the Engine's worst value "
+        "about": f"The {which} the smoke Parity tier knows fail (spec §9.5: a failed preset stays failed, at its "
+                 f"tolerance; see docs/implementation-notes.md, {tried}, for what was tried). Per preset: the metrics over tolerance with the Engine's worst value "
                  f"({SIGNIFICANT} significant digits), and those whose self-variation is above half the tolerance "
                  "(listen too). CI fails on any other failure, on a metric over tolerance not named here, and on a "
                  "named one now larger. Written by `python3 -m tools.parity store`, which refuses to make an entry "
@@ -394,7 +409,7 @@ def _matches(name, preset):
 
 def store(results, presets, commit, folder=PACK_REFS, known_path=None, accept=(), log=print):
     """Writes each preset's Reference as numbers (its features, its self-variation, the Engine's worst values and the
-    verdict) and parity/known-failures.json. Only `pack/` presets.
+    verdict) and parity/known-failures.json. Only `pack/` presets, or the DX7 test card's (CC0 both).
 
     Refuses (writes nothing, raises StoreRefused) when a preset would be stored worse than it is now (worse()), or
     a stored preset would be dropped while it is still on pack/ and judged, unless `accept` names it (its card path
@@ -537,15 +552,17 @@ def regressions(results):
 # ---- the report
 
 def guard_repo_paths(paths, presets):
-    """Refuses to write inside the repo for a preset that isn't on the firmware's pack/ card: factory content and
-    renders of it never go in the repo (spec §2), and a report of local presets stays outside it too."""
-    pack = (firmware.firmware_dir() / "pack").resolve()
+    """Refuses to write inside the repo for a preset that isn't on the firmware's pack/ card or the DX7 test card
+    (CC0 both): factory content and renders of it never go in the repo (spec §2), and a report of local presets stays
+    outside it too."""
+    cc0 = [(firmware.firmware_dir() / "pack").resolve(), DX7_CARD.resolve()]
     inside = [p for p in paths if Path(p).resolve().is_relative_to(ROOT.resolve())]
     if not inside:
         return
-    foreign = [p.card_path for p in presets if not Path(p.card_root).resolve().is_relative_to(pack)]
+    foreign = [p.card_path for p in presets
+               if not any(Path(p.card_root).resolve().is_relative_to(card) for card in cc0)]
     if foreign:
-        raise RuntimeError(f"refusing to write {inside[0]} inside the repo for presets not on pack/: "
+        raise RuntimeError(f"refusing to write {inside[0]} inside the repo for presets not on pack/ or the DX7 card: "
                            f"{', '.join(foreign[:3])} (spec §2); write it under {REPORT_ROOT}")
 
 
@@ -617,10 +634,10 @@ def factory_summary(path=FACTORY_RESULTS, kits_path=None):
     return lines
 
 
-def report(results, *, title, path, presets, meta=None, notes=(), known=None):
+def report(results, *, title, path, presets, meta=None, notes=(), known=None, known_path=None):
     """Writes the Markdown report: per preset its status and worst metrics, the gate's regressions, the known
-    failures (`known`: parity/known-failures.json's presets, or None to leave the section out), then the reasons,
-    worst first. No audio."""
+    failures (`known`: the presets of `known_path`, parity/known-failures.json by default, or None to leave the
+    section out), then the reasons, worst first. No audio."""
     path = Path(path)
     guard_repo_paths([path], presets)
     counts = {s: sum(1 for r in results if r.status == s) for s in ("pass", "fail", "listen", "not run")}
@@ -658,7 +675,8 @@ def report(results, *, title, path, presets, meta=None, notes=(), known=None):
         lines += ["", "## Regressions (the gate fails on these)", ""]
         lines += [f"- **{r.preset}**: " + "; ".join(r.regression) for r in regressed]
     if known is not None:
-        lines += ["", f"## Known failures ({KNOWN_FAILURES.relative_to(ROOT)}: failures that stay failed; the gate fails only if one gets worse)", ""]
+        listed = Path(known_path or KNOWN_FAILURES).resolve()
+        lines += ["", f"## Known failures ({listed.relative_to(ROOT.resolve())}: failures that stay failed; the gate fails only if one gets worse)", ""]
         lines += [f"- **{name}**: " + ", ".join(f"{metrics.LABELS[m]} {metrics.fmt(_value(v))}"
                                               for m, v in entry["over"].items())
                   + (f"; self-varies: {', '.join(metrics.LABELS[m] for m in entry['self_varies'])}"

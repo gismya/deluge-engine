@@ -236,6 +236,13 @@ target_link_libraries(test_platform PRIVATE engine_platform firmware)
 target_compile_options(test_platform PRIVATE ${ENGINE_WARNINGS})
 target_link_options(test_platform PRIVATE -Wl,-dead_strip ${SAN_FLAGS})
 
+# The DX7 operator kernel's host port (E20): linked from engine_platform, so it is built with the Engine's flags.
+add_executable(test_fm_kernel tests/platform/test_fm_kernel.cpp)
+set_target_properties(test_fm_kernel PROPERTIES CXX_STANDARD 23)
+target_link_libraries(test_fm_kernel PRIVATE engine_platform firmware)
+target_compile_options(test_fm_kernel PRIVATE ${ENGINE_WARNINGS})
+target_link_options(test_fm_kernel PRIVATE -Wl,-dead_strip ${SAN_FLAGS})
+
 # ---- Card-image & storage unit tests (E3, spec §3.6).
 add_executable(test_storage tests/storage/test_storage.cpp)
 set_target_properties(test_storage PROPERTIES CXX_STANDARD 23 CXX_EXTENSIONS ON)
