@@ -14,6 +14,7 @@
 #include <cstdint>
 #include <functional>
 #include <string>
+#include <vector>
 
 namespace deluge::engine::platform {
 
@@ -89,6 +90,11 @@ struct CardImageResult {
 CardImageResult buildOrRefreshCardImage(const std::string& cardFolder, const CardImageOptions& options = {});
 
 namespace detail {
+
+// Runs `args` (argv[0] looked up on PATH) without a shell and waits for it: stdin /dev/null, stdout and stderr
+// captured separately (so warnings on stderr never pollute structured stdout, e.g. hdiutil's device paths). The child
+// gets no other fd of this process. The exit status, or -1 (spawn failure, in `stderrOut`, or a signal).
+int runProcess(const std::vector<std::string>& args, std::string& stdoutOut, std::string& stderrOut);
 
 // RAII scope switching host_diskio into direct read/write mode for the card image builder (bypasses overlay,
 // read-time model, and loadAnyEnqueuedClustersRoutine). Restores prior closed/runtime state on destruction.

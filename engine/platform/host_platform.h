@@ -72,6 +72,9 @@ size_t gmaLiveBytes();
 size_t gmaLiveBlocks();
 // Bytes of the allocator's arena handed out so far, free or not (its high-water mark).
 size_t gmaArenaBytes();
+// Test only: a freed block of 1 MiB or more gets zero pages at once over the range it gives back, as if the kernel
+// had reclaimed its MADV_FREE pages (which then read as zeros), instead of the madvise.
+void setGmaZeroReleasedPagesForTest(bool on);
 
 // ---- Freezes (spec §3.5)
 // FREEZE_WITH_ERROR and display->freezeWithError report code, what was loaded, and a backtrace, then _Exit(70).

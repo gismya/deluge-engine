@@ -50,6 +50,14 @@ class PlatformLayerTests(unittest.TestCase):
         self.assertNotEqual(r.returncode, 0, r.stderr)
         self.assertNotIn("not caught", r.stderr)
 
+    def test_a_double_free_of_a_big_block_aborts_after_its_pages_are_reclaimed(self):
+        # E33: a freed block of 1 MiB or more gives its pages back. When the page holding its class word was among
+        # them, the kernel's reclaim turned the freed sentinel into 0, a valid class, and a second free passed.
+        r = run_tool("--gma-double-free-big")
+        self.assertNotEqual(r.returncode, 3, r.stderr)
+        self.assertNotEqual(r.returncode, 0, r.stderr)
+        self.assertNotIn("not caught", r.stderr)
+
     def test_real_wall_clock_pacing(self):
         r = run_tool("--pace-real", timeout=FREEZE_TIMEOUT_S)
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)

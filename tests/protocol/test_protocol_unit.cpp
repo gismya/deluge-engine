@@ -2,18 +2,23 @@
 
 #include "server/framing.h"
 #include "server/handler.h"
+#include "server/pieces_handler.h"
 #include "server/render_messages.h"
 #include "server/server.h"
 
+#include <algorithm>
 #include <atomic>
+#include <cerrno>
 #include <chrono>
 #include <condition_variable>
 #include <cstdio>
 #include <cstdlib>
 #include <mutex>
+#include <sstream>
 #include <poll.h>
 #include <string>
 #include <sys/socket.h>
+#include <sys/wait.h>
 #include <thread>
 #include <unistd.h>
 #include <vector>
@@ -418,6 +423,52 @@ void testRenderDone() {
 	      && d.warnings(1) == "SUB: fallback SYNTHS/f.XML" && d.warnings(2) == "2 sound(s) missing on the card");
 }
 
+// E33: a render worker (or the list helper) gets stdin, stdout and stderr and no other fd. A pipe another thread has
+// just made, before its fcntl(FD_CLOEXEC), must not leak into it (it would hold that pipe open as long as the worker
+// lives). fds 200/201 stand for that pipe: dup2 leaves them without the flag.
+void testSpawnChildPassesNoOtherFds() {
+	int p[2];
+	CHECK(::pipe(p) == 0);
+	CHECK(::dup2(p[0], 200) == 200 && ::dup2(p[1], 201) == 201);
+	::close(p[0]);
+	::close(p[1]);
+	pid_t pid = -1;
+	int fd = -1;
+	std::string error;
+	CHECK(srv::detail::spawnChild("/bin/ls", {"/dev/fd"}, &pid, &fd, &error));
+	std::string out;
+	if (fd >= 0) {
+		char buf[4096];
+		for (ssize_t n; (n = ::read(fd, buf, sizeof buf)) != 0;) {
+			if (n < 0 && errno == EINTR) {
+				continue;
+			}
+			if (n < 0) {
+				break;
+			}
+			out.append(buf, static_cast<size_t>(n));
+		}
+		::close(fd);
+		int status = 0;
+		while (::waitpid(pid, &status, 0) < 0 && errno == EINTR) {
+		}
+		CHECK(WIFEXITED(status) && WEXITSTATUS(status) == 0);
+	}
+	std::vector<std::string> fds;
+	std::istringstream in(out);
+	for (std::string name; in >> name;) {
+		fds.push_back(name);
+	}
+	auto has = [&](const char* name) { return std::find(fds.begin(), fds.end(), name) != fds.end(); };
+	CHECK(has("0") && has("1") && has("2")); // stdin /dev/null, stdout the pipe, stderr serve's
+	CHECK(!has("200") && !has("201"));
+	if (has("200") || !has("2")) {
+		std::fprintf(stderr, "child's fds: %s\n", out.c_str());
+	}
+	::close(200);
+	::close(201);
+}
+
 } // namespace
 
 int main() {
@@ -427,6 +478,7 @@ int main() {
 	testServeLoopAndExtensionSeam();
 	testFormatTrace();
 	testWorkerArgs();
+	testSpawnChildPassesNoOtherFds();
 	testRenderDone();
 	testHeartbeatsWhileShuttingDown(false);
 	// Last: requestServerStop() stays set for the process.

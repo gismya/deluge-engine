@@ -77,4 +77,14 @@ private:
 	bool stopping_ = false;
 };
 
+namespace detail {
+
+// Starts `binary args...` with stdin from /dev/null, stdout to a pipe (its read end returned in `fd`) and stderr
+// shared with serve's log; the child gets no other fd of this process. SIGPIPE, SIGINT and SIGTERM go back to their
+// defaults, so a child whose serve died dies on its next frame.
+bool spawnChild(const std::string& binary, const std::vector<std::string>& args, pid_t* pid, int* fd,
+                std::string* error);
+
+} // namespace detail
+
 } // namespace deluge::engine::server

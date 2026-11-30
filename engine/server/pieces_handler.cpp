@@ -42,9 +42,10 @@ struct PiecesHandler::RenderJob {
 
 namespace {
 
-// Starts `binary args...` with stdin from /dev/null, stdout to a pipe (returned in child->fd) and stderr shared with
-// serve's log. SIGPIPE, SIGINT and SIGTERM go back to their defaults, so a child whose serve died dies on its next
-// frame.
+} // namespace
+
+namespace detail {
+
 bool spawnChild(const std::string& binary, const std::vector<std::string>& args, pid_t* pid, int* fd,
                 std::string* error) {
 	int fds[2];
@@ -52,12 +53,15 @@ bool spawnChild(const std::string& binary, const std::vector<std::string>& args,
 		*error = std::string("pipe: ") + std::strerror(errno);
 		return false;
 	}
+	// The flag comes a moment after pipe(); a child spawned inside that moment gets no fd its file actions don't name
+	// anyway (POSIX_SPAWN_CLOEXEC_DEFAULT, here and in card_image.cpp's runProcess).
 	::fcntl(fds[0], F_SETFD, FD_CLOEXEC);
 	::fcntl(fds[1], F_SETFD, FD_CLOEXEC);
 	posix_spawn_file_actions_t actions;
 	posix_spawn_file_actions_init(&actions);
 	posix_spawn_file_actions_addopen(&actions, STDIN_FILENO, "/dev/null", O_RDONLY, 0);
 	posix_spawn_file_actions_adddup2(&actions, fds[1], STDOUT_FILENO);
+	posix_spawn_file_actions_addinherit_np(&actions, STDERR_FILENO); // serve's log
 	posix_spawnattr_t attr;
 	posix_spawnattr_init(&attr);
 	sigset_t defaults;
@@ -69,7 +73,7 @@ bool spawnChild(const std::string& binary, const std::vector<std::string>& args,
 	sigset_t mask;
 	sigemptyset(&mask);
 	posix_spawnattr_setsigmask(&attr, &mask);
-	posix_spawnattr_setflags(&attr, POSIX_SPAWN_SETSIGDEF | POSIX_SPAWN_SETSIGMASK);
+	posix_spawnattr_setflags(&attr, POSIX_SPAWN_SETSIGDEF | POSIX_SPAWN_SETSIGMASK | POSIX_SPAWN_CLOEXEC_DEFAULT);
 
 	std::vector<char*> argv;
 	argv.push_back(const_cast<char*>(binary.c_str()));
@@ -89,6 +93,12 @@ bool spawnChild(const std::string& binary, const std::vector<std::string>& args,
 	*fd = fds[0];
 	return true;
 }
+
+} // namespace detail
+
+namespace {
+
+using detail::spawnChild;
 
 enum class ReadEnd { Eof, Stalled };
 
