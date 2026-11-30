@@ -224,11 +224,12 @@ void printPieceUsage() {
 	             "                       [--pick part:P=PATH]... [--pick lane:L=PATH]... [--length S] --out WAV\n"
 	             "                       [--macros E,D,C,M] [--tempo BPM] [--key K] [--scale S] [--swing W]\n"
 	             "                       [--result JSON] [--card-image FILE] [--card-cache DIR] [--audio null]\n"
-	             "                       [--frames ID]\n"
+	             "                       [--frames ID] [--recipe-file XML]\n"
 	             "      a Piece (spec 6.2): S seconds (default 60, at most 1200) from gen_start; the result goes to\n"
 	             "      JSON (default: WAV's name with .json). --frames ID makes it a render worker (spec 6.4):\n"
 	             "      RenderProgress and RenderDone or RenderFailed as protocol frames on stdout, and no JSON\n"
-	             "      unless --result asks. --events prints the test events. Test options: --test-no-recipe,\n"
+	             "      unless --result asks. --events prints the test events. --recipe-file writes the Current Recipe\n"
+	             "      as it played, as a Recipe file (Piece Parity's check 1). Test options: --test-no-recipe,\n"
 	             "      --test-freeze-at S, --test-stall-at S (the worker stops making progress),\n"
 	             "      --test-stall-before-done (it stalls with the WAV in place, before RenderDone)\n");
 }
@@ -241,6 +242,7 @@ int cmdRenderPiece(int argc, char** argv) {
 	std::string cardCacheDir;
 	std::string outPath;
 	std::string resultPath;
+	std::string recipeFilePath;
 	std::string audioDevice = "null";
 	std::string frameId;
 	bool frames = false;
@@ -283,7 +285,8 @@ int cmdRenderPiece(int argc, char** argv) {
 		static const char* const kValued[] = {"--card",   "--card-image", "--card-cache", "--genre",  "--seed",
 		                                      "--entropy", "--pick",      "--length",     "--out",    "--result",
 		                                      "--audio",  "--test-freeze-at", "--test-stall-at", "--frames",
-		                                      "--macros", "--tempo",      "--key",        "--scale",  "--swing"};
+		                                      "--macros", "--tempo",      "--key",        "--scale",  "--swing",
+		                                      "--recipe-file"};
 		if (std::find(std::begin(kValued), std::end(kValued), arg) == std::end(kValued)) {
 			std::fprintf(stderr, "render: unknown option for --piece: %s\n", arg.c_str());
 			return 2;
@@ -377,6 +380,9 @@ int cmdRenderPiece(int argc, char** argv) {
 		}
 		else if (arg == "--result") {
 			resultPath = v;
+		}
+		else if (arg == "--recipe-file") {
+			recipeFilePath = v;
 		}
 		else if (arg == "--audio") {
 			audioDevice = v;
@@ -507,6 +513,16 @@ int cmdRenderPiece(int argc, char** argv) {
 	if (!resultPath.empty()) {
 		gPartFiles.paths[1] = resultPath + ".part";
 		if (!writeText(resultPath, core::pieceResultJson(request, result), &err)) {
+			return failWith(1, err);
+		}
+		gPartFiles.paths[1].clear();
+	}
+	if (!recipeFilePath.empty()) {
+		if (result.recipeFile.empty()) {
+			return failWith(1, "no Current Recipe to write to " + recipeFilePath);
+		}
+		gPartFiles.paths[1] = recipeFilePath + ".part";
+		if (!writeText(recipeFilePath, result.recipeFile, &err)) {
 			return failWith(1, err);
 		}
 		gPartFiles.paths[1].clear();

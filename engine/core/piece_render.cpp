@@ -151,6 +151,9 @@ public:
 			step(); // the audio is complete: emitFrom() takes nothing more
 		}
 		finishResult();
+		// The Recipe as it played, taken while it still plays: where delugemu's Piece Parity Reference quick-saves
+		// its own (E17).
+		result_.recipeFile = engine_.currentRecipeFile();
 		readNotes();
 		result_.ok = true;
 		return take();

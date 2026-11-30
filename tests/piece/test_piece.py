@@ -88,7 +88,7 @@ class PieceRenderTest(unittest.TestCase):
         cls.runs = []
         for n in (1, 2):
             out = cls.dir / f"piece{n}.wav"
-            r = render_piece(cls.cache, out)
+            r = render_piece(cls.cache, out, "--recipe-file", str(out.with_suffix(".recipe.xml")))
             cls.runs.append((r, out, out.with_suffix(".json")))
 
     @classmethod
@@ -147,6 +147,28 @@ class PieceRenderTest(unittest.TestCase):
         self.assertEqual(slots, set(PICKS), "the test's picks must be every Part and lane of the roster")
         self.assertEqual(res["warnings"], [])
         self.assertEqual(res["sounds_missing"], 0)
+
+    def test_writes_the_recipe_as_it_played_as_a_recipe_file(self):
+        # Piece Parity's check 1 (E17) holds this against the Recipe delugemu's quick save writes.
+        from tools.parity import piece
+
+        res = self.result()
+        texts = [js.with_suffix(".recipe.xml").read_text() for _r, _wav, js in self.runs]
+        self.assertEqual(texts[0], texts[1], "the Recipe file differs between two renders")
+        fields = piece.recipe_fields(texts[0])
+        recipe = res["recipe"]
+        self.assertEqual(fields["recipe.genre"], GENRE)
+        self.assertEqual(fields["recipe.seed"], str(SEED))
+        self.assertEqual(int(fields["recipe.tempo"]), round(recipe["tempo"] * 100))
+        self.assertEqual(int(fields["recipe.key"]), recipe["key"])
+        self.assertEqual(fields["recipe.scale"], recipe["scale_name"])
+        self.assertEqual(int(fields["recipe.swing"]), recipe["swing"])
+        for part in recipe["parts"]:
+            self.assertEqual(fields[f"part[{part['name']}].take"], "0")
+            if "lanes" not in part:
+                self.assertEqual(fields[f"part[{part['name']}].sound"], PICKS[("part", part["index"])])
+        lanes = {v for k, v in fields.items() if k.startswith("lane[") and k.endswith(".sound")}
+        self.assertEqual(lanes, {path for (kind, _), path in PICKS.items() if kind == "lane"})
 
     def test_reports_sections_peaks_and_voices(self):
         res = self.result()

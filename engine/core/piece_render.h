@@ -76,6 +76,7 @@ struct PieceResult {
 	bool ok = false;
 	std::string error;
 	CurrentRecipeInfo recipe;          // the Current Recipe as played
+	std::string recipeFile;            // the same as a Recipe file (Engine::currentRecipeFile()), as the audio ends
 	std::vector<PieceSound> sounds;    // every Part's and lane's gen_sound, in event order
 	std::vector<PieceSound> warnings;  // the ones that didn't load their pick: missing or silent
 	int32_t soundsMissing = 0;         // the gen_sound_missing count (0 when none was sent)
