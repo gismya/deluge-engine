@@ -29,7 +29,7 @@ struct ServeLiveOptions {
 	// up to ~28 ms late, longer than 512 frames last (docs/implementation-notes.md, E8).
 	size_t fifoTargetFrames = 512;
 	// `serve --test-boot-gate FILE` (tests): the first boot waits until FILE exists, as a big card image build would
-	// (E24: a card change during it must restart serve with its Heartbeats going). Empty: off.
+	// (E24: a card change during it must restart serve with its Heartbeats going); after 60 s the boot fails. Empty: off.
 	std::string testBootGate;
 };
 

@@ -586,6 +586,7 @@ int loopbackTest() {
 
 	// 6. A named input that isn't there yet: select() says it's missing, and it connects when it appears.
 	std::vector<Bytes> sentFromSources; // what sendUntilArrives sent: late copies of it may still come
+	const size_t fromSources = engine.count();
 	const std::string laterName = "deluge-engine test later " + tag;
 	CHECK((in->select(MidiInputSelection{false, {laterName}}) == std::vector<std::string>{laterName}));
 	MIDIEndpointRef later = makeSource(client, laterName, 0);
@@ -611,6 +612,16 @@ int loopbackTest() {
 		                           &sentFromSources));
 	}
 	MIDIEndpointDispose(again);
+
+	// Everything steps 6 and 7 received, late copies included, is whole copies of what they sent.
+	{
+		const Bytes got = engine.waitFor(fromSources, 0, std::chrono::milliseconds(0));
+		const bool whole = got.size() % 3 == 0 && copiesOf(got, sentFromSources.back(), sentFromSources) >= 0;
+		if (!whole) {
+			printBytes("steps 6-7 received", got);
+		}
+		CHECK(whole);
+	}
 
 	CHECK(in->bytesDropped() == 0);
 	CHECK(pump.midiBytesDropped() == 0);

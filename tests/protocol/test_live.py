@@ -378,11 +378,20 @@ class LiveMidiTests(unittest.TestCase):
                 live.set_card()
                 self.assertEqual(live.apply((1, SINE)), [(1, True, "")])
                 # One sender kept open until the note has played: a sender that exits straight after its send can
-                # lose the message in the MIDI server (E24).
+                # lose the message in the MIDI server (E24). First a note-off for a note that isn't playing, sent
+                # again every 2 s until it shows as MidiActivity on channel 1: the path to the virtual input is up.
                 with MidiSender(build_dir(), name) as sender:
-                    sender.send("90 3C 64")
-                    activity = live.recv_until(lambda m: kind(m) == "midi_activity", timeout=10)
+                    activity, deadline = None, time.monotonic() + 30
+                    while activity is None:
+                        self.assertLess(time.monotonic(), deadline, "serve never showed the first message")
+                        self.assertIsNone(client.proc.poll(), client.stderr_text()[-3000:])
+                        sender.send("80 3C 00")
+                        try:
+                            activity = live.recv_until(lambda m: kind(m) == "midi_activity", timeout=2)
+                        except TimeoutError:
+                            pass
                     self.assertEqual(activity.midi_activity.channel, 1)
+                    sender.send("90 3C 64")
                     live.heartbeats_until(lambda h: h.voices > 0)
                     sender.send("80 3C 00")
                 # A name that isn't there: an error now, it connects when it appears.

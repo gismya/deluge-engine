@@ -134,7 +134,7 @@ class PlayMidiInTests(unittest.TestCase):
         No step depends on how fast the runner is (E24): play runs until the test stops it, the sender stays open, and
         each wait is for play's own "N bytes received" line, with a deadline. The first message is a note-off for a note
         that isn't playing, sent again every 2 s until play has it: the path from the sender to the virtual input is up.
-        Then all 6 bytes of the note-on and note-off must arrive, and nothing else."""
+        Then the 6 bytes of the note-on and note-off must arrive, and nothing else but late copies of that probe."""
         tmp = Path(self.tmp.name)
         name = f"deluge-engine test play {uuid.uuid4().hex[:8]}"
         out, err_path = tmp / "midi-in.wav", tmp / "midi-in.err"
@@ -149,12 +149,16 @@ class PlayMidiInTests(unittest.TestCase):
                 raise unittest.SkipTest(f"CoreMIDI can't be reached here: {text.strip()}")
             self.assertIn(f"virtual input '{name}' ready", text)
             with MidiSender(build_dir(), name) as sender:
-                connected, connect_deadline = None, time.monotonic() + TIMEOUT_S
+                connected, probes, connect_deadline = None, 0, time.monotonic() + TIMEOUT_S
                 while connected is None:
                     self.assertLess(time.monotonic(), connect_deadline, "play never got the first message")
                     sender.send("80 3C 00")
-                    connected = midi_in_count(wait_for_text(err_path, proc, lambda t: midi_in_count(t) is not None,
-                                                            timeout=2, fail=False))
+                    probes += 1
+                    text = wait_for_text(err_path, proc, lambda t: midi_in_count(t) is not None, timeout=2,
+                                         fail=False)
+                    if proc.poll() is not None:
+                        self.fail(f"play exited ({proc.returncode}) before it got the first message: {text}")
+                    connected = midi_in_count(text)
                 sender.send("90 3C 64")
                 wait_for_text(err_path, proc, lambda t: midi_in_count(t) >= connected + 3)
                 time.sleep(0.8)  # how long the note is held, not a wait for anything
@@ -168,7 +172,15 @@ class PlayMidiInTests(unittest.TestCase):
                 proc.wait()
         text = err_path.read_text()
         self.assertEqual(rc, 0, text)
-        self.assertIn(f"midi_in received={connected + 6} dropped=0", text)
+        # A probe that took over 2 s without being lost lands later: up to 3 bytes per probe sent beyond what play
+        # had counted when the test went on. The note's 6 bytes come on top (peak_voices and the capture show it
+        # played).
+        final = re.search(r"midi_in received=(\d+) dropped=0", text)
+        self.assertIsNotNone(final, text)
+        probe_bytes = int(final.group(1)) - 6
+        self.assertEqual(probe_bytes % 3, 0, text)
+        self.assertGreaterEqual(probe_bytes, connected, text)
+        self.assertLessEqual(probe_bytes, 3 * probes, text)
         self.assertRegex(text, r"midi_dropped=0 ")
         self.assertRegex(text, r"peak_voices=[1-9]")
         left, right = read_wav24(out)
