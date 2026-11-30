@@ -448,6 +448,11 @@ int runProcess(const std::vector<std::string>& args, std::string& stdoutOut, std
 		::close(outPipe[1]);
 		return -1;
 	}
+	// Close-on-exec, so a process another thread spawns meanwhile (serve's render workers) doesn't inherit a write
+	// end and hold the poll below open until it exits. The dup2 onto the child's stdout/stderr clears the flag there.
+	for (int fd : {outPipe[0], outPipe[1], errPipe[0], errPipe[1]}) {
+		::fcntl(fd, F_SETFD, FD_CLOEXEC);
+	}
 
 	posix_spawn_file_actions_t actions;
 	posix_spawn_file_actions_init(&actions);
@@ -508,6 +513,10 @@ int runProcess(const std::vector<std::string>& args, std::string& stdoutOut, std
 					fds[i].fd = -1;
 					openCount--;
 				}
+			}
+			else { // POLLNVAL: not an open fd (so not ours to close), and poll would report it again at once, forever
+				fds[i].fd = -1;
+				openCount--;
 			}
 		}
 	}

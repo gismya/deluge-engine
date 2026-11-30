@@ -13,7 +13,9 @@
 // and reuses a class's freed blocks first in, first out: the same calls give the same offsets.
 //
 // Under ASan the arena poisons each block's prefix, tail redzone, and the whole block once freed, so overflows and
-// use-after-free on firmware memory are still reported (FIFO reuse keeps a freed block poisoned as long as it can).
+// use-after-free on firmware memory are still reported, but only until the block is handed out again: FIFO reuse
+// has no quarantine, so ASan catches fewer use-after-frees on GMA blocks than on its own (a block whose class is busy
+// comes back soon). A double free aborts in every build: a freed block's class word holds kFreedClass.
 //
 // Stealable allocations (sample Clusters, WaveTableBandData, unused AudioFiles) are tracked against a configurable
 // byte budget (default 1 GiB, spec §3.5). When a stealable allocation would exceed the budget, queued Stealables are
@@ -132,7 +134,9 @@ size_t classBytesOf(size_t cls) {
 	return pow + ((cls - kNumSmallClasses) % 4 + 1) * (pow / 4);
 }
 
-// Where a block's class index sits: the word before the header, in the same 8-byte granule (never poisoned).
+// Where a block's class index sits: the word before the header, in the same 8-byte granule (poisoned only while
+// the block is free). arenaFree() writes kFreedClass there, so freeing a block twice aborts even without ASan.
+constexpr uint32_t kFreedClass = 0xFFFFFFFFu;
 uint32_t* classWordOf(void* address) {
 	return reinterpret_cast<uint32_t*>(static_cast<char*>(address) - 8);
 }
@@ -168,8 +172,9 @@ void* arenaAlloc(size_t size) {
 void arenaFree(void* address) {
 	const uint32_t cls = *classWordOf(address);
 	if (cls >= kNumClasses) {
-		std::abort(); // not an arena block, or its header was overwritten
+		std::abort(); // freed twice (kFreedClass), not an arena block, or its header was overwritten
 	}
+	*classWordOf(address) = kFreedClass; // before the poison: a second free of this block reads it and aborts
 	const size_t classBytes = classBytesOf(cls);
 	char* block = static_cast<char*>(address) - kPrefix;
 	std::lock_guard<std::mutex> lock(gArenaMutex);

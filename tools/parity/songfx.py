@@ -142,9 +142,24 @@ def _factory_line(path):
 
 
 def _genre_text(genres):
-    """"a", "a and b", "a, b and c": the genres' stable names."""
+    """"a", "a and b", "a, b and c": the genres' stable names (or any words)."""
     genres = list(genres)
     return genres[0] if len(genres) == 1 else ", ".join(genres[:-1]) + " and " + genres[-1]
+
+
+def _seeds_text(rows):
+    """Each genre's Seeds, genres with the same Seeds together: "Seeds 7 and 12345 for techno-dub and dub, Seed 5 for
+    psytrance-classic". From the run's rows; from PIECE_SEEDS when there are none."""
+    played = {}
+    for row in rows:
+        played.setdefault(row["genre"], set()).add(row["seed"])
+    if not played:
+        played = {g: set(PIECE_SEEDS.get(g, piece.SEEDS)) for g in PIECE_GENRES}
+    groups = {}  # Seeds -> genres, in PIECE_GENRES order
+    for genre in sorted(played, key=lambda g: (PIECE_GENRES.index(g) if g in PIECE_GENRES else len(PIECE_GENRES), g)):
+        groups.setdefault(tuple(sorted(played[genre])), []).append(genre)
+    return ", ".join(f"Seed{'s' if len(seeds) > 1 else ''} {_genre_text(str(s) for s in seeds)} "
+                     f"for {_genre_text(genres)}" for seeds, genres in groups.items())
 
 
 def _pieces_line(path):
@@ -159,8 +174,8 @@ def _pieces_line(path):
     tail_over = sum(1 for p in rows if (p.get("engine") or {}).get("tail") is not None
                     and p["engine"]["tail"] > piece.TOLERANCES["tail"])
     commit = (meta.get("firmware_commit") or "unknown")[:9]
-    return (f"{PIECES_LINE} ({_genre_text(PIECE_GENRES)}, the genres that lean on delay Throws or the sidechain; Seeds "
-            f"{', '.join(str(s) for s in meta.get('seeds', piece.SEEDS))}, "
+    return (f"{PIECES_LINE} ({_genre_text(PIECE_GENRES)}, the genres that lean on delay Throws or the sidechain; "
+            f"{_seeds_text(rows)}, "
             f"{piece.seconds_text(meta.get('seconds', piece.SECONDS))} s, rolled picks, the factory card; run locally, "
             f"the report stays out of the repo): {len(rows)} Pieces: "
             f"{_counts([p.get('status') for p in rows])}; {len(events)} Drops or Breaks with {len(windows)} tail "

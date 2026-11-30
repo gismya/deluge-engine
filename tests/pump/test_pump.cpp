@@ -783,6 +783,39 @@ void testPumpDroppedPushEndsTheHold() {
 	pump.stop();
 }
 
+// E12 review (pre-existing): the cut has to start at the drop's place in the stream, not at the next drain. Here a
+// Note On is still queued when a push is dropped (the start of a SysEx, say), and the bytes after it are the rest of
+// that SysEx. At the drain the Note On's status byte came first and ended the cut, so the data bytes played as Note
+// Ons by running status. Pushed before start(), so all three are in the queue for the first drain.
+void testPumpCutStartsAtTheDrop() {
+	Mixer mixer;
+	FakeEngine engine;
+	PumpOptions options;
+	options.fifoTargetFrames = 2048;
+	Pump pump(engine, mixer, options);
+	const uint8_t on[3] = {0x90, 60, 100};
+	CHECK(pump.pushMidi(on, 3));
+	std::vector<uint8_t> big(8192, 0x01);
+	big[0] = 0xF0;
+	CHECK(!pump.pushMidi(big.data(), big.size())); // more than the queue holds: dropped
+	const uint8_t rest[3] = {0x05, 0x06, 0xF7};    // its continuation: data bytes, then its F7
+	CHECK(pump.pushMidi(rest, 3));
+	const uint8_t next[3] = {0x92, 64, 90};
+	CHECK(pump.pushMidi(next, 3));
+	std::string err;
+	CHECK(pump.start(&err));
+	int64_t expect = 0;
+	bool inOrder = true;
+	CHECK(pullUntil(mixer, &expect, &inOrder, [&] { return engine.midiCount() >= 7; }));
+	{
+		std::lock_guard<std::mutex> lock(engine.mutex);
+		const std::vector<uint8_t> want = {0x90, 60, 100, 0xF7, 0x92, 64, 90};
+		CHECK(engine.midiBytes == want);
+	}
+	CHECK(pump.midiBytesDropped() == big.size() + 2);
+	pump.stop();
+}
+
 // The ticket's watchdog test at the spec's numbers: the engine thread stalls under a pulling backend, and the HANG
 // comes within 3 s.
 int pumpHangTest() {
@@ -846,6 +879,7 @@ int main(int argc, char** argv) {
 		testPumpPostMidiWaitsForAnOpenSysEx();
 		testPumpPostMidiHoldEnds();
 		testPumpDroppedPushEndsTheHold();
+		testPumpCutStartsAtTheDrop();
 		if (failures == 0) {
 			std::printf("all passed\n");
 		}

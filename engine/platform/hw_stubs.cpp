@@ -148,6 +148,8 @@ uint32_t getTimerValue(int timerNo) {
 void setTimerValue(int timerNo, uint32_t value) {
 	gTimerBase[timerNo & 7] = host_virtual_ticks - value;
 }
+// Starts the timer from 0, so it overwrites an earlier setTimerValue(). The one caller that sets a value
+// (task_scheduler.cpp) sets 0 and then enables, which this gives either way.
 void enableTimer(int timerNo) {
 	gTimerBase[timerNo & 7] = host_virtual_ticks;
 }

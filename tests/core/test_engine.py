@@ -224,7 +224,8 @@ class EngineCoreTests(unittest.TestCase):
 
     def test_memory_over_200_preset_loads_in_one_session(self):
         """E5 (F4's open item): ~200 preset loads in one Engine session. Each pass ends on a zero-sample synth, where
-        stealable bytes must be 0 and the allocator's live bytes must not exceed the first pass's."""
+        stealable bytes must be 0, and neither the allocator's live bytes nor its arena (E22: freed blocks return only
+        to their size class) may exceed the first pass's."""
         with tempfile.TemporaryDirectory(prefix="deluge-e5-many-") as tmp:
             card_dir = Path(tmp) / "card"
             make_cc0_card_with_kit(card_dir)
@@ -239,6 +240,7 @@ class EngineCoreTests(unittest.TestCase):
             self.assertGreaterEqual(int(fields["total_loads"]), 200, summary[0])
             self.assertEqual(fields["failed"], "0", summary[0])
             self.assertLessEqual(int(fields["live_last"]), int(fields["live_p1"]), summary[0])
+            self.assertLessEqual(int(fields["arena_last"]), int(fields["arena_p1"]), summary[0])
             self.assertNotIn("FAIL", r.stderr)
 
     def test_render_cli_validation_errors(self):

@@ -22,6 +22,8 @@ import time
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
+WAV_HEADER_BYTES = 44  # the canonical RIFF/fmt/data header `render --piece` writes (engine/core/wav.cpp)
+FRAME_BYTES = 6  # 24-bit stereo: 3 bytes a sample, 2 channels
 RENDER_TIMEOUT_S = 600
 
 
@@ -42,12 +44,12 @@ def render(tp, engine, cache, out, length):
 
 
 def first_difference(a, b):
-    """The first differing frame of two 24-bit stereo WAVs (44-byte headers), or None."""
-    if a[:44] != b[:44]:
+    """The first differing frame of two 24-bit stereo WAVs (WAV_HEADER_BYTES headers), or None."""
+    if a[:WAV_HEADER_BYTES] != b[:WAV_HEADER_BYTES]:
         return "header"
-    for i in range(44, min(len(a), len(b))):
+    for i in range(WAV_HEADER_BYTES, min(len(a), len(b))):
         if a[i] != b[i]:
-            frame = (i - 44) // 6
+            frame = (i - WAV_HEADER_BYTES) // FRAME_BYTES
             return f"frame {frame} ({frame / 44100:.4f} s)"
     return None if len(a) == len(b) else "length"
 

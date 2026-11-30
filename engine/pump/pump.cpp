@@ -230,10 +230,31 @@ void Pump::stop() {
 }
 
 bool Pump::pushMidi(const uint8_t* bytes, size_t len) {
+	// After a dropped push the stream is cut here, at the drop, not at the next drain: a message queued before the
+	// drop would end a drain-side cut with its status byte, and the rest of the dropped message (data bytes) would
+	// follow it as running status. So data bytes go until the input's next status byte (real-time bytes still pass).
+	if (pushCut_) {
+		size_t i = 0;
+		for (; i < len && (bytes[i] < 0x80 || bytes[i] >= 0xF8); ++i) {
+			if (bytes[i] >= 0xF8 && midi_.push(&bytes[i], 1)) {
+				room_.release();
+			}
+			else {
+				midiDropped_.fetch_add(1);
+			}
+		}
+		if (i == len) {
+			return true;
+		}
+		pushCut_ = false;
+		bytes += i;
+		len -= i;
+	}
 	if (midi_.push(bytes, len)) {
 		room_.release(); // wakes a waiting engine thread: the bytes go in now, not at its next timeout
 		return true;
 	}
+	pushCut_ = true;
 	midiLost_.store(true, std::memory_order_release); // an F7 may be among them: drainMidi stops holding posted_
 	midiDropped_.fetch_add(len);
 	return false;

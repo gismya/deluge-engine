@@ -5,9 +5,9 @@ the notes above (Kit::offerReceivedNote), and nothing below 36 or above its last
     DELUGE_ENGINE_BUILD=build/release python3 -m unittest tests/setup/test_kit_notes.py
 
 The fixture is a Kit generated here from firmware/pack/'s mono drum samples (CC0), one row each, with open filters, no
-attack and full sustain, so a row plays its sample (up to a gain) and stops at its note-off. Each note's drum is identified by the
-normalised correlation of the render with every sample file at their onsets (as read, or half a frame in: the
-firmware's own playback): the right drum correlates near 1, and far better than every other row's sample.
+attack and full sustain, so a row plays its sample (up to a gain) and stops at its note-off. Each note's drum is
+identified by the normalised correlation of the render with every sample file at their onsets (as read, or half a frame
+in: the firmware's own playback): the right drum correlates near 1, and far better than every other row's sample.
 
 Which note an onset belongs to: in `render --setup`, the note whose slot it starts in (the MIDI file's times are
 exact). In `play --setup`, the note-on `play` pushed last before it: `--test-log-midi` prints the backend frame each
@@ -257,8 +257,8 @@ class KitNoteMapTests(unittest.TestCase):
         """Each onset belongs to the note-on play pushed last before it. A run that fails with a note-on pushed more
         than PUSH_LATE_S late, or a note-off more than OFF_LATE_S late (the OS woke the feeder late, and two drums may
         have blurred into one onset), says nothing about the mapping: it runs again, up to PLAY_ATTEMPTS times, then
-        skips with the evidence. A run that fails on time fails the test. On CI (`CI` set) the late runs fail the test too: a skip there goes green
-        with only a "skipped" line, and the mapping is then never tested in real time."""
+        skips with the evidence. A run that fails on time fails the test. On CI (`CI` set) the late runs fail the test
+        too: a skip there goes green with only a "skipped" line, and the mapping is then never tested in real time."""
         late = []
         for attempt in range(1, PLAY_ATTEMPTS + 1):
             audio, log, events = self.play_once()

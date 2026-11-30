@@ -810,6 +810,10 @@ size_t Engine::allocatorLiveBlocks() const {
 	return plat::gmaLiveBlocks();
 }
 
+size_t Engine::allocatorArenaBytes() const {
+	return plat::gmaArenaBytes();
+}
+
 size_t Engine::clusterLoadQueueDepth() const {
 	return audioFileManager.loadingQueue.size();
 }

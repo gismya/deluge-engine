@@ -337,6 +337,7 @@ public:
 	size_t stealableBytesUsed() const;
 	size_t allocatorLiveBytes() const;  // every live GeneralMemoryAllocator byte, stealable or not
 	size_t allocatorLiveBlocks() const;
+	size_t allocatorArenaBytes() const; // how far the allocator's arena has carved blocks: its high-water mark
 	size_t clusterLoadQueueDepth() const; // sample Clusters queued for loading from the card, not yet loaded
 	RenderWindows renderWindows() const;  // the audio routine's renders since boot (spec §9.1, the render window)
 	// The firmware's AudioEngine::audioSampleTimer: samples rendered since boot. A free-running global LFO's phase at a

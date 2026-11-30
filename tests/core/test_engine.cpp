@@ -989,6 +989,7 @@ int runLoadAll(const std::string& cardDir, const std::string& cacheDir, size_t m
 	bool stealableBackToZero = true;
 	std::vector<size_t> liveBytes;
 	std::vector<size_t> liveBlocks;
+	std::vector<size_t> arenaBytes;
 
 	auto play = [&](core::PresetKind kind) {
 		const uint8_t note = (kind == core::PresetKind::Kit) ? 36 : 60;
@@ -1027,8 +1028,9 @@ int runLoadAll(const std::string& cardDir, const std::string& cacheDir, size_t m
 		const size_t stealable = engine.stealableBytesUsed();
 		liveBytes.push_back(engine.allocatorLiveBytes());
 		liveBlocks.push_back(engine.allocatorLiveBlocks());
-		std::fprintf(stderr, "pass %zu on %s: stealable=%zu live_bytes=%zu live_blocks=%zu\n", pass,
-		             zeroSynth.c_str(), stealable, liveBytes.back(), liveBlocks.back());
+		arenaBytes.push_back(engine.allocatorArenaBytes());
+		std::fprintf(stderr, "pass %zu on %s: stealable=%zu live_bytes=%zu live_blocks=%zu arena_bytes=%zu\n", pass,
+		             zeroSynth.c_str(), stealable, liveBytes.back(), liveBlocks.back(), arenaBytes.back());
 		if (stealable != 0) {
 			stealableBackToZero = false;
 			std::fprintf(stderr, "FAIL: %zu stealable bytes left after pass %zu on a zero-sample synth\n", stealable,
@@ -1044,13 +1046,27 @@ int runLoadAll(const std::string& cardDir, const std::string& cacheDir, size_t m
 			             liveBytes[i], i + 1);
 		}
 	}
+	// E22 review: a freed block goes back only to its size class, so the arena can grow to the sum of each class's
+	// peak while live bytes stay flat. The same loads again must find their blocks in the classes' free lists: the
+	// arena stops growing after the first pass.
+	bool arenaBounded = arenaBytes.size() == passes;
+	for (size_t i = 1; i < arenaBytes.size(); ++i) {
+		if (arenaBytes[i] > arenaBytes[0]) {
+			arenaBounded = false;
+			std::fprintf(stderr, "FAIL: the allocator's arena grew from %zu (pass 1) to %zu (pass %zu)\n",
+			             arenaBytes[0], arenaBytes[i], i + 1);
+		}
+	}
 	std::fprintf(stderr,
 	             "load-all: presets=%zu passes=%zu total_loads=%zu failed=%d sounding=%d silent=%d "
-	             "live_p1=%zu live_last=%zu overruns=%llu\n",
+	             "live_p1=%zu live_last=%zu arena_p1=%zu arena_last=%zu overruns=%llu\n",
 	             presets.size(), passes, totalLoads, failedLoads, sounding, silent,
 	             liveBytes.empty() ? 0 : liveBytes.front(), liveBytes.empty() ? 0 : liveBytes.back(),
+	             arenaBytes.empty() ? 0 : arenaBytes.front(), arenaBytes.empty() ? 0 : arenaBytes.back(),
 	             static_cast<unsigned long long>(engine.dmaOverruns()));
-	return (failedLoads == 0 && engine.dmaOverruns() == 0 && stealableBackToZero && liveBounded) ? 0 : 1;
+	return (failedLoads == 0 && engine.dmaOverruns() == 0 && stealableBackToZero && liveBounded && arenaBounded)
+	           ? 0
+	           : 1;
 }
 
 int runF7GrainFxSwapTest(const std::string& cardDir, const std::string& tmpDir) {
