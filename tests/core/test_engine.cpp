@@ -1,7 +1,8 @@
 // Engine core unit and integration tests (E4, spec §3.7 & §3.9).
 //
 // Modes:
-//   --unit-pure                                 WAV24, --notes, SMF, --script and Piece helper unit tests (no boot)
+//   --unit-pure                                 WAV24, --notes, SMF, --script, Piece helper and live Piece unit tests
+//                                               (no boot)
 //   --unit-engine PACK_DIR KIT_CARD_DIR TMP     Engine API, MIDI follow, preset swap, Kit, TestPort inject/sink
 //   --test-freeze PACK_DIR TMP                  Freeze callback invocation + exit code 70
 //   --load-all-twice CARD_DIR CACHE_DIR         Boot once, load every Synth & Kit preset twice and render a note
@@ -22,7 +23,10 @@
 #include <filesystem>
 #include <fstream>
 #include <iterator>
+#include <optional>
 #include <string>
+#include <string_view>
+#include <utility>
 #include <vector>
 
 namespace core = deluge::engine::core;
@@ -426,10 +430,285 @@ void testPieceHelpers() {
 	CHECK(json.find("\"notes\": {\"source\": \"none\"") != std::string::npos);
 }
 
+// The live Piece's failure paths (E27), against a scripted firmware: the lines LivePiece sends, the virtual clock
+// and the events, all the test's.
+class ScriptedFirmware final : public core::LivePiece::Firmware {
+public:
+	bool unloadSetup(std::string_view, std::string*) override { return true; }
+	core::TestLineStatus testLine(std::string_view line) override {
+		++lineCalls;
+		if (line == refuse) {
+			return core::TestLineStatus::ParseError;
+		}
+		sent.emplace_back(line);
+		return core::TestLineStatus::Queued;
+	}
+	double virtualSeconds() const override {
+		++clockReads;
+		return now;
+	}
+	bool contextMenuOpen() const override { return menuOpen; }
+
+	// The lines sent since the last call.
+	std::vector<std::string> take() { return std::exchange(sent, {}); }
+
+	double now = 100.0;
+	bool menuOpen = false;
+	std::string refuse;
+	std::vector<std::string> sent;
+	int lineCalls = 0;
+	mutable int clockReads = 0;
+};
+
+core::PieceRequest livePieceRequest() {
+	core::PieceRequest request;
+	request.genre = "techno-dub";
+	request.seed = 7;
+	request.entryText = "button SESSION_VIEW down\n#@ song-view\nbutton SHIFT down\n";
+	return request;
+}
+
+int count(const std::vector<std::string>& lines, std::string_view line) {
+	return static_cast<int>(std::count(lines.begin(), lines.end(), line));
+}
+
+// A Piece through its entry to Playing. False if it doesn't get there.
+bool livePiecePlays(core::LivePiece& piece, ScriptedFirmware& fw) {
+	std::string err;
+	if (!piece.start(livePieceRequest(), &err) || piece.poll()) {
+		return false;
+	}
+	piece.onEvent("1.0000: gen_recipe_reset done");
+	piece.poll(); // the entry's lines queued
+	piece.poll(); // and sent
+	piece.onEvent("2.0000: gen_next_recipe taken");
+	piece.onEvent("3.0000: gen_perform_entered genre=techno-dub");
+	piece.poll();
+	fw.now += 0.6;
+	piece.poll(); // PLAY queued
+	piece.poll();
+	piece.onEvent("4.0000: gen_start bar=0");
+	const std::optional<core::LivePiece::Outcome> started = piece.poll();
+	fw.take();
+	return started && started->ok && piece.phase() == core::LivePiece::Phase::Playing;
+}
+
+// A leave that gets as far as the menu's option.
+void leaveToOption(core::LivePiece& piece, ScriptedFirmware& fw) {
+	std::string err;
+	CHECK(piece.leave(&err));
+	CHECK(!piece.poll());
+	CHECK(fw.take() == std::vector<std::string>{"button BACK down"});
+	piece.onEvent("5.0000: gen_leave_menu open held_ms=600");
+	piece.poll();
+	piece.poll();
+	const std::vector<std::string> option = fw.take();
+	CHECK(option.size() == 8 && option[0] == "button BACK up" && option[5] == "button 4 3 down");
+}
+
+// The leave after a failed one goes the whole way.
+void leavesAgain(core::LivePiece& piece, ScriptedFirmware& fw) {
+	fw.menuOpen = false;
+	leaveToOption(piece, fw);
+	piece.onEvent("6.0000: gen_left");
+	CHECK(!piece.poll());
+	fw.now += 0.6;
+	const std::optional<core::LivePiece::Outcome> left = piece.poll();
+	CHECK(left && left->ok);
+	CHECK(piece.phase() == core::LivePiece::Phase::Idle && !piece.inPerform());
+}
+
+void testLivePieceFailures() {
+	using Phase = core::LivePiece::Phase;
+	std::string err;
+	std::optional<core::LivePiece::Outcome> outcome;
+
+	// Perform refuses its leave menu: BACK is let go (the menu never opened, so no BACK press after it), and the next
+	// leave opens the menu again.
+	{
+		ScriptedFirmware fw;
+		core::LivePiece piece(fw);
+		CHECK(livePiecePlays(piece, fw));
+		CHECK(piece.leave(&err));
+		piece.poll();
+		CHECK(fw.take() == std::vector<std::string>{"button BACK down"});
+		piece.onEvent("5.0000: gen_leave_menu refused held_ms=600");
+		outcome = piece.poll();
+		CHECK(outcome && !outcome->ok && outcome->error == "Perform refused its leave menu");
+		CHECK(piece.phase() == Phase::Failed && piece.inPerform());
+		piece.poll();
+		CHECK(fw.take() == std::vector<std::string>{"button BACK up"});
+		CHECK(!piece.poll() && fw.take().empty());
+		leavesAgain(piece, fw);
+	}
+
+	// A leave() straight after a failed one, before a poll(): BACK is let go first all the same.
+	{
+		ScriptedFirmware fw;
+		core::LivePiece piece(fw);
+		CHECK(livePiecePlays(piece, fw));
+		CHECK(piece.leave(&err));
+		piece.poll();
+		fw.take();
+		piece.onEvent("5.0000: gen_leave_menu refused held_ms=600");
+		outcome = piece.poll();
+		CHECK(outcome && !outcome->ok);
+		CHECK(piece.leave(&err));
+		piece.poll();
+		CHECK((fw.take() == std::vector<std::string>{"button BACK up", "button BACK down"}));
+	}
+
+	// The leave menu never opens: BACK is let go.
+	{
+		ScriptedFirmware fw;
+		core::LivePiece piece(fw);
+		CHECK(livePiecePlays(piece, fw));
+		CHECK(piece.leave(&err));
+		piece.poll();
+		fw.take();
+		fw.now += 10.5;
+		outcome = piece.poll();
+		CHECK(outcome && !outcome->ok && outcome->error.find("leave menu never opened") != std::string::npos);
+		piece.poll();
+		CHECK(fw.take() == std::vector<std::string>{"button BACK up"});
+		leavesAgain(piece, fw);
+	}
+
+	// No gen_left in time, the menu still open (its option never taken): a BACK press closes it. BACK was let go
+	// already, with the option.
+	{
+		ScriptedFirmware fw;
+		core::LivePiece piece(fw);
+		CHECK(livePiecePlays(piece, fw));
+		leaveToOption(piece, fw);
+		fw.menuOpen = true;
+		fw.now += 14.0;
+		CHECK(!piece.poll());
+		fw.now += 1.5;
+		outcome = piece.poll();
+		CHECK(outcome && !outcome->ok && outcome->error.find("no gen_left") != std::string::npos);
+		CHECK(piece.phase() == Phase::Failed && piece.inPerform());
+		piece.poll();
+		CHECK((fw.take() == std::vector<std::string>{"button BACK down", "wait 50", "button BACK up"}));
+		leavesAgain(piece, fw);
+	}
+
+	// No gen_left in time, the menu closed (the leave job still runs, say): no BACK press, which in Perform would
+	// cancel its newest queued action.
+	{
+		ScriptedFirmware fw;
+		core::LivePiece piece(fw);
+		CHECK(livePiecePlays(piece, fw));
+		leaveToOption(piece, fw);
+		fw.now += 15.5;
+		outcome = piece.poll();
+		CHECK(outcome && !outcome->ok);
+		piece.poll();
+		CHECK(fw.take().empty());
+		// A gen_left that comes late: the next leave has nothing to do.
+		piece.onEvent("9.0000: gen_left");
+		CHECK(piece.leave(&err));
+		outcome = piece.poll();
+		CHECK(outcome && outcome->ok && piece.phase() == Phase::Idle && fw.take().empty());
+	}
+
+	// The test port refuses a line of the option, the menu open: a BACK press closes it.
+	{
+		ScriptedFirmware fw;
+		core::LivePiece piece(fw);
+		CHECK(livePiecePlays(piece, fw));
+		CHECK(piece.leave(&err));
+		piece.poll();
+		fw.take();
+		fw.refuse = "encoder 3 1";
+		piece.onEvent("5.0000: gen_leave_menu open held_ms=600");
+		fw.menuOpen = true;
+		piece.poll(); // the option queued
+		outcome = piece.poll();
+		CHECK(outcome && !outcome->ok && outcome->error == "the test port refused \"encoder 3 1\"");
+		CHECK(fw.take() == std::vector<std::string>{"button BACK up"});
+		piece.poll();
+		CHECK((fw.take() == std::vector<std::string>{"button BACK down", "wait 50", "button BACK up"}));
+	}
+
+	// "reset recipe" answered busy: asked again 0.3 s later, then the entry goes on.
+	{
+		ScriptedFirmware fw;
+		core::LivePiece piece(fw);
+		CHECK(piece.start(livePieceRequest(), &err));
+		piece.poll();
+		CHECK(fw.take() == std::vector<std::string>{"reset recipe"});
+		for (int i = 0; i < 2; ++i) {
+			piece.onEvent("1.0000: gen_recipe_reset refused why=busy");
+			CHECK(!piece.poll());
+			fw.now += 0.2;
+			CHECK(!piece.poll() && fw.take().empty());
+			fw.now += 0.15;
+			piece.poll(); // queued
+			piece.poll();
+			CHECK(fw.take() == std::vector<std::string>{"reset recipe"});
+		}
+		piece.onEvent("1.0000: gen_recipe_reset done");
+		piece.poll();
+		piece.poll();
+		const std::vector<std::string> entry = fw.take();
+		CHECK(piece.phase() == Phase::Entering && count(entry, "next recipe genre techno-dub") == 1
+		      && count(entry, "button SHIFT down") == 1 && count(entry, "button SESSION_VIEW down") == 0);
+	}
+
+	// Busy until the limit: the start fails. The retry it was waiting for doesn't follow into the next start, which
+	// sends one "reset recipe" only.
+	{
+		ScriptedFirmware fw;
+		core::LivePiece piece(fw);
+		CHECK(piece.start(livePieceRequest(), &err));
+		piece.poll();
+		fw.take();
+		fw.now += 9.9;
+		piece.onEvent("1.0000: gen_recipe_reset refused why=busy");
+		CHECK(!piece.poll()); // a retry due at +10.2
+		fw.now += 0.15;
+		outcome = piece.poll();
+		CHECK(outcome && !outcome->ok && outcome->error.find("couldn't be reset") != std::string::npos);
+		CHECK(!piece.inPerform());
+		CHECK(piece.leave(&err));
+		outcome = piece.poll();
+		CHECK(outcome && outcome->ok && piece.phase() == Phase::Idle);
+		fw.take();
+		fw.now += 5.0;
+		CHECK(piece.start(livePieceRequest(), &err));
+		piece.poll();
+		piece.poll();
+		CHECK(fw.take() == std::vector<std::string>{"reset recipe"});
+		// A reset refused for another reason fails the start.
+		piece.onEvent("1.0000: gen_recipe_reset refused why=card");
+		outcome = piece.poll();
+		CHECK(outcome && !outcome->ok && outcome->error.find("why=card") != std::string::npos);
+	}
+
+	// Nothing to send or wait for: poll() returns at once, without asking the firmware anything. A leave() from Idle
+	// still reports.
+	{
+		ScriptedFirmware fw;
+		core::LivePiece piece(fw);
+		CHECK(!piece.poll());
+		CHECK(fw.clockReads == 0 && fw.lineCalls == 0);
+		CHECK(piece.leave(&err));
+		outcome = piece.poll();
+		CHECK(outcome && outcome->ok && fw.clockReads == 0 && fw.lineCalls == 0);
+		CHECK(livePiecePlays(piece, fw));
+		const int reads = fw.clockReads;
+		const int calls = fw.lineCalls;
+		CHECK(!piece.poll());
+		CHECK(fw.clockReads == reads && fw.lineCalls == calls);
+	}
+}
+
 int runPureTests(const std::string& tmpDir) {
 	testWav24(tmpDir);
 	testWavWriter24(tmpDir);
 	testPieceHelpers();
+	testLivePieceFailures();
 	testNotesParser();
 	testMidiParser();
 	testScriptParser();

@@ -556,6 +556,9 @@ class AppModel extends ChangeNotifier {
         if (msg.error.command == 'audition') _endAudition();
         if (msg.error.command == 'play') _playingWavPath = null;
         if (msg.error.command == 'play_piece') _livePlaying = false;
+        // The Piece couldn't leave Perform and plays on (spec §6.6): Stop live
+        // again, so the user can try once more.
+        if (msg.error.command == 'stop_piece') _livePlaying = true;
       case pb.FromEngine_Kind.notSet:
         break;
     }

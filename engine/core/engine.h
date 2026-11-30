@@ -318,6 +318,8 @@ public:
 	bool genres(std::vector<GenreListing>* out, std::string* error, int32_t laneRolls = kDefaultLaneRolls);
 	// Whether the firmware's transport (internal or external clock) is running.
 	bool transportPlaying() const;
+	// Whether a context menu (Perform's leave menu among them) is the current UI. Engine thread.
+	bool contextMenuOpen() const;
 	// Perform's current piece replayed from its log, as Capture replays it, into notes. Only once the transport has
 	// stopped: it closes the card log's files (cardLog.finish()), so Perform logs nothing more after it.
 	PieceNotesInfo pieceNotes();

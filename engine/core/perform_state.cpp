@@ -1,5 +1,6 @@
-// Perform state host code reads from the firmware (E14, spec §6.2): the Current Recipe, the genre list and the
-// transport. Compiled in `engine_core_obj` with firmware headers and flags; exposes only `core/engine.h`'s plain types.
+// Perform state host code reads from the firmware (E14, spec §6.2): the Current Recipe, the genre list, the transport
+// and whether a context menu is open. Compiled in `engine_core_obj` with firmware headers and flags; exposes only
+// `core/engine.h`'s plain types.
 #include "core/engine.h"
 #include "core/piece_render.h"
 
@@ -11,6 +12,7 @@
 #include "generative/core/palette.h"
 #include "generative/firmware/card_sounds.h"
 #include "generative/firmware/current_recipe.h"
+#include "gui/ui/ui.h"
 #include "playback/playback_handler.h"
 
 #include <algorithm>
@@ -239,6 +241,11 @@ bool Engine::genres(std::vector<GenreListing>* out, std::string* error, int32_t 
 
 bool Engine::transportPlaying() const {
 	return isBooted() && playbackHandler.isEitherClockActive();
+}
+
+bool Engine::contextMenuOpen() const {
+	UI* ui = isBooted() ? getCurrentUI() : nullptr;
+	return ui != nullptr && ui->getUIType() == UIType::CONTEXT_MENU;
 }
 
 } // namespace deluge::engine::core
