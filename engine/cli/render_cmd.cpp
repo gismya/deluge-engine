@@ -2,6 +2,7 @@
 // Renders a Synth or Kit preset driven by `--midi FILE.mid` or `--notes LIST` to a 44.1 kHz stereo 24-bit WAV.
 #include "cli/render_cmd.h"
 #include "cli/piece_cmd.h"
+#include "cli/setup_cli.h"
 #include "core/engine.h"
 #include "core/midi_input.h"
 #include "core/test_script.h"
@@ -181,6 +182,11 @@ void printRenderUsage() {
 	             "  deluge-engine render --card FOLDER --preset PATH (--midi FILE.mid | --notes LIST) --out WAV\n"
 	             "                       [--card-image FILE] [--card-cache DIR] [--lead-in S] [--tail S]\n"
 	             "                       [--duration S] [--pace F] [--audio null]\n"
+	             "  deluge-engine render --card FOLDER --setup \"1=SYNTHS/A.XML,10=KITS/B.XML\" (--midi FILE.mid | --notes LIST)\n"
+	             "                       --out WAV [--setup-at S:SPEC]... [--audition-at S:NOTE:VEL:MS:PATH]...\n"
+	             "                       [--card-image FILE] [--card-cache DIR] [--lead-in S] [--tail S] [--duration S]\n"
+	             "      a Setup (spec 5): each channel's MIDI plays the preset bound to it, a Kit's first row on note 36.\n"
+	             "      --setup-at, --audition-at: change the Setup, or audition a preset, S seconds into the WAV\n"
 	             "  deluge-engine render --card FOLDER --script FILE --out WAV [--card-image FILE] [--card-cache DIR]\n"
 	             "                       [--pace F] [--ticks-per-read N] [--start-sample N] [--audio null]\n"
 	             "      FILE: test-port lines (Parity, spec 9.1): loads, then midi/wait lines; captures their waits\n"
@@ -203,6 +209,8 @@ int cmdRender(int argc, char** argv) {
 	std::string midiPath;
 	std::string notesSpec;
 	std::string scriptPath;
+	std::string setupSpec;
+	std::vector<TimedSetupCommand> setupCommands;
 	std::string outPath;
 	std::string audioDevice = "null";
 	double leadInSec = 0.1;
@@ -256,6 +264,23 @@ int cmdRender(int argc, char** argv) {
 			const char* v = needValue("--script");
 			if (v == nullptr) return 2;
 			scriptPath = v;
+		}
+		else if (std::strcmp(arg, "--setup") == 0) {
+			const char* v = needValue("--setup");
+			if (v == nullptr) return 2;
+			setupSpec = v;
+		}
+		else if (std::strcmp(arg, "--setup-at") == 0 || std::strcmp(arg, "--audition-at") == 0) {
+			const bool audition = std::strcmp(arg, "--audition-at") == 0;
+			const char* v = needValue(arg);
+			if (v == nullptr) return 2;
+			TimedSetupCommand c;
+			std::string err;
+			if (!(audition ? parseAuditionAt(v, &c, &err) : parseSetupAt(v, &c, &err))) {
+				std::fprintf(stderr, "render: %s\n", err.c_str());
+				return 2;
+			}
+			setupCommands.push_back(std::move(c));
 		}
 		else if (std::strcmp(arg, "--out") == 0) {
 			const char* v = needValue("--out");
@@ -335,8 +360,9 @@ int cmdRender(int argc, char** argv) {
 	}
 	core::TestScript script;
 	if (!scriptPath.empty()) {
-		if (!presetPath.empty() || !midiPath.empty() || !notesSpec.empty()) {
-			std::fprintf(stderr, "render: --script takes no --preset, --midi or --notes (the script loads and plays)\n");
+		if (!presetPath.empty() || !setupSpec.empty() || !midiPath.empty() || !notesSpec.empty()) {
+			std::fprintf(stderr,
+			             "render: --script takes no --preset, --setup, --midi or --notes (the script loads and plays)\n");
 			return 2;
 		}
 		std::string text;
@@ -350,9 +376,27 @@ int cmdRender(int argc, char** argv) {
 			return 2;
 		}
 	}
+	else if (!setupSpec.empty()) {
+		if (!presetPath.empty()) {
+			std::fprintf(stderr, "render: give --preset or --setup, not both\n");
+			return 2;
+		}
+	}
 	else if (presetPath.empty()) {
-		std::fprintf(stderr, "render: --preset PATH (or --script FILE) is required\n");
+		std::fprintf(stderr, "render: --preset PATH (or --setup SPEC or --script FILE) is required\n");
 		return 2;
+	}
+	if (setupSpec.empty() && !setupCommands.empty()) {
+		std::fprintf(stderr, "render: --setup-at and --audition-at need --setup\n");
+		return 2;
+	}
+	std::vector<core::SetupBinding> setupBindings;
+	if (!setupSpec.empty()) {
+		std::string err;
+		if (!core::parseSetupSpec(setupSpec, &setupBindings, &err)) {
+			std::fprintf(stderr, "render: --setup: %s\n", err.c_str());
+			return 2;
+		}
 	}
 	if (scriptPath.empty() && midiPath.empty() == notesSpec.empty()) {
 		std::fprintf(stderr, "render: specify exactly one of --midi FILE.mid or --notes LIST\n");
@@ -397,7 +441,6 @@ int cmdRender(int argc, char** argv) {
 		return 2;
 	}
 
-	core::Engine engine;
 	core::Config cfg;
 	cfg.cardFolder = cardFolder;
 	cfg.cardImagePath = cardImage;
@@ -405,6 +448,19 @@ int cmdRender(int argc, char** argv) {
 	cfg.pace = pace;
 	cfg.ticksPerRead = ticksPerRead;
 
+	if (!setupBindings.empty()) {
+		SetupRenderOptions options;
+		options.config = cfg;
+		options.bindings = std::move(setupBindings);
+		options.commands = std::move(setupCommands);
+		options.midi = std::move(seq);
+		options.leadInSeconds = leadInSec;
+		options.totalFrames = totalFrames;
+		options.outPath = outPath;
+		return renderSetup(options);
+	}
+
+	core::Engine engine;
 	std::string bootErr;
 	if (!engine.boot(cfg, &bootErr)) {
 		std::fprintf(stderr, "render: %s\n", bootErr.c_str());
