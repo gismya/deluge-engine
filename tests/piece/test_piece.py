@@ -16,6 +16,8 @@ import unittest
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(ROOT))
+from tools.parity import tempo_grid  # noqa: E402
 FIRMWARE = Path(os.environ.get("DELUGE_FIRMWARE_DIR", ROOT / "firmware"))  # tools/check.py --firmware-dir
 PACK = FIRMWARE / "pack"
 RENDER_TIMEOUT_S = 300  # ASan renders a 30 s Piece in well under a minute
@@ -169,6 +171,22 @@ class PieceRenderTest(unittest.TestCase):
                 self.assertEqual(fields[f"part[{part['name']}].sound"], PICKS[("part", part["index"])])
         lanes = {v for k, v in fields.items() if k.startswith("lane[") and k.endswith(".sound")}
         self.assertEqual(lanes, {path for (kind, _), path in PICKS.items() if kind == "lane"})
+
+    def test_the_audio_holds_the_recipes_tempo(self):
+        """E28: the Engine's audio stays on the Recipe's beat grid at 44.1 kHz. Each 8 s span's kick and bass, folded
+        onto one beat, sits where its Section's first span's does, within tempo_grid's 0.5 ms (one bin). A render
+        150 ppm slow would drift 3.6 ms over the Groove's 24 s; delugemu's lost rings step 10-25 ms at a phrase
+        (its Reference of the pack Piece: 11.5 ms at bar 8). A new firmware pattern could change a span's folded
+        shape: look with `python3 -m tools.parity.tempo_grid --result RESULT.json --span 4 WAV` before blaming
+        the Engine's clock."""
+        result = self.result()
+        tempo, sections = float(result["recipe"]["tempo"]), [s["time_s"] for s in result["sections"]]
+        _, _, _, samples = read_wav24(self.runs[0][1])
+        mono = [(samples[i] + samples[i + 1]) / (2.0 * (1 << 23)) for i in range(0, len(samples), 2)]
+        lags = tempo_grid.phases(mono, tempo, span_s=8.0, sections=sections, max_ms=40)
+        self.assertGreaterEqual(len(lags), 6, lags)
+        off = [(round(a, 1), lag) for a, _, lag in lags if abs(lag) > tempo_grid.RESOLUTION_S * 1000]
+        self.assertEqual(off, [], f"spans off the Recipe's grid ({tempo:g} BPM): {lags}")
 
     def test_reports_sections_peaks_and_voices(self):
         res = self.result()

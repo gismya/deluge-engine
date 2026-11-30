@@ -16,6 +16,13 @@ audio ends:
 - **cpuDireness** is read from the firmware's RAM after every one of the capture's 100 ms run_to() steps (HMP `xp`
   while the VM is stopped, no MIDI traffic). It holds at least 125 ms once it rises (audio_engine.cpp), so a rise is
   never missed. A Reference rendered above 0 is refused (spec §9.5).
+- **The audio delugemu's dump lost** (E28): after the same steps the worker reads the firmware's
+  `AudioEngine::audioSampleTimer` (the samples it rendered) and the dump's size. The two grow alike, within the
+  ±16 frames a step's edge moves them apart, except where delugemu's SSIF dump drops whole 128-frame rings the firmware
+  rendered (a few at Perform's phrase boundaries, 2 to 4 per minute). The metadata lists each loss (`dump_lost`, in
+  Piece time) and their sum (`dump_lost_frames`): the Reference runs that many frames early after each one, while the
+  firmware and the Engine hold the Recipe's tempo (`python3 -m tools.parity.tempo_grid`). Not a refusal: every long
+  capture has them.
 - **The Recipe as it played**: once the audio is in, with the Piece still playing, the worker subscribes to the
   events again and taps SAVE: Perform's quick save (spec §16.4) writes the Current Recipe to RECIPES/<name>.XML on the
   card. The card is a clone (APFS copy on write) booted without -snapshot so the file lands on it; the worker reads it
@@ -43,6 +50,10 @@ from tools.parity import firmware, wavfile
 
 CARD_NAME = "card.img"  # the card clone in the job's folder: the driver's marker for what the worker launched
 DIRENESS = "AudioEngine::cpuDireness"
+SAMPLE_TIMER = "AudioEngine::audioSampleTimer"
+DUMP_FRAME = 8  # S32LE stereo, as DELUGEMU_SSIF_DUMP writes it
+DUMP_LOSS_FRAMES = 64  # a step whose dump grew this much less than the sample timer lost audio (edges move ±16)
+PLAY_AFTER_WATCH_S = 0.6  # check_perform_plays() presses PLAY after check_part_focus()'s two 300 ms waits
 SAVED = re.compile(r"gen_recipe_save quick saved name=(.+)$")
 SAVE_TRIES = 3  # SAVE taps before the quick save is given up on
 SAVE_TRY_MS = 2000  # virtual time a tap's gen_recipe_save event may take
@@ -86,17 +97,40 @@ def read_word(emu, address):
     return word - (1 << 32) if word & 0x80000000 else word
 
 
-class DirenessWatch:
-    """Wraps emu.run_to so the highest cpuDireness after any step is kept."""
+def dump_losses(rows, frame=DUMP_FRAME, least=DUMP_LOSS_FRAMES):
+    """Where delugemu's dump grew less than the firmware's sample timer: [[seconds, frames lost]], one entry per run
+    of consecutive lossy steps, at the run's first step. `rows`: (seconds, dump bytes, audioSampleTimer) after each
+    step, the first one the start."""
+    losses, run = [], None
+    for (_, bytes0, timer0), (t, bytes1, timer1) in zip(rows, rows[1:]):
+        short = ((timer1 - timer0) & 0xFFFFFFFF) - (bytes1 - bytes0) // frame
+        if short >= least:
+            if run is None:
+                run = [round(t, 1), 0]
+                losses.append(run)
+            run[1] += short
+        else:
+            run = None
+    return losses
 
-    def __init__(self, emu, address):
+
+class DirenessWatch:
+    """Wraps emu.run_to so the highest cpuDireness after any step is kept, and the dump's size and the firmware's
+    sample timer after each step (`timer_address`: the ELF's AudioEngine::audioSampleTimer; None reads neither)."""
+
+    def __init__(self, emu, address, timer_address=None):
         self.highest = 0
         self.reads = 0
         self.dire = []  # (seconds after the watch began, cpuDireness) of every read above 0
+        self.timer = []  # (seconds after the watch began, dump bytes, audioSampleTimer) after every step
         if address is None:
             raise RuntimeError(f"the ELF has no {DIRENESS}: can't tell whether the Reference ran dire (spec §9.5)")
         run_to = emu.run_to
         began = emu.t
+
+        def sample(t):
+            if timer_address is not None:
+                self.timer.append(((t - began) / 1e9, emu.dump_size(), read_word(emu, timer_address) & 0xFFFFFFFF))
 
         def watched(ns, each_step=None):
             def step(t):
@@ -105,12 +139,18 @@ class DirenessWatch:
                 self.reads += 1
                 if value > 0:
                     self.dire.append((round((t - began) / 1e9, 1), value))
+                sample(t)
                 if each_step:
                     each_step(t)
 
             run_to(ns, step)
 
+        sample(began)
         emu.run_to = watched
+
+    def dump_lost(self):
+        """The dump's losses in Piece time (PLAY at 0): [[seconds, frames]]."""
+        return [[round(t - PLAY_AFTER_WATCH_S, 1), frames] for t, frames in dump_losses(self.timer)]
 
 
 def recipe_args(gen_emu, job):
@@ -204,6 +244,7 @@ def capture(job, log=print):
     lines = gen_emu.recipe_lines(args) + [f"next recipe {kind} {index} {path}" for kind, index, path in
                                           job.get("picks", [])]
     address = symbol_address(fw, job["elf"], DIRENESS)
+    timer_address = symbol_address(fw, job["elf"], SAMPLE_TIMER)
     tag = f"piece-pid{os.getpid()}"  # gen_emu.BOOT_FILE needs the -pid, or remove_boot_files() misses it
     t0 = time.monotonic()
     emu = gen_emu.boot(args, job["elf"], str(out), tag, card=str(card), snapshot=False, test_port=True)
@@ -220,12 +261,13 @@ def capture(job, log=print):
         gen_emu.check_recipe_taken(emu)
         events = [event_text(e) for e in emu.port.events]
         gen_emu.settle(emu, entered + gen_emu.RECIPE_SETTLE_S * gen_emu.SEC, "the entry's events")
-        watch = DirenessWatch(emu, address)
+        watch = DirenessWatch(emu, address, timer_address)
         warnings = []
         pcm = gen_emu.check_perform_plays(emu, args.seconds, lambda what, ok: ok or warnings.append(what),
                                           check_silence=False)
         # the save's card write isn't the audio's
         played_until, dire, reads, dire_at = emu.t, watch.highest, watch.reads, list(watch.dire)
+        dump_lost = watch.dump_lost() if timer_address is not None else None
         save_events = []
         try:
             name, save_error = quick_save(gen_emu, emu, save_events), None
@@ -254,6 +296,7 @@ def capture(job, log=print):
         "recipe_error": save_error, "save_events": save_events[-60:],
         "cpu_direness_max": dire, "direness_reads": reads,
         "dire_reads": dire_at, "warnings": warnings,
+        "dump_lost": dump_lost, "dump_lost_frames": None if dump_lost is None else sum(f for _, f in dump_lost),
         "play_end_virtual_s": played_until / gen_emu.SEC, "boot_wall_seconds": round(boot_s, 1),
         "wall_seconds": round(time.monotonic() - t0, 1),
     }
