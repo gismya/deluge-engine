@@ -379,6 +379,7 @@ class FakeBackend extends Backend {
                 command: 'set_card',
                 message: 'the live Engine plays the card it started on '
                     '($booted); it restarts to play $folder',
+                reason: pb.ErrorReply_Reason.REASON_CARD_RESTART,
               ),
             ),
           );
