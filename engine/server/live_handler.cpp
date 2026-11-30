@@ -429,7 +429,11 @@ void LiveHandler::runPlayPiece(const core::PieceRequest& piece) {
 			return;
 		}
 		if (!left->value->first) {
+			// The GUI gets here with Stop live, then Play live within the 10-15 s a failed leave takes. The old Piece
+			// plays on: ErrorReply{stop_piece} after the play_piece one shows "Stop live" again, as a failed StopPiece does.
+			std::fprintf(stderr, "serve: live Piece: leaving failed: %s\n", left->value->second.c_str());
 			send(makeErrorReply("play_piece", "the Piece playing couldn't leave Perform: " + left->value->second));
+			send(makeErrorReply("stop_piece", "the Piece couldn't leave Perform: " + left->value->second));
 			return;
 		}
 	}

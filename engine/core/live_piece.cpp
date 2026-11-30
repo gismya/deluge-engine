@@ -117,6 +117,9 @@ bool LivePiece::leave(std::string* error) {
 		}
 		[[fallthrough]];
 	case Phase::Idle:
+		// Out of Perform (or never in it): a failed leave's tidying up, still queued when gen_left came in the same
+		// turn, would press BACK in Song view (an undo).
+		lines_.clear();
 		phase_ = Phase::Idle;
 		outcome_ = Outcome{true, ""};
 		return true;
@@ -154,6 +157,8 @@ void LivePiece::fail(std::string why) {
 		if (backHeld_) {
 			queue("button BACK up");
 		}
+		// contextMenuOpen() is the firmware's UI now: it can be stale while lines this poll() sent (the option's
+		// encoder turns and SELECT) still wait in the test port and haven't run.
 		if (firmware_.contextMenuOpen()) {
 			for (const char* line : {"button BACK down", "wait 50", "button BACK up"}) {
 				queue(line);

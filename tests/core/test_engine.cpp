@@ -612,6 +612,25 @@ void testLivePieceFailures() {
 		CHECK(outcome && outcome->ok && piece.phase() == Phase::Idle && fw.take().empty());
 	}
 
+	// No gen_left in time with the menu open, then gen_left and a leave() in the same turn as fail() queued its BACK
+	// press: the leave is done, and the press isn't sent (in Song view it would be an undo).
+	{
+		ScriptedFirmware fw;
+		core::LivePiece piece(fw);
+		CHECK(livePiecePlays(piece, fw));
+		leaveToOption(piece, fw);
+		fw.menuOpen = true;
+		fw.now += 15.5;
+		outcome = piece.poll();
+		CHECK(outcome && !outcome->ok && outcome->error.find("no gen_left") != std::string::npos);
+		piece.onEvent("9.0000: gen_left");
+		CHECK(piece.leave(&err));
+		outcome = piece.poll();
+		CHECK(outcome && outcome->ok && piece.phase() == Phase::Idle);
+		CHECK(!piece.poll());
+		CHECK(fw.take().empty());
+	}
+
 	// The test port refuses a line of the option, the menu open: a BACK press closes it.
 	{
 		ScriptedFirmware fw;
