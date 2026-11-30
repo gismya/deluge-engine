@@ -70,6 +70,8 @@ uint64_t stealableEvictions();
 // Every byte and block the allocator has handed out (stealable or not) and not taken back: a leak check's measure.
 size_t gmaLiveBytes();
 size_t gmaLiveBlocks();
+// Bytes of the allocator's arena handed out so far, free or not (its high-water mark).
+size_t gmaArenaBytes();
 
 // ---- Freezes (spec §3.5)
 // FREEZE_WITH_ERROR and display->freezeWithError report code, what was loaded, and a backtrace, then _Exit(70).
