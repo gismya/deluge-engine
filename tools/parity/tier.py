@@ -18,6 +18,7 @@ Factory content never goes in the repo (spec §2): a report or stored Reference 
 firmware's pack/ card is refused inside the repo. Nothing here plays audio.
 """
 
+import collections
 import datetime
 import json
 import math
@@ -515,7 +516,7 @@ def _cell(worst, m):
 
 
 REPEATABILITY_NOTE = (
-    "References repeat to the byte since script v9: twelve renders of one preset, three alone and eight with four "
+    "References repeat to the byte since script v9: twelve renders of one preset, four alone and eight with four "
     "delugemu instances running, gave the same WAV. Each test-port request is in the firmware's receive ring before "
     "the emulator runs on, each reply is read in the link step it went out in, and every exchange's steps are "
     "counted: a Reference where one took more than it should is refused and rendered again. Until script v8 a "
@@ -523,6 +524,24 @@ REPEATABILITY_NOTE = (
     "presets' numbers by several dB or cents), so numbers stored before v9 aren't comparable with these. The start "
     "sample is read as the first play line is queued; it can be early by the time the firmware takes to start the "
     "line, until a firmware seam stamps that moment.")
+
+
+
+FACTORY_RESULTS = REPORT_ROOT / "full" / "results.json"
+
+
+def factory_summary(path=FACTORY_RESULTS):
+    """One line for the committed report: the local full factory tier's counts per verdict, or [] if it hasn't run.
+    Never a preset name or a number per preset: those stay in the local report (decision #11, AGENTS.md)."""
+    path = Path(path)
+    if not path.exists():
+        return []
+    data = json.loads(path.read_text())
+    counts = collections.Counter(p.get("status") for p in data.get("presets", []))
+    commit = (data.get("meta") or {}).get("firmware_commit") or "unknown"
+    verdicts = ", ".join(f"{counts.get(s, 0)} {s}" for s in ("pass", "fail", "listen", "not run"))
+    return [f"Factory synth tier, run locally (its report stays out of the repo): {sum(counts.values())} synths: "
+            f"{verdicts}, firmware {commit[:9]}."]
 
 
 def report(results, *, title, path, presets, meta=None, notes=(), known=None):

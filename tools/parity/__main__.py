@@ -197,7 +197,7 @@ def main(argv=None):
             return 1
         tier.report(results, title="pack", path=tier.PACK_REPORT, presets=presets,
                     meta={"firmware": meta["firmware_commit"]}, known=tier.load_known(),
-                    notes=[tier.REPEATABILITY_NOTE])
+                    notes=[tier.REPEATABILITY_NOTE] + tier.factory_summary())
         judged = [r for r in results if not r.excluded]
         print(f"stored {len(written)} of {len(judged)} References in {tier.PACK_REFS}, "
               f"{len(tier.load_known())} known failures in {tier.KNOWN_FAILURES} "

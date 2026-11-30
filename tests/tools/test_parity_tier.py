@@ -73,6 +73,24 @@ class FinishTest(unittest.TestCase):
         self.assertEqual((r.status, r.reasons), ("not run", ["Engine exit 1: boom"]))
 
 
+class FactorySummaryTest(unittest.TestCase):
+    """The committed report carries the factory tier as counts per verdict only: no preset names, no numbers (the
+    orchestrator's decision #11; AGENTS.md: nothing from the factory card in the repo)."""
+
+    def test_counts_only(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "results.json"
+            self.assertEqual(tier.factory_summary(path), [])
+            presets = [{"preset": f"SYNTHS/{n:03d} Secret Name.XML", "status": s, "engine": {"level_db": 9.87}}
+                       for n, s in enumerate(["pass", "fail", "fail", "listen", "not run"])]
+            path.write_text(json.dumps({"meta": {"firmware_commit": "abcdef0123"}, "presets": presets}))
+            (line,) = tier.factory_summary(path)
+            self.assertIn("5 synths: 1 pass, 2 fail, 1 listen, 1 not run", line)
+            self.assertIn("abcdef012", line)
+            self.assertNotIn("Secret", line)
+            self.assertNotIn("9.87", line)
+
+
 class ReportTest(unittest.TestCase):
     def results(self):
         bad = dict(CLEAN, level_db=0.9)
