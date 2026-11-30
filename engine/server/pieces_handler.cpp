@@ -151,6 +151,11 @@ PiecesHandler::~PiecesHandler() {
 	onShutdown();
 }
 
+std::string PiecesHandler::cardFolder() {
+	std::lock_guard<std::mutex> lock(mutex_);
+	return cardFolder_;
+}
+
 void PiecesHandler::handle(const proto::ToEngine& msg, MessageSender& sender) {
 	joinFinished();
 	switch (msg.kind_case()) {

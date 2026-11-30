@@ -46,6 +46,8 @@ public:
 	~PiecesHandler() override;
 
 	std::vector<std::string> capabilities() const override { return {"pieces", "render"}; }
+	// The current card folder (`serve --card`, then each SetCard): what an Audition's path is relative to.
+	std::string cardFolder();
 	void handle(const proto::ToEngine& msg, MessageSender& sender) override;
 	// Kills every child, waits for their threads, removes their .part files.
 	void onShutdown() override;

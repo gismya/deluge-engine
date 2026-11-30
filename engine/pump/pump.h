@@ -119,9 +119,6 @@ struct PumpOptions {
 	size_t fifoTargetFrames = 512;    // spec §3.8: the engine thread sleeps while the FIFO holds this many
 	size_t fifoCapacityFrames = 4096; // room past the target, for a backend that takes big buffers
 	size_t runChunkFrames = 128;      // frames per PumpEngine::run() call (one SSI ring)
-	// deliver() waits on a signal the backend gives after each pull (and pushMidi, stop()); this is only the longest
-	// it waits without one, a fallback.
-	std::chrono::microseconds waitPoll{5000};
 	Watchdog::Options watchdog;
 	// The engine thread runs in the OS's real-time class once booted (makeThreadRealtime), as a device's IO thread
 	// does, so a busy machine doesn't wake it later than the FIFO lasts.
@@ -172,7 +169,7 @@ public:
 	uint64_t midiBytesDropped() const { return midiDropped_.load(); }
 	size_t fifoFill() const { return fifo_.fill(); }
 	// The engine thread's wall time asleep waiting for room in the FIFO, and its longest single wait (a backend pull
-	// should end it within a period; waitPoll at most, unless the OS wakes the thread late). The rest of its time it
+	// should end it within a period, unless the OS wakes the thread late). The rest of its time it
 	// runs the firmware.
 	uint64_t waitNanoseconds() const { return waitNs_.load(std::memory_order_relaxed); }
 	uint64_t maxWaitNanoseconds() const { return maxWaitNs_.load(std::memory_order_relaxed); }
