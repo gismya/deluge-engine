@@ -545,7 +545,9 @@ class AppModel extends ChangeNotifier {
             (_restartPlanned ||
                 msg.error.reason == pb.ErrorReply_Reason.REASON_CARD_RESTART)) {
           // serve exits 75 to play the card this app sent it (spec §7.7):
-          // expected. Any other set_card error shows.
+          // expected. Any other set_card error shows. A CARD_RESTART reply
+          // is swallowed even when no restart was planned: serve sends it
+          // only in answer to SetCard, and only this app sends SetCard.
           _statusMessage = 'Restarting the Engine to load the card…';
           break;
         }
@@ -554,6 +556,9 @@ class AppModel extends ChangeNotifier {
         if (msg.error.command == 'audition') _endAudition();
         if (msg.error.command == 'play') _playingWavPath = null;
         if (msg.error.command == 'play_piece') _livePlaying = false;
+        // The Piece couldn't leave Perform and plays on (spec §6.6): Stop live
+        // again, so the user can try once more.
+        if (msg.error.command == 'stop_piece') _livePlaying = true;
       case pb.FromEngine_Kind.notSet:
         break;
     }

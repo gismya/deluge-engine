@@ -269,6 +269,37 @@ void main() {
       expect(env.model.playingWavPath, env.model.activeRender!.wavPath);
     });
 
+    test('a Piece that fails to leave shows Stop live again', () async {
+      final env = await _start(
+        backend: FakeBackend(
+          stepDelay: Duration.zero,
+          capabilities: const ['pieces', 'render', 'audition', 'play_live'],
+        ),
+      );
+      await env.model.toggleLive();
+      await env.model.toggleLive();
+      expect(env.model.livePlaying, isFalse);
+      expect(env.sent(pb.ToEngine_Kind.stopPiece), hasLength(1));
+
+      // Still in Perform: the Piece plays on, so the button stops it again.
+      env.backend.emitEvent(
+        pb.FromEngine(
+          error: pb.ErrorReply(
+            command: 'stop_piece',
+            message: "the Piece couldn't leave Perform: no gen_left",
+          ),
+        ),
+      );
+      await pumpEventQueue();
+      expect(env.model.livePlaying, isTrue);
+      expect(env.model.lastError, contains('stop_piece'));
+
+      await env.model.toggleLive();
+      expect(env.sent(pb.ToEngine_Kind.stopPiece), hasLength(2));
+      expect(env.sent(pb.ToEngine_Kind.playPiece), hasLength(1));
+      expect(env.model.livePlaying, isFalse);
+    });
+
     test('a failed render keeps its code', () async {
       final backend = FakeBackend(stepDelay: Duration.zero)
         ..nextRenderFailure = pb.RenderFailed(
