@@ -147,7 +147,10 @@ class Session:
         return self.wait_for(lambda m: kind(m) == "position" and m.position.time_s >= seconds, timeout)
 
     def shutdown(self):
-        rc = self.client.shutdown(timeout=TIMEOUT_S)
+        """Shutdown, then wait for serve to exit and close its end, so the reader sees the end of the stream (a socket
+        closed under a blocked read doesn't wake it)."""
+        self.send(shutdown=pb.Shutdown())
+        rc = self.client.proc.wait(timeout=TIMEOUT_S)
         if self.reader is not None:
             self.reader.join(timeout=5)
         return rc
@@ -243,17 +246,22 @@ class PlayerTests(unittest.TestCase):
         self.assertEqual(runs[runs.index(first) + 1], second, "a seek leaves no gap")
         self.assertEqual(runs[-1][0], 0, "silence after Stop")
 
-    def test_the_end_of_a_file_sends_its_last_position_and_stops(self):
+    def test_the_end_of_a_file_sends_its_last_position_and_a_seek_plays_it_again(self):
         with Session(self.tmp.name) as s:
             s.send(play=pb.Play(wav_path=str(self.a), position_s=9.6))
             _, _, last = s.wait_for(lambda m: kind(m) == "position" and m.position.time_s >= 10.0, timeout=5)
             self.assertAlmostEqual(last.position.time_s, self.a_frames / SAMPLE_RATE, places=6)
             after = s.mark()
             time.sleep(0.5)
-            self.assertEqual(s.since(after, "position"), [])
+            self.assertEqual(s.since(after, "position"), [], "quiet after the end")
+            # The GUI still shows it playing: a Seek on the timeline plays it again from there.
+            s.send(seek=pb.Seek(position_s=9.8))
+            s.wait_for(lambda m: kind(m) == "position" and m.position.time_s >= 10.0, since=after)
+            s.send(stop=pb.Stop())
             frames = self.finish(s)
         sounding = [r for r in segments(frames) if r[0] != 0]
-        self.assertEqual(sounding, [(MARK_A, int(9.6 * SAMPLE_RATE), self.a_frames - int(9.6 * SAMPLE_RATE))])
+        self.assertEqual(sounding, [(MARK_A, int(9.6 * SAMPLE_RATE), self.a_frames - int(9.6 * SAMPLE_RATE)),
+                                    (MARK_A, int(9.8 * SAMPLE_RATE), self.a_frames - int(9.8 * SAMPLE_RATE))])
 
     def test_deleting_the_playing_file_stops_playback_cleanly(self):
         doomed = Path(self.tmp.name) / "doomed.wav"

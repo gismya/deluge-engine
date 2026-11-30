@@ -5,8 +5,8 @@
 //   Heartbeat meanwhile), then cues it: what played before plays on until then, and the switch happens between two
 //   audio blocks, so A to B leaves no gap. The last few decoded files stay cached (checked against the file's size,
 //   mtime and inode), so switching back and forth decodes nothing. Seek moves the playhead; Stop silences it.
-// - Position{wav_path, time_s} about 10 times a second while a Render plays, once when it is cued, and a last one at
-//   its end. The player then lets go of it.
+// - Position{wav_path, time_s} about 10 times a second while a Render plays, once when it is cued or seeks, and a
+//   last one at its end. An ended Render stays cued until Stop: a Seek plays it again.
 // - A playing file that disappears (the GUI owns the files and may delete them, spec §6.5) stops the player with
 //   ErrorReply{command: "play"}. The Engine never lists, keeps or deletes Renders.
 // - Audition of a path ending in .wav plays that file from the card folder on a second player, for `ms` (0: all of
@@ -112,6 +112,7 @@ private:
 	std::optional<Job> auditionJob_;
 	uint64_t generation_ = 0;
 	std::string playing_; // the client's path of the cued Render; empty: none
+	uint64_t lastSent_ = 0; // the frame of the last Position sent
 	std::chrono::steady_clock::time_point nextPosition_{};
 	std::mutex cacheMutex_;
 	std::vector<CacheEntry> cache_; // most recent last

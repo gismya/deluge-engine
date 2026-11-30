@@ -176,9 +176,11 @@ void PlayerHandler::seek(const proto::Seek& msg, MessageSender& sender) {
 		playJob_->position = msg.position_s(); // still decoding: it starts there
 		return;
 	}
-	if (!playing_.empty() && renders_.seek(frame)) {
-		sendLocked(positionMessage(playing_, frame));
+	if (!playing_.empty() && renders_.seek(frame)) { // an ended Render plays again from there
+		lastSent_ = std::min<uint64_t>(frame, renders_.status().track->frames());
+		sendLocked(positionMessage(playing_, lastSent_));
 		nextPosition_ = std::chrono::steady_clock::now() + config_.positionInterval;
+		wake_.notify_all();
 	}
 	// Nothing plays: nothing to move (the GUI's playhead is its own).
 }
@@ -324,7 +326,8 @@ void PlayerHandler::run() {
 			frameAt(position, &frame);
 			renders_.play(std::move(track), frame); // A/B: the old track plays until this very block
 			playing_ = job.reported;
-			sendLocked(positionMessage(playing_, std::min<uint64_t>(frame, renders_.status().track->frames())));
+			lastSent_ = std::min<uint64_t>(frame, renders_.status().track->frames());
+			sendLocked(positionMessage(playing_, lastSent_));
 			nextPosition_ = std::chrono::steady_clock::now() + config_.positionInterval;
 			continue;
 		}
@@ -373,10 +376,11 @@ void PlayerHandler::tickLocked() {
 		sendLocked(makeErrorReply("play", path + " disappeared while it played; playback stopped"));
 		return;
 	}
-	sendLocked(positionMessage(playing_, st.frame));
-	if (st.ended) {
-		renders_.stop(); // the last Position was its end
-		playing_.clear();
+	// At the end: one last Position, then quiet. The Render stays cued, so a Seek plays it again (the GUI still
+	// thinks it plays; its Stop lets go of it).
+	if (!(st.ended && st.frame == lastSent_)) {
+		lastSent_ = st.frame;
+		sendLocked(positionMessage(playing_, st.frame));
 	}
 }
 
