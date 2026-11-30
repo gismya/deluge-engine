@@ -398,6 +398,13 @@ class StoredCheckTest(unittest.TestCase):
     def test_the_same_render_passes(self):
         r, regressions = self.check()
         self.assertEqual(regressions, [])
+
+    def test_the_stored_references_dump_losses_are_a_reason_not_a_regression(self):
+        self.stored["dump_lost"] = [[16.4, 516]]
+        r, regressions = self.check()
+        self.assertEqual(regressions, [])
+        self.assertEqual(r.checks["levels"]["status"], "pass")
+        self.assertTrue(any("lost 516 frames" in reason for reason in r.checks["levels"]["reasons"]))
         self.assertEqual(r.status, "pass")
         self.assertEqual(r.checks["notes"]["status"], "pass")
 
@@ -512,6 +519,75 @@ class StoredCheckTest(unittest.TestCase):
         self.stored["engine"].update(rms=1.6, window=1.6, band=1.6)
         self.assertEqual(self.check(gain_db=1.6)[1], [])
         self.assertTrue(any(line.startswith("rms") for line in self.check(gain_db=1.8)[1]))
+
+
+class DumpLossTest(unittest.TestCase):
+    """delugemu's dump against the firmware's sample timer (E28, piece_reference.dump_losses and DirenessWatch)."""
+
+    @staticmethod
+    def rows(shorts, start_timer=1000, jitter=(16, -16)):
+        """100 ms steps: the sample timer grows 4410 frames a step, the dump by 4410 less `shorts[k]` (plus jitter)."""
+        rows, t, dump, timer = [(0.0, 0, start_timer)], 0.0, 0, start_timer
+        for k, short in enumerate(shorts):
+            t += 0.1
+            timer = (timer + 4410) & 0xFFFFFFFF
+            dump += (4410 - short + jitter[k % len(jitter)]) * 8
+            rows.append((t, dump, timer))
+        return rows
+
+    def test_steps_within_the_edge_jitter_lose_nothing(self):
+        self.assertEqual(piece_reference.dump_losses(self.rows([0] * 50)), [])
+
+    def test_a_short_step_is_a_loss_and_a_run_of_them_one_loss(self):
+        shorts = [0] * 10 + [512] + [0] * 10 + [256, 640, 128] + [0] * 5
+        losses = piece_reference.dump_losses(self.rows(shorts, jitter=(0,)))
+        self.assertEqual(losses, [[1.1, 512], [2.2, 1024]])
+
+    def test_the_sample_timer_may_wrap(self):
+        losses = piece_reference.dump_losses(self.rows([0, 0, 512, 0], start_timer=0xFFFFFFFF - 6000, jitter=(0,)))
+        self.assertEqual(losses, [[0.3, 512]])
+
+    def test_the_watch_reads_dump_and_timer_after_every_step_in_piece_time(self):
+        rows = self.rows([0] * 12 + [516] + [0] * 7, jitter=(0,))
+
+        class Emu:
+            t = 5_000_000_000
+            k = 0
+
+            def __init__(self):
+                self.s = mock.Mock()
+                self.s.q.hmp.side_effect = self.hmp
+
+            def hmp(self, command):
+                address = int(command.split()[-1], 16)
+                value = rows[self.k][2] if address == 0x2000 else 0  # 0x1000: cpuDireness
+                return f"{address:#010x}: {value:#010x}"
+
+            def dump_size(self):
+                return rows[self.k][1]
+
+            def run_to(self, ns, each_step=None):
+                while self.t < ns:
+                    self.t += 100_000_000
+                    self.k += 1
+                    if each_step:
+                        each_step(self.t)
+
+        emu = Emu()
+        watch = piece_reference.DirenessWatch(emu, 0x1000, 0x2000)
+        emu.run_to(emu.t + 2_000_000_000)
+        self.assertEqual(watch.reads, 20)
+        self.assertEqual(watch.highest, 0)
+        self.assertEqual(watch.dump_lost(), [[0.7, 516]])  # 1.3 s after the watch began, PLAY 0.6 s in
+
+    def test_the_reason_says_how_much_and_where(self):
+        self.assertIsNone(piece.dump_lost_reason({}))
+        self.assertIsNone(piece.dump_lost_reason({"dump_lost": []}))
+        self.assertIsNone(piece.dump_lost_reason(None))
+        text = piece.dump_lost_reason({"dump_lost": [[26.8, 1024], [53.7, 924]]})
+        self.assertIn("lost 1948 frames (44.2 ms)", text)
+        self.assertIn("1024 at 26.8 s, 924 at 53.7 s", text)
+        self.assertIn("E28", text)
 
 
 class StoredFileTest(unittest.TestCase):

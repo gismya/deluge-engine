@@ -1,0 +1,93 @@
+"""tools/parity/tempo_grid.py (E28) on synthetic kicks: a render on the grid, one that lost frames, one running slow.
+No delugemu, no Engine, nothing from the factory card."""
+
+import array
+import math
+import random
+import tempfile
+import unittest
+import wave
+from pathlib import Path
+
+from tools.parity import tempo_grid
+
+RATE = tempo_grid.RATE
+BPM = 120.0
+
+
+def kicks(seconds, bpm=BPM, drop_at_s=None, drop_frames=0, slow_ppm=0.0, seed=3):
+    """A 55 Hz kick with a fast decay on every beat, a little noise; `drop_frames` cut out at `drop_at_s` (as
+    delugemu's dump loses them), or every beat `slow_ppm` late against the grid."""
+    rng = random.Random(seed)
+    beat = 60.0 / bpm * (1.0 + slow_ppm * 1e-6)
+    n = int(seconds * RATE) + drop_frames
+    out = array.array("d")
+    for i in range(n):
+        t = i / RATE
+        phase = t % beat
+        out.append(0.5 * math.exp(-phase * 30.0) * math.sin(2 * math.pi * 55.0 * phase) + 0.001 * (rng.random() - 0.5))
+    if drop_frames:
+        cut = int(drop_at_s * RATE)
+        del out[cut:cut + drop_frames]
+    return out
+
+
+class PhasesTest(unittest.TestCase):
+    def test_a_render_on_the_grid_keeps_every_span_at_zero(self):
+        lags = tempo_grid.phases(kicks(24.0), BPM, span_s=6.0, max_ms=40)
+        self.assertEqual([round(a) for a, _, _ in lags], [0, 6, 12, 18])
+        self.assertEqual([lag for _, _, lag in lags], [0.0] * 4)
+        self.assertEqual(tempo_grid.steps(lags), [])
+
+    def test_frames_lost_step_the_render_earlier_where_they_went(self):
+        lags = tempo_grid.phases(kicks(24.0, drop_at_s=13.0, drop_frames=1024), BPM, span_s=6.0, max_ms=40)
+        self.assertEqual([lag for _, _, lag in lags[:2]], [0.0, 0.0])
+        for _, _, lag in lags[2:]:  # the span holding the cut (12-18 s) is mostly after it
+            self.assertAlmostEqual(lag, -1024 / RATE * 1000, delta=0.5)  # 23.2 ms earlier
+        found = tempo_grid.steps(lags)
+        self.assertEqual(len(found), 1, found)
+        self.assertEqual(round(found[0][0]), 12)
+        self.assertAlmostEqual(found[0][1], -23.2, delta=0.5)
+
+    def test_a_render_running_slow_drifts_later(self):
+        lags = tempo_grid.phases(kicks(24.0, slow_ppm=500.0), BPM, span_s=6.0, max_ms=40)
+        late = [lag for _, _, lag in lags]
+        self.assertEqual(late, sorted(late))
+        self.assertAlmostEqual(late[-1], 18.0 * 500e-6 * 1000, delta=1.0)  # 9 ms after 18 s
+
+    def test_spans_never_cross_a_section_start(self):
+        self.assertEqual(tempo_grid.spans(20.0, 6.0, sections=[0.0, 7.5]),
+                         [(0, 0.0, 6.0), (1, 7.5, 13.5), (1, 13.5, 19.5)])
+        self.assertEqual(tempo_grid.spans(13.0, 6.0), [(0, 0.0, 6.0), (0, 6.0, 12.0)])
+
+    def test_each_section_is_measured_against_its_own_first_span(self):
+        quiet = kicks(12.0)
+        loud = array.array("d", (2.0 * v for v in kicks(12.0, drop_at_s=1.0, drop_frames=441)))  # 10 ms off grid
+        lags = tempo_grid.phases(quiet + loud, BPM, span_s=6.0, sections=[0.0, 12.0], max_ms=40)
+        self.assertEqual([lag for _, _, lag in lags], [0.0, 0.0, 0.0, 0.0])
+
+
+class WavTest(unittest.TestCase):
+    def test_reads_24_bit_wavs_and_takes_the_tempo_and_sections_from_a_result(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "k.wav"
+            mono = kicks(2.0)
+            with wave.open(str(path), "wb") as w:
+                w.setnchannels(2)
+                w.setsampwidth(3)
+                w.setframerate(RATE)
+                frames = bytearray()
+                for v in mono:
+                    b = int(round(v * 8388607)).to_bytes(3, "little", signed=True)
+                    frames += b + b
+                w.writeframes(bytes(frames))
+            back = tempo_grid.read_mono(path)
+            self.assertEqual(len(back), len(mono))
+            self.assertAlmostEqual(max(back), max(mono), places=5)
+            result = Path(tmp) / "r.json"
+            result.write_text('{"recipe": {"tempo": 117.0}, "sections": [{"time_s": 0.0}, {"time_s": 32.8}]}')
+            self.assertEqual(tempo_grid.recipe_grid(result), (117.0, [0.0, 32.8]))
+
+
+if __name__ == "__main__":
+    unittest.main()
