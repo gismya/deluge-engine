@@ -28,6 +28,9 @@ struct ServeLiveOptions {
 	// `serve --fifo FRAMES` (tests): the pump's FIFO target (spec §3.8's default 512). CI's macOS runner wakes threads
 	// up to ~28 ms late, longer than 512 frames last (docs/implementation-notes.md, E8).
 	size_t fifoTargetFrames = 512;
+	// `serve --test-boot-gate FILE` (tests): the first boot waits until FILE exists, as a big card image build would
+	// (E24: a card change during it must restart serve with its Heartbeats going). Empty: off.
+	std::string testBootGate;
 };
 
 class ServeLive final : public server::LiveFirmware {

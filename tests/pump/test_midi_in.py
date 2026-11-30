@@ -9,6 +9,8 @@ timeout.
 """
 
 import os
+import re
+import signal
 import subprocess
 import tempfile
 import time
@@ -16,6 +18,8 @@ import unittest
 import uuid
 import wave
 from pathlib import Path
+
+from tests.pump.midi_sender import MidiSender
 
 ROOT = Path(__file__).resolve().parents[2]
 FIRMWARE = Path(os.environ.get("DELUGE_FIRMWARE_DIR", ROOT / "firmware"))
@@ -38,6 +42,30 @@ def skip_if_no_coremidi(output):
     for line in output.splitlines():
         if line.startswith("SKIP"):
             raise unittest.SkipTest(line)
+
+
+def midi_in_count(text):
+    """The last "play: MIDI in: N bytes received" count in play's stderr, or None before any byte."""
+    counts = re.findall(r"^play: MIDI in: (\d+) bytes received$", text, re.M)
+    return int(counts[-1]) if counts else None
+
+
+def wait_for_text(path, proc, done, timeout=TIMEOUT_S, fail=True):
+    """Reads `path` (play's stderr) until `done(text)` holds; returns the text. Past the deadline, or once play has
+    exited, fails the test (or returns the text if `fail` is False)."""
+    deadline = time.monotonic() + timeout
+    while True:
+        text = path.read_text()
+        try:
+            if done(text):
+                return text
+        except TypeError:  # a count compared before there is one
+            pass
+        if proc.poll() is not None or time.monotonic() >= deadline:
+            if fail:
+                raise AssertionError(f"play's stderr never got there in {timeout} s (exit {proc.poll()}): {text}")
+            return text
+        time.sleep(0.02)
 
 
 def read_wav24(path):
@@ -101,28 +129,38 @@ class PlayMidiInTests(unittest.TestCase):
                               capture_output=True, text=True, timeout=timeout)
 
     def test_a_note_sent_to_the_virtual_input_plays_the_preset(self):
-        """Another app sends a note to `play --midi-in all`'s virtual input: the preset sounds in the null capture."""
+        """Another app sends a note to `play --midi-in all`'s virtual input: the preset sounds in the null capture.
+
+        No step depends on how fast the runner is (E24): play runs until the test stops it, the sender stays open, and
+        each wait is for play's own "N bytes received" line, with a deadline. The first message is a note-off for a note
+        that isn't playing, sent again every 2 s until play has it: the path from the sender to the virtual input is up.
+        Then all 6 bytes of the note-on and note-off must arrive, and nothing else."""
         tmp = Path(self.tmp.name)
         name = f"deluge-engine test play {uuid.uuid4().hex[:8]}"
         out, err_path = tmp / "midi-in.wav", tmp / "midi-in.err"
         with open(err_path, "w") as err:
             proc = subprocess.Popen([str(build_dir() / "deluge-engine"), "play", "--card", str(PACK), "--card-cache",
                                      str(self.cache), "--audio", "null", "--preset", PRESET, "--midi-in", "all",
-                                     "--midi-virtual-name", name, "--capture", str(out), "--fifo", "2048",
-                                     "--seconds", "3"], stdout=subprocess.DEVNULL, stderr=err)
+                                     "--midi-virtual-name", name, "--capture", str(out), "--fifo", "2048"],
+                                    stdout=subprocess.DEVNULL, stderr=err)
         try:
-            deadline = time.monotonic() + 30
-            while "ready;" not in err_path.read_text() and proc.poll() is None and time.monotonic() < deadline:
-                time.sleep(0.05)
-            text = err_path.read_text()
+            text = wait_for_text(err_path, proc, lambda t: "ready;" in t or "play: MIDI input:" in t)
             if "play: MIDI input:" in text:
                 raise unittest.SkipTest(f"CoreMIDI can't be reached here: {text.strip()}")
             self.assertIn(f"virtual input '{name}' ready", text)
-            on = run("test_midi_in", "--send", name, "90", "3C", "64")
-            self.assertEqual(on.returncode, 0, on.stdout + on.stderr)
-            time.sleep(0.8)
-            off = run("test_midi_in", "--send", name, "80", "3C", "00")
-            self.assertEqual(off.returncode, 0, off.stdout + off.stderr)
+            with MidiSender(build_dir(), name) as sender:
+                connected, connect_deadline = None, time.monotonic() + TIMEOUT_S
+                while connected is None:
+                    self.assertLess(time.monotonic(), connect_deadline, "play never got the first message")
+                    sender.send("80 3C 00")
+                    connected = midi_in_count(wait_for_text(err_path, proc, lambda t: midi_in_count(t) is not None,
+                                                            timeout=2, fail=False))
+                sender.send("90 3C 64")
+                wait_for_text(err_path, proc, lambda t: midi_in_count(t) >= connected + 3)
+                time.sleep(0.8)  # how long the note is held, not a wait for anything
+                sender.send("80 3C 00")
+                wait_for_text(err_path, proc, lambda t: midi_in_count(t) >= connected + 6)
+            proc.send_signal(signal.SIGINT)
             rc = proc.wait(timeout=TIMEOUT_S)
         finally:
             if proc.poll() is None:
@@ -130,7 +168,7 @@ class PlayMidiInTests(unittest.TestCase):
                 proc.wait()
         text = err_path.read_text()
         self.assertEqual(rc, 0, text)
-        self.assertIn("midi_in received=6 dropped=0", text)
+        self.assertIn(f"midi_in received={connected + 6} dropped=0", text)
         self.assertRegex(text, r"midi_dropped=0 ")
         self.assertRegex(text, r"peak_voices=[1-9]")
         left, right = read_wav24(out)
@@ -151,14 +189,16 @@ class PlayMidiInTests(unittest.TestCase):
             self.assertIn(needle, r.stderr, args)
 
     def test_an_input_that_isnt_there_fails_before_boot(self):
-        t0 = time.monotonic()
-        r = self.play("--preset", PRESET, "--midi-in", "deluge-engine test: no such input", "--seconds", "1")
+        """Before boot: the card image is never built (its cache folder isn't even made). No timing (E24)."""
+        cache = Path(self.tmp.name) / "cache-missing-input"
+        r = subprocess.run([str(build_dir() / "deluge-engine"), "play", "--card", str(PACK), "--card-cache", str(cache),
+                            "--audio", "null", "--preset", PRESET, "--midi-in", "deluge-engine test: no such input",
+                            "--seconds", "1"], capture_output=True, text=True, timeout=TIMEOUT_S)
         if "play: MIDI input:" in r.stderr:
             raise unittest.SkipTest(f"CoreMIDI can't be reached here: {r.stderr.strip()}")
         self.assertEqual(r.returncode, 1, r.stderr)
         self.assertIn("no MIDI input named 'deluge-engine test: no such input'; the inputs are:", r.stderr)
-        self.assertLess(time.monotonic() - t0, 10)
-
+        self.assertFalse(cache.exists(), "play built the card image before it checked the inputs")
 
 if __name__ == "__main__":
     unittest.main()

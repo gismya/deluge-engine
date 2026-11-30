@@ -353,7 +353,7 @@ A ticket may add fields to a message. A new kind of message is a spec change. Du
 
 ### 7.7 Freezes and hangs
 
-- The Engine's protocol thread sends `Heartbeat`, not the engine thread. So building a card image or loading a large preset doesn't look like a hang. The watchdog (§3.8) turns a stuck engine thread into a `Freeze` with code `HANG`.
+- The Engine's protocol thread sends `Heartbeat`, not the engine thread. So building a card image or loading a large preset doesn't look like a hang. It goes on sending them while the Engine stops (after `Shutdown`, or for a restart), until the socket closes: stopping waits for a boot in progress, card image build included. The watchdog (§3.8) turns a stuck engine thread into a `Freeze` with code `HANG`.
 - The GUI restarts the Engine when the process exits without a `Shutdown`, when it receives `Freeze`, or after 2 s without a `Heartbeat`. After a restart it sends the card, the Setup and the devices again.
 - After 3 restarts within a minute the GUI stops restarting. It shows the last freeze code and a Restart button.
 - The status bar shows each freeze's code and what was loaded.

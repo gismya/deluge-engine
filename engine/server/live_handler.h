@@ -147,8 +147,9 @@ public:
 	void onConnect(MessageSender& sender) override;
 	void handle(const proto::ToEngine& msg, MessageSender& sender) override;
 	// Closes the MIDI input, waits for the live thread's command, stops the firmware, then `next`'s onShutdown.
-	// Idempotent. A first boot still building a big card image can't be stopped: Shutdown waits for it (the GUI kills
-	// an Engine that doesn't exit within its shutdown timeout).
+	// Idempotent. A first boot still building a big card image can't be stopped: Shutdown (or a restart) waits for it,
+	// with serveClientFd still sending Heartbeats meanwhile (E24), and the GUI kills an Engine that doesn't exit within
+	// its shutdown timeout.
 	void onShutdown() override;
 
 	bool booted() const { return booted_.load(); }

@@ -2,8 +2,10 @@
 #include "cli/serve_live.h"
 
 #include <algorithm>
+#include <chrono>
 #include <cstdio>
 #include <thread>
+#include <unistd.h>
 
 namespace deluge::engine::cli {
 
@@ -35,6 +37,13 @@ server::BootResult ServeLive::boot(const std::string& cardFolder, std::string* e
 	if (pump_ || engine_.isBooted()) {
 		*err = "the firmware has already booted in this process";
 		return server::BootResult::FailedForGood;
+	}
+	if (!options_.testBootGate.empty()) {
+		std::fprintf(stderr, "serve: live Engine: boot waits for %s (test)\n", options_.testBootGate.c_str());
+		std::fflush(stderr);
+		while (::access(options_.testBootGate.c_str(), F_OK) != 0) {
+			std::this_thread::sleep_for(std::chrono::milliseconds(20));
+		}
 	}
 	core::Config cfg;
 	cfg.cardFolder = cardFolder;
