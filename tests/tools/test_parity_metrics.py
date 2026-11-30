@@ -189,6 +189,17 @@ class MetricTest(unittest.TestCase):
         self.assertEqual(metrics.pitch_partial(ref["peaks"]), 522.58)
         self.assertLess(metrics.compare_note(dict(BLANK, **ref), dict(BLANK, **other))["f0_cents"], 0.5)
 
+    def test_a_render_against_itself_reads_no_pitch_difference(self):
+        """E23: the pitch partial (the lowest peak within F0_LEVEL_DB of the strongest) can have a stronger neighbour
+        within F0_SEARCH_CENTS. Taking the other side's strongest peak near it read 31 cents for a factory kit's
+        Reference against itself, and the same on its twin and on the Engine. Both sides now pick by the same rule."""
+        peaks = [[468.3, -92.2], [477.3, -92.3], [485.0, -92.4], [488.7, -92.5], [460.9, -92.5], [452.6, -101.0]]
+        note = dict(BLANK, prominence_db=30.0, peaks=peaks)
+        self.assertEqual(metrics.pitch_partial(peaks), 452.6)
+        self.assertEqual(metrics.compare_note(note, note)["f0_cents"], 0.0)
+        shifted = dict(note, peaks=[[f * 2 ** (5 / 1200), db] for f, db in peaks])
+        self.assertAlmostEqual(metrics.compare_note(note, shifted)["f0_cents"], 5.0, places=6)
+
     def test_noise_has_no_pitch_to_judge(self):
         ref = Cached.features(noise=True)
         self.assertLess(ref["notes"][0]["prominence_db"], metrics.F0_PROMINENCE_DB)

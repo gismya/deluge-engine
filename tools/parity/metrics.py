@@ -27,9 +27,11 @@ stored References) and compared later (`compare`). Per render:
 - **Fundamental:** the strongest spectral peaks of the held part, their frequency refined from the phase advance
   between frames (or from the shape of the peak for a one-frame hold). The pitch the other side is held to is the
   Reference's lowest peak within F0_LEVEL_DB of its strongest: the fundamental, or the lowest strong partial when
-  the fundamental is weak. The other side's strongest peak within F0_SEARCH_CENTS of it must sit within the
-  tolerance. (Not the strongest peak: in an FM or unison sound it sits in a cluster of partials a few cents apart,
-  and the two sides picked different ones of the cluster.) A note whose strongest peak is not F0_PROMINENCE_DB above
+  the fundamental is weak. The other side's pitch partial, picked by the same rule, must sit within the tolerance of
+  it; if that one is more than F0_SEARCH_CENTS away, its strongest peak within F0_SEARCH_CENTS does. (Not the strongest
+  peak: in an FM or unison sound it sits in a cluster of partials a few cents apart, and the two sides picked
+  different ones of the cluster. Not the strongest peak near the Reference's partial either: when a stronger
+  neighbour sits within F0_SEARCH_CENTS, that read a render against itself as tens of cents off.) A note whose strongest peak is not F0_PROMINENCE_DB above
   the spectrum's median (noise, most drums) has no pitch to judge.
 - **Release time:** from the note-off until the envelope (as above, every 0.25 ms) first falls RELEASE_DROP_DB below
   the level of the 50 ms before the note-off. A note that had already decayed by its note-off has none to judge; one that hasn't fallen by the end of
@@ -383,7 +385,8 @@ def _f0(ref, other):
     near = [(fo, lo) for fo, lo in other["peaks"] if abs(1200.0 * math.log2(fo / f)) <= F0_SEARCH_CENTS]
     if not near:
         return math.inf
-    fo = max(near, key=lambda p: p[1])[0]
+    picked = pitch_partial(other["peaks"])  # the same rule on both sides: a render against itself reads 0
+    fo = picked if abs(1200.0 * math.log2(picked / f)) <= F0_SEARCH_CENTS else max(near, key=lambda p: p[1])[0]
     return abs(1200.0 * math.log2(fo / f))
 
 
