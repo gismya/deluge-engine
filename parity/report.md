@@ -89,3 +89,11 @@ The Engine at its two host window sizes (spec §9.1) differs beyond a tolerance 
 - Factory kit tier, run locally (its report stays out of the repo): 43 kits: 16 pass, 16 fail, 10 listen, 0 not run, 1 not judged here, firmware 775637caf.
 - Sample clock stamps (the sample each side's first note starts on), Engine at its default window less the Reference: 4 of 22 presets exact; range 0 to 15 samples, median 3. The Engine starts its lead-in on the first render window boundary at or after the Reference's start sample.
 - Render window: 4 of 22 presets differ between the Engine's two host window sizes beyond a tolerance on a metric that doesn't vary by itself. The largest on a preset that varies by itself on no metric: GEN Ambient Bass 2, envelope (dB) 4.13. The second size is `--ticks-per-read 330` (about 59 samples a window against 8.5). Is that render sound, or does running the virtual clock that much faster per timer read change more than the window size? The verdicts use the default window only.
+
+## Pieces
+
+<!-- pieces: written by python3 -m tools.parity pieces -->
+
+- Piece tier (spec §9.3), run locally on the factory card (its report stays out of the repo): 16 Pieces (8 genres x 2 Seeds, 60 s): 9 pass, 2 fail, 1 listen, 4 not run; check 1 (Recipe) 12 pass, 0 fail, 0 listen, 4 not run; check 2 (notes) 12 pass, 0 fail, 0 listen, 4 not run; check 3 (levels) 9 pass, 2 fail, 1 listen, 4 not run; firmware 775637caf.
+
+<!-- /pieces -->
