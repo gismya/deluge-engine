@@ -8,6 +8,7 @@ import os
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 from tests.tools.test_parity_metrics import SYNTH, synth
 from tools.parity import driver, metrics, tier
@@ -73,6 +74,44 @@ class FinishTest(unittest.TestCase):
         self.assertEqual((r.status, r.reasons), ("not run", ["Engine exit 1: boom"]))
 
 
+class SampleClockTest(unittest.TestCase):
+    """Seam S8: the Engine's render --script prints its play lines' events; its stamps go in the result, and a
+    render with a line late on the sample clock is refused."""
+
+    def run_renders(self, stderr):
+        def fake(preset, engine, dst, scratch, card_cache, ticks_per_read=None, start_sample=None):
+            return 0, stderr, 0.1
+
+        stamps, windows = [], []
+        with mock.patch.object(driver, "run_engine", side_effect=fake):
+            wavs, error = tier.engine_renders(driver.make_preset(SINE), engine="x", out="/tmp", scratch="/tmp",
+                                              card_cache=None, start_sample=1000, windows=windows, stamps=stamps)
+        return wavs, error, stamps
+
+    def test_the_engines_stamps_are_read_from_its_play_events(self):
+        err = ("preset_loaded type=synth\nrender windows: 10 renders, mean 8.5 samples\n"
+               "play event: sample_timer sample=23050\nwrote x: 1 frames (24-bit), overruns 0\n")
+        self.assertEqual(driver.play_events(err), ["sample_timer sample=23050"])
+        wavs, error, stamps = self.run_renders(err)
+        self.assertEqual(stamps, [23050, 23050])
+        self.assertEqual(error, "")
+        self.assertTrue(all(wavs))
+
+    def test_a_line_late_on_the_sample_clock_refuses_the_render(self):
+        err = "play event: sample_timer sample=23050\nplay event: sample_late due=67150 at=67158\n"
+        wavs, error, _ = self.run_renders(err)
+        self.assertEqual(wavs, [None, None])
+        self.assertIn("sample_late due=67150 at=67158", error)
+
+    def test_the_report_says_how_far_the_engines_stamps_are(self):
+        results = [tier.Result(f"SYNTHS/{n}.XML", "synth", "c", stamps={"reference": 23050, "engine": [e, e + 40]})
+                   for n, e in (("A", 23050), ("B", 23058), ("C", 23062))]
+        note = tier.stamp_note(results)
+        self.assertEqual(len(note), 1)
+        self.assertIn("1 of 3 presets exact; range 0 to 12 samples, median 8", note[0])
+        self.assertEqual(tier.stamp_note([tier.Result("SYNTHS/A.XML", "synth", "c")]), [])
+
+
 class FactorySummaryTest(unittest.TestCase):
     """The committed report carries the factory tier as counts per verdict only: no preset names, no numbers (the
     orchestrator's decision #11; AGENTS.md: nothing from the factory card in the repo)."""
@@ -80,15 +119,23 @@ class FactorySummaryTest(unittest.TestCase):
     def test_counts_only(self):
         with tempfile.TemporaryDirectory() as tmp:
             path = Path(tmp) / "results.json"
-            self.assertEqual(tier.factory_summary(path), [])
+            kits = Path(tmp) / "kits.json"
+            self.assertEqual(tier.factory_summary(path, kits), [])
             presets = [{"preset": f"SYNTHS/{n:03d} Secret Name.XML", "status": s, "engine": {"level_db": 9.87}}
                        for n, s in enumerate(["pass", "fail", "fail", "listen", "not run"])]
             path.write_text(json.dumps({"meta": {"firmware_commit": "abcdef0123"}, "presets": presets}))
-            (line,) = tier.factory_summary(path)
+            (line,) = tier.factory_summary(path, kits)
             self.assertIn("5 synths: 1 pass, 2 fail, 1 listen, 1 not run", line)
             self.assertIn("abcdef012", line)
             self.assertNotIn("Secret", line)
             self.assertNotIn("9.87", line)
+            kit = [{"preset": "KITS/000 Secret Kit.XML", "status": "fail"},
+                   {"preset": "KITS/001 Secret Kit.XML", "status": "not run", "excluded": "names 2 sample(s)"}]
+            kits.write_text(json.dumps({"meta": {"firmware_commit": "abcdef0123"}, "presets": kit}))
+            synth_line, kit_line = tier.factory_summary(path, kits)
+            self.assertIn("Factory kit tier", kit_line)
+            self.assertIn("2 kits: 0 pass, 1 fail, 0 listen, 0 not run, 1 not judged here", kit_line)
+            self.assertNotIn("Secret", kit_line)
 
 
 class ReportTest(unittest.TestCase):

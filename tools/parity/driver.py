@@ -47,6 +47,11 @@ def window_mean(stderr):
     return float(m.group(1)) if m else None
 
 
+def play_events(stderr):
+    """The play lines' test-port events `deluge-engine render --script` reports ("play event: ...")."""
+    return [line[len("play event: "):] for line in (stderr or "").splitlines() if line.startswith("play event: ")]
+
+
 def overruns(stderr):
     """The DMA overruns `deluge-engine render` reports on its "wrote ..." line (0 if it reports none)."""
     m = re.search(r"overruns (\d+)", stderr or "")
@@ -346,6 +351,7 @@ def render(presets, *, out, jobs, sd_image, delugemu, qemu, engine, cache_root, 
             entry["reference_wav"] = str(dst)
             entry["cpu_direness"] = info["cpu_direness"]
             entry["start_sample"] = info.get("start_sample")
+            entry["stamp"] = info.get("stamp")
             entry["render_window"] = info.get("render_window")
         if engine_side:
             dst = out / f"{name}.engine.wav"

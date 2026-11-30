@@ -67,6 +67,25 @@ def worst(other, ref=None, lines=SYNTH):
     return metrics.compare(ref, other)["worst"]
 
 
+
+class SegmentTest(unittest.TestCase):
+    """Since the sample clock (seam S8) notes start exactly on their script times, so a note's segment ends exactly
+    where the next note starts. A render whose onsets the matcher places a few ms off must not take the next note's
+    attack into the last envelope window of the one before (E23: 100 dB "differences" between the Engine's own two
+    window sizes)."""
+
+    def test_a_segment_ends_at_the_next_notes_onset_on_its_own_render(self):
+        notes = metrics.notes_of(SYNTH)
+        self.assertEqual(metrics.segment_ends(notes, [100, 200 + metrics.ms(2500) - 132, 999999]),
+                         [200 + metrics.ms(2500) - 132, 200 + metrics.ms(2500) - 132 + metrics.ms(2500),
+                          999999 + metrics.ms(notes[2].end_ms - notes[2].on_ms)])
+
+    def test_next_note_early_does_not_leak_into_the_segment_before(self):
+        ref = Cached.features()
+        early = metrics.analyse(synth(SYNTH, jitter_s=-0.003), SYNTH, align_to=ref)
+        got = metrics.compare(ref, early)["notes"][0]
+        self.assertLess(got["envelope_db"], 0.5, "note 0's last window holds none of note 1's attack")
+
 class NotesTest(unittest.TestCase):
     def test_synth_notes_are_the_scripts_three(self):
         notes = metrics.notes_of(SYNTH)
@@ -169,6 +188,17 @@ class MetricTest(unittest.TestCase):
         other = {"prominence_db": 100.0, "peaks": [[1560.0, -32.5], [522.66, -33.8], [1571.9, -35.1]]}
         self.assertEqual(metrics.pitch_partial(ref["peaks"]), 522.58)
         self.assertLess(metrics.compare_note(dict(BLANK, **ref), dict(BLANK, **other))["f0_cents"], 0.5)
+
+    def test_a_render_against_itself_reads_no_pitch_difference(self):
+        """E23: the pitch partial (the lowest peak within F0_LEVEL_DB of the strongest) can have a stronger neighbour
+        within F0_SEARCH_CENTS. Taking the other side's strongest peak near it read 31 cents for a factory kit's
+        Reference against itself, and the same on its twin and on the Engine. Both sides now pick by the same rule."""
+        peaks = [[468.3, -92.2], [477.3, -92.3], [485.0, -92.4], [488.7, -92.5], [460.9, -92.5], [452.6, -101.0]]
+        note = dict(BLANK, prominence_db=30.0, peaks=peaks)
+        self.assertEqual(metrics.pitch_partial(peaks), 452.6)
+        self.assertEqual(metrics.compare_note(note, note)["f0_cents"], 0.0)
+        shifted = dict(note, peaks=[[f * 2 ** (5 / 1200), db] for f, db in peaks])
+        self.assertAlmostEqual(metrics.compare_note(note, shifted)["f0_cents"], 5.0, places=6)
 
     def test_noise_has_no_pitch_to_judge(self):
         ref = Cached.features(noise=True)

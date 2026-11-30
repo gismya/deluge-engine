@@ -103,6 +103,7 @@ REPLY_WALL_S = 0.5  # wall-clock time a reply the VM sent in a step may take to 
 REPLY_STEPS = 1  # LINK_STEP_MS steps any test-port reply takes when the exchange went as it should
 LOAD_MARGIN_MS = 200  # virtual time after the load's end (its event's ms=) before the play lines go in
 LOAD_STEP_MS = 20  # virtual time between looks for the load's event
+PLAY_BATCH = 4  # play lines queued per exchange (stepped_injects()); 8 took two link steps, 5 or fewer one
 
 
 class Exchanges:
@@ -222,6 +223,18 @@ def stepped_inject(deluge_probe, gen_emu, emu, line, exchanges):
     (msg,) = exchange(deluge_probe, gen_emu, emu, repr(line), [_inject_send(deluge_probe, line)], exchanges,
                       gen_emu.REPLY_LIMIT_MS // gen_emu.LINK_STEP_MS)
     _queued(deluge_probe, line, msg)
+
+
+def stepped_injects(deluge_probe, gen_emu, emu, lines, exchanges):
+    """Queues `lines` in one exchange: all reach the firmware at one virtual time (deliver() puts each in the receive
+    ring before the next), and their replies come back in its step. A Kit's 35 play lines went in one a step (~14 ms
+    each with the state requests), close to the 500 ms lead-in; in PLAY_BATCH they're in about 120 ms."""
+    _subscribe(deluge_probe, emu)
+    replies = exchange(deluge_probe, gen_emu, emu, f"{len(lines)} lines from {lines[0]!r}",
+                       [_inject_send(deluge_probe, line) for line in lines], exchanges,
+                       gen_emu.REPLY_LIMIT_MS // gen_emu.LINK_STEP_MS)
+    for line, msg in zip(lines, replies):
+        _queued(deluge_probe, line, msg)
 
 
 def stepped_start(deluge_probe, gen_emu, emu, line, exchanges):
@@ -359,11 +372,9 @@ def window_mean(before, after):
 
 def start_play(sampler, first_line):
     """Queues the first play line and asks for the state in the same step (both reach the firmware at one virtual
-    time, and the test port answers them in one pass), so the state's sample timer is the firmware's audio sample
-    timer as that line was queued: the start sample, which the Engine plays from (render --start-sample). The line is
-    the lead-in's wait, which holds every later line back, so the notes' timing follows from it alone. The sampler's
-    first request: its cpu_direness counts. (Exact to the sample only once the firmware stamps when the queue takes
-    the line; until then it may be early by the time from queuing the line to taking it, a task's turn.)"""
+    time, and the test port answers them in one pass). The sampler's first request: its cpu_direness counts. Returns
+    the state's sample timer, the firmware's as that line was queued: diagnostic only since the sample clock (seam
+    S8), whose stamp gives the start exactly (capture()); the two differ by the queue's take latency."""
     sampler.sample(first_line)
     return int(sampler.state["sample_timer"])
 
@@ -371,10 +382,13 @@ def start_play(sampler, first_line):
 def capture(mods, emu, lines, exchanges=None, timing=None):
     """Loads and plays one script. Returns {"event": the load event, "pcm": S32LE, "direness": the highest
     cpu_direness, "voices": the voices peak, "gap_ms": the longest sampling gap, "settle_ms": ms waited for silence
-    before the load (None if it never came), "start_sample": the firmware's audio sample timer as the play lines went
-    in (the Engine plays from the same, render --start-sample), "exchanges": the test-port exchanges' steps,
-    "render_window": the firmware's mean render window over the capture, in samples (None without `timing`, the
-    address of TestPort::renderTiming)}."""
+    before the load (None if it never came), "stamp": the "report sample" line's sample_timer (the sample the first
+    note starts on, seam S8; None if it never came), "start_sample": the stamp less the lead-in's samples, where the
+    sample clock took the first play line (the Engine plays from the same, render --start-sample), "queued_sample":
+    the firmware's sample timer as that line was queued (diagnostic), "queued_by": its sample timer once every play
+    line was queued (before the stamp, or a line may have come in late), "late": the sample_late events, "exchanges":
+    the test-port exchanges' steps, "render_window": the firmware's mean render window over the capture, in samples
+    (None without `timing`, the address of TestPort::renderTiming)}."""
     deluge_probe, _, gen_emu, _ = mods
     exchanges = exchanges if exchanges is not None else Exchanges()
     load_line, play = lines[0], scripts.play_lines(lines)
@@ -383,40 +397,59 @@ def capture(mods, emu, lines, exchanges=None, timing=None):
     event = load(mods, emu, kind, path, exchanges)
     if event is None or not event.startswith("preset_loaded "):
         return {"event": event, "pcm": b"", "direness": None, "voices": None, "gap_ms": None, "settle_ms": settled,
-                "start_sample": None, "exchanges": exchanges.summary()}
+                "start_sample": None, "stamp": None, "late": [], "exchanges": exchanges.summary()}
     sampler = StateSampler(deluge_probe, gen_emu, emu, exchanges)
     windows = read_windows(emu, timing)
+    seen = len(emu.port.events)
     start = emu.dump_size()  # the first play line reaches the firmware at this virtual time
-    started = start_play(sampler, play[0])
-    for line in play[1:]:
-        if sampler.due():  # the injects take ~10 ms each: keep the grid's spans through them
+    queued = start_play(sampler, play[0])
+    for at in range(1, len(play), PLAY_BATCH):
+        if sampler.due():  # each batch takes a step: keep the grid's spans through them
             sampler.sample()
-        stepped_inject(deluge_probe, gen_emu, emu, line, exchanges)
+        stepped_injects(deluge_probe, gen_emu, emu, play[at:at + PLAY_BATCH], exchanges)
+    request = sampler.sample()  # every line is in: its sample timer must be before the stamp
+    queued_by = int(sampler.state["sample_timer"])
     ms = scripts.played_ms(play)
     end = emu.t + ms * gen_emu.MS
-    while True:
-        request = sampler.sample()
-        if emu.t >= end:
-            break
+    while emu.t < end:
         emu.run_to(min(end, request + STATE_EVERY_MS * gen_emu.MS))  # the grid: a slow reply doesn't shift it
+        request = sampler.sample()
     gen_emu.run_for_audio(emu, start, ms / 1000)
     sampler.sample()
+    emu.port.pump(0.01)
     windows = window_mean(windows, read_windows(emu, timing))
+    events = emu.port.events[seen:]
+    stamp = scripts.stamp(events)
     return {"event": event, "pcm": emu.audio(start, ms / 1000), "direness": sampler.direness,
-            "voices": sampler.voices, "gap_ms": sampler.gap_ms, "settle_ms": settled, "start_sample": started,
+            "voices": sampler.voices, "gap_ms": sampler.gap_ms, "settle_ms": settled, "stamp": stamp,
+            "start_sample": None if stamp is None else stamp - scripts.lead_in_samples(lines),
+            "queued_sample": queued, "queued_by": queued_by, "late": scripts.late_lines(events),
             "exchanges": exchanges.summary(), "render_window": windows}
 
 
 def reference_meta(preset, event, frames, direness, voices, wall, boot_s, before, error=None, gap_ms=None,
-                   settle_ms=0, start_sample=None, exchanges=None, render_window=None):
+                   settle_ms=0, start_sample=None, exchanges=None, render_window=None, clock=None):
     """The metadata saved with a Reference. ok only when the preset loaded, audio came out and cpu_direness stayed 0
     for the whole capture (spec §9.5: a Reference rendered above 0 is refused), sampled often enough to know it
-    (`gap_ms`, the longest span from one state request to the next reply, at most DIRENESS_HOLD_MS), and every
+    (`gap_ms`, the longest span from one state request to the next reply, at most DIRENESS_HOLD_MS), every
     test-port exchange took the steps it should (`exchanges`, Exchanges.summary(): none late), so the Reference
-    repeats."""
+    repeats, and, for a script on the sample clock, its stamp came, no clocked line ran late, and every play line was
+    queued before the stamp (`clock`: capture()'s "stamp", "late", "queued_sample" and "queued_by")."""
     gap_bad = gap_ms is not None and gap_ms > DIRENESS_HOLD_MS
     loud = bool(frames) and settle_ms is None
     late = (exchanges or {}).get("late") or []
+    clock = clock or {}
+    clocked = scripts.REPORT_SAMPLE in scripts.play_lines(preset["script"])
+    stamp, late_lines, queued_by = clock.get("stamp"), clock.get("late") or [], clock.get("queued_by")
+    clock_bad = ""
+    if clocked and frames:
+        if stamp is None:
+            clock_bad = "no sample_timer stamp from the \"report sample\" line: the notes' samples are unknown"
+        elif late_lines:
+            clock_bad = "a clocked line ran after its wait's due sample (" + "; ".join(late_lines[:3]) + ")"
+        elif queued_by is not None and queued_by >= stamp:
+            clock_bad = (f"the play lines were still going in at sample {queued_by}, past the stamp {stamp}: a line "
+                         "may have run late unseen")
     meta = {
         "card_path": preset["card_path"],
         "kind": preset["kind"],
@@ -427,6 +460,10 @@ def reference_meta(preset, event, frames, direness, voices, wall, boot_s, before
         "direness_gap_ms": round(gap_ms, 1) if gap_ms is not None else None,
         "settle_ms": settle_ms,
         "start_sample": start_sample,
+        "stamp": stamp,
+        "queued_sample": clock.get("queued_sample"),
+        "queued_by": queued_by,
+        "sample_late": late_lines,
         "wall_seconds": round(wall, 3),
         "boot_wall_seconds": round(boot_s, 3) if boot_s is not None else None,
         "audio_seconds": scripts.played_ms(scripts.play_lines(preset["script"])) / 1000,
@@ -434,7 +471,7 @@ def reference_meta(preset, event, frames, direness, voices, wall, boot_s, before
         "presets_before_in_boot": before,
         "exchanges": exchanges,
         "render_window": render_window,
-        "ok": bool(frames) and direness == 0 and not gap_bad and not loud and not late,
+        "ok": bool(frames) and direness == 0 and not gap_bad and not loud and not late and not clock_bad,
     }
     if error:
         meta["error"] = error
@@ -450,6 +487,8 @@ def reference_meta(preset, event, frames, direness, voices, wall, boot_s, before
     elif late:
         meta["error"] = (f"{len(late)} test-port exchange(s) took more than {REPLY_STEPS} link step: "
                          + "; ".join(late[:3]) + ". This Reference may not repeat: refused")
+    elif clock_bad:
+        meta["error"] = f"sample clock: {clock_bad}: refused"
     return meta
 
 
@@ -490,14 +529,15 @@ def run_boot(mods, job, card, tag, presets, log):
             meta = reference_meta(preset, got["event"], len(got["pcm"]) // gen_emu.FRAME, got["direness"],
                                   got["voices"], wall, boot_s if n == 0 else None, n, gap_ms=got["gap_ms"],
                                   settle_ms=got["settle_ms"], start_sample=got["start_sample"],
-                                  exchanges=got.get("exchanges"), render_window=got.get("render_window"))
+                                  exchanges=got.get("exchanges"), render_window=got.get("render_window"),
+                                  clock={k: got.get(k) for k in ("stamp", "late", "queued_sample", "queued_by")})
             tmp_wav = None
             if meta["ok"]:
                 tmp_wav = Path(preset["wav"] + ".tmp")
                 wavfile.write_s32_as_24(tmp_wav, got["pcm"])
             publish(tmp_wav, preset["wav"], meta, preset["meta"])
             log(f"{'ok' if meta['ok'] else 'FAIL'} {preset['card_path']}: {wall:.1f} s wall, direness "
-                f"{got['direness']}, start sample {got['start_sample']}"
+                f"{got['direness']}, start sample {got['start_sample']}, stamp {got.get('stamp')}"
                 + (f", {meta['error']}" if not meta["ok"] else ""))
         return [], False
     finally:
@@ -511,9 +551,12 @@ def run_boot(mods, job, card, tag, presets, log):
 
 
 def late_exchange(meta_path):
-    """Whether the Reference at `meta_path` was refused for a late test-port exchange."""
+    """Whether the Reference at `meta_path` was refused for a late test-port exchange or a late line on the sample
+    clock (a host hiccup either way: worth one more render)."""
     meta = json.loads(Path(meta_path).read_text())
-    return not meta.get("ok") and bool((meta.get("exchanges") or {}).get("late"))
+    if meta.get("ok"):
+        return False
+    return bool((meta.get("exchanges") or {}).get("late")) or str(meta.get("error", "")).startswith("sample clock:")
 
 
 def run_presets(presets, boot, per_boot=PRESETS_PER_BOOT):

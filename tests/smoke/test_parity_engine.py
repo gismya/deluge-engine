@@ -109,6 +109,21 @@ class ParityEngineSideTest(unittest.TestCase):
             self.assertEqual(r.returncode, 1, "a start the Engine has already passed is an error")
             self.assertIn("behind", r.stderr)
 
+    def test_the_sample_clock_stamps_the_first_note_on_the_lead_ins_end(self):
+        """Seam S8: under the session's "hold sample_clock" the lead-in starts on the first render window at the start
+        sample and lasts exactly its ms * 44.1 samples; render --script prints the play lines' events, so the
+        "report sample" stamp comes out of the Engine as it does out of delugemu, and no line runs late."""
+        lines = script.build("synth", SINE)
+        self.assertIn("hold sample_clock", script.SESSION_LINES)
+        with tempfile.TemporaryDirectory(prefix="deluge-e23-clock-") as tmp:
+            for extra in ((), ("--start-sample", "300000")):
+                r = render_script(FIRMWARE / "pack", lines, Path(tmp) / "a.wav", Path(tmp) / "cache", extra)
+                self.assertEqual(r.returncode, 0, r.stderr)
+                start = int(re.search(r"start sample: (\d+)", r.stderr).group(1))
+                events = driver.play_events(r.stderr)
+                self.assertEqual(script.stamp(events), start + script.lead_in_samples(lines), r.stderr)
+                self.assertEqual(script.late_lines(events), [])
+
     def test_kit_script_plays_each_drum(self):
         with tempfile.TemporaryDirectory(prefix="deluge-e5-kit-") as tmp:
             card = Path(tmp) / "card"
