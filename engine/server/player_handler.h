@@ -26,12 +26,12 @@
 #include "server/handler.h"
 
 #include <chrono>
-#include <condition_variable>
 #include <cstdint>
 #include <functional>
 #include <memory>
 #include <mutex>
 #include <optional>
+#include <semaphore>
 #include <string>
 #include <thread>
 #include <vector>
@@ -41,7 +41,8 @@ namespace deluge::engine::server {
 struct PlayerConfig {
 	// The card folder an Audition's path is relative to (the PiecesHandler's current card).
 	std::function<std::string()> cardFolder;
-	std::chrono::milliseconds positionInterval{100}; // spec §6.5: about 10 times a second
+	// Spec §6.5: about 10 times a second. Counted in frames the player has played (the audio clock), not on a timer.
+	std::chrono::milliseconds positionInterval{100};
 	uint32_t auditionFadeFrames = 441;               // 10 ms at the cut of an audition
 	size_t cacheEntries = 3;                         // decoded files kept: A, B and an auditioned sample
 	// The output list and its watch (production: pump::listOutputs and pump::watchOutputs).
@@ -91,7 +92,7 @@ private:
 	void run();
 	// Decodes `job.path` or takes it from the cache. Called without mutex_ held.
 	std::shared_ptr<const pump::Track> load(const Job& job, std::string* err);
-	// Sends Position, checks the file is still there, and lets go at the end. Holds mutex_.
+	// Sends Position when the frame has moved, and checks the file is still there. Holds mutex_.
 	void tickLocked();
 	void sendLocked(const proto::FromEngine& msg);
 	void sendDevicesLocked(const std::vector<pump::OutputDevice>& list);
@@ -105,7 +106,9 @@ private:
 	pump::PlayerSource auditions_;
 
 	std::mutex mutex_;
-	std::condition_variable wake_;
+	// Wakes the player's thread: a command (Play, Seek, Stop, Audition, shutdown) or a tick from the audio thread
+	// (PlayerSource::setTick). No timer: a low-priority thread's timed wait woke 100-250 ms late under load.
+	std::counting_semaphore<> wake_{0};
 	MessageSender* sender_ = nullptr;
 	bool stopping_ = false;
 	std::optional<Job> playJob_;
@@ -113,7 +116,6 @@ private:
 	uint64_t generation_ = 0;
 	std::string playing_; // the client's path of the cued Render; empty: none
 	uint64_t lastSent_ = 0; // the frame of the last Position sent
-	std::chrono::steady_clock::time_point nextPosition_{};
 	std::mutex cacheMutex_;
 	std::vector<CacheEntry> cache_; // most recent last
 	pump::OutputListTracker tracker_;

@@ -45,6 +45,8 @@ proto::FromEngine positionMessage(const std::string& path, uint64_t frame) {
 PlayerHandler::PlayerHandler(pump::Mixer& mixer, pump::OutputSwitch& outputs, PlayerConfig config,
                              RequestHandler& next)
     : mixer_(mixer), outputs_(outputs), config_(std::move(config)), next_(next), renders_(mixer), auditions_(mixer) {
+	const auto tickFrames = static_cast<uint32_t>(config_.positionInterval.count() * pump::kSampleRate / 1000);
+	renders_.setTick(&wake_, tickFrames);
 	mixer_.addSource(&renders_);
 	mixer_.addSource(&auditions_);
 	thread_ = std::thread([this] { run(); });
@@ -56,7 +58,7 @@ PlayerHandler::~PlayerHandler() {
 		stopping_ = true;
 		sender_ = nullptr;
 	}
-	wake_.notify_all();
+	wake_.release();
 	if (thread_.joinable()) {
 		thread_.join();
 	}
@@ -162,7 +164,7 @@ void PlayerHandler::play(const proto::Play& msg, MessageSender& sender) {
 		std::lock_guard<std::mutex> lock(mutex_);
 		playJob_ = Job{msg.wav_path(), msg.wav_path(), msg.position_s(), pump::PlayerSource::kToEnd, ++generation_};
 	}
-	wake_.notify_all();
+	wake_.release();
 }
 
 void PlayerHandler::seek(const proto::Seek& msg, MessageSender& sender) {
@@ -179,8 +181,7 @@ void PlayerHandler::seek(const proto::Seek& msg, MessageSender& sender) {
 	if (!playing_.empty() && renders_.seek(frame)) { // an ended Render plays again from there
 		lastSent_ = std::min<uint64_t>(frame, renders_.status().track->frames());
 		sendLocked(positionMessage(playing_, lastSent_));
-		nextPosition_ = std::chrono::steady_clock::now() + config_.positionInterval;
-		wake_.notify_all();
+		wake_.release();
 	}
 	// Nothing plays: nothing to move (the GUI's playhead is its own).
 }
@@ -216,7 +217,7 @@ void PlayerHandler::audition(const proto::Audition& msg, MessageSender& sender) 
 		job.generation = ++generation_;
 		auditionJob_ = std::move(job);
 	}
-	wake_.notify_all();
+	wake_.release();
 }
 
 void PlayerHandler::setDevices(const proto::SetDevices& msg, MessageSender& sender) {
@@ -328,19 +329,17 @@ void PlayerHandler::run() {
 			playing_ = job.reported;
 			lastSent_ = std::min<uint64_t>(frame, renders_.status().track->frames());
 			sendLocked(positionMessage(playing_, lastSent_));
-			nextPosition_ = std::chrono::steady_clock::now() + config_.positionInterval;
 			continue;
 		}
-		if (!playing_.empty() && std::chrono::steady_clock::now() >= nextPosition_) {
-			tickLocked();
-			nextPosition_ = std::chrono::steady_clock::now() + config_.positionInterval;
+		if (!playing_.empty()) {
+			tickLocked(); // a tick from the audio clock (or a command: then the frame hasn't moved, and nothing goes)
 		}
-		if (playing_.empty()) {
-			wake_.wait(lock, [this] { return stopping_ || auditionJob_ || playJob_; });
+		lock.unlock();
+		wake_.acquire(); // untimed: every command and every tick releases
+		while (wake_.try_acquire()) {
+			// ticks that piled up while this thread was busy (decoding) make one Position, not a burst
 		}
-		else {
-			wake_.wait_until(lock, nextPosition_, [this] { return stopping_ || auditionJob_ || playJob_; });
-		}
+		lock.lock();
 	}
 }
 
@@ -378,7 +377,7 @@ void PlayerHandler::tickLocked() {
 	}
 	// At the end: one last Position, then quiet. The Render stays cued, so a Seek plays it again (the GUI still
 	// thinks it plays; its Stop lets go of it).
-	if (!(st.ended && st.frame == lastSent_)) {
+	if (st.frame != lastSent_) {
 		lastSent_ = st.frame;
 		sendLocked(positionMessage(playing_, st.frame));
 	}
@@ -389,7 +388,7 @@ void PlayerHandler::onShutdown() {
 		std::lock_guard<std::mutex> lock(mutex_);
 		stopping_ = true;
 	}
-	wake_.notify_all();
+	wake_.release();
 	if (thread_.joinable()) {
 		thread_.join();
 	}

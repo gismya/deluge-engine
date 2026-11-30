@@ -70,6 +70,8 @@ void PlayerSource::render(int32_t* out, size_t frames) {
 	if (c->serial != appliedSerial_) {
 		appliedSerial_ = c->serial;
 		pos_ = c->start;
+		sinceTick_ = 0;
+		endTicked_ = false;
 	}
 	const size_t n = pos_ < c->end ? static_cast<size_t>(std::min<uint64_t>(frames, c->end - pos_)) : 0;
 	const int32_t* src = n > 0 ? c->track->samples.data() + pos_ * kChannels : nullptr;
@@ -91,6 +93,21 @@ void PlayerSource::render(int32_t* out, size_t frames) {
 	std::memset(out + n * kChannels, 0, (frames - n) * kChannels * sizeof(int32_t));
 	pos_ += n;
 	progress_.store((static_cast<uint64_t>(c->serial) << kFrameBits) | (pos_ & kFrameMask), std::memory_order_release);
+	if (tick_ != nullptr) {
+		bool fire = false;
+		sinceTick_ += n;
+		if (sinceTick_ >= tickFrames_) {
+			sinceTick_ %= tickFrames_;
+			fire = true;
+		}
+		if (pos_ >= c->end && !endTicked_) {
+			endTicked_ = true;
+			fire = true;
+		}
+		if (fire) {
+			tick_->release(); // after the progress store: the woken thread reads this block's position
+		}
+	}
 }
 
 } // namespace deluge::engine::pump

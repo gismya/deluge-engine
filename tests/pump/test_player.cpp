@@ -15,6 +15,7 @@
 #include <cstdio>
 #include <cstring>
 #include <memory>
+#include <semaphore>
 #include <string>
 #include <thread>
 #include <vector>
@@ -293,6 +294,39 @@ void testPlayerCues() {
 	mixer.removeSource(&player);
 }
 
+// The audio clock's ticks: one per `everyFrames` played of a cue, one at its end, none while stopped or ended.
+void testPlayerTicks() {
+	Mixer mixer;
+	PlayerSource player(mixer);
+	std::counting_semaphore<> tick{0};
+	player.setTick(&tick, 100);
+	mixer.addSource(&player);
+	auto count = [&] {
+		int n = 0;
+		while (tick.try_acquire()) {
+			++n;
+		}
+		return n;
+	};
+	pullFrames(mixer, 500);
+	CHECK(count() == 0); // nothing cued
+	player.play(makeTrack(1, 1000), 0);
+	for (int i = 0; i < 9; ++i) {
+		pullFrames(mixer, 64); // 576 frames
+	}
+	CHECK(count() == 5);
+	pullFrames(mixer, 1000); // to the end (424 more) in one block: at most one release a block
+	CHECK(count() == 1);
+	pullFrames(mixer, 1000);
+	CHECK(count() == 0); // ended: quiet
+	player.seek(950);    // a new cue starts its count again
+	pullFrames(mixer, 10);
+	CHECK(count() == 0);
+	pullFrames(mixer, 100);
+	CHECK(count() == 1); // the end
+	mixer.removeSource(&player);
+}
+
 class SlowSource : public Source {
 public:
 	void render(int32_t* out, size_t frames) override {
@@ -500,6 +534,7 @@ int main(int argc, char** argv) {
 		testRender24IsExact();
 		testSampleShapes();
 		testPlayerCues();
+		testPlayerTicks();
 		testWaitForPull();
 		testSwapWhilePulling();
 		testOutputSwitch();

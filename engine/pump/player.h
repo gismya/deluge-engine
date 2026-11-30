@@ -18,6 +18,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <memory>
+#include <semaphore>
 #include <string>
 #include <vector>
 
@@ -47,6 +48,15 @@ public:
 	bool seek(uint64_t frame);
 	// Control thread. Silence from the next block; the track is released.
 	void stop();
+
+	// Before the player is added to the mixer: the audio thread releases `tick` every `everyFrames` frames it plays
+	// of a cue, and once when a cue reaches its end. A thread that reports the position waits on it rather than on a
+	// timer, so it follows the audio clock (a low-priority thread's timer wakes late; a release wakes it at once).
+	// release() is an atomic and a wake, no lock: safe on the audio thread. Null: no ticks.
+	void setTick(std::counting_semaphore<>* tick, uint32_t everyFrames) {
+		tick_ = tick;
+		tickFrames_ = everyFrames > 0 ? everyFrames : 1;
+	}
 
 	struct Status {
 		std::shared_ptr<const Track> track; // null: nothing cued
@@ -80,6 +90,10 @@ private:
 	// Audio thread only.
 	uint16_t appliedSerial_ = 0;
 	uint64_t pos_ = 0;
+	uint64_t sinceTick_ = 0;
+	bool endTicked_ = false;
+	std::counting_semaphore<>* tick_ = nullptr;
+	uint32_t tickFrames_ = 4410;
 	// The audio thread's position for the control thread: the cue's serial in the top 16 bits, the frame below, one
 	// atomic word so the two never tear.
 	std::atomic<uint64_t> progress_{0};

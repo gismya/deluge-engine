@@ -170,6 +170,12 @@ class PlayerTests(unittest.TestCase):
         cls.card = tmp / "card"
         (cls.card / "SAMPLES").mkdir(parents=True)
         write_ramp(cls.card / "SAMPLES" / "Ramp.wav", 2.0, MARK_SAMPLE)
+        cls.silence = tmp / "silence.wav"  # a clock: Positions without adding anything to the capture
+        with wave.open(str(cls.silence), "wb") as w:
+            w.setnchannels(2)
+            w.setsampwidth(3)
+            w.setframerate(SAMPLE_RATE)
+            w.writeframes(bytes(6 * SAMPLE_RATE * 2))
 
     @classmethod
     def tearDownClass(cls):
@@ -208,19 +214,26 @@ class PlayerTests(unittest.TestCase):
         with Session(self.tmp.name) as s:
             m0 = s.mark()
             s.send(play=pb.Play(wav_path=str(self.a), position_s=1.0))
-            _, t_first, first = s.wait_for(lambda m: kind(m) == "position")
+            _, _, first = s.wait_for(lambda m: kind(m) == "position")
             self.assertAlmostEqual(first.position.time_s, 1.0, places=4)  # sent when it's cued
-            time.sleep(2.0)
+            s.positions_reaching(3.0)  # two seconds of the file played
             positions = [(t, m.position) for t, m in s.since(m0, "position")]
             self.assertTrue(all(p.wav_path == str(self.a) for _, p in positions))
-            # About 10 a second over 2 s (spec §6.5).
-            self.assertGreaterEqual(len(positions), 14, positions)
-            self.assertLessEqual(len(positions), 28, positions)
             times = [p.time_s for _, p in positions]
             self.assertEqual(times, sorted(times))
-            (t0, p0), (t1, p1) = positions[1], positions[-1]
-            rate = (p1.time_s - p0.time_s) / (t1 - t0)
+            # About 10 a second (spec §6.5), counted over the stretch of the file actually observed, between the
+            # first tick and the last. The ticks come from the audio clock (every 4410 frames played), so the count
+            # follows the file whatever the OS does to the player thread's wake-ups.
+            ticks = positions[1:]
+            span = ticks[-1][1].time_s - ticks[0][1].time_s
+            self.assertGreaterEqual(len(ticks), 15, positions)
+            per_second = (len(ticks) - 1) / span
+            self.assertGreater(per_second, 8.0, positions)
+            self.assertLess(per_second, 12.0, positions)
+            # And the file advances at its own rate against wall time, measured over the same observed stretch.
             # The null backend plays at wall rate and never faster; a late OS wake makes it lag, not race.
+            (t0, p0), (t1, p1) = ticks[0], ticks[-1]
+            rate = (p1.time_s - p0.time_s) / (t1 - t0)
             self.assertGreater(rate, 0.8, positions)
             self.assertLess(rate, 1.1, positions)
             self.finish(s)
@@ -313,7 +326,11 @@ class PlayerTests(unittest.TestCase):
     def test_wav_audition_plays_from_the_card_folder_for_ms(self):
         with Session(self.tmp.name, "--card", str(self.card)) as s:
             s.send(audition=pb.Audition(path="SAMPLES/Ramp.wav", note=60, velocity=100, ms=200))
-            time.sleep(0.6)
+            # Wait in audio time, not wall time (a loaded machine plays late): the player's thread cues the audition
+            # before it takes this Play, so 0.5 s of the silent file means the 0.2 s audition has played out.
+            s.send(play=pb.Play(wav_path=str(self.silence), position_s=0.0))
+            s.positions_reaching(0.5)
+            s.send(stop=pb.Stop())
             m0 = s.mark()
             s.send(audition=pb.Audition(path="SAMPLES/Missing.wav", note=60, velocity=100, ms=200))
             _, _, err = s.wait_for(lambda m: kind(m) == "error", since=m0)
@@ -326,7 +343,8 @@ class PlayerTests(unittest.TestCase):
             s.send(audition=pb.Audition(path="SYNTHS/X.XML", note=60, velocity=100, ms=200))
             _, _, err = s.wait_for(lambda m: kind(m) == "error", since=m0)
             self.assertEqual(err.error.command, "audition")
-            self.assertEqual(s.since(0, "position"), [], "an audition sends no Position")
+            self.assertFalse([p for _, p in s.since(0, "position") if p.position.wav_path != str(self.silence)],
+                             "an audition sends no Position")
             frames = self.finish(s)
         sounding = [(i, f) for i, f in enumerate(frames) if f != (0, 0)]
         full = [f for _, f in sounding if f[1] == MARK_SAMPLE]
