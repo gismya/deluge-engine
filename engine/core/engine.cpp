@@ -454,6 +454,11 @@ PresetLoadResult Engine::loadPreset(std::string_view cardPath, PresetKind kind) 
 		impl_->reportError(result.error);
 		return result;
 	}
+	if (setupState().active) {
+		result.error = "the Engine is playing a Setup: change it with setSetup";
+		impl_->reportError(result.error);
+		return result;
+	}
 	if (sdRoutineLock) {
 		result.error = "cannot load preset while SD routine lock is held";
 		impl_->reportError(result.error);

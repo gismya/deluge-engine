@@ -331,6 +331,20 @@ void releaseAudition() {
 	g.auditionNotes.clear();
 }
 
+// What a freeze report names as loaded: "setup 1=SYNTHS/A.XML,10=KITS/B.XML" (the platform keeps what fits).
+void setSetupFreezeContext() {
+	std::string text = "setup";
+	for (int32_t c = 0; c < kMidiChannels; ++c) {
+		if (g.bound[c].instrument != nullptr) {
+			text += (text.size() == 5 ? " " : ",") + std::to_string(c + 1) + "=" + g.bound[c].path;
+		}
+	}
+	if (g.audition.instrument != nullptr) {
+		text += " audition " + std::to_string(g.auditionChannel + 1) + "=" + g.audition.path;
+	}
+	plat::setFreezeLoadedContext(text.c_str());
+}
+
 void injectNote(bool on, int32_t channel, uint8_t note, uint8_t velocity) {
 	const uint8_t msg[3] = {static_cast<uint8_t>((on ? 0x90 : 0x80) | (channel & 0x0F)), static_cast<uint8_t>(note & 0x7F),
 	                        static_cast<uint8_t>(on ? (velocity & 0x7F) : 64)};
@@ -370,12 +384,13 @@ void serviceSetup() {
 			g.auditionChannel = -1;
 			BusyScope busy;
 			freeLinked(gone.instrument, gone.clip);
+			setSetupFreezeContext();
 			return;
 		}
 	}
 	for (size_t i = 0; i < g.retiring.size(); ++i) {
 		const Retiring r = g.retiring[i];
-		// The DIN bytes that release it may still be waiting for the MIDI task; and a just-released voice is audible.
+		// Its released voices play their release tails (and a delay or mod FX tail may follow): wait for silence.
 		if (!silent(r.instrument) && now - r.releasedAt < kRetireMaxSeconds) {
 			continue;
 		}
@@ -488,7 +503,7 @@ SetupResult Engine::setSetup(const std::vector<SetupBinding>& requested) {
 		}
 		result.bindings.push_back(std::move(br));
 	}
-	plat::setFreezeLoadedContext(g.bound[0].instrument != nullptr ? g.bound[0].path.c_str() : "setup");
+	setSetupFreezeContext();
 	return result;
 }
 
@@ -534,6 +549,7 @@ AuditionResult Engine::audition(std::string_view pathIn, uint8_t note, uint8_t v
 		Instrument* fresh = loadInstrument(path, kind, &error);
 		InstrumentClip* clip = fresh != nullptr ? link(fresh, &error) : nullptr;
 		if (clip == nullptr) {
+			setSetupFreezeContext();
 			result.error = error;
 			return result;
 		}
@@ -552,6 +568,7 @@ AuditionResult Engine::audition(std::string_view pathIn, uint8_t note, uint8_t v
 	if (!g.audition.missing.empty()) {
 		result.error = missingText(g.audition.missing);
 	}
+	setSetupFreezeContext();
 	injectNote(true, g.auditionChannel, note, velocity == 0 ? 1 : velocity);
 	g.auditionLastNoteAt = plat::virtualSeconds();
 	g.auditionNotes.push_back({plat::virtualSeconds() + milliseconds / 1000.0, note});

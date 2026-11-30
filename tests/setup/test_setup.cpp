@@ -142,6 +142,7 @@ int runEngineTests(const std::string& card, const std::string& tmp) {
 	}
 	CHECK_MSG(describe(engine.setupState().bindings) == describe(second), describe(engine.setupState().bindings));
 	CHECK(engine.setupState().active);
+	CHECK(!engine.loadPreset(kSine).ok); // single-preset mode is over
 	CHECK_MSG(sinkCallsWhileBusy > 0, "no audio played during a Setup change's load");
 	CHECK_MSG(nestedQueueStarts == 0, "the queue started a command inside another");
 	CHECK_MSG(!nested.ok && nested.error.find("busy") != std::string::npos, nested.error);
