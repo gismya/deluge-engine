@@ -16,6 +16,7 @@
 #include "storage/audio/audio_file_manager.h"
 #include "storage/cluster/cluster.h"
 #include "storage/storage_manager.h"
+#include <algorithm>
 #include <atomic>
 #include <chrono>
 #include <cstdio>
@@ -24,6 +25,7 @@
 #include <fcntl.h>
 #include <filesystem>
 #include <fstream>
+#include <sstream>
 #include <string>
 #include <sys/stat.h>
 #include <thread>
@@ -704,6 +706,33 @@ int runBuildOnly(const char* cardDir, const char* cacheDir) {
 	return 0;
 }
 
+// E33: the card image builder's children (newfs_msdos, hdiutil) get stdin, stdout and stderr and no other fd. A pipe
+// another thread has just made, before its fcntl(FD_CLOEXEC), must not leak into them (it would hold that thread's
+// poll open until the child exits). fds 200/201 stand for that pipe: dup2 leaves them without the flag.
+void testRunProcessPassesNoOtherFds() {
+	int p[2];
+	CHECK(::pipe(p) == 0);
+	CHECK(::dup2(p[0], 200) == 200 && ::dup2(p[1], 201) == 201);
+	::close(p[0]);
+	::close(p[1]);
+	std::string out;
+	std::string err;
+	CHECK(plat::detail::runProcess({"/bin/ls", "/dev/fd"}, out, err) == 0);
+	std::vector<std::string> fds;
+	std::istringstream in(out);
+	for (std::string name; in >> name;) {
+		fds.push_back(name);
+	}
+	auto has = [&](const char* fd) { return std::find(fds.begin(), fds.end(), fd) != fds.end(); };
+	CHECK(has("0") && has("1") && has("2"));
+	CHECK(!has("200") && !has("201"));
+	if (has("200") || !has("2")) {
+		std::fprintf(stderr, "child's fds: %s (stderr: %s)\n", out.c_str(), err.c_str());
+	}
+	::close(200);
+	::close(201);
+}
+
 } // namespace
 
 int main(int argc, char** argv) {
@@ -724,6 +753,7 @@ int main(int argc, char** argv) {
 	if (std::strcmp(mode, "--unit") == 0 && argc >= 4) {
 		fs::path packDir = argv[2];
 		fs::path tempDir = argv[3];
+		testRunProcessPassesNoOtherFds();
 		testIncrementalBuilder(tempDir);
 		testDeviceFormatRoute(tempDir);
 		testPackFirmwareOverlayAndReadModel(packDir, tempDir);

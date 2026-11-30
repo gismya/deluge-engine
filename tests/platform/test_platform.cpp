@@ -8,6 +8,7 @@
 //   --gma-addresses               prints the low 32 bits of a fixed sequence of GMA blocks (the same on every run)
 //   --gma-overflow | --gma-use-after-free  touches a GMA block wrongly (ASan must report it)
 //   --gma-double-free             frees a GMA block twice (aborts in every build, not only under ASan)
+//   --gma-double-free-big         the same for a page-aligned 2 MiB block whose released pages the kernel took back
 #include "OSLikeStuff/scheduler_api.h"
 #include "OSLikeStuff/timers_interrupts/clock_type.h"
 #include "definitions.h"
@@ -632,6 +633,33 @@ int main(int argc, char** argv) {
 	if (std::strcmp(mode, "--gma-double-free") == 0) {
 		auto& gma = GeneralMemoryAllocator::get();
 		void* p = gma.alloc(100, false, false, nullptr);
+		gma.dealloc(p);
+		gma.dealloc(p);
+		std::fprintf(stderr, "not caught\n");
+		std::fflush(nullptr);
+		std::_Exit(0);
+	}
+	if (std::strcmp(mode, "--gma-double-free-big") == 0) {
+		// A block of 1 MiB or more gives its pages back when freed (MADV_FREE). If its class word's page is among
+		// them and the kernel takes it, the word reads 0 (a valid class), not the freed sentinel. Small blocks first
+		// bring the arena's top to a page boundary, so the big block starts a page and its class word is in it.
+		plat::setGmaZeroReleasedPagesForTest(true);
+		auto& gma = GeneralMemoryAllocator::get();
+		constexpr size_t kPage = 16384;
+		for (int i = 0; i < 64 && (plat::gmaArenaBytes() % kPage) != 0; ++i) {
+			size_t rem = kPage - plat::gmaArenaBytes() % kPage; // a multiple of 16
+			if (rem < 48) {
+				rem += kPage; // a block takes at least 48 bytes here (16 prefix + 16 asked + 16 redzone)
+			}
+			const size_t take = rem <= 1024 ? rem : (rem - 1024 >= 48 ? 1024 : 992); // one small class's bytes
+			gma.alloc(take - 32, false, false, nullptr);
+		}
+		void* p = gma.alloc(2 * 1024 * 1024, false, false, nullptr);
+		if (p == nullptr || ((reinterpret_cast<uintptr_t>(p) - 16) & 16383) != 0) {
+			std::fprintf(stderr, "setup: the block is not page-aligned (%p)\n", p);
+			std::fflush(nullptr);
+			std::_Exit(3);
+		}
 		gma.dealloc(p);
 		gma.dealloc(p);
 		std::fprintf(stderr, "not caught\n");

@@ -816,6 +816,29 @@ void testPumpCutStartsAtTheDrop() {
 	pump.stop();
 }
 
+// E33: during a cut, a real-time byte the full queue refuses is dropped, and pushMidi says so (false). Data bytes the
+// cut strips are dropped on purpose, not refused: their push still returns true.
+void testPumpCutRefusedRealtimeByteReturnsFalse() {
+	Mixer mixer;
+	FakeEngine engine;
+	Pump pump(engine, mixer, PumpOptions{});
+	const uint8_t sense = 0xFE; // active sensing: a real-time byte
+	size_t pushed = 0;
+	while (pump.pushMidi(&sense, 1)) { // not started: nothing drains, so the queue fills up and the last push fails
+		++pushed;
+		if (pushed > (1u << 20)) {
+			break;
+		}
+	}
+	CHECK(pushed > 0 && pushed <= (1u << 20));
+	const uint64_t dropped = pump.midiBytesDropped(); // the refused 0xFE; the stream is cut now
+	const uint8_t data = 0x05;
+	CHECK(pump.pushMidi(&data, 1)); // stripped by the cut: dropped, not refused
+	const uint8_t clock = 0xF8;
+	CHECK(!pump.pushMidi(&clock, 1)); // passes the cut, but the queue is full
+	CHECK(pump.midiBytesDropped() == dropped + 2);
+}
+
 // The ticket's watchdog test at the spec's numbers: the engine thread stalls under a pulling backend, and the HANG
 // comes within 3 s.
 int pumpHangTest() {
@@ -880,6 +903,7 @@ int main(int argc, char** argv) {
 		testPumpPostMidiHoldEnds();
 		testPumpDroppedPushEndsTheHold();
 		testPumpCutStartsAtTheDrop();
+		testPumpCutRefusedRealtimeByteReturnsFalse();
 		if (failures == 0) {
 			std::printf("all passed\n");
 		}

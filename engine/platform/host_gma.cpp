@@ -15,7 +15,8 @@
 // Under ASan the arena poisons each block's prefix, tail redzone, and the whole block once freed, so overflows and
 // use-after-free on firmware memory are still reported, but only until the block is handed out again: FIFO reuse
 // has no quarantine, so ASan catches fewer use-after-frees on GMA blocks than on its own (a block whose class is busy
-// comes back soon). A double free aborts in every build: a freed block's class word holds kFreedClass.
+// comes back soon). A double free aborts in every build: a freed block's class word holds kFreedClass (a big block
+// gives its pages back from the page after that word, so the kernel can't turn it into 0).
 //
 // Stealable allocations (sample Clusters, WaveTableBandData, unused AudioFiles) are tracked against a configurable
 // byte budget (default 1 GiB, spec §3.5). When a stealable allocation would exceed the budget, queued Stealables are
@@ -137,6 +138,7 @@ size_t classBytesOf(size_t cls) {
 // Where a block's class index sits: the word before the header, in the same 8-byte granule (poisoned only while
 // the block is free). arenaFree() writes kFreedClass there, so freeing a block twice aborts even without ASan.
 constexpr uint32_t kFreedClass = 0xFFFFFFFFu;
+bool gZeroReleasedPages = false; // setGmaZeroReleasedPagesForTest()
 uint32_t* classWordOf(void* address) {
 	return reinterpret_cast<uint32_t*>(static_cast<char*>(address) - 8);
 }
@@ -179,11 +181,19 @@ void arenaFree(void* address) {
 	char* block = static_cast<char*>(address) - kPrefix;
 	std::lock_guard<std::mutex> lock(gArenaMutex);
 	if (classBytes >= kReleasePagesFrom) {
+		// From the page after the class word: a reclaimed page reads as zeros, and 0 is a valid class, so a second
+		// free of a block whose class word's page went back would pass the check.
 		constexpr uintptr_t kPage = 16384;
-		const uintptr_t from = (reinterpret_cast<uintptr_t>(block) + kPage - 1) & ~(kPage - 1);
+		const uintptr_t from = (reinterpret_cast<uintptr_t>(block) + kPrefix + kPage - 1) & ~(kPage - 1);
 		const uintptr_t to = (reinterpret_cast<uintptr_t>(block) + classBytes) & ~(kPage - 1);
 		if (to > from) {
-			madvise(reinterpret_cast<void*>(from), to - from, MADV_FREE);
+			if (gZeroReleasedPages) { // test: the kernel took the pages back (they read as zeros), at once
+				mmap(reinterpret_cast<void*>(from), to - from, PROT_READ | PROT_WRITE, MAP_FIXED | MAP_PRIVATE | MAP_ANON,
+				     -1, 0);
+			}
+			else {
+				madvise(reinterpret_cast<void*>(from), to - from, MADV_FREE);
+			}
 		}
 	}
 	poison(block, classBytes);
@@ -425,6 +435,11 @@ size_t gmaLiveBlocks() {
 size_t gmaArenaBytes() {
 	std::lock_guard<std::mutex> lock(gArenaMutex);
 	return arena().top;
+}
+
+void setGmaZeroReleasedPagesForTest(bool on) {
+	std::lock_guard<std::mutex> lock(gArenaMutex);
+	gZeroReleasedPages = on;
 }
 
 } // namespace deluge::engine::platform

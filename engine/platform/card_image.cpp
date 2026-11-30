@@ -431,8 +431,10 @@ bool writeManifestAtomic(const fs::path& manifestPath, const std::string& canoni
 	return true;
 }
 
-// Run a subprocess without a shell, capturing stdout and stderr separately so warnings on stderr never pollute
-// structured stdout parsing (e.g. hdiutil attach device paths).
+} // namespace
+
+namespace detail {
+
 int runProcess(const std::vector<std::string>& args, std::string& stdoutOut, std::string& stderrOut) {
 	stdoutOut.clear();
 	stderrOut.clear();
@@ -448,20 +450,22 @@ int runProcess(const std::vector<std::string>& args, std::string& stdoutOut, std
 		::close(outPipe[1]);
 		return -1;
 	}
-	// Close-on-exec, so a process another thread spawns meanwhile (serve's render workers) doesn't inherit a write
-	// end and hold the poll below open until it exits. The dup2 onto the child's stdout/stderr clears the flag there.
+	// Close-on-exec, so a process another thread spawns meanwhile doesn't inherit a write end and hold the poll below
+	// open until it exits. The flag comes a moment after pipe(), so the Engine's own spawns (here and serve's render
+	// workers, pieces_handler.cpp) also pass POSIX_SPAWN_CLOEXEC_DEFAULT: a child gets only the fds its file actions
+	// name, even one spawned inside that moment.
 	for (int fd : {outPipe[0], outPipe[1], errPipe[0], errPipe[1]}) {
 		::fcntl(fd, F_SETFD, FD_CLOEXEC);
 	}
 
 	posix_spawn_file_actions_t actions;
 	posix_spawn_file_actions_init(&actions);
-	posix_spawn_file_actions_addclose(&actions, outPipe[0]);
-	posix_spawn_file_actions_addclose(&actions, errPipe[0]);
+	posix_spawn_file_actions_addopen(&actions, STDIN_FILENO, "/dev/null", O_RDONLY, 0);
 	posix_spawn_file_actions_adddup2(&actions, outPipe[1], STDOUT_FILENO);
 	posix_spawn_file_actions_adddup2(&actions, errPipe[1], STDERR_FILENO);
-	posix_spawn_file_actions_addclose(&actions, outPipe[1]);
-	posix_spawn_file_actions_addclose(&actions, errPipe[1]);
+	posix_spawnattr_t attr;
+	posix_spawnattr_init(&attr);
+	posix_spawnattr_setflags(&attr, POSIX_SPAWN_CLOEXEC_DEFAULT); // every other fd is closed in the child
 
 	std::vector<char*> argv;
 	argv.reserve(args.size() + 1);
@@ -471,8 +475,9 @@ int runProcess(const std::vector<std::string>& args, std::string& stdoutOut, std
 	argv.push_back(nullptr);
 
 	pid_t pid = -1;
-	int spawnErr = ::posix_spawnp(&pid, argv[0], &actions, nullptr, argv.data(), environ);
+	int spawnErr = ::posix_spawnp(&pid, argv[0], &actions, &attr, argv.data(), environ);
 	posix_spawn_file_actions_destroy(&actions);
+	posix_spawnattr_destroy(&attr);
 	::close(outPipe[1]);
 	::close(errPipe[1]);
 
@@ -538,6 +543,12 @@ int runProcess(const std::vector<std::string>& args, std::string& stdoutOut, std
 	}
 	return -1;
 }
+
+} // namespace detail
+
+namespace {
+
+using detail::runProcess;
 
 bool parseHdiutilDevice(const std::string& attachStdout, std::string& deviceOut) {
 	// Parse stdout line by line: accept only a line-leading "/dev/disk<N>" token (followed by whitespace or EOL),

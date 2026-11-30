@@ -152,7 +152,10 @@ public:
 	void stop();
 
 	// ---- Control side
-	// One producer thread (the CoreMIDI callback). False when the queue is full: the bytes are dropped.
+	// One producer thread (the CoreMIDI callback). False when the queue is full: the bytes are dropped. After a
+	// dropped push the stream is cut: data bytes are stripped (dropped, counted) until the next status byte, and
+	// stripped bytes alone still return true (the queue took all it was offered). A real-time byte the cut lets
+	// through but the queue refuses returns false, like any refused byte.
 	bool pushMidi(const uint8_t* bytes, size_t len);
 	// Any thread, from a second source (serve's Note messages): its own queue, its producers serialised by a mutex,
 	// so it never breaks pushMidi's single producer. One whole message (or more) per call. The engine thread takes
