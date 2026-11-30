@@ -6,8 +6,10 @@
 //   test_midi_in --loopback             through CoreMIDI into a real Pump (prints SKIP when CoreMIDI can't be reached):
 //                                       a client sends to the virtual input; a virtual source this test makes appears in
 //                                       the list (the change callback), is connected by `all`, and its bytes arrive
-//   test_midi_in --send NAME HEX...     sends MIDI bytes (hex, e.g. 90 3C 64) to the destination NAME, waiting up to
-//                                       5 s for it to appear (the `play --midi-in` test drives the Engine with this)
+//   test_midi_in --send-stdin NAME      waits up to 10 s for the destination NAME, prints "ready", then sends each stdin
+//                                       line of hex bytes (e.g. 90 3C 64) to it and prints "sent N"; exits at EOF.
+//                                       The `play --midi-in` and serve tests drive the Engine with it
+//                                       (tests/pump/midi_sender.py)
 //
 // The test sends through CoreMIDI itself, so it includes CoreMIDI: tests/ isn't under the Apple-code guard (spec §3.5
 // covers engine/).
@@ -425,32 +427,48 @@ bool waitConnected(const MidiInput& in, const std::string& name, std::chrono::mi
 	return true;
 }
 
+// Whole copies of `msg` in `got` (3-byte messages), -1 when a message is neither `msg` nor one of `earlier`.
+int copiesOf(const Bytes& got, const Bytes& msg, const std::vector<Bytes>& earlier) {
+	int copies = 0;
+	for (size_t i = 0; i + msg.size() <= got.size(); i += msg.size()) {
+		const Bytes one(got.begin() + static_cast<long>(i), got.begin() + static_cast<long>(i + msg.size()));
+		if (one == msg) {
+			++copies;
+		}
+		else if (std::find(earlier.begin(), earlier.end(), one) == earlier.end()) {
+			return -1;
+		}
+	}
+	return copies;
+}
+
 // Sends `msg` from `src` every 100 ms until it reaches the engine (the backend connects a new source on CoreMIDI's
-// notification, which comes a little after the source exists). True when it arrived, and only whole copies of it.
-bool sendUntilArrives(FakeEngine& engine, MIDIEndpointRef src, const Bytes& msg, std::chrono::milliseconds wait) {
+// notification, which comes a little after the source exists). True when it arrived and everything that came was
+// whole copies of it or of an earlier message: a copy sent before the arrival can still be on its way, so later calls
+// accept late copies of what earlier calls sent (`sent`, which this adds `msg` to) instead of waiting a fixed time.
+bool sendUntilArrives(FakeEngine& engine, MIDIEndpointRef src, const Bytes& msg, std::chrono::milliseconds wait,
+                      std::vector<Bytes>* sent) {
 	const size_t before = engine.count();
 	const auto until = std::chrono::steady_clock::now() + wait;
 	EventList events({msg});
 	Bytes got;
-	do {
+	int copies = 0;
+	while (copies == 0 && std::chrono::steady_clock::now() < until) {
 		if (MIDIReceivedEventList(src, events.list()) != noErr) {
 			return false;
 		}
-		got = engine.waitFor(before, msg.size(), std::chrono::milliseconds(100));
-	} while (got.size() < msg.size() && std::chrono::steady_clock::now() < until);
-	std::this_thread::sleep_for(std::chrono::milliseconds(150)); // copies still on their way
-	got = engine.waitFor(before, 0, std::chrono::milliseconds(0));
-	if (got.empty() || got.size() % msg.size() != 0) {
-		printBytes("unexpected", got);
-		return false;
-	}
-	for (size_t i = 0; i < got.size(); i += msg.size()) {
-		if (!std::equal(msg.begin(), msg.end(), got.begin() + static_cast<long>(i))) {
+		got = engine.waitFor(before, got.size() + msg.size(), std::chrono::milliseconds(100));
+		copies = copiesOf(got, msg, *sent);
+		if (copies < 0) {
 			printBytes("unexpected", got);
 			return false;
 		}
 	}
-	return true;
+	sent->push_back(msg);
+	if (copies == 0) {
+		printBytes("never arrived; got", got);
+	}
+	return copies > 0;
 }
 
 int loopbackTest() {
@@ -567,12 +585,14 @@ int loopbackTest() {
 	CHECK(!hasInput(in->connected(), sourceName));
 
 	// 6. A named input that isn't there yet: select() says it's missing, and it connects when it appears.
+	std::vector<Bytes> sentFromSources; // what sendUntilArrives sent: late copies of it may still come
+	const size_t fromSources = engine.count();
 	const std::string laterName = "deluge-engine test later " + tag;
 	CHECK((in->select(MidiInputSelection{false, {laterName}}) == std::vector<std::string>{laterName}));
 	MIDIEndpointRef later = makeSource(client, laterName, 0);
 	CHECK(later != 0);
 	CHECK(waitConnected(*in, laterName, kWait));
-	CHECK(sendUntilArrives(engine, later, {0x95, 0x44, 0x54}, kWait));
+	CHECK(sendUntilArrives(engine, later, {0x95, 0x44, 0x54}, kWait, &sentFromSources));
 	MIDIEndpointDispose(later);
 
 	// 7. A source disposed and made again at once under the same name and unique ID (apps with a stable ID for
@@ -583,14 +603,25 @@ int loopbackTest() {
 	MIDIEndpointRef again = makeSource(client, againName, againId);
 	CHECK(again != 0);
 	CHECK(waitConnected(*in, againName, kWait));
-	CHECK(sendUntilArrives(engine, again, {0x96, 0x45, 0x55}, kWait));
+	CHECK(sendUntilArrives(engine, again, {0x96, 0x45, 0x55}, kWait, &sentFromSources));
 	for (int round = 0; round < 3; ++round) {
 		CHECK(MIDIEndpointDispose(again) == noErr);
 		again = makeSource(client, againName, againId); // no gap
 		CHECK(again != 0);
-		CHECK(sendUntilArrives(engine, again, {0x97, 0x46, static_cast<uint8_t>(0x56 + round)}, kWait));
+		CHECK(sendUntilArrives(engine, again, {0x97, 0x46, static_cast<uint8_t>(0x56 + round)}, kWait,
+		                           &sentFromSources));
 	}
 	MIDIEndpointDispose(again);
+
+	// Everything steps 6 and 7 received, late copies included, is whole copies of what they sent.
+	{
+		const Bytes got = engine.waitFor(fromSources, 0, std::chrono::milliseconds(0));
+		const bool whole = got.size() % 3 == 0 && copiesOf(got, sentFromSources.back(), sentFromSources) >= 0;
+		if (!whole) {
+			printBytes("steps 6-7 received", got);
+		}
+		CHECK(whole);
+	}
 
 	CHECK(in->bytesDropped() == 0);
 	CHECK(pump.midiBytesDropped() == 0);
@@ -609,17 +640,38 @@ int loopbackTest() {
 	return failures == 0 ? 0 : 1;
 }
 
-int sendTest(const std::string& name, int argc, char** argv) {
-	Bytes bytes;
-	for (int i = 0; i < argc; ++i) {
-		char* end = nullptr;
-		const unsigned long v = std::strtoul(argv[i], &end, 16);
-		if (end == argv[i] || *end != '\0' || v > 0xFF) {
-			std::fprintf(stderr, "not a hex byte: %s\n", argv[i]);
-			return 2;
+// One line of hex bytes (e.g. "90 3C 64") into messages, one per packet, split at status bytes. False on a bad byte.
+bool parseHexLine(const std::string& line, std::vector<Bytes>* messages) {
+	const char* p = line.c_str();
+	for (;;) {
+		while (*p == ' ' || *p == '\t' || *p == '\r') {
+			++p;
 		}
-		bytes.push_back(static_cast<uint8_t>(v));
+		if (*p == '\0') {
+			return true;
+		}
+		char* end = nullptr;
+		const unsigned long v = std::strtoul(p, &end, 16);
+		if (end == p || (*end != '\0' && *end != ' ' && *end != '\t' && *end != '\r') || v > 0xFF) {
+			return false;
+		}
+		p = end;
+		const auto b = static_cast<uint8_t>(v);
+		if ((b & 0x80) != 0 && b != 0xF7) {
+			messages->emplace_back();
+		}
+		if (!messages->empty()) {
+			messages->back().push_back(b);
+		}
 	}
+}
+
+// A sender that stays alive: one CoreMIDI client and output port for the whole run, a line of hex bytes from stdin per
+// send, "sent N" on stdout after each, and the port disposed only at EOF. CoreMIDI has no delivery receipt, and a
+// sender that disposes its port and exits straight after MIDISendEventList can lose the message in the MIDI server
+// (E24: CI's `play --midi-in` test got the note-off but not the note-on). So the test keeps this process open until
+// the receiver says the bytes arrived, then closes its stdin.
+int sendStdinTest(const std::string& name) {
 	MIDIClientRef client = 0;
 	MIDIPortRef out = 0;
 	CFStringRef clientName = cfString("deluge-engine test sender");
@@ -632,31 +684,46 @@ int sendTest(const std::string& name, int argc, char** argv) {
 	CFStringRef portName = cfString("out");
 	MIDIOutputPortCreate(client, portName, &out);
 	CFRelease(portName);
-	const MIDIEndpointRef dest = findDestination(name, std::chrono::milliseconds(5000));
+	const MIDIEndpointRef dest = findDestination(name, std::chrono::milliseconds(10000));
 	if (dest == 0) {
 		std::fprintf(stderr, "no MIDI destination named '%s'\n", name.c_str());
 		return 1;
 	}
-	// One message per packet, split at status bytes.
-	std::vector<Bytes> messages;
-	for (uint8_t b : bytes) {
-		if ((b & 0x80) != 0 && b != 0xF7) {
-			messages.emplace_back();
+	std::printf("ready\n");
+	std::fflush(stdout);
+	int status = 0;
+	char buf[1024];
+	while (std::fgets(buf, sizeof(buf), stdin) != nullptr) {
+		std::string line(buf);
+		while (!line.empty() && line.back() == '\n') {
+			line.pop_back();
 		}
-		if (!messages.empty()) {
-			messages.back().push_back(b);
+		std::vector<Bytes> messages;
+		if (!parseHexLine(line, &messages)) {
+			std::fprintf(stderr, "not a line of hex bytes: %s\n", line.c_str());
+			status = 2;
+			break;
 		}
+		if (messages.empty()) {
+			continue;
+		}
+		EventList events(messages);
+		st = MIDISendEventList(out, dest, events.list());
+		if (st != noErr) {
+			std::fprintf(stderr, "MIDISendEventList: %d\n", static_cast<int>(st));
+			status = 1;
+			break;
+		}
+		size_t n = 0;
+		for (const Bytes& m : messages) {
+			n += m.size();
+		}
+		std::printf("sent %zu\n", n);
+		std::fflush(stdout);
 	}
-	EventList events(messages);
-	st = MIDISendEventList(out, dest, events.list());
 	MIDIPortDispose(out);
 	MIDIClientDispose(client);
-	if (st != noErr) {
-		std::fprintf(stderr, "MIDISendEventList: %d\n", static_cast<int>(st));
-		return 1;
-	}
-	std::printf("sent %zu bytes to '%s'\n", bytes.size(), name.c_str());
-	return 0;
+	return status;
 }
 
 } // namespace
@@ -671,9 +738,9 @@ int main(int argc, char** argv) {
 	if (argc == 2 && std::strcmp(argv[1], "--loopback") == 0) {
 		return loopbackTest();
 	}
-	if (argc >= 3 && std::strcmp(argv[1], "--send") == 0) {
-		return sendTest(argv[2], argc - 3, argv + 3);
+	if (argc == 3 && std::strcmp(argv[1], "--send-stdin") == 0) {
+		return sendStdinTest(argv[2]);
 	}
-	std::fprintf(stderr, "usage: test_midi_in --unit | --list | --loopback | --send NAME HEX...\n");
+	std::fprintf(stderr, "usage: test_midi_in --unit | --list | --loopback | --send-stdin NAME\n");
 	return 2;
 }

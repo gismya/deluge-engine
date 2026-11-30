@@ -24,6 +24,7 @@ ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "tools"))
 
 import engine_client  # noqa: E402
+from tests.pump.midi_sender import MidiSender  # noqa: E402
 from proto_gen import engine_pb2 as pb  # noqa: E402
 
 FIRMWARE = Path(os.environ.get("DELUGE_FIRMWARE_DIR", ROOT / "firmware"))  # tools/check.py --firmware-dir
@@ -326,6 +327,39 @@ class LiveServeTests(unittest.TestCase):
             self.assertEqual(live.client.proc.wait(timeout=20), 75)
 
 
+    def test_a_card_change_during_the_first_boot_restarts_with_heartbeats(self):
+        """E24: a card change while the first boot still builds its card image (held here by --test-boot-gate) restarts
+        serve (75), and Heartbeats go on while serve waits for that boot (spec §7.7: the app takes 2 s without one for
+        a HANG). Before, serve's shutdown waited on the protocol thread and sent nothing. No timing: the boot is held
+        until the test has seen the Heartbeats, and every wait is a limit."""
+        other = self.tmp / "other-card"
+        other.mkdir()
+        gate = self.tmp / "boot-gate"
+        with Live(self.tmp, "--test-boot-gate", str(gate)) as live:
+            live.send(pb.ToEngine(set_card=pb.SetCard(folder=str(PACK))))
+            deadline = time.monotonic() + STEP_TIMEOUT_S
+            while "boot waits for" not in live.stderr():  # the boot has started: the next SetCard is a change
+                self.assertLess(time.monotonic(), deadline, live.stderr()[-3000:])
+                time.sleep(0.05)
+            live.send(pb.ToEngine(set_card=pb.SetCard(folder=str(other))))
+            reply = live.recv_until(lambda m: kind(m) == "error")
+            self.assertEqual(reply.error.command, "set_card")
+            self.assertIn("restarts", reply.error.message)
+            # serve is stopping and waits for the boot. 10 Heartbeats (2.5 s at 4 Hz) is past the app's 2 s.
+            for _ in range(10):
+                live.recv_until(lambda m: kind(m) == "heartbeat", timeout=30)
+            self.assertIsNone(live.client.proc.poll(), "serve didn't wait for the boot")
+            gate.touch()
+            # The boot finishes, serve stops it and closes the socket: Heartbeats (and the helper's card replies) until
+            # then, and nothing that says the Engine failed.
+            while True:
+                try:
+                    m = live.client.recv(timeout=CARD_TIMEOUT_S)
+                except EOFError:
+                    break
+                self.assertNotIn(kind(m), ("freeze", "error"), m)
+            self.assertEqual(live.client.proc.wait(timeout=60), 75, live.stderr()[-3000:])
+
 class LiveMidiTests(unittest.TestCase):
     def test_virtual_input_plays_and_shows_activity(self):
         """MIDI sent to serve's virtual input plays the Setup and shows as MidiActivity; Devices lists the inputs."""
@@ -343,15 +377,23 @@ class LiveMidiTests(unittest.TestCase):
                 self.assertIsNotNone(devices.devices.midi_inputs)
                 live.set_card()
                 self.assertEqual(live.apply((1, SINE)), [(1, True, "")])
-                on = subprocess.run([str(build_dir() / "test_midi_in"), "--send", name, "90", "3C", "64"],
-                                    capture_output=True, text=True, timeout=30)
-                self.assertEqual(on.returncode, 0, on.stdout + on.stderr)
-                activity = live.recv_until(lambda m: kind(m) == "midi_activity", timeout=10)
-                self.assertEqual(activity.midi_activity.channel, 1)
-                live.heartbeats_until(lambda h: h.voices > 0)
-                off = subprocess.run([str(build_dir() / "test_midi_in"), "--send", name, "80", "3C", "00"],
-                                     capture_output=True, text=True, timeout=30)
-                self.assertEqual(off.returncode, 0, off.stdout + off.stderr)
+                # One sender kept open until the note has played: a sender that exits straight after its send can
+                # lose the message in the MIDI server (E24). First a note-off for a note that isn't playing, sent
+                # again every 2 s until it shows as MidiActivity on channel 1: the path to the virtual input is up.
+                with MidiSender(build_dir(), name) as sender:
+                    activity, deadline = None, time.monotonic() + 30
+                    while activity is None:
+                        self.assertLess(time.monotonic(), deadline, "serve never showed the first message")
+                        self.assertIsNone(client.proc.poll(), client.stderr_text()[-3000:])
+                        sender.send("80 3C 00")
+                        try:
+                            activity = live.recv_until(lambda m: kind(m) == "midi_activity", timeout=2)
+                        except TimeoutError:
+                            pass
+                    self.assertEqual(activity.midi_activity.channel, 1)
+                    sender.send("90 3C 64")
+                    live.heartbeats_until(lambda h: h.voices > 0)
+                    sender.send("80 3C 00")
                 # A name that isn't there: an error now, it connects when it appears.
                 live.send(pb.ToEngine(set_devices=pb.SetDevices(midi_inputs=["no such input " + name])))
                 reply = live.recv_until(lambda m: kind(m) == "error")

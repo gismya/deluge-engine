@@ -1,0 +1,187 @@
+"""A Kit in a Setup maps notes to drums as the firmware does (E13, spec §5): its first row on note 36, the next rows on
+the notes above (Kit::offerReceivedNote), and nothing below 36 or above its last row. In `render --setup` and in
+`play --setup` (the live path).
+
+    DELUGE_ENGINE_BUILD=build/release python3 -m unittest tests/setup/test_kit_notes.py
+
+The fixture is a Kit generated here from firmware/pack/'s mono drum samples (CC0), one row each, with open filters, no
+attack and full sustain, so a row plays its sample (up to a gain) and stops at its note-off. Each note's drum is identified by the
+normalised correlation of the render with every sample file at their onsets (as read, or half a frame in: the
+firmware's own playback): the right drum correlates near 1, and far better than every other row's sample.
+"""
+
+import re
+import shutil
+import subprocess
+import tempfile
+import unittest
+import wave
+from pathlib import Path
+
+from tests.core.test_engine import CC0_TEST_KIT_XML, FIRMWARE
+from tests.setup.test_setup import RENDER_TIMEOUT_S, SR, engine_binary, read_wav24, write_midi
+
+KIT_PATH = "KITS/TEST CC0 ROWS.XML"
+CHANNEL = 10
+FIRST_NOTE = 36
+SPACING_S = 0.4  # one note every 0.4 s
+HOLD_S = 0.15  # held this long; the release is the shortest, so each drum is silent before the next
+CORR_FRAMES = 2048  # ~46 ms of each drum from its onset
+MATCH_MIN = 0.95  # the right drum's correlation
+MARGIN = 0.1  # ...and how far ahead of the next best row's
+LAG = 8  # frames either side of the found onsets
+ONSET_FLOOR = 1e-3  # -60 dBFS: above it a drum is sounding
+GAP_S = 0.05  # this long under the floor ends a drum
+
+
+def drum_samples():
+    """pack/'s mono drum samples, in name order: the Kit's rows."""
+    root = FIRMWARE / "pack"
+    out = []
+    for path in sorted((root / "SAMPLES" / "DRUMS").rglob("*.wav")):
+        with wave.open(str(path)) as w:
+            if w.getnchannels() == 1 and w.getsampwidth() == 2 and w.getframerate() == SR:
+                out.append(path.relative_to(root).as_posix())
+    return out
+
+
+def kit_xml(samples):
+    """A Kit with one row per sample, each row CC0_TEST_KIT_XML's first (an open, unenveloped sample player) cut at
+    its note-off."""
+    head, rest = CC0_TEST_KIT_XML.split("\t\t<sound>", 1)
+    row = "\t\t<sound>" + rest.split("\t\t</sound>", 1)[0] + "\t\t</sound>\n"
+    tail = "\t</soundSources>" + CC0_TEST_KIT_XML.split("\t</soundSources>", 1)[1]
+    row = row.replace("<loopMode>1</loopMode>", "<loopMode>0</loopMode>")  # CUT: a note-off ends the drum
+    rows = "".join(row.replace("<name>CLAP</name>", f"<name>ROW {i + 1}</name>")
+                   .replace("SAMPLES/DRUMS/Clap/GEN Clap 1.wav", path) for i, path in enumerate(samples))
+    assert rows.count("<sound>") == len(samples)
+    return head + rows + tail
+
+
+def read_mono16(path):
+    with wave.open(str(path)) as w:
+        raw = w.readframes(w.getnframes())
+    return [int.from_bytes(raw[i:i + 2], "little", signed=True) / 32768.0 for i in range(0, len(raw), 2)]
+
+
+def onsets(mono):
+    """The frames where a drum starts: over ONSET_FLOOR after at least GAP_S under it (or at the start)."""
+    out, quiet, gap = [], int(GAP_S * SR), int(GAP_S * SR)
+    for i, x in enumerate(mono):
+        if abs(x) >= ONSET_FLOOR:
+            if quiet >= gap:
+                out.append(i)
+            quiet = 0
+        else:
+            quiet += 1
+    return out
+
+
+def correlation(a, b):
+    num = sum(x * y for x, y in zip(a, b))
+    den = (sum(x * x for x in a) * sum(y * y for y in b)) ** 0.5
+    return num / den if den else 0.0
+
+
+def half_sample_in(sample):
+    """The sample read half a frame in, linearly interpolated: how the firmware plays a sample at its own rate
+    (measured on pack/'s Ride 1: correlation 0.99999 with this, 0.40 with the file's frames, whose noise is mostly
+    high)."""
+    return [(a + b) / 2 for a, b in zip(sample, sample[1:])]
+
+
+def peak(xs):
+    return max((abs(x) for x in xs), default=0.0)
+
+
+def best_correlation(render, start, sample):
+    """The best normalised correlation of the render from a drum's onset `start` (where it crossed ONSET_FLOOR) with
+    the sample (as read, or half a frame in) from the frame where it crosses the same floor at the render's level,
+    within ±LAG frames."""
+    k0 = next(i for i, x in enumerate(sample) if x != 0.0)
+    gain = peak(render[start:start + SR // 10]) / peak(sample[k0:k0 + SR // 10])
+    k = next(i for i in range(k0, len(sample)) if abs(sample[i]) * gain >= ONSET_FLOOR)
+    best = 0.0
+    for version in (sample, half_sample_in(sample[:k + LAG + CORR_FRAMES + 1])):
+        ref = version[k:k + CORR_FRAMES]
+        best = max(best, max(correlation(render[start + lag:start + lag + len(ref)], ref)
+                             for lag in range(-LAG, LAG + 1)))
+    return best
+
+
+def identify(mono, samples):
+    """For each onset in the render: (onset s, the row whose sample it is or None, its correlation, the runner-up's)."""
+    out = []
+    for start in onsets(mono):
+        scores = sorted(((best_correlation(mono, start, s), row) for row, s in enumerate(samples)), reverse=True)
+        (best, row), (second, _) = scores[0], scores[1]
+        out.append((round(start / SR, 3), row if best >= MATCH_MIN and best - second >= MARGIN else None,
+                    round(best, 3), round(second, 3)))
+    return out
+
+
+class KitNoteMapTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.tmp = tempfile.mkdtemp(prefix="deluge-e13-")
+        card = Path(cls.tmp) / "card"
+        shutil.copytree(FIRMWARE / "pack", card)
+        cls.paths = drum_samples()
+        (card / "KITS").mkdir(exist_ok=True)
+        (card / KIT_PATH).write_text(kit_xml(cls.paths), encoding="utf-8")
+        cls.samples = [read_mono16(card / p) for p in cls.paths]
+        cls.card_args = ["--card", str(card), "--card-cache", str(Path(cls.tmp) / "cache")]
+        # Below the first row, every row, then above the last: in that order, one at a time.
+        cls.notes = [FIRST_NOTE - 1] + [FIRST_NOTE + i for i in range(len(cls.paths))] + [FIRST_NOTE + len(cls.paths)]
+
+    @classmethod
+    def tearDownClass(cls):
+        shutil.rmtree(cls.tmp, ignore_errors=True)
+
+    def midi(self, name, start=0.2):
+        mid = Path(self.tmp) / f"{name}.mid"
+        write_midi(mid, [(CHANNEL, note, start + i * SPACING_S, HOLD_S) for i, note in enumerate(self.notes)])
+        return mid
+
+    def check(self, audio, log, first_at):
+        """`first_at`: when the first note (35) is due in the WAV. Each drum must sound in its own note's slot."""
+        mono = [audio[i] + audio[i + 1] for i in range(0, len(audio), 2)]
+        found = identify(mono, self.samples)
+        heard = [(self.notes[round((t - first_at) / SPACING_S)], row) for t, row, _, _ in found]
+        report = "\n".join(f"  {t:.3f} s (note {note}): row {'?' if row is None else row + 1} (corr {best}, "
+                           f"next {second})" for (t, row, best, second), (note, _) in zip(found, heard))
+        report += "\n" + log[-2000:]
+        self.assertGreaterEqual(len(self.paths), 8, "pack/ should give the Kit at least 8 rows")
+        # Note 36 plays row 1, 37 row 2, and so on; note 35 and the note above the last row play nothing.
+        self.assertEqual(heard, [(FIRST_NOTE + row, row) for row in range(len(self.paths))], report)
+        print(f"{len(found)} notes, each its own row: correlation {min(b for _, _, b, _ in found):.3f} or more, "
+              f"next best {max(s for _, _, _, s in found):.3f} or less")
+
+    def test_render_setup_maps_notes_from_36_to_the_rows(self):
+        out = Path(self.tmp) / "render.wav"
+        duration = 0.2 + len(self.notes) * SPACING_S + 0.3
+        cmd = [str(engine_binary()), "render", *self.card_args, "--setup", f"{CHANNEL}={KIT_PATH}", "--midi",
+               str(self.midi("render")), "--out", str(out), "--lead-in", "0", "--duration", f"{duration:g}",
+               "--audio", "null"]
+        r = subprocess.run(cmd, capture_output=True, text=True, timeout=RENDER_TIMEOUT_S)
+        self.assertEqual(r.returncode, 0, r.stderr[-3000:])
+        self.assertRegex(r.stderr, rf"setup: ch {CHANNEL} loaded kit")
+        self.check(read_wav24(out), r.stderr, first_at=0.2)
+
+    def test_play_setup_maps_notes_from_36_to_the_rows(self):
+        out = Path(self.tmp) / "play.wav"
+        cmd = [str(engine_binary()), "play", *self.card_args, "--setup", f"{CHANNEL}={KIT_PATH}", "--midi-file",
+               str(self.midi("play", start=0.0)), "--lead-in", "0.3", "--tail", "0.5", "--capture", str(out),
+               "--fifo", "2048", "--audio", "null"]
+        r = subprocess.run(cmd, capture_output=True, text=True, timeout=RENDER_TIMEOUT_S)
+        self.assertEqual(r.returncode, 0, r.stderr[-3000:])
+        self.assertRegex(r.stderr, rf"setup: ch {CHANNEL} loaded kit")
+        done = re.search(r"play: done .*underruns=(\d+) .*dma_overruns=(\d+)", r.stderr)
+        self.assertIsNotNone(done, r.stderr)
+        self.assertEqual(done[2], "0", r.stderr)
+        # The capture starts with the backend, the MIDI file after the lead-in: within a slot's half of 0.3 s.
+        self.check(read_wav24(out), r.stderr, first_at=0.3)
+
+
+if __name__ == "__main__":
+    unittest.main()

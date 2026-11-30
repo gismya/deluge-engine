@@ -376,7 +376,14 @@ int cmdPlay(int argc, char** argv) {
 	size_t next = 0;
 	bool stalled = false;
 	bool reportedFirstNote = false;
+	uint64_t reportedMidiIn = 0;
 	while (!gInterrupted.load() && !outputFailed.load()) {
+		if (midiInput && midiInput->bytesReceived() != reportedMidiIn) {
+			// The MIDI test waits for this line: CoreMIDI has no delivery receipt for the sender.
+			reportedMidiIn = midiInput->bytesReceived();
+			std::fprintf(stderr, "play: MIDI in: %llu bytes received\n", static_cast<unsigned long long>(reportedMidiIn));
+			std::fflush(stderr);
+		}
 		const uint64_t pulled = mixer.framesPulled();
 		if (totalFrames != 0 && pulled >= totalFrames) {
 			break;

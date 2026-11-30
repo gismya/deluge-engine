@@ -325,6 +325,21 @@ class ReportTest(unittest.TestCase):
             self.assertNotIn("3 Pieces", text)
             self.assertEqual(piece.summary_lines(Path(tmp) / "none.json"), [])
 
+    def test_a_passing_pieces_unjudged_lines_are_listed(self):
+        # The floor changes a verdict only in a passing Piece: its "not judged" lines must reach the report too.
+        a = piece.PieceResult("dub", 7, checks={"recipe": {"status": "pass", "reasons": []},
+                                                "notes": {"status": "pass", "reasons": []},
+                                                "levels": {"status": "pass", "reasons": [
+                                                    "not judged, under the 40 dB floor: band 40-80 Hz differs 4 dB"]}})
+        quiet = piece.PieceResult("dub", 12345, checks={k: {"status": "pass", "reasons": []}
+                                                        for k in ("recipe", "notes", "levels")})
+        with tempfile.TemporaryDirectory() as tmp:
+            text = piece.report([a, quiet], Path(tmp) / "report.md", {}).read_text()
+        reasons = text.split("## Reasons, worst first")[1]
+        self.assertIn("- **dub seed 7** (pass)", reasons)
+        self.assertIn("check 3: not judged, under the 40 dB floor: band 40-80 Hz differs 4 dB", reasons)
+        self.assertNotIn("dub seed 12345", reasons)
+
     def test_the_results_round_trip_as_json(self):
         data = json.loads(json.dumps([r.summary() for r in self.results()]))
         self.assertEqual([d["status"] for d in data], ["pass", "fail", "not run"])
@@ -419,6 +434,30 @@ class StoredCheckTest(unittest.TestCase):
         r, regressions = self.check(code=1)
         self.assertEqual(r.status, "not run")
         self.assertEqual(len(regressions), 1)
+
+    def test_a_check_1_or_2_fail_is_always_a_regression(self):
+        # Stored as fail or not: a different Recipe or different notes is never a known failure to keep.
+        self.stored["checks"].update(recipe="fail", notes="fail")
+        _, regressions = self.check(recipe=ENGINE_RECIPE.replace('key="5"', 'key="6"'),
+                                    notes=("fail", ["BAD e.wav: silent in 1 bar(s)"]))
+        self.assertEqual(len(regressions), 2, regressions)
+        self.assertTrue(regressions[0].startswith("check 1 is fail, stored fail"), regressions)
+        self.assertEqual(regressions[1], "check 2 is fail, stored fail: BAD e.wav: silent in 1 bar(s)")
+
+    def test_store_pack_refuses_a_check_1_or_2_fail(self):
+        from tools.parity import __main__ as cli
+
+        for check in ("recipe", "notes"):
+            checks = {k: {"status": "pass", "reasons": []} for k in ("recipe", "notes", "levels")}
+            checks[check] = {"status": "fail", "reasons": ["differs"]}
+            r = piece.PieceResult("techno-dub", 7, checks=checks, engine={"rms": 0.0})
+            with mock.patch.object(piece, "run", return_value=[r]), \
+                    mock.patch.object(piece, "write_stored") as write_stored, \
+                    mock.patch.object(piece, "cached") as cached:
+                code = cli.main(["pieces", "--store-pack", "--render", str(self.dir / "none")])
+            self.assertEqual(code, 1, check)
+            write_stored.assert_not_called()
+            cached.assert_not_called()
 
     def test_a_known_failure_may_stay_but_not_grow(self):
         self.stored["checks"]["levels"] = "fail"
