@@ -264,9 +264,10 @@ void main() {
       bool exported() =>
           File(export).existsSync() &&
           env.model.renders.any((r) => r.id == 'r3' && r.kept);
-      for (var i = 0; i < 1000 && !exported(); i++) {
-        // 10 s at most; pump between waits so the model's code after the
-        // copy runs.
+      // 10 s of real time at most (the copy is real IO); pump between waits
+      // so the model's code after the copy runs.
+      final waited = Stopwatch()..start();
+      while (!exported() && waited.elapsed < const Duration(seconds: 10)) {
         await tester.runAsync(
           () => Future<void>.delayed(const Duration(milliseconds: 10)),
         );

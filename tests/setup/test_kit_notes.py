@@ -15,6 +15,7 @@ event went in at, and the capture's frame 0 is the backend's first. A real-time 
 (E25: GitHub's runner pushed two notes so close that their drums blurred into one onset), so slots don't hold there.
 """
 
+import os
 import re
 import shutil
 import subprocess
@@ -37,8 +38,9 @@ MARGIN = 0.1  # ...and how far ahead of the next best row's
 LAG = 8  # frames either side of the found onsets
 ONSET_FLOOR = 1e-3  # -60 dBFS: above it a drum is sounding
 GAP_S = 0.05  # this long under the floor ends a drum
-PUSH_LATE_S = 0.1  # a play event later than this leaves under 0.15 s of quiet between two drums (nominally 0.25 s)
+PUSH_LATE_S = 0.1  # a play note-on later than this leaves under 0.15 s of quiet between two drums (nominally 0.25 s)
 PLAY_ATTEMPTS = 3  # a play run that fails with an event that late is run again (it proves nothing about the mapping)
+UNEXPECTED = "unexpected onset"  # an onset in no note's slot, or before every note-on
 PUSHED = re.compile(r"play: pushed ([0-9A-F]{2}) ([0-9A-F]{2}) ([0-9A-F]{2}) at backend frame (\d+) \(due (\d+)\)")
 
 
@@ -158,11 +160,11 @@ class KitNoteMapTests(unittest.TestCase):
         return mid
 
     def check(self, audio, log, note_at):
-        """`note_at(frame)`: the note an onset at that frame of the WAV belongs to (None: before every note). Each
-        drum must sound for its own note."""
+        """`note_at(frame)`: the note an onset at that frame of the WAV belongs to (None: no note's, such as a stray
+        onset before the first note: an unexpected onset). Each drum must sound for its own note."""
         mono = [audio[i] + audio[i + 1] for i in range(0, len(audio), 2)]
         found = identify(mono, self.samples)
-        heard = [(note_at(frame), row) for frame, row, _, _ in found]
+        heard = [(UNEXPECTED if (note := note_at(frame)) is None else note, row) for frame, row, _, _ in found]
         report = "\n".join(f"  {frame / SR:.3f} s (note {note}): row {'?' if row is None else row + 1} (corr {best}, "
                            f"next {second})" for (frame, row, best, second), (note, _) in zip(found, heard))
         report += "\n" + log[-2000:]
@@ -185,6 +187,8 @@ class KitNoteMapTests(unittest.TestCase):
         self.check(read_wav24(out), r.stderr, lambda frame: self.slot_note(frame / SR - 0.2))
 
     def slot_note(self, t):
+        """The note whose slot time `t` (from the first note) is in; None outside every slot. A negative index is
+        out of range, not a note from the end."""
         i = round(t / SPACING_S)
         return self.notes[i] if 0 <= i < len(self.notes) else None
 
@@ -206,31 +210,36 @@ class KitNoteMapTests(unittest.TestCase):
         """Each onset belongs to the note-on play pushed last before it. A run that fails with an event pushed more
         than PUSH_LATE_S late (the OS woke the feeder late, and two drums may have blurred into one onset) says
         nothing about the mapping: it runs again, up to PLAY_ATTEMPTS times, then skips with the evidence. A run that
-        fails on time fails the test."""
+        fails on time fails the test. On CI (`CI` set) the late runs fail the test too: a skip there goes green
+        with only a "skipped" line, and the mapping is then never tested in real time."""
         late = []
         for attempt in range(1, PLAY_ATTEMPTS + 1):
             audio, log, events = self.play_once()
-            note_ons = [(frame, note) for status, note, vel, frame, _ in events
+            note_ons = [(frame, note, due) for status, note, vel, frame, due in events
                         if status == 0x90 | (CHANNEL - 1) and vel > 0]
-            self.assertEqual([note for _, note in note_ons], self.notes, "play pushed other notes\n" + log[-3000:])
+            self.assertEqual([note for _, note, _ in note_ons], self.notes, "play pushed other notes\n" + log[-3000:])
 
             def note_at(frame):
-                before = [note for pushed, note in note_ons if pushed <= frame]
+                before = [note for pushed, note, _ in note_ons if pushed <= frame]
                 return before[-1] if before else None
 
-            worst = max(frame - due for *_, frame, due in events) / SR
+            # Note-ons only: a late note-off can't blur two onsets, so it mustn't excuse a failing run.
+            worst = max(frame - due for frame, _, due in note_ons) / SR
             try:
                 self.check(audio, log, note_at)
             except AssertionError as e:
                 if worst <= PUSH_LATE_S:
                     raise
-                late.append(f"attempt {attempt}: an event went in {worst:.3f} s late, and:\n{e}")
-                print(f"\nplay attempt {attempt}: an event went in {worst:.3f} s late (the feeder woke late) and the "
+                late.append(f"attempt {attempt}: a note-on went in {worst:.3f} s late, and:\n{e}")
+                print(f"\nplay attempt {attempt}: a note-on went in {worst:.3f} s late (the feeder woke late) and the "
                       f"drums didn't map; running again")
                 continue
-            print(f"play: every event within {worst * 1000:.1f} ms of its due frame (attempt {attempt})")
+            print(f"play: every note-on within {worst * 1000:.1f} ms of its due frame (attempt {attempt})")
             return
-        self.skipTest(f"every play run had an event over {PUSH_LATE_S} s late:\n" + "\n".join(late)[-4000:])
+        why = f"every play run had a note-on over {PUSH_LATE_S} s late:\n" + "\n".join(late)[-4000:]
+        if os.environ.get("CI"):
+            self.fail(why)
+        self.skipTest(why)
 
 if __name__ == "__main__":
     unittest.main()
