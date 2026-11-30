@@ -16,13 +16,21 @@ from pathlib import Path
 
 # Bump when the script or the way either side captures it changes: it is part of the Reference cache key.
 # 2: cpu_direness sampled every 100 ms of the capture, not every second (a Reference judged at 1 s may hide one).
-SCRIPT_VERSION = 2
+# 3: sampled on a fixed 50 ms grid, with the longest request-to-reply span recorded and held to 125 ms.
+# 4: the Reference waits for silence before each capture (the last preset's tail ran into the lead-in).
+# 5: one delugemu boot per preset (state outlived a preset in a shared boot, even after silence).
+# 6: the silence wait comes before the load (after it, it moved free-running LFOs' phase at the first note).
+# 7: the Reference records the firmware's sample timer as its play lines go in (the Engine starts there).
+# 8: the start sample's state request and the play lines' injects are inside the direness sampling (a request
+#    between injects whenever 50 ms have passed), so no span from the capture's start goes unmeasured.
+SCRIPT_VERSION = 8
 
 FOLLOW_ON, FOLLOW_OFF = 0x9F, 0x8F  # MIDI follow's channel A under "hold midi_setup": channel 16
 VELOCITY = 100
 OFF_VELOCITY = 0x40
 KIT_ROOT = 36  # the drum "hold midi_setup" puts on note 36 is the Kit's first
 LEAD_IN_MS = 500  # silence before the first note: the onset aligner needs a quiet floor
+CALIBRATION_SHIFT_MS = 37  # spec §9.1: the second Reference starts 37 ms later (its own cache entry)
 RELEASE_MS = 1500
 SESSION_LINES = ("hold midi_setup",)  # once per boot, before any script
 
@@ -51,8 +59,8 @@ def midi_line(status, note, velocity):
     return f"midi {status:02x} {note:02x} {velocity:02x}"
 
 
-def synth_lines():
-    lines = [f"wait {LEAD_IN_MS}"]
+def synth_lines(lead_in_ms=LEAD_IN_MS):
+    lines = [f"wait {lead_in_ms}"]
     for names, held_ms in SYNTH_STEPS:
         notes = [note_number(n) for n in names]
         lines += [midi_line(FOLLOW_ON, n, VELOCITY) for n in notes]
@@ -62,8 +70,8 @@ def synth_lines():
     return lines
 
 
-def kit_lines(drums):
-    lines = [f"wait {LEAD_IN_MS}"]
+def kit_lines(drums, lead_in_ms=LEAD_IN_MS):
+    lines = [f"wait {lead_in_ms}"]
     for i in range(drums):
         note = KIT_ROOT + i
         lines += [midi_line(FOLLOW_ON, note, VELOCITY), f"wait {KIT_HOLD_MS}",
@@ -89,13 +97,15 @@ def preset_kind(card_path):
     return "kit" if card_path.replace("\\", "/").lstrip("/").upper().startswith("KITS/") else "synth"
 
 
-def build(kind, card_path, preset_bytes=None):
-    """The script for one preset: its load line, then its notes."""
+def build(kind, card_path, preset_bytes=None, calibration=False):
+    """The script for one preset: its load line, then its notes. `calibration`: the second Reference's, whose notes
+    start CALIBRATION_SHIFT_MS later (spec §9.1), so its free-running oscillators and LFOs meet them elsewhere."""
+    lead_in = LEAD_IN_MS + (CALIBRATION_SHIFT_MS if calibration else 0)
     if kind == "kit":
         drums = kit_drum_count(preset_bytes) if preset_bytes is not None else None
-        lines = kit_lines(min(KIT_DRUMS, drums) if drums else KIT_DRUMS)
+        lines = kit_lines(min(KIT_DRUMS, drums) if drums else KIT_DRUMS, lead_in)
     else:
-        lines = synth_lines()
+        lines = synth_lines(lead_in)
     return [f"load {kind} {card_path}"] + lines
 
 

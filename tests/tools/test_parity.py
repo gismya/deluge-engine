@@ -2,6 +2,7 @@
 into at most 4 delugemu instances, the speed projection (spec §9.2), the refusal of a Reference rendered with
 cpu_direness above 0 (spec §9.5), and the WAV format."""
 
+import contextlib
 import json
 import os
 import subprocess
@@ -298,11 +299,13 @@ class RunBootTest(unittest.TestCase):
             def capture(_mods, _emu, lines):
                 if "b.XML" in lines[0]:
                     raise TimeoutError("no reply to the test port's state request")
-                return "preset_loaded type=synth", b"\1" * 8 * 100, 0, 1
+                return {"event": "preset_loaded type=synth", "pcm": b"\1" * 8 * 100, "direness": 0, "voices": 1,
+                        "gap_ms": 60, "settle_ms": 100, "start_sample": 1000}
 
             FakeEmu.closed = 0
             with mock.patch.object(reference, "capture", side_effect=capture):
-                left = reference.run_boot(mods, job, tmp / "card.img", "t-b1", presets, lambda _: None)
+                left, raised = reference.run_boot(mods, job, tmp / "card.img", "t-b1", presets, lambda _: None)
+            self.assertTrue(raised)
             self.assertEqual([p["card_path"] for p in left], ["SYNTHS/c.XML"], "the presets after it are left")
             self.assertEqual(FakeEmu.closed, 1, "the boot's emulator is closed")
             a, b = (json.loads((tmp / f"{n}.json").read_text()) for n in "ab")
@@ -312,9 +315,161 @@ class RunBootTest(unittest.TestCase):
             self.assertIn("TimeoutError", b["error"])
             self.assertFalse((tmp / "b.wav").exists())
 
+    def test_each_preset_gets_a_fresh_boot(self):
+        groups = []
+        left = reference.run_presets(["a", "b", "c"], lambda group, n: (groups.append((n, group)), ([], False))[1])
+        self.assertEqual(left, [])
+        self.assertEqual(groups, [(1, ["a"]), (2, ["b"]), (3, ["c"])])
+
+    def test_a_broken_emulator_stops_the_job(self):
+        boots = []
+        left = reference.run_presets(list("abcde"), lambda group, n: (boots.append(n), ([], True))[1])
+        self.assertEqual(boots, [1, 2, 3])
+        self.assertEqual(left, ["d", "e"])
+
     def test_direness_is_sampled_faster_than_the_firmware_decays_it(self):
-        self.assertLess(reference.STATE_EVERY_MS, 125, "cpuDireness drops by 1 every 125 ms (kSampleRate >> 3)")
-        self.assertGreaterEqual(script.SCRIPT_VERSION, 2, "References judged at 1 s sampling must not be reused")
+        self.assertLess(reference.STATE_EVERY_MS, reference.DIRENESS_HOLD_MS,
+                        "cpuDireness drops by 1 125 ms after it last rose (kSampleRate >> 3)")
+        self.assertGreaterEqual(script.SCRIPT_VERSION, 3, "References sampled off a fixed grid must not be reused")
+        self.assertGreaterEqual(script.SCRIPT_VERSION, 5, "References rendered after another preset in one boot neither")
+
+
+class ClockEmu:
+    """A stand-in delugemu with only a virtual clock (ns), as capture() uses it."""
+
+    def __init__(self):
+        self.t = 0
+
+    def run_to(self, ns):
+        self.t = max(self.t, ns)
+
+    def wait(self, ms):
+        self.t += ms * ClockGenEmu.MS
+
+    def dump_size(self):
+        return self.t // ClockGenEmu.MS * 44 * 8
+
+    def audio(self, start, seconds):
+        return b"\0" * 8 * int(seconds * 44100)
+
+
+class ClockGenEmu:
+    MS = 1_000_000
+    LINK_STEP_MS = 10
+    FRAME = 8
+
+    @staticmethod
+    def run_for_audio(emu, start, seconds):
+        emu.t += 7 * ClockGenEmu.MS
+
+
+class ClockPresetEmu:
+    @staticmethod
+    def load(emu, kind, path):
+        return "preset_loaded type=synth"
+
+    @staticmethod
+    def inject(emu, line):
+        pass
+
+
+class TailEmu:
+    """A stand-in delugemu whose output is the last preset's tail: loud until `quiet_ms` of virtual time, then the
+    firmware's idle zeros. The dump grows with the virtual clock."""
+
+    def __init__(self, quiet_ms):
+        self.t = 0
+        self.quiet_ms = quiet_ms
+
+    def wait(self, ms):
+        self.t += ms * ClockGenEmu.MS
+
+    def dump_size(self):
+        return self.t // ClockGenEmu.MS * 44 * 8
+
+    def audio(self, start, seconds):
+        import struct
+        frames = int(seconds * 44100)
+        at_ms = start // (44 * 8)
+        level = 1 << 24 if at_ms < self.quiet_ms else 0
+        return struct.pack(f"<{2 * frames}i", *([level] * 2 * frames))
+
+
+class SettleTest(unittest.TestCase):
+    """In one delugemu boot the last preset's tail (its release, the song's reverb) runs into the next capture's
+    lead-in; the Engine starts every render from silence. So the Reference waits for silence before it plays."""
+
+    def test_waits_until_the_tail_has_died(self):
+        emu = TailEmu(quiet_ms=730)
+        waited = reference.settle(ClockGenEmu, emu)
+        self.assertGreaterEqual(waited, 730)
+        self.assertLess(waited, 730 + 2 * reference.SETTLE_STEP_MS)
+
+    def test_silence_at_once_costs_one_step(self):
+        self.assertEqual(reference.settle(ClockGenEmu, TailEmu(quiet_ms=0)), reference.SETTLE_STEP_MS)
+
+    def test_a_tail_that_never_dies_refuses_the_reference(self):
+        self.assertIsNone(reference.settle(ClockGenEmu, TailEmu(quiet_ms=10 ** 9)))
+        preset = {"card_path": "SYNTHS/A.XML", "kind": "synth", "key": "k",
+                  "script": script.build("synth", "SYNTHS/A.XML")}
+        meta = reference.reference_meta(preset, "preset_loaded type=synth", 100, 0, 1, 9.0, None, 0, gap_ms=60,
+                                        settle_ms=None)
+        self.assertFalse(meta["ok"])
+        self.assertIn("never fell silent", meta["error"])
+
+
+class DirenessSamplingTest(unittest.TestCase):
+    """capture() asks for the test port's state on a fixed grid of virtual time and records the longest span a
+    direness spike could hide in: from one request to the next reply."""
+
+    def run_capture(self, reply_ms, inject_ms=0, direness=lambda n: 0):
+        emu = ClockEmu()
+        requests = []
+
+        def state(_probe, _gen, e):
+            requests.append(e.t)
+            e.t += reply_ms(len(requests)) * ClockGenEmu.MS
+            return {"cpu_direness": direness(len(requests)), "voices": 2,
+                    "sample_timer": 44100 * e.t // 1_000_000_000}
+
+        class SlowInject(ClockPresetEmu):
+            @staticmethod
+            def inject(e, line):
+                e.t += inject_ms * ClockGenEmu.MS
+
+        mods = (None, None, ClockGenEmu, SlowInject)
+        with mock.patch.object(reference, "stepped_state", side_effect=state):
+            got = reference.capture(mods, emu, script.build("synth", "SYNTHS/A.XML"))
+        self.last = got
+        return requests[1:], got["direness"], got["gap_ms"]  # the first asks for the start sample
+
+    def test_the_start_sample_and_the_injects_are_inside_the_sampling(self):
+        """The play lines' injects take ~10 ms each (~150 ms for a script): no span from the start sample's request
+        through them may go unmeasured, and the start sample's own reply counts."""
+        lines = script.play_lines(script.build("synth", "SYNTHS/A.XML"))
+        self.assertGreater(len(lines) * 12, reference.DIRENESS_HOLD_MS, "the injects alone outlast a spike")
+        _, direness, gap = self.run_capture(lambda n: 10, inject_ms=12)
+        self.assertLessEqual(gap, reference.DIRENESS_HOLD_MS)
+        _, direness, _ = self.run_capture(lambda n: 10, inject_ms=12, direness=lambda n: 1 if n == 1 else 0)
+        self.assertEqual(direness, 1, "the start sample's reply is a sample")
+
+    def test_requests_sit_on_a_fixed_grid_whatever_the_reply_takes(self):
+        requests, direness, gap = self.run_capture(lambda n: 30 if n % 2 else 10)
+        grid = reference.STATE_EVERY_MS * ClockGenEmu.MS
+        inner = requests[:-1]  # the last comes after the audio is read
+        self.assertTrue(all(b - a == grid for a, b in zip(inner, inner[1:]) if b < 8_500 * ClockGenEmu.MS),
+                        "a slow reply doesn't push the next request back")
+        self.assertEqual(direness, 0)
+        self.assertLessEqual(gap, reference.DIRENESS_HOLD_MS)
+
+    def test_a_reply_slow_enough_to_hide_a_spike_refuses_the_reference(self):
+        requests, direness, gap = self.run_capture(lambda n: 130 if n == 5 else 10)
+        self.assertGreater(gap, reference.DIRENESS_HOLD_MS)
+        preset = {"card_path": "SYNTHS/A.XML", "kind": "synth", "key": "k",
+                  "script": script.build("synth", "SYNTHS/A.XML")}
+        meta = reference.reference_meta(preset, "preset_loaded type=synth", 100, 0, 1, 9.0, None, 0, gap_ms=gap)
+        self.assertFalse(meta["ok"])
+        self.assertIn("sampling gap", meta["error"])
 
 
 # A stand-in worker: it starts a child in a session of its own, as gen_emu.launch_with_midi() starts run.sh and qemu,
@@ -382,7 +537,7 @@ class WorkerTimeoutTest(unittest.TestCase):
             other = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(600)", f"{tmp}/job10/card.img"],
                                      start_new_session=True)
             try:
-                self.assertEqual(procs.kill_marked(f"{tmp}/job1/", grace=2), 1)
+                self.assertEqual(procs.kill_marked(f"{tmp}/job1/card.img", grace=2), 1)
                 mine.wait(timeout=5)
                 self.assertIsNone(other.poll(), "job10 is not job1")
             finally:
@@ -390,6 +545,99 @@ class WorkerTimeoutTest(unittest.TestCase):
                     if p.poll() is None:
                         p.kill()
                         p.wait()
+
+    def test_kill_marked_spares_a_user_reading_the_job_folder(self):
+        """A `tail -f .../job1/worker.log | grep` the user runs names the job folder, not the card clone."""
+        with tempfile.TemporaryDirectory() as tmp:
+            reader = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(600)", f"{tmp}/job1/worker.log"],
+                                      start_new_session=True)
+            try:
+                self.assertEqual(procs.kill_marked(f"{tmp}/job1/card.img", grace=2), 0)
+                time.sleep(0.2)
+                self.assertIsNone(reader.poll(), "a reader of the worker log is not the emulator")
+            finally:
+                reader.kill()
+                reader.wait()
+
+    def test_kill_marked_signals_a_group_only_when_its_leader_matches(self):
+        """A matched process in someone else's group (a shell pipeline, say) goes alone: its leader is spared."""
+        with tempfile.TemporaryDirectory() as tmp:
+            card = f"{tmp}/job1/card.img"
+            pid_file = Path(tmp) / "child.pid"
+            leader = subprocess.Popen(
+                [sys.executable, "-c", textwrap.dedent("""
+                    import os, subprocess, sys, time
+                    child = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(600)", os.environ["CARD"]])
+                    open(os.environ["PID_FILE"], "w").write(str(child.pid))
+                    time.sleep(600)
+                """)], env=dict(os.environ, CARD=card, PID_FILE=str(pid_file)), start_new_session=True)
+            try:
+                deadline = time.monotonic() + 10
+                while not pid_file.exists() and time.monotonic() < deadline:
+                    time.sleep(0.05)
+                time.sleep(0.1)
+                child = int(pid_file.read_text())
+                self.assertEqual(procs.kill_marked(card, grace=2), 1)
+                deadline = time.monotonic() + 5
+                while alive(child) and time.monotonic() < deadline:
+                    time.sleep(0.05)
+                self.assertFalse(alive(child), "the matched process goes")
+                self.assertIsNone(leader.poll(), "its group's leader didn't match: no killpg")
+            finally:
+                leader.kill()
+                leader.wait()
+
+
+class SlotTest(unittest.TestCase):
+    def test_the_worker_starts_only_once_a_slot_is_held(self):
+        events, lines = [], []
+
+        @contextlib.contextmanager
+        def take(size, folder, out):
+            events.append(("take", size, folder))
+            out(f"waiting for a real-time emulator slot: all {size} are in use or others wait first "
+                "(DELUGE_EMU_SLOTS sets the pool; python3 scripts/generative/emu_slots.py shows them)")
+            out(f"waited 3 s for a real-time emulator slot (slot 1 of {size})")
+            yield
+            events.append(("release",))
+
+        def run(job, log_path, deadline):
+            events.append(("run", deadline))
+            return 0
+
+        code = driver.run_held("job.json", "worker.log", 99, take=take, log=lines.append, run=run)
+        self.assertEqual(code, 0)
+        self.assertEqual(events, [("take", reference.SLOTS, str(reference.SLOT_FOLDER)), ("run", 99), ("release",)],
+                         "the worker's deadline starts inside the slot")
+        self.assertNotIn("DELUGE_EMU_SLOTS sets", lines[0], "that variable sizes the firmware's pool, not this one")
+        self.assertIn(str(reference.SLOT_FOLDER), lines[0])
+        self.assertIn("parity delugemu slot", lines[1])
+
+
+class RunReferencesTest(unittest.TestCase):
+    def test_each_worker_runs_inside_a_slot(self):
+        held, ran = [], []
+
+        class Slots:
+            @staticmethod
+            @contextlib.contextmanager
+            def take(size, folder, out):
+                held.append(True)
+                yield
+                held.pop()
+
+        def worker(job_path, log_path, deadline):
+            ran.append(bool(held))
+            return 0
+
+        preset = driver.make_preset(SINE)
+        with tempfile.TemporaryDirectory() as tmp, \
+                mock.patch.object(driver, "slot_pool", return_value=Slots), \
+                mock.patch.object(driver, "run_worker", side_effect=worker):
+            driver.run_references([preset], cache_root=Path(tmp) / "c", commit="c", card_id="i", elf="e",
+                                  fw=FIRMWARE, sd_image="s", delugemu="d", qemu="q", instances=1,
+                                  scratch=Path(tmp) / "s", log=lambda _: None)
+        self.assertEqual(ran, [True])
 
 
 class WavTest(unittest.TestCase):

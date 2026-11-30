@@ -15,6 +15,7 @@
 #include "io/midi/midi_engine.h"
 #include "io/midi/midi_follow.h"
 #include "io/midi/test_port.h"
+#include "io/midi/test_port_render.h"
 #include "model/action/action_logger.h"
 #include "model/clip/instrument_clip.h"
 #include "model/drum/drum.h"
@@ -407,6 +408,7 @@ bool Engine::boot(const Config& config, std::string* errorOut) {
 	plat::setAudioSink(&Impl::audioSink);
 	plat::setDmaFollowsClock(true);
 	plat::setPace(config.pace);
+	plat::setTicksPerRead(config.ticksPerRead != 0 ? config.ticksPerRead : plat::kDefaultTicksPerRead);
 
 	// Initialize TaskManager's monotonic clock once without entering its infinite loop.
 	{
@@ -730,6 +732,19 @@ size_t Engine::stealableBytesUsed() const {
 
 size_t Engine::allocatorLiveBytes() const {
 	return plat::gmaLiveBytes();
+}
+
+uint32_t Engine::audioSampleTimer() const {
+	return AudioEngine::audioSampleTimer;
+}
+
+RenderWindows Engine::renderWindows() const {
+	RenderWindows out;
+	for (uint32_t n : TestPort::renderTiming.hist) {
+		out.renders += n;
+	}
+	out.samples = TestPort::renderTiming.samples;
+	return out;
 }
 
 size_t Engine::allocatorLiveBlocks() const {
