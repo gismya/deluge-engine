@@ -4,7 +4,8 @@ A render is analysed alone into its features (`analyse`), so a Reference can be 
 stored References) and compared later (`compare`). Per render:
 
 - **The notes** come from its script: each group of note-ons at one time is a note (a chord is one), held until its
-  note-offs, and its segment runs until the next note's onset (or the end), so it includes the release.
+  note-offs, and its segment runs until the next note's onset (or the end), so it includes the release. On a render
+  the segment ends at the next note's onset as found on that render, if that comes before the script's time.
 - **Onsets, aligned by envelope.** The first note's onset is the first 1 ms window at or above ONSET_DB (the lead-in
   is silent), and the script puts every other note at a known time after it. That is a Reference's onsets, and it
   keeps each note's attack envelope (ATTACK_MS of 10 ms Hann windows every 0.5 ms, from 20 ms before the onset:
@@ -26,9 +27,11 @@ stored References) and compared later (`compare`). Per render:
 - **Fundamental:** the strongest spectral peaks of the held part, their frequency refined from the phase advance
   between frames (or from the shape of the peak for a one-frame hold). The pitch the other side is held to is the
   Reference's lowest peak within F0_LEVEL_DB of its strongest: the fundamental, or the lowest strong partial when
-  the fundamental is weak. The other side's strongest peak within F0_SEARCH_CENTS of it must sit within the
-  tolerance. (Not the strongest peak: in an FM or unison sound it sits in a cluster of partials a few cents apart,
-  and the two sides picked different ones of the cluster.) A note whose strongest peak is not F0_PROMINENCE_DB above
+  the fundamental is weak. The other side's pitch partial, picked by the same rule, must sit within the tolerance of
+  it; if that one is more than F0_SEARCH_CENTS away, its strongest peak within F0_SEARCH_CENTS does. (Not the strongest
+  peak: in an FM or unison sound it sits in a cluster of partials a few cents apart, and the two sides picked
+  different ones of the cluster. Not the strongest peak near the Reference's partial either: when a stronger
+  neighbour sits within F0_SEARCH_CENTS, that read a render against itself as tens of cents off.) A note whose strongest peak is not F0_PROMINENCE_DB above
   the spectrum's median (noise, most drums) has no pitch to judge.
 - **Release time:** from the note-off until the envelope (as above, every 0.25 ms) first falls RELEASE_DROP_DB below
   the level of the 50 ms before the note-off. A note that had already decayed by its note-off has none to judge; one that hasn't fallen by the end of
@@ -322,6 +325,14 @@ def release(sig, off, end, peak_db):
     return {"state": "beyond", "s": round((max(last, off) - off) / RATE, 5)}
 
 
+def segment_ends(notes, found):
+    """Where each note's segment ends on a render whose onsets are `found`: its script length after its onset, but
+    never past the next note's onset on the same render. Notes on the sample clock start exactly on their script
+    times, so a matched onset a few ms late would otherwise take the next note's attack into the last window."""
+    ends = [onset + ms(note.end_ms - note.on_ms) for note, onset in zip(notes, found)]
+    return [min(end, nxt) for end, nxt in zip(ends, found[1:])] + ends[len(found) - 1:]
+
+
 def analyse(wav, lines, align_to=None):
     """The features of one render (a WAV path, or (left, right) scaled to full scale 1) of the script `lines`; with
     `align_to` (the Reference's features), its onsets matched to the Reference's."""
@@ -331,9 +342,9 @@ def analyse(wav, lines, align_to=None):
     out = []
     if align_to is not None and len(align_to["notes"]) != len(notes):
         raise ValueError(f"{len(notes)} notes against the Reference's {len(align_to['notes'])}: not the same script")
-    for note, onset in zip(notes, onsets(sig, notes, align_to)):
-        end = onset + ms(note.end_ms - note.on_ms)
-        off = onset + ms(note.off_ms - note.on_ms)
+    found = onsets(sig, notes, align_to)
+    for note, onset, end in zip(notes, found, segment_ends(notes, found)):
+        off = min(end, onset + ms(note.off_ms - note.on_ms))
         env = [round(sig.hann_db(s + ENV_WINDOW // 2, onset, end), 3)
                for s in range(onset, min(end, sig.n) - ENV_WINDOW + 1, ENV_WINDOW)]
         el, er = sig.energy(onset, end)
@@ -374,7 +385,8 @@ def _f0(ref, other):
     near = [(fo, lo) for fo, lo in other["peaks"] if abs(1200.0 * math.log2(fo / f)) <= F0_SEARCH_CENTS]
     if not near:
         return math.inf
-    fo = max(near, key=lambda p: p[1])[0]
+    picked = pitch_partial(other["peaks"])  # the same rule on both sides: a render against itself reads 0
+    fo = picked if abs(1200.0 * math.log2(picked / f)) <= F0_SEARCH_CENTS else max(near, key=lambda p: p[1])[0]
     return abs(1200.0 * math.log2(fo / f))
 
 
