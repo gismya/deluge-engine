@@ -41,6 +41,10 @@ DX7_CARD = ROOT / "tests" / "fixtures" / "dx7-card"
 DX7_REFS = ROOT / "parity" / "references" / "dx7"
 DX7_KNOWN = ROOT / "parity" / "dx7-known-failures.json"
 DX7_REPORT = ROOT / "parity" / "dx7-report.md"
+# The song FX tier's pack/ set (E18, tools/parity/songfx.py): pack/ synths with a send, rendered with a 4 s tail.
+SONGFX_REFS = ROOT / "parity" / "references" / "songfx"
+SONGFX_KNOWN = ROOT / "parity" / "songfx-known-failures.json"
+SONGFX_REPORT = ROOT / "parity" / "songfx-report.md"
 CACHE = Path.home() / ".cache" / "deluge-engine"
 LISTEN_ROOT = CACHE / "listening"
 REPORT_ROOT = CACHE / "parity"
@@ -77,6 +81,13 @@ DX7_NOTE = ("DX7 Fixed Pluck is the card's one preset with oscillator key sync o
             "the pitch only with the preset's dx7randomdetune above 0, which no preset on the DX7 test card sets. It "
             "stays failed at its tolerance "
             "and on the listening list (spec §9.5); its blind pairs are in ~/.cache/deluge-engine/listening/dx7/.")
+
+# The song FX tier's report (parity/songfx-report.md, E18).
+SONGFX_NOTE = ("Song FX (E18): pack/ synths with a reverb or delay send (reverbAmount or delayFeedback at least 14 on the "
+               "Deluge's 0-50 scale), each under the blank song's defaults on both sides (spec §1), with the preset "
+               "script of spec §9.1 and a 4 s tail after the last note-off instead of 1.5 s. The last note's segment runs "
+               "to the end of the capture, so its level, envelope and release take in the reverb and delay tail. "
+               "Same tolerances as the preset tier, never loosened (spec §9.5).")
 
 
 @dataclass
@@ -255,8 +266,7 @@ def check(presets, *, out, jobs, sd_image, delugemu, qemu, engine, cache_root, c
     out = Path(out).resolve()
     out.mkdir(parents=True, exist_ok=True)
     runnable = [p for p in presets if not missing_samples(p)]
-    twins = {p.card_path: driver.make_preset(Path(p.card_root) / p.card_path, p.card_root, calibration=True)
-             for p in runnable}
+    twins = {p.card_path: driver.twin(p) for p in runnable}
     summary, _failed = driver.render(runnable + list(twins.values()), out=out / "references", jobs=jobs,
                                      sd_image=sd_image, delugemu=delugemu, qemu=qemu, engine=engine,
                                      cache_root=cache_root, engine_side=False, card_cache=card_cache, log=log)
@@ -355,9 +365,8 @@ def load_known(path=KNOWN_FAILURES):
 
 def write_known(results, path=KNOWN_FAILURES, commit=None):
     entries = {r.preset: known_entry(r) for r in results if r.status == "fail"}
-    dx7 = Path(path) == DX7_KNOWN
-    which = "DX7 test card's synths (tests/fixtures/dx7-card)" if dx7 else "pack/ synths"
-    tried = "E20" if dx7 else "E7 and E23"
+    which, tried = {DX7_KNOWN: ("DX7 test card's synths (tests/fixtures/dx7-card)", "E20"),
+                    SONGFX_KNOWN: ("pack/ synths with a reverb or delay send (song FX, E18: rendered with a 4 s tail)", "E18")}.get(Path(path), ("pack/ synths", "E7 and E23"))
     data = {
         "about": f"The {which} the smoke Parity tier knows fail (spec §9.5: a failed preset stays failed, at its "
                  f"tolerance; see docs/implementation-notes.md, {tried}, for what was tried). Per preset: the metrics over tolerance with the Engine's worst value "

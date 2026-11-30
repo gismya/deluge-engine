@@ -60,7 +60,7 @@ class LevelsTest(unittest.TestCase):
     def test_the_same_render_compares_at_zero(self):
         ref = tone(9.0)
         metrics, details = piece.level_check(ref, ref)
-        self.assertEqual(metrics, {"rms": 0.0, "window": 0.0, "band": 0.0, "balance": 0.0})
+        self.assertEqual(metrics, {"rms": 0.0, "window": 0.0, "band": 0.0, "balance": 0.0, "tail": None})
         self.assertEqual(details["lag_ms"], 0)
         self.assertEqual(len(details["reference"]["windows"]), 2, "two whole 4 s windows; the last 1 s isn't judged")
         self.assertEqual(len(details["reference"]["bands"]), 9, "octave bands 40 Hz to 20 kHz")
@@ -110,8 +110,9 @@ class LevelsTest(unittest.TestCase):
 
 class JudgeTest(unittest.TestCase):
     def test_tolerances_are_the_specs(self):
-        # Spec §9.3's starting tolerances. Never loosen one to pass (spec §9.5).
-        self.assertEqual(piece.TOLERANCES, {"rms": 1.0, "window": 1.5, "band": 1.5, "balance": 1.0})
+        # Spec §9.3's starting tolerances. Never loosen one to pass (spec §9.5). "tail" (E18) is the 4 s windows
+        # after a Drop or Break, at the 4 s window's tolerance.
+        self.assertEqual(piece.TOLERANCES, {"rms": 1.0, "window": 1.5, "band": 1.5, "balance": 1.0, "tail": 1.5})
 
     def test_over_a_tolerance_fails(self):
         status, reasons = piece.judge({"rms": 1.1, "window": 0.2, "band": 0.1, "balance": 0.0},

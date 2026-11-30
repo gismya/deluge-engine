@@ -41,6 +41,7 @@ KIT_ROOT = 36  # the drum "hold midi_setup" puts on note 36 is the Kit's first
 LEAD_IN_MS = 500  # silence before the first note: the onset aligner needs a quiet floor
 CALIBRATION_SHIFT_MS = 37  # spec §9.1: the second Reference starts 37 ms later (its own cache entry)
 RELEASE_MS = 1500
+SONGFX_TAIL_MS = 4000  # E18 (song FX): the song FX tier's last wait, 4 s after the last note-off, for the FX tail
 SESSION_LINES = ("hold midi_setup", "hold sample_clock")  # once per boot, before any script
 REPORT_SAMPLE = "report sample"  # seam S8: "sample_timer sample=N", the sample the next midi line starts its note on
 SAMPLE_RATE = 44100
@@ -70,24 +71,26 @@ def midi_line(status, note, velocity):
     return f"midi {status:02x} {note:02x} {velocity:02x}"
 
 
-def synth_lines(lead_in_ms=LEAD_IN_MS):
+def synth_lines(lead_in_ms=LEAD_IN_MS, tail_ms=None):
+    """`tail_ms`: the last release wait, after the last note-off (RELEASE_MS when None)."""
     lines = [f"wait {lead_in_ms}", REPORT_SAMPLE]
-    for names, held_ms in SYNTH_STEPS:
+    for i, (names, held_ms) in enumerate(SYNTH_STEPS):
         notes = [note_number(n) for n in names]
         lines += [midi_line(FOLLOW_ON, n, VELOCITY) for n in notes]
         lines.append(f"wait {held_ms}")
         lines += [midi_line(FOLLOW_OFF, n, OFF_VELOCITY) for n in notes]
-        lines.append(f"wait {RELEASE_MS}")
+        last = i == len(SYNTH_STEPS) - 1
+        lines.append(f"wait {tail_ms if last and tail_ms is not None else RELEASE_MS}")
     return lines
 
 
-def kit_lines(drums, lead_in_ms=LEAD_IN_MS):
+def kit_lines(drums, lead_in_ms=LEAD_IN_MS, tail_ms=None):
     lines = [f"wait {lead_in_ms}", REPORT_SAMPLE]
     for i in range(drums):
         note = KIT_ROOT + i
         lines += [midi_line(FOLLOW_ON, note, VELOCITY), f"wait {KIT_HOLD_MS}",
                   midi_line(FOLLOW_OFF, note, OFF_VELOCITY), f"wait {KIT_SPACING_MS - KIT_HOLD_MS}"]
-    lines.append(f"wait {RELEASE_MS}")
+    lines.append(f"wait {RELEASE_MS if tail_ms is None else tail_ms}")
     return lines
 
 
@@ -108,15 +111,16 @@ def preset_kind(card_path):
     return "kit" if card_path.replace("\\", "/").lstrip("/").upper().startswith("KITS/") else "synth"
 
 
-def build(kind, card_path, preset_bytes=None, calibration=False):
+def build(kind, card_path, preset_bytes=None, calibration=False, tail_ms=None):
     """The script for one preset: its load line, then its notes. `calibration`: the second Reference's, whose notes
-    start CALIBRATION_SHIFT_MS later (spec §9.1), so its free-running oscillators and LFOs meet them elsewhere."""
+    start CALIBRATION_SHIFT_MS later (spec §9.1), so its free-running oscillators and LFOs meet them elsewhere.
+    `tail_ms`: the wait after the last note-off (the song FX tier's SONGFX_TAIL_MS; RELEASE_MS when None)."""
     lead_in = LEAD_IN_MS + (CALIBRATION_SHIFT_MS if calibration else 0)
     if kind == "kit":
         drums = kit_drum_count(preset_bytes) if preset_bytes is not None else None
-        lines = kit_lines(min(KIT_DRUMS, drums) if drums else KIT_DRUMS, lead_in)
+        lines = kit_lines(min(KIT_DRUMS, drums) if drums else KIT_DRUMS, lead_in, tail_ms)
     else:
-        lines = synth_lines(lead_in)
+        lines = synth_lines(lead_in, tail_ms)
     return [f"load {kind} {card_path}"] + lines
 
 
