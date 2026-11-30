@@ -402,6 +402,9 @@ void testSetupAndAuditionOneAtATimeInOrder() {
 	CHECK(rig.sender.waitFor(epb::FromEngine::kError, &msg, &at, 10s,
 	                         [](const epb::FromEngine& m) { return m.error().command() == "set_card"; }));
 	CHECK(rig.cardChanges == 1 && rig.next.count(epb::ToEngine::kSetCard) == 2);
+	// The GUI knows this reply by its reason, not its text (G10).
+	CHECK(msg.error().reason() == epb::ErrorReply::REASON_CARD_RESTART);
+	CHECK(msg.error().message().find("/cards/other") != std::string::npos);
 
 	rig.handler->onShutdown();
 	CHECK(rig.firmware.get(&FakeFirmware::stops) == 1 && rig.next.shutdowns == 1);
@@ -415,6 +418,7 @@ void testBootFailureAndRetry() {
 	size_t at = 0;
 	CHECK(rig.sender.waitFor(epb::FromEngine::kError, &msg, &at));
 	CHECK(msg.error().command() == "set_card" && msg.error().message().find("no such card") != std::string::npos);
+	CHECK(msg.error().reason() == epb::ErrorReply::REASON_UNSPECIFIED); // an error the GUI shows
 	rig.setSetup({{1, "SYNTHS/A.XML"}});
 	CHECK(rig.sender.waitFor(epb::FromEngine::kSetupApplied, &msg, &at));
 	CHECK(!msg.setup_applied().results(0).ok()
@@ -435,6 +439,8 @@ void testBootFailureForGoodRestarts() {
 	size_t at = 0;
 	CHECK(rig.sender.waitFor(epb::FromEngine::kError, &msg, &at));
 	CHECK(msg.error().command() == "set_card" && msg.error().message().find("restarts") != std::string::npos);
+	// serve exits 75 here too, but the card failed: the GUI shows it, so it isn't a CARD_RESTART.
+	CHECK(msg.error().reason() == epb::ErrorReply::REASON_UNSPECIFIED);
 	for (int i = 0; i < 2000 && rig.cardChanges == 0; ++i) {
 		std::this_thread::sleep_for(5ms);
 	}

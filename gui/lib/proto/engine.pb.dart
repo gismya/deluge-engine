@@ -15,6 +15,8 @@ import 'dart:core' as $core;
 import 'package:fixnum/fixnum.dart' as $fixnum;
 import 'package:protobuf/protobuf.dart' as $pb;
 
+import 'engine.pbenum.dart';
+
 export 'package:protobuf/protobuf.dart' show GeneratedMessageGenericExtensions;
 
 export 'engine.pbenum.dart';
@@ -3046,10 +3048,12 @@ class ErrorReply extends $pb.GeneratedMessage {
   factory ErrorReply({
     $core.String? command,
     $core.String? message,
+    ErrorReply_Reason? reason,
   }) {
     final result = ErrorReply._();
     if (command != null) result.command = command;
     if (message != null) result.message = message;
+    if (reason != null) result.reason = reason;
     return result;
   }
 
@@ -3069,6 +3073,8 @@ class ErrorReply extends $pb.GeneratedMessage {
       createEmptyInstance: ErrorReply.$_createMessage)
     ..aOS(1, _omitFieldNames ? '' : 'command')
     ..aOS(2, _omitFieldNames ? '' : 'message')
+    ..aE<ErrorReply_Reason>(3, _omitFieldNames ? '' : 'reason',
+        enumValues: ErrorReply_Reason.values)
     ..hasRequiredFields = false;
 
   @$core.Deprecated('See https://github.com/google/protobuf.dart/issues/998.')
@@ -3108,6 +3114,15 @@ class ErrorReply extends $pb.GeneratedMessage {
   $core.bool hasMessage() => $_has(1);
   @$pb.TagNumber(2)
   void clearMessage() => $_clearField(2);
+
+  @$pb.TagNumber(3)
+  ErrorReply_Reason get reason => $_getN(2);
+  @$pb.TagNumber(3)
+  set reason(ErrorReply_Reason value) => $_setField(3, value);
+  @$pb.TagNumber(3)
+  $core.bool hasReason() => $_has(2);
+  @$pb.TagNumber(3)
+  void clearReason() => $_clearField(3);
 }
 
 class RenderProgress extends $pb.GeneratedMessage {

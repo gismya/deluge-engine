@@ -258,12 +258,22 @@ void main() {
       await env.tapMenu(byKey('render-keep-A'));
       await env.tapMenu(byKey('render-menu-B'));
       await env.tapMenu(byKey('render-export-B'));
-      // The copy is real async IO, which fake time doesn't run.
-      await tester.runAsync(
-        () => Future<void>.delayed(const Duration(milliseconds: 100)),
-      );
+      // The copy is real async IO, which fake time doesn't run. Wait until it
+      // is done: the file shows when the copy starts, and B is kept only
+      // after it ends.
+      bool exported() =>
+          File(export).existsSync() &&
+          env.model.renders.any((r) => r.id == 'r3' && r.kept);
+      for (var i = 0; i < 1000 && !exported(); i++) {
+        // 10 s at most; pump between waits so the model's code after the
+        // copy runs.
+        await tester.runAsync(
+          () => Future<void>.delayed(const Duration(milliseconds: 10)),
+        );
+        await tester.pump();
+      }
       await env.settle();
-      expect(File(export).existsSync(), isTrue);
+      expect(exported(), isTrue);
 
       await env.model.quit();
       expect(wavs(), ['out.wav', 'r1.wav', 'r3.wav']);

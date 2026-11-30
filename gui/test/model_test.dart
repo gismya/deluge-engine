@@ -311,7 +311,7 @@ void main() {
       expect(model.backendStatus, BackendStatus.running);
     });
 
-    test('the restart reply for any card the app sent is no error; one for another card is', () async {
+    test('the reply\'s reason, not its text, says a set_card ErrorReply is a planned restart', () async {
       final backend = FakeBackend(
         stepDelay: Duration.zero,
         restartDelay: Duration.zero,
@@ -325,8 +325,22 @@ void main() {
       await model.init();
       await pumpEventQueue();
 
+      // The reason, whatever the text: a planned restart, no error.
       await model.setCardFolder('/B');
-      await model.setCardFolder('/C');
+      backend.emitEvent(
+        pb.FromEngine(
+          error: pb.ErrorReply(
+            command: 'set_card',
+            message: 'reworded for humans',
+            reason: pb.ErrorReply_Reason.REASON_CARD_RESTART,
+          ),
+        ),
+      );
+      await pumpEventQueue();
+      expect(model.lastError, isNull);
+      expect(model.statusMessage, contains('Restarting'));
+
+      // serve's restart text without the reason: an error.
       backend.emitEvent(
         pb.FromEngine(
           error: pb.ErrorReply(
@@ -336,19 +350,7 @@ void main() {
         ),
       );
       await pumpEventQueue();
-      expect(model.lastError, isNull);
-      expect(model.statusMessage, contains('Restarting'));
-
-      backend.emitEvent(
-        pb.FromEngine(
-          error: pb.ErrorReply(
-            command: 'set_card',
-            message: 'the live Engine plays the card it started on (/A); it restarts to play /Z',
-          ),
-        ),
-      );
-      await pumpEventQueue();
-      expect(model.lastError, contains('/Z'));
+      expect(model.lastError, contains('/B'));
     });
 
     test('a set_card ErrorReply that no card change explains is still an error', () async {
