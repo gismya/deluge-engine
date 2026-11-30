@@ -73,6 +73,24 @@ class FinishTest(unittest.TestCase):
         self.assertEqual((r.status, r.reasons), ("not run", ["Engine exit 1: boom"]))
 
 
+class FactorySummaryTest(unittest.TestCase):
+    """The committed report carries the factory tier as counts per verdict only: no preset names, no numbers (the
+    orchestrator's decision #11; AGENTS.md: nothing from the factory card in the repo)."""
+
+    def test_counts_only(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "results.json"
+            self.assertEqual(tier.factory_summary(path), [])
+            presets = [{"preset": f"SYNTHS/{n:03d} Secret Name.XML", "status": s, "engine": {"level_db": 9.87}}
+                       for n, s in enumerate(["pass", "fail", "fail", "listen", "not run"])]
+            path.write_text(json.dumps({"meta": {"firmware_commit": "abcdef0123"}, "presets": presets}))
+            (line,) = tier.factory_summary(path)
+            self.assertIn("5 synths: 1 pass, 2 fail, 1 listen, 1 not run", line)
+            self.assertIn("abcdef012", line)
+            self.assertNotIn("Secret", line)
+            self.assertNotIn("9.87", line)
+
+
 class ReportTest(unittest.TestCase):
     def results(self):
         bad = dict(CLEAN, level_db=0.9)
@@ -261,6 +279,19 @@ class StoredTest(unittest.TestCase):
                 preset = driver.make_preset(SINE)
                 tier.store([tier.Result(preset.card_path, "synth", "c", status="not run")], [preset], "abc", folder,
                            log=lambda _: None)
+
+    def test_store_logs_a_stored_preset_now_excluded(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            folder = Path(tmp) / "refs"
+            _, preset = self.stored(folder, "pass", CLEAN)
+            lines = []
+            excluded = tier.Result(preset.card_path, "synth", "c", status="not run",
+                                   excluded="names 1 sample(s) its card folder lacks (x.wav)")
+            tier.store([excluded], [preset], "abc", folder, log=lines.append)
+            self.assertFalse(tier.stored_path(preset, folder).exists(), "dropped")
+            self.assertEqual(len(lines), 1, lines)
+            self.assertIn(f"DROPPED {preset.card_path}", lines[0])
+            self.assertIn("x.wav", lines[0])
 
     def test_stored_files_are_readable(self):
         with tempfile.TemporaryDirectory() as tmp:

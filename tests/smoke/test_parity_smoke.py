@@ -16,7 +16,7 @@ import unittest
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
-# 26 synths, two Engine renders and three analyses each: the whole tests/smoke folder took 107 s on CI's ASan build. Under tools/check.py's
+# 26 synths, two Engine renders and three analyses each: the whole tests/smoke folder took 107 s on CI's ASan build.
 # Under tools/check.py's TEST_TIMEOUT_S (900 s) for that folder, so this test's own timeout fires first.
 TIMEOUT_S = 600
 

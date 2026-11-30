@@ -23,7 +23,9 @@ from pathlib import Path
 # 7: the Reference records the firmware's sample timer as its play lines go in (the Engine starts there).
 # 8: the start sample's state request and the play lines' injects are inside the direness sampling (a request
 #    between injects whenever 50 ms have passed), so no span from the capture's start goes unmeasured.
-SCRIPT_VERSION = 8
+# 9: every exchange's reply read in its own step (a 5 ms read missed about half: References didn't repeat), the play
+#    lines at a virtual time set by the load's ms=, and the start sample read with the first play line.
+SCRIPT_VERSION = 9
 
 FOLLOW_ON, FOLLOW_OFF = 0x9F, 0x8F  # MIDI follow's channel A under "hold midi_setup": channel 16
 VELOCITY = 100

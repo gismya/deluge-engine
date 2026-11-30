@@ -4,99 +4,98 @@
  "presets": {
   "SYNTHS/GENERATIVE/FX/GEN Fall.XML": {
    "over": {
-    "envelope_db": 3.556,
-    "f0_cents": 23.17,
-    "spectrum_db": 2.83
+    "envelope_db": 3.518,
+    "f0_cents": 4.188,
+    "spectrum_db": 3.344
    },
    "self_varies": ["envelope_db", "f0_cents", "spectrum_db"],
    "status": "fail"
   },
   "SYNTHS/GENERATIVE/FX/GEN Impact Wash.XML": {
    "over": {
-    "envelope_db": 1.95,
-    "spectrum_db": 6.362
+    "envelope_db": 2.238,
+    "spectrum_db": 5.856
    },
    "self_varies": ["envelope_db", "spectrum_db"],
    "status": "fail"
   },
   "SYNTHS/GENERATIVE/FX/GEN Impact.XML": {
    "over": {
-    "envelope_db": 4.747,
-    "f0_cents": "inf",
-    "spectrum_db": 3.157
+    "envelope_db": 6.351,
+    "f0_cents": 6.229,
+    "release_ratio": 0.3216,
+    "spectrum_db": 2.97
    },
-   "self_varies": ["envelope_db", "f0_cents", "spectrum_db", "release_ratio"],
+   "self_varies": ["envelope_db", "spectrum_db"],
    "status": "fail"
   },
   "SYNTHS/GENERATIVE/FX/GEN Riser.XML": {
    "over": {
-    "envelope_db": 19.38,
-    "f0_cents": 5.403,
-    "spectrum_db": 3.716
+    "envelope_db": 12.1,
+    "f0_cents": 8.348,
+    "spectrum_db": 2.904
    },
    "self_varies": ["envelope_db", "f0_cents", "spectrum_db", "release_ratio"],
    "status": "fail"
   },
   "SYNTHS/GENERATIVE/FX/GEN Siren.XML": {
    "over": {
-    "envelope_db": 4.054,
+    "envelope_db": 3.687,
     "f0_cents": "inf"
    },
    "self_varies": ["envelope_db", "f0_cents", "spectrum_db"],
    "status": "fail"
   },
-  "SYNTHS/GENERATIVE/GEN Ambient Bass 4.XML": {
+  "SYNTHS/GENERATIVE/GEN Ambient Bass 3.XML": {
    "over": {
-    "envelope_db": 1.556
+    "envelope_db": 2.017
    },
    "self_varies": [],
    "status": "fail"
   },
   "SYNTHS/GENERATIVE/GEN Ambient Drone 1.XML": {
    "over": {
-    "envelope_db": 2.2
+    "envelope_db": 1.541
    },
    "self_varies": ["envelope_db", "spectrum_db"],
    "status": "fail"
   },
   "SYNTHS/GENERATIVE/GEN Dark FM Pad High.XML": {
    "over": {
-    "envelope_db": 3.34,
-    "f0_cents": 4.832
+    "envelope_db": 3.21
    },
-   "self_varies": ["envelope_db", "f0_cents", "spectrum_db"],
+   "self_varies": ["envelope_db", "f0_cents"],
    "status": "fail"
   },
   "SYNTHS/GENERATIVE/GEN Echo Chord Dry.XML": {
    "over": {
-    "envelope_db": 6.029,
-    "spectrum_db": 3.211
+    "envelope_db": 4.512
    },
-   "self_varies": ["envelope_db", "spectrum_db", "release_ratio"],
+   "self_varies": ["level_db", "envelope_db", "spectrum_db", "release_ratio"],
    "status": "fail"
   },
   "SYNTHS/GENERATIVE/GEN FM Lead Soft.XML": {
    "over": {
-    "f0_cents": 18.75
+    "f0_cents": 18.85
    },
-   "self_varies": ["envelope_db", "f0_cents", "spectrum_db", "release_ratio"],
-   "status": "fail"
-  },
-  "SYNTHS/GENERATIVE/GEN Psy Bass.XML": {
-   "over": {
-    "spectrum_db": 3.162
-   },
-   "self_varies": ["spectrum_db"],
+   "self_varies": ["f0_cents", "spectrum_db"],
    "status": "fail"
   },
   "SYNTHS/GENERATIVE/GEN Short Sharp Dry.XML": {
    "over": {
-    "envelope_db": 28.54,
-    "f0_cents": 5.732,
-    "level_db": 4.437,
-    "spectrum_db": 5.168
+    "envelope_db": 27.57,
+    "f0_cents": 4.551,
+    "level_db": 4.332,
+    "spectrum_db": 7.898
    },
-   "self_varies": ["level_db", "envelope_db", "spectrum_db"],
+   "self_varies": ["level_db", "envelope_db", "f0_cents", "spectrum_db"],
+   "status": "fail"
+  },
+  "SYNTHS/GENERATIVE/GEN Sine Sub.XML": {
+   "over": {
+    "envelope_db": 2.048
+   },
+   "self_varies": [],
    "status": "fail"
   }
  },
