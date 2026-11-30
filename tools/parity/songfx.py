@@ -1,0 +1,193 @@
+"""Song FX Parity (E18, spec §1 and §9): the song-level FX in the two places v1 uses them.
+
+- **Presets with a send.** A preset plays under the blank song's defaults on both sides (spec §1): its reverb send
+  (reverbAmount) feeds the song's reverb, and its delay (delayFeedback, the Deluge's delay amount) runs its own echo.
+  The preset tier's script (spec §9.1) runs with a longer tail, scripts.SONGFX_TAIL_MS after the last note-off, so the
+  metrics of the last note (its segment runs to the end of the capture: level, envelope, release) take in the FX tail.
+  The sets:
+  - pack/ (CC0): every pack/ synth with a clear send (CLEAR_SEND on either), stored as numbers in
+    parity/references/songfx/ and gated in CI like the pack/ smoke tier (tier.SONGFX_KNOWN, parity/songfx-report.md);
+  - factory (local only): the FACTORY_EACH largest reverb sends among the card's numbered synths, then the
+    FACTORY_EACH largest delay sends among the rest (factory_picks()). Their report stays out of the repo.
+- **Pieces that lean on delay and sidechain.** Dub techno (its stab echoes from a dotted-8th delay with delay
+  Throws) and Dub (delay and reverb Throws and drop-outs are its motion), Seeds 7 and 12345, rolled picks, long enough
+  (PIECE_SECONDS) that each reaches its first Break (and Dub its first Drop: dub techno's Reference runs dire there). Piece Parity's three checks, plus the tail windows
+  (piece.level_check()): the level per 4 s window in the 8 s after each Drop or Break starts, where the FX tail is
+  most exposed. The CC0 pack Piece (techno-dub Seed 7, 30 s) ends before its first Groove, so it has no Drop or Break
+  and CI has no tail window to gate.
+
+parity/report.md gets a "Song FX" section: the pack/ presets' names and verdicts, and counts only for the factory
+presets and the Pieces (decision #11). Nothing here plays audio.
+"""
+
+import json
+import re
+from pathlib import Path
+
+from tools.parity import driver, firmware, metrics, piece, script as scripts, tier
+
+SENDS = {"reverb": "reverbAmount", "delay": "delayFeedback"}
+CLEAR_SEND = 14.0  # on the Deluge's 0..50 display scale: a send at or above this is clear
+FACTORY_EACH = 3  # factory presets picked by the largest reverb send, then as many by the largest delay send
+# Seconds per genre, from the Engine's sections at Seeds 7 and 12345 (firmware 775637caf): Dub's 240 s hold its first
+# Break and first Drop, each with its 8 s. Dub techno's delugemu capture ran dire from its first Drop on (spec §9.5
+# refuses such a Reference), so its 128 s hold its first Break and its 8 s and stop before the Drop.
+PIECE_SECONDS = {"techno-dub": 128.0, "dub": 240.0}
+PIECE_GENRES = tuple(PIECE_SECONDS)
+
+REPORT_ROOT = tier.REPORT_ROOT / "songfx"  # the local preset report (factory names: never in the repo)
+PIECES_NAME = "songfx-pieces"  # the local Piece report's folder under ~/.cache/deluge-engine/parity/
+PIECES_ROOT = tier.REPORT_ROOT / PIECES_NAME
+REPORT_BEGIN = "<!-- songfx: written by python3 -m tools.parity songfx -->"
+REPORT_END = "<!-- /songfx -->"
+FACTORY_LINE = "Factory synths with a send"
+PIECES_LINE = "Pieces with tail windows"
+
+
+def send_levels(xml_bytes):
+    """{"reverb", "delay"}: a preset's sends on the Deluge's 0..50 scale (its first value of each; 0 when absent)."""
+    text = xml_bytes.decode("utf-8", errors="replace")
+    out = {}
+    for key, name in SENDS.items():
+        m = re.search(rf'<{name}>\s*(0x[0-9A-Fa-f]+)\s*</{name}>|\b{name}="(0x[0-9A-Fa-f]+)"', text)
+        if not m:
+            out[key] = 0.0
+            continue
+        v = int(m.group(1) or m.group(2), 16)
+        v -= 2 ** 32 if v >= 2 ** 31 else 0
+        out[key] = round((v + 2 ** 31) / 2 ** 32 * 50, 1)
+    return out
+
+
+def clear_send(xml_bytes):
+    return max(send_levels(xml_bytes).values()) >= CLEAR_SEND
+
+
+def pack_presets(fw=None):
+    """The pack/ set: every pack/ synth with a clear send, its script with the song FX tail."""
+    pack = (firmware.firmware_dir() if fw is None else Path(fw)) / "pack"
+    return [driver.make_preset(p, pack, tail_ms=scripts.SONGFX_TAIL_MS)
+            for p in driver.card_presets(pack, ("SYNTHS",)) if clear_send(p.read_bytes())]
+
+
+def factory_picks(card):
+    """Card paths of the factory set: among the card's numbered synths (SYNTHS/*.XML, not its subfolders), the
+    FACTORY_EACH largest reverb sends, then the FACTORY_EACH largest delay sends of the rest (a tie by name)."""
+    synths = sorted((p for p in (Path(card) / "SYNTHS").glob("*") if p.suffix.upper() == ".XML"
+                     and not p.name.startswith(".")), key=lambda p: p.name.lower())
+    sends = {p: send_levels(p.read_bytes()) for p in synths}
+    picked = []
+    for key in ("reverb", "delay"):
+        rest = [p for p in synths if p not in picked and sends[p][key] > 0]
+        picked += sorted(rest, key=lambda p: -sends[p][key])[:FACTORY_EACH]
+    return [p.relative_to(card).as_posix() for p in picked]
+
+
+def factory_presets(card):
+    return [driver.make_preset(Path(card) / c, card, tail_ms=scripts.SONGFX_TAIL_MS) for c in factory_picks(card)]
+
+
+def pieces():
+    return [piece.Piece(g, s, PIECE_SECONDS[g]) for g in PIECE_GENRES for s in piece.SEEDS]
+
+
+# ---- parity/report.md's Song FX section
+
+def _counts(statuses):
+    return ", ".join(f"{sum(1 for s in statuses if s == k)} {k}" for k in ("pass", "fail", "listen", "not run"))
+
+
+def stored_entries(folder=None):
+    folder = Path(folder or tier.SONGFX_REFS)
+    return [json.loads(p.read_text()) for p in sorted(folder.glob("*.json"))] if folder.exists() else []
+
+
+def _pack_lines(stored, excluded=()):
+    if not stored:
+        return ["pack/ synths with a send: none stored yet (`python3 -m tools.parity songfx --store`)."]
+    lines = [f"pack/ synths with a clear send (reverb or delay at least {CLEAR_SEND:g} of 50), "
+             f"{scripts.SONGFX_TAIL_MS / 1000:g} s tail after the last note, the blank song's defaults on both sides: "
+             f"{len(stored)} stored in {tier.SONGFX_REFS.relative_to(driver.ROOT).as_posix()} and gated in CI with "
+             f"the smoke tier ({_counts([d.get('status') for d in stored])}; metrics in "
+             f"{tier.SONGFX_REPORT.relative_to(driver.ROOT).as_posix()}):"]
+    lines += [f"  - {Path(d['preset']).stem}: {d.get('status')}" for d in sorted(stored, key=lambda d: d["preset"])]
+    lines += [f"  - {Path(name).stem}: not judged here ({why})" for name, why in excluded]
+    return lines
+
+
+def _factory_line(path):
+    path = Path(path)
+    if not path.exists():
+        return None
+    data = json.loads(path.read_text())
+    factory = [p for p in data.get("presets", []) if p.get("label") == "factory"]
+    if not factory:
+        return None
+    judged = [p["status"] for p in factory if not p.get("excluded")]
+    commit = ((data.get("meta") or {}).get("firmware_commit") or "unknown")[:9]
+    return (f"{FACTORY_LINE} (the {FACTORY_EACH} largest reverb sends and the {FACTORY_EACH} largest delay sends "
+            f"among the card's numbered synths, the same script and tail), run locally (the report stays out of the "
+            f"repo): {len(factory)} factory synths: {_counts(judged)}"
+            + (f", {len(factory) - len(judged)} not judged here" if len(judged) < len(factory) else "")
+            + f"; firmware {commit}.")
+
+
+def _pieces_line(path):
+    path = Path(path)
+    if not path.exists():
+        return None
+    data = json.loads(path.read_text())
+    rows = data.get("pieces", [])
+    meta = data.get("meta") or {}
+    events = [e for p in rows for e in ((p.get("details") or {}).get("engine") or {}).get("tail") or []]
+    windows = [(a, b) for e in events for a, b in zip(e["reference"], e["other"])]
+    tail_over = sum(1 for p in rows if (p.get("engine") or {}).get("tail") is not None
+                    and p["engine"]["tail"] > piece.TOLERANCES["tail"])
+    commit = (meta.get("firmware_commit") or "unknown")[:9]
+    return (f"{PIECES_LINE} (Dub techno and Dub, the genres that lean on delay Throws; Seeds "
+            f"{', '.join(str(s) for s in meta.get('seeds', piece.SEEDS))}, "
+            f"{piece.seconds_text(meta.get('seconds', piece.SECONDS))} s, rolled picks, the factory card; run locally, the report stays out of the repo): {len(rows)} Pieces: "
+            f"{_counts([p.get('status') for p in rows])}; {len(events)} Drops or Breaks with {len(windows)} tail "
+            f"windows (4 s each, the {piece.TAIL_S:g} s after each starts; tolerance "
+            f"{piece.TOLERANCES['tail']:g} dB); {tail_over} over tolerance on the tail metric; firmware {commit}.")
+
+
+def _previous(text, prefix):
+    if not text or REPORT_BEGIN not in text:
+        return None
+    block = text.split(REPORT_BEGIN, 1)[1].split(REPORT_END, 1)[0]
+    return next((line[2:] for line in block.splitlines() if line.startswith(f"- {prefix}")), None)
+
+
+def summary_lines(*, stored=None, excluded=(), presets_path=REPORT_ROOT / "results.json",
+                  pieces_path=PIECES_ROOT / "results.json", previous=None):
+    """The Song FX section's lines: pack/ presets by name with their verdicts (CC0), the factory presets and the
+    Pieces as counts only (decision #11). A local set that hasn't run keeps its line from `previous` (the report's
+    text before it was rewritten), if it had one."""
+    stored = stored_entries() if stored is None else stored
+    lines = _pack_lines(stored, excluded)
+    for prefix, line in ((FACTORY_LINE, _factory_line(presets_path)), (PIECES_LINE, _pieces_line(pieces_path))):
+        line = line or _previous(previous, prefix)
+        if line:
+            lines.append(line)
+    lines.append("The CC0 pack Piece (techno-dub Seed 7, 30 s, the CI Piece gate) ends before its first Groove: it "
+                 "has no Drop or Break, so it has no tail window to gate.")
+    return lines
+
+
+def update_repo_report(path=tier.PACK_REPORT, *, previous=None, **kwargs):
+    """Writes the Song FX section (between REPORT_BEGIN and REPORT_END) in the committed report, replacing what was
+    there, or at its end."""
+    path = Path(path)
+    text = path.read_text() if path.exists() else ""
+    previous = text if previous is None else previous
+    lines = summary_lines(previous=previous, **kwargs)
+    block = "\n".join([REPORT_BEGIN, ""] + [line if line.startswith("  - ") else f"- {line}" for line in lines]
+                      + ["", REPORT_END]) + "\n"
+    if REPORT_BEGIN in text and REPORT_END in text:
+        head, rest = text.split(REPORT_BEGIN, 1)
+        text = head + block + rest.split(REPORT_END, 1)[1].lstrip("\n")
+    else:
+        text = text.rstrip("\n") + "\n\n## Song FX\n\n" + block
+    path.write_text(text)
+    return path

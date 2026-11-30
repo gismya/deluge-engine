@@ -97,3 +97,23 @@ The Engine at its two host window sizes (spec §9.1) differs beyond a tolerance 
 - Piece tier (spec §9.3), run locally on the factory card (its report stays out of the repo): 16 Pieces (8 genres x 2 Seeds, 60 s): 9 pass, 2 fail, 1 listen, 4 not run; check 1 (Recipe) 12 pass, 0 fail, 0 listen, 4 not run; check 2 (notes) 12 pass, 0 fail, 0 listen, 4 not run; check 3 (levels) 9 pass, 2 fail, 1 listen, 4 not run; firmware 775637caf.
 
 <!-- /pieces -->
+
+## Song FX
+
+<!-- songfx: written by python3 -m tools.parity songfx -->
+
+- pack/ synths with a clear send (reverb or delay at least 14 of 50), 4 s tail after the last note, the blank song's defaults on both sides: 7 stored in parity/references/songfx and gated in CI with the smoke tier (4 pass, 2 fail, 1 listen, 0 not run; metrics in parity/songfx-report.md):
+  - GEN Impact Wash: fail
+  - GEN Siren: fail
+  - GEN Ambient Drone 1: listen
+  - GEN Ambient Drone 2: pass
+  - GEN Ambient Drone 3: pass
+  - GEN House Stab: pass
+  - GEN Melodica: pass
+  - GEN Dub Impact Crack: not judged here (names 1 sample(s) its card folder lacks (SAMPLES/DRUMS/Rim/808 Rim.wav): the Engine would play without them, and the Reference would take them from delugemu's card image)
+  - GEN Impact KickCrash Dub: not judged here (names 2 sample(s) its card folder lacks (SAMPLES/DRUMS/Kick/808 Kick.wav, SAMPLES/DRUMS/Crash/808 Cymbal.wav): the Engine would play without them, and the Reference would take them from delugemu's card image)
+- Factory synths with a send (the 3 largest reverb sends and the 3 largest delay sends among the card's numbered synths, the same script and tail), run locally (the report stays out of the repo): 6 factory synths: 1 pass, 4 fail, 1 listen, 0 not run; firmware 775637caf.
+- Pieces with tail windows (Dub techno and Dub, the genres that lean on delay Throws; Seeds 7, 12345, 128/240 s, rolled picks, the factory card; run locally, the report stays out of the repo): 4 Pieces: 3 pass, 0 fail, 1 listen, 0 not run; 6 Drops or Breaks with 12 tail windows (4 s each, the 8 s after each starts; tolerance 1.5 dB); 0 over tolerance on the tail metric; firmware 775637caf.
+- The CC0 pack Piece (techno-dub Seed 7, 30 s, the CI Piece gate) ends before its first Groove: it has no Drop or Break, so it has no tail window to gate.
+
+<!-- /songfx -->

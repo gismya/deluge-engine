@@ -7,6 +7,7 @@
     python3 -m tools.parity smoke [--local]
     python3 -m tools.parity store [--dx7] [--accept-worse PRESET ...]
     python3 -m tools.parity pieces [--genre NAME ...] [--seed N ...] [--seconds S] [--jobs N]
+    python3 -m tools.parity songfx [--presets-only | --pieces-only] [--store [--accept-worse PRESET ...]]
 
 render   renders each preset's script (spec §9.1) in delugemu (the Reference, cached by firmware commit, preset hash
          and script hash in ~/.cache/deluge-engine/references/) and in the Engine (`deluge-engine render --script`),
@@ -41,6 +42,17 @@ pieces   Piece Parity (spec §9.3, tools/parity/piece.py): every genre the firmw
          pack in ~/.cache/deluge-engine/listening/pieces/, and the verdict counts (only) in parity/report.md's Pieces
          section (--no-repo-report leaves it). Exits 1 if any Piece failed or wasn't run.
 
+songfx   song FX Parity (E18, tools/parity/songfx.py). Presets with a reverb or delay send, the preset script with a
+         4 s tail after the last note, under the blank song's defaults on both sides: every pack/ synth with a clear
+         send and the factory card's 3 largest reverb and 3 largest delay sends, as `check` (report and results.json
+         in ~/.cache/deluge-engine/parity/songfx/, listening pack in ~/.cache/deluge-engine/listening/songfx/). Then
+         Pieces of Dub techno and Dub, Seeds 7 and 12345, long enough to reach a Break (and Dub a Drop), as `pieces`
+         plus the tail windows (report in ~/.cache/deluge-engine/parity/songfx-pieces/). Writes parity/report.md's
+         Song FX section: pack/ names with their verdicts, counts only for the rest. Exits 1 if any failed or wasn't
+         run. --store: the pack/ synths with a send only, stored as numbers in parity/references/songfx/ with
+         parity/songfx-known-failures.json and parity/songfx-report.md, as `store` does for pack/ (the smoke tier
+         gates them in CI).
+
 Local only: delugemu and the factory card never run in CI. Never commit or upload what this writes from the factory
 card (spec §2). The Engine always runs with --audio null.
 """
@@ -50,7 +62,7 @@ import sys
 import tempfile
 from pathlib import Path
 
-from tools.parity import driver, firmware, piece, tier
+from tools.parity import driver, firmware, piece, songfx, tier
 
 FACTORY_CARD = Path.home() / "source" / "delugemu-sd" / "sdcard"
 
@@ -122,7 +134,59 @@ def parser():
                         f"stored as numbers in {piece.PACK_STORED.relative_to(driver.ROOT)} for CI")
     q.add_argument("--stored", action="store_true",
                    help="no delugemu: the Engine's pack Piece against the stored one, as CI checks it")
+
+    f = sub.add_parser("songfx", help="song FX Parity (E18): presets with a send (4 s tail) and Pieces' tail windows")
+    common(f)
+    f.add_argument("--factory-card", default=str(FACTORY_CARD))
+    f.add_argument("--render", default=str(piece.RENDER), help="generator_render for the Pieces' check 2")
+    f.add_argument("--presets-only", action="store_true")
+    f.add_argument("--pieces-only", action="store_true")
+    f.add_argument("--no-listen", action="store_true", help="skip the listening packs")
+    f.add_argument("--store", action="store_true", help="store the pack/ synths with a send for CI (no factory, no "
+                                                        "Pieces)")
+    f.add_argument("--accept-worse", action="append", default=[], metavar="PRESET",
+                   help="with --store: store this preset even though it is worse than stored (repeatable)")
     return p
+
+
+def run_songfx(args):
+    """`songfx`: the local song FX tier, or (--store) the pack/ set stored for CI. See the module docstring."""
+    pack = songfx.pack_presets()
+    excluded = [(p.card_path, tier.exclude(p).excluded) for p in pack if tier.missing_samples(p)]
+    if args.store:
+        stored = store_set(args, pack, tier.SONGFX_REFS, tier.SONGFX_KNOWN, tier.SONGFX_REPORT, "songfx-pack")
+        if stored is None:
+            return 1
+        results, meta, written = stored
+        tier.report(results, title="song FX, pack/ synths with a send (4 s tail)", path=tier.SONGFX_REPORT,
+                    presets=pack, meta={"firmware": meta["firmware_commit"]}, known=tier.load_known(tier.SONGFX_KNOWN),
+                    known_path=tier.SONGFX_KNOWN, notes=[tier.SONGFX_NOTE, tier.REPEATABILITY_NOTE])
+        songfx.update_repo_report(tier.PACK_REPORT, excluded=excluded)
+        judged = [r for r in results if not r.excluded]
+        print(f"stored {len(written)} of {len(judged)} References in {tier.SONGFX_REFS}, "
+              f"{len(tier.load_known(tier.SONGFX_KNOWN))} known failures in {tier.SONGFX_KNOWN}; report: "
+              f"{tier.SONGFX_REPORT}; Song FX section in {tier.PACK_REPORT}")
+        return 1 if len(written) < len(judged) else 0
+    code = 0
+    if not args.pieces_only:
+        factory = songfx.factory_presets(args.factory_card) if Path(args.factory_card).is_dir() else []
+        labels = {p.card_path: "pack" for p in pack}
+        labels.update({p.card_path: "factory" for p in factory})
+        results, _ = run_check(pack + factory, args, "songfx", labels=labels, listen=not args.no_listen,
+                               notes=[tier.SONGFX_NOTE, tier.REPEATABILITY_NOTE], known=tier.load_known(tier.SONGFX_KNOWN),
+                               known_path=tier.SONGFX_KNOWN)
+        code |= verdict(results)
+    if not args.presets_only:
+        results = piece.run(songfx.pieces(), engine=args.engine, jobs=args.jobs, sd_image=args.sd_image,
+                            delugemu=args.delugemu, qemu=args.qemu, cache_root=Path(args.cache),
+                            card=args.factory_card, render=args.render, card_cache=args.card_cache,
+                            name=songfx.PIECES_NAME, listen=not args.no_listen)
+        c = piece.counts(results)
+        print("song FX pieces: " + piece._count_text(c["pieces"]))
+        code |= 1 if c["pieces"].get("fail") or c["pieces"].get("not run") else 0
+    songfx.update_repo_report(tier.PACK_REPORT, excluded=excluded)
+    print(f"Song FX section in {tier.PACK_REPORT} (counts and pack/ names only)")
+    return code
 
 
 def store_pack(args):
@@ -212,7 +276,9 @@ def dx7_synths():
 # The stored sets the smoke tier gates in CI: (name, presets, References folder, known failures, report title).
 def stored_sets():
     return [("pack", pack_synths(), tier.PACK_REFS, tier.KNOWN_FAILURES, "pack/ synths"),
-            ("dx7", dx7_synths(), tier.DX7_REFS, tier.DX7_KNOWN, "DX7 test card synths")]
+            ("dx7", dx7_synths(), tier.DX7_REFS, tier.DX7_KNOWN, "DX7 test card synths"),
+            ("songfx", songfx.pack_presets(), tier.SONGFX_REFS, tier.SONGFX_KNOWN,
+             "pack/ synths with a send, 4 s tail (song FX)")]
 
 
 def smoke_stored(args):
@@ -289,6 +355,8 @@ def main(argv=None):
         raise SystemExit(f"--jobs must be 1..{driver.MAX_INSTANCES}")
     if args.command == "pieces":
         return run_pieces(args)
+    if args.command == "songfx":
+        return run_songfx(args)
     if args.command == "check":
         results, _ = run_check(select(args), args, args.name, listen=not args.no_listen,
                                notes=[tier.REPEATABILITY_NOTE], known=tier.load_known())
@@ -330,11 +398,16 @@ def main(argv=None):
         if stored is None:
             return 1
         results, meta, written = stored
+        before = tier.PACK_REPORT.read_text() if tier.PACK_REPORT.exists() else ""
         tier.report(results, title="pack", path=tier.PACK_REPORT, presets=presets,
                     meta={"firmware": meta["firmware_commit"]}, known=tier.load_known(),
                     notes=[tier.REPEATABILITY_NOTE, tier.TRIED_NOTE] + tier.factory_summary())
-        if piece.summary_lines():  # the local Piece tier's counts survive a re-store
-            piece.update_repo_report(tier.PACK_REPORT, piece.summary_lines())
+        # The Pieces' and Song FX sections survive a re-store: from the local runs, else as they were.
+        pieces_lines = piece.summary_lines() or piece.previous_lines(before)
+        if pieces_lines:
+            piece.update_repo_report(tier.PACK_REPORT, pieces_lines)
+        if songfx.REPORT_BEGIN in before or songfx.stored_entries():
+            songfx.update_repo_report(tier.PACK_REPORT, previous=before)
         judged = [r for r in results if not r.excluded]
         print(f"stored {len(written)} of {len(judged)} References in {tier.PACK_REFS}, "
               f"{len(tier.load_known())} known failures in {tier.KNOWN_FAILURES} "
