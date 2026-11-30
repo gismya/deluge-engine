@@ -743,11 +743,20 @@ void testPieceLive() {
 	rig.send(stopPiece());
 	CHECK(rig.sender.waitFor(epb::FromEngine::kError, &msg, &at, 10s, isError("stop_piece")));
 	CHECK(rig.firmware.waitRan(12) && rig.firmware.ran().size() == 12);
+	// Another Piece while the old one fails to leave (the GUI's Stop live, then Play live within the 10-15 s a failed
+	// leave takes): ErrorReply{play_piece}, then ErrorReply{stop_piece}, so the GUI shows "Stop live" again while the
+	// old Piece plays on.
+	rig.send(playPiece("techno-acid", 11));
+	CHECK(rig.sender.waitFor(epb::FromEngine::kError, &msg, &at, 10s, isError("play_piece")));
+	CHECK(msg.error().message().find("couldn't leave") != std::string::npos);
+	CHECK(rig.sender.waitFor(epb::FromEngine::kError, &msg, &at, 10s, isError("stop_piece")));
+	CHECK(msg.error().message().find("no gen_left") != std::string::npos);
+	CHECK(rig.firmware.waitRan(13) && rig.firmware.ran().size() == 13 && rig.firmware.ran()[12] == "leave");
 	rig.firmware.failLeave = false;
 	rig.send(stopPiece());
 	CHECK(rig.sender.waitFor(epb::FromEngine::kSetupApplied, &msg, &at));
-	CHECK(rig.firmware.waitRan(14));
-	CHECK(rig.firmware.ran()[12] == "leave" && rig.firmware.ran()[13] == "setup 1");
+	CHECK(rig.firmware.waitRan(15));
+	CHECK(rig.firmware.ran()[13] == "leave" && rig.firmware.ran()[14] == "setup 1");
 	CHECK(rig.firmware.get(&FakeFirmware::maxInFlight) == 1);
 }
 

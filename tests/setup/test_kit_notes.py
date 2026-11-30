@@ -39,7 +39,10 @@ LAG = 8  # frames either side of the found onsets
 ONSET_FLOOR = 1e-3  # -60 dBFS: above it a drum is sounding
 GAP_S = 0.05  # this long under the floor ends a drum
 PUSH_LATE_S = 0.1  # a play note-on later than this leaves under 0.15 s of quiet between two drums (nominally 0.25 s)
-PLAY_ATTEMPTS = 3  # a play run that fails with an event that late is run again (it proves nothing about the mapping)
+# A play note-off later than this leaves the drum sounding into the last GAP_S before the next note-on: two onsets can
+# blur into one.
+OFF_LATE_S = SPACING_S - HOLD_S - GAP_S
+PLAY_ATTEMPTS = 3  # a play run that fails with a note-on or note-off that late is run again (it proves nothing)
 UNEXPECTED = "unexpected onset"  # an onset in no note's slot, or before every note-on
 PUSHED = re.compile(r"play: pushed ([0-9A-F]{2}) ([0-9A-F]{2}) ([0-9A-F]{2}) at backend frame (\d+) \(due (\d+)\)")
 
@@ -136,6 +139,50 @@ def pushed_events(log):
     return [(int(m[1], 16), int(m[2], 16), int(m[3], 16), int(m[4]), int(m[5])) for m in PUSHED.finditer(log)]
 
 
+def late_events(events):
+    """Why a run's feed can have blurred two drums into one onset: a note-on over PUSH_LATE_S late, or a note-off over
+    OFF_LATE_S late (the drum sounds on towards the next note). None if neither. `events`: pushed_events()."""
+    on = [(frame - due) / SR for status, _, vel, frame, due in events if status == 0x90 | (CHANNEL - 1) and vel > 0]
+    off = [(frame - due) / SR for status, _, vel, frame, due in events
+           if status == 0x80 | (CHANNEL - 1) or (status == 0x90 | (CHANNEL - 1) and vel == 0)]
+    why = []
+    if on and max(on) > PUSH_LATE_S:
+        why.append(f"a note-on went in {max(on):.3f} s late")
+    if off and max(off) > OFF_LATE_S:
+        why.append(f"a note-off went in {max(off):.3f} s late")
+    return " and ".join(why) or None
+
+
+class LateEventsTests(unittest.TestCase):
+    """The rule that lets a failing play run go again: no engine needed."""
+
+    @staticmethod
+    def event(on, late_s, due=SR):
+        status = (0x90 if on else 0x80) | (CHANNEL - 1)
+        return (status, FIRST_NOTE, 100 if on else 64, due + round(late_s * SR), due)
+
+    def test_on_time(self):
+        self.assertIsNone(late_events([self.event(True, 0.0), self.event(False, 0.0)]))
+        self.assertIsNone(late_events([self.event(True, PUSH_LATE_S - 0.01), self.event(False, OFF_LATE_S - 0.01)]))
+
+    def test_late_note_on(self):
+        self.assertRegex(late_events([self.event(True, PUSH_LATE_S + 0.01), self.event(False, 0.0)]),
+                         r"^a note-on went in 0\.110 s late$")
+
+    def test_late_note_off(self):
+        # Later than a note-on may be, not later than a note-off may be: still on time.
+        self.assertIsNone(late_events([self.event(True, 0.0), self.event(False, PUSH_LATE_S + 0.05)]))
+        self.assertRegex(late_events([self.event(True, 0.0), self.event(False, OFF_LATE_S + 0.01)]),
+                         r"^a note-off went in 0\.210 s late$")
+        # A note-on with velocity 0 is a note-off.
+        zero = (0x90 | (CHANNEL - 1), FIRST_NOTE, 0, SR + round((OFF_LATE_S + 0.01) * SR), SR)
+        self.assertIsNotNone(late_events([self.event(True, 0.0), zero]))
+
+    def test_other_channels_dont_count(self):
+        other = (0x90, FIRST_NOTE, 100, SR * 2, SR)
+        self.assertIsNone(late_events([other, self.event(True, 0.0)]))
+
+
 class KitNoteMapTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
@@ -207,10 +254,10 @@ class KitNoteMapTests(unittest.TestCase):
         return read_wav24(out), r.stderr, pushed_events(r.stderr)
 
     def test_play_setup_maps_notes_from_36_to_the_rows(self):
-        """Each onset belongs to the note-on play pushed last before it. A run that fails with an event pushed more
-        than PUSH_LATE_S late (the OS woke the feeder late, and two drums may have blurred into one onset) says
-        nothing about the mapping: it runs again, up to PLAY_ATTEMPTS times, then skips with the evidence. A run that
-        fails on time fails the test. On CI (`CI` set) the late runs fail the test too: a skip there goes green
+        """Each onset belongs to the note-on play pushed last before it. A run that fails with a note-on pushed more
+        than PUSH_LATE_S late, or a note-off more than OFF_LATE_S late (the OS woke the feeder late, and two drums may
+        have blurred into one onset), says nothing about the mapping: it runs again, up to PLAY_ATTEMPTS times, then
+        skips with the evidence. A run that fails on time fails the test. On CI (`CI` set) the late runs fail the test too: a skip there goes green
         with only a "skipped" line, and the mapping is then never tested in real time."""
         late = []
         for attempt in range(1, PLAY_ATTEMPTS + 1):
@@ -223,20 +270,21 @@ class KitNoteMapTests(unittest.TestCase):
                 before = [note for pushed, note, _ in note_ons if pushed <= frame]
                 return before[-1] if before else None
 
-            # Note-ons only: a late note-off can't blur two onsets, so it mustn't excuse a failing run.
             worst = max(frame - due for frame, _, due in note_ons) / SR
+            too_late = late_events(events)
             try:
                 self.check(audio, log, note_at)
             except AssertionError as e:
-                if worst <= PUSH_LATE_S:
+                if too_late is None:
                     raise
-                late.append(f"attempt {attempt}: a note-on went in {worst:.3f} s late, and:\n{e}")
-                print(f"\nplay attempt {attempt}: a note-on went in {worst:.3f} s late (the feeder woke late) and the "
-                      f"drums didn't map; running again")
+                late.append(f"attempt {attempt}: {too_late}, and:\n{e}")
+                print(f"\nplay attempt {attempt}: {too_late} (the feeder woke late) and the drums didn't map; "
+                      f"running again")
                 continue
             print(f"play: every note-on within {worst * 1000:.1f} ms of its due frame (attempt {attempt})")
             return
-        why = f"every play run had a note-on over {PUSH_LATE_S} s late:\n" + "\n".join(late)[-4000:]
+        why = (f"every play run had a note-on over {PUSH_LATE_S} s late or a note-off over {OFF_LATE_S:.2f} s late:\n"
+               + "\n".join(late)[-4000:])
         if os.environ.get("CI"):
             self.fail(why)
         self.skipTest(why)
