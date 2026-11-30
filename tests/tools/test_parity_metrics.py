@@ -215,8 +215,17 @@ class JudgeTest(unittest.TestCase):
     def test_a_noisy_metric_does_not_hide_another_failure(self):
         status, _ = metrics.judge(dict(self.CLEAN, envelope_db=3.0, level_db=0.7), dict(self.CLEAN, envelope_db=0.8))
         self.assertEqual(status, "fail")
-        status, _ = metrics.judge(dict(self.CLEAN, envelope_db=3.0), dict(self.CLEAN, envelope_db=0.8))
-        self.assertEqual(status, "listen")
+
+    def test_a_noisy_metric_over_tolerance_still_fails_and_asks_for_listening(self):
+        """Spec §9.5: the preset stays failed while a tolerance is in question. Self-variation adds a listening
+        reason, it never turns a fail into a listen (GEN Impact's f0: 36.2 cents off, self-variation 5.28)."""
+        status, reasons = metrics.judge(dict(self.CLEAN, f0_cents=36.2), dict(self.CLEAN, f0_cents=5.28))
+        self.assertEqual(status, "fail")
+        self.assertEqual(reasons, ["f0_cents 36.2 > 3 (fail; self-variation 5.28 > 1.5: listen too)"])
+
+    def test_a_noisy_metric_under_tolerance_listens(self):
+        status, reasons = metrics.judge(dict(self.CLEAN, envelope_db=1.4), dict(self.CLEAN, envelope_db=0.8))
+        self.assertEqual((status, reasons), ("listen", ["self-variation envelope_db 0.8 > 0.75"]))
 
     def test_render_window_disagreement_is_reported_not_judged(self):
         """The Engine's default window is what meets the Reference; two window sizes that disagree mean window size

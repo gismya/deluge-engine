@@ -5,7 +5,7 @@
     python3 -m tools.parity speed [--card FOLDER]
     python3 -m tools.parity check (--preset PATH ... | --card FOLDER --all) [--name NAME]
     python3 -m tools.parity smoke [--local]
-    python3 -m tools.parity store
+    python3 -m tools.parity store [--accept-worse PRESET ...]
 
 render   renders each preset's script (spec §9.1) in delugemu (the Reference, cached by firmware commit, preset hash
          and script hash in ~/.cache/deluge-engine/references/) and in the Engine (`deluge-engine render --script`),
@@ -18,11 +18,16 @@ check    spec §9.1 in full: the Reference and its calibration twin (37 ms later
          results.json to ~/.cache/deluge-engine/parity/NAME/ and the blind listening pack to
          ~/.cache/deluge-engine/listening/NAME/ (spec §9.4).
 smoke    the smoke tier. By default (CI): every pack/ synth's Engine renders against the metric References stored
-         in parity/references/pack/; no delugemu. Exits 1 when a preset does worse than when it was stored
-         (pass < listen < fail < not run); a preset that failed when stored stays failed in the report. --local: `check` on every pack/ synth plus about 12 factory
-         presets, one per sound type (report in ~/.cache/deluge-engine/parity/smoke/).
-store    `check` on every pack/ synth, then writes their References as numbers to parity/references/pack/ and the
-         pack report to parity/report.md (CC0 content only, spec §2).
+         in parity/references/pack/; no delugemu. Exits 1 on a regression: a preset that does worse than stored
+         (pass < listen < fail < not run), a metric over tolerance that parity/known-failures.json doesn't name for
+         it, or a named one now larger than listed there. A known failure stays failed in the report.
+         --local: `check` on every pack/ synth plus about 12 factory presets, one per sound type (report in
+         ~/.cache/deluge-engine/parity/smoke/).
+store    `check` on every pack/ synth, then writes their References as numbers (with the Engine's worst values) to
+         parity/references/pack/, the failing ones to parity/known-failures.json, and the pack report to
+         parity/report.md (CC0 content only, spec §2). Refuses, writing nothing, when any preset would be stored
+         worse than it is (the gate's rule) unless --accept-worse names it (card path or file name without .XML;
+         repeatable); each acceptance is printed.
 
 Local only: delugemu and the factory card never run in CI. Never commit or upload what this writes from the factory
 card (spec §2). The Engine always runs with --audio null.
@@ -85,6 +90,8 @@ def parser():
 
     t = sub.add_parser("store", help="render pack/ synth References and store them as numbers in the repo")
     common(t)
+    t.add_argument("--accept-worse", action="append", default=[], metavar="PRESET",
+                   help="store this preset even though it is worse than stored (repeatable)")
     return p
 
 
@@ -108,7 +115,7 @@ def pack_synths():
     return [driver.make_preset(p, pack) for p in driver.card_presets(pack, ("SYNTHS",))]
 
 
-def run_check(presets, args, name, *, labels=None, report_path=None, listen=True, notes=()):
+def run_check(presets, args, name, *, labels=None, report_path=None, listen=True, notes=(), known=None):
     """`check` on `presets`: the report, results.json and the listening pack. Returns (results, meta)."""
     folder = tier.REPORT_ROOT / name
     results, meta = tier.check(presets, out=folder / "renders", jobs=args.jobs, sd_image=args.sd_image,
@@ -116,7 +123,7 @@ def run_check(presets, args, name, *, labels=None, report_path=None, listen=True
                                cache_root=Path(args.cache), card_cache=args.card_cache, labels=labels)
     meta["engine"] = str(Path(args.engine).resolve())
     path = tier.report(results, title=name, path=report_path or folder / "report.md", presets=presets,
-                       meta={"firmware": meta["firmware_commit"]}, notes=notes)
+                       meta={"firmware": meta["firmware_commit"]}, notes=notes, known=known)
     tier.write_results(results, folder / "results.json", meta)
     print(f"report: {path}")
     if listen:
@@ -150,17 +157,18 @@ def main(argv=None):
             results = tier.stored_check(presets, engine=args.engine, out=out, card_cache=args.card_cache,
                                         commit=commit)
             path = tier.report(results, title="smoke tier, pack/ synths against stored References",
-                               path=out / "report.md", presets=presets, meta={"firmware": commit})
+                               path=out / "report.md", presets=presets, meta={"firmware": commit},
+                               known=tier.load_known())
             tier.write_results(results, out / "results.json")
             print(f"report: {path}")
             verdict(results)
-            known = [r for r in results if r.status == "fail" and r.stored_status == "fail"]
+            known = [r for r in results if r.status == "fail" and r.known and not r.regression]
             if known:
-                print("failing when stored too (listed for E7): " + ", ".join(r.preset for r in known))
+                print(f"known failures, no worse ({tier.KNOWN_FAILURES.name}, listed for E7): "
+                      + ", ".join(r.preset for r in known))
             worse = tier.regressions(results)
             for r in worse:
-                print(f"REGRESSION {r.preset}: {r.stored_status or 'pass'} when stored, {r.status} now: "
-                      + "; ".join(r.reasons))
+                print(f"REGRESSION {r.preset}: " + "; ".join(r.regression))
             return 1 if worse else 0
         labels = {p.card_path: "pack" for p in presets}
         factory = []
@@ -175,11 +183,21 @@ def main(argv=None):
         return verdict(results)
     if args.command == "store":
         presets = pack_synths()
-        results, meta = run_check(presets, args, "pack", report_path=tier.PACK_REPORT)
-        written = tier.store(results, presets, meta["firmware_commit"])
+        results, meta = run_check(presets, args, "pack", listen=True)
+        try:
+            written = tier.store(results, presets, meta["firmware_commit"], accept=args.accept_worse)
+        except tier.StoreRefused as refused:
+            for name, reasons in refused.refused:
+                print(f"REFUSED {name}: " + "; ".join(reasons))
+            print("store wrote nothing: a preset would be stored worse than it is. Fix it, or name it with "
+                  "--accept-worse PRESET (the report in ~/.cache/deluge-engine/parity/pack/ shows it)")
+            return 1
+        tier.report(results, title="pack", path=tier.PACK_REPORT, presets=presets,
+                    meta={"firmware": meta["firmware_commit"]}, known=tier.load_known())
         judged = [r for r in results if not r.excluded]
-        print(f"stored {len(written)} of {len(judged)} References in {tier.PACK_REFS} "
-              f"({len(results) - len(judged)} not judged here)")
+        print(f"stored {len(written)} of {len(judged)} References in {tier.PACK_REFS}, "
+              f"{len(tier.load_known())} known failures in {tier.KNOWN_FAILURES} "
+              f"({len(results) - len(judged)} not judged here); report: {tier.PACK_REPORT}")
         return 1 if len(written) < len(judged) else 0
     options = dict(out=args.out, jobs=args.jobs, sd_image=args.sd_image, delugemu=args.delugemu, qemu=args.qemu,
                    engine=args.engine, card_cache=args.card_cache)

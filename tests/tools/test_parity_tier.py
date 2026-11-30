@@ -113,6 +113,41 @@ class ReportTest(unittest.TestCase):
         tier.guard_repo_paths([Path(tempfile.gettempdir()) / "r.md"], [factory])  # outside: fine
         tier.guard_repo_paths([ROOT / "parity" / "report.md"], [driver.make_preset(SINE)])  # pack/: fine
 
+    def test_excluded_presets_read_not_judged_here(self):
+        excluded = tier.Result("SYNTHS/E.XML", "synth", "c", excluded="names a sample pack/ lacks")
+        with tempfile.TemporaryDirectory() as tmp:
+            text = tier.report([excluded], title="t", path=Path(tmp) / "r.md", presets=[driver.make_preset(SINE)],
+                               known={}).read_text()
+        self.assertIn("| SYNTHS/E.XML | not judged here |", text)
+        self.assertIn("Status: 0 pass, 0 fail, 0 listen, 0 not run, 1 not judged here.", text)
+        self.assertIn("## Known failures", text)
+
+    def test_window_sizes_that_disagree_put_the_second_size_in_question(self):
+        r = tier.Result("SYNTHS/W.XML", "synth", "c", status="pass", engine=CLEAN, calibration=CLEAN,
+                        window=dict(CLEAN, envelope_db=6.03))
+        noisy = tier.Result("SYNTHS/N.XML", "synth", "c", status="listen", engine=CLEAN,
+                            calibration=dict(CLEAN, level_db=0.3), window=dict(CLEAN, envelope_db=30.0, f0_cents=math.inf))
+        questions = tier.window_questions([r, noisy])
+        self.assertEqual(len(questions), 1)
+        self.assertIn("2 of 2 presets", questions[0])
+        self.assertIn("varies by itself on no metric: W, envelope (dB) 6.03.", questions[0])
+        self.assertIn("--ticks-per-read 330", questions[0])
+
+
+class CommittedTest(unittest.TestCase):
+    """The committed stored References and parity/known-failures.json agree: the gate reads the list, so a failing
+    preset missing from it, or a value that differs, would be a regression nobody wrote down."""
+
+    def test_known_failures_match_the_stored_references(self):
+        known = tier.load_known()
+        stored = {d["preset"]: d for d in (json.loads(p.read_text()) for p in sorted(tier.PACK_REFS.glob("*.json")))}
+        self.assertTrue(stored)
+        self.assertEqual(sorted(p for p, d in stored.items() if d["status"] == "fail"), sorted(known))
+        for preset, entry in known.items():
+            engine = tier._unfinite(stored[preset]["engine"])
+            self.assertEqual(entry["over"], {m: tier.rounded(engine[m]) for m in metrics.over(engine)}, preset)
+            self.assertEqual(stored[preset]["format"], tier.STORED_FORMAT)
+
 
 class ListeningPackTest(unittest.TestCase):
     def test_blind_level_matched_pairs_worst_first(self):
@@ -158,7 +193,8 @@ class StoredTest(unittest.TestCase):
                                         log=lambda _: None)
             self.assertEqual(results[0].status, "not run")
             self.assertIn("no stored Reference", results[0].reasons[0])
-            result = tier.Result(preset.card_path, "synth", "c", features={"notes": []}, calibration=CLEAN)
+            result = tier.Result(preset.card_path, "synth", "c", status="pass", features={"notes": []},
+                                 calibration=CLEAN, engine=CLEAN)
             tier.store([result], [preset], "abc", folder)
             data = json.loads(tier.stored_path(preset, folder).read_text())
             self.assertEqual(data["script_hash"], preset.script_hash)
@@ -179,12 +215,62 @@ class StoredTest(unittest.TestCase):
         self.assertIn("808 Kick sustained", r.excluded)
 
     def test_ci_fails_on_a_change_for_the_worse_only(self):
-        def r(status, stored):
-            return tier.Result("x", "synth", "c", status=status, stored_status=stored)
-        self.assertEqual(tier.regressions([r("pass", "pass"), r("listen", "listen"), r("fail", "fail"),
-                                           r("pass", "fail")]), [])
-        worse = [r("listen", "pass"), r("fail", "listen"), r("not run", "fail"), r("fail", None)]
-        self.assertEqual(tier.regressions(worse), worse)
+        def r(status, stored, engine=CLEAN, known=None):
+            return tier.Result("x", "synth", "c", status=status, stored_status=stored, engine=engine, known=known)
+        fall = {"status": "fail", "over": {"f0_cents": 9.54}, "self_varies": []}
+        same = [r("pass", "pass"), r("listen", "listen"), r("pass", "listen"),
+                r("fail", "fail", dict(CLEAN, f0_cents=9.54), fall),
+                r("fail", "fail", dict(CLEAN, f0_cents=9.5401), fall),  # rounding only
+                r("pass", "fail", CLEAN, fall)]
+        self.assertEqual(tier.gate(same), [], [x.regression for x in same])
+        worse = [r("listen", "pass"), r("not run", "fail", None, fall), r("fail", None, dict(CLEAN, level_db=0.6)),
+                 r("fail", "fail", dict(CLEAN, f0_cents=9.56), fall),  # a known failure got worse
+                 r("fail", "fail", dict(CLEAN, f0_cents=9.54, level_db=0.6), fall),  # a second metric fails
+                 r("fail", "fail", dict(CLEAN, level_db=0.6)),  # stored failing, but not in known-failures.json
+                 r("listen", "listen", dict(CLEAN, envelope_db=1.6))]  # noisy metrics are gated too
+        self.assertEqual(tier.gate(worse), worse)
+        self.assertIn("f0_cents 9.56: was 9.54, larger now", worse[3].regression)
+        self.assertEqual(worse[4].regression, ["level_db 0.6 > 0.5: was under tolerance"])
+
+    def stored(self, folder, status, engine, accept=(), calibration=CLEAN):
+        preset = driver.make_preset(SINE)
+        result = tier.Result(preset.card_path, "synth", "c", status=status, features={"notes": []},
+                             calibration=calibration, engine=engine)
+        return tier.store([result], [preset], "abc", folder, accept=accept, log=lambda _: None), preset
+
+    def test_store_refuses_to_write_anything_worse_unless_accepted(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            folder = Path(tmp) / "refs"
+            fail = dict(CLEAN, f0_cents=9.54)
+            self.stored(folder, "pass", CLEAN)
+            before = tier.stored_path(driver.make_preset(SINE), folder).read_text()
+            with self.assertRaises(tier.StoreRefused) as refused:
+                self.stored(folder, "fail", fail)
+            self.assertIn("pass when stored, fail now", str(refused.exception))
+            self.assertEqual(tier.stored_path(driver.make_preset(SINE), folder).read_text(), before, "nothing written")
+            self.assertEqual(tier.load_known(folder / "known-failures.json"), {})
+            self.stored(folder, "fail", fail, accept=["GEN Sine Sub"])
+            known = tier.load_known(folder / "known-failures.json")
+            self.assertEqual(known, {SINE.relative_to(FIRMWARE / "pack").as_posix():
+                                     {"status": "fail", "over": {"f0_cents": 9.54}, "self_varies": []}})
+            self.stored(folder, "fail", fail)  # the same again: no acceptance needed
+            self.stored(folder, "fail", dict(CLEAN, f0_cents=5.0))  # better
+            with self.assertRaisesRegex(tier.StoreRefused, "level_db 0.6 > 0.5: was under tolerance"):
+                self.stored(folder, "fail", dict(CLEAN, f0_cents=5.0, level_db=0.6))
+            with self.assertRaisesRegex(tier.StoreRefused, "would be dropped"):
+                preset = driver.make_preset(SINE)
+                tier.store([tier.Result(preset.card_path, "synth", "c", status="not run")], [preset], "abc", folder,
+                           log=lambda _: None)
+
+    def test_stored_files_are_readable(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            folder = Path(tmp) / "refs"
+            _, preset = self.stored(folder, "fail", dict(CLEAN, f0_cents=9.541234), accept=["GEN Sine Sub"])
+            text = tier.stored_path(preset, folder).read_text()
+            self.assertGreater(len(text.splitlines()), 10, "one key a line, not one long line")
+            data = json.loads(text)
+            self.assertEqual(data["engine"]["f0_cents"], 9.541, "stored at SIGNIFICANT digits")
+            self.assertIn('\n "presets": {\n', (folder / "known-failures.json").read_text())
 
     def test_store_takes_pack_presets_only(self):
         factory = driver.Preset(Path("/somewhere/sdcard"), "SYNTHS/000 X.XML", "synth", [], [], "h", "s")

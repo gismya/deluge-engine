@@ -433,26 +433,27 @@ def judge(engine, calibration=None, window=None):
     """Spec §9.1's verdict for a preset from its comparisons' worst values: Engine against Reference, the
     calibration (the Reference against itself shifted 37 ms) and the render window (the Engine at two window sizes).
 
-    A metric whose self-variation is above half its tolerance can't be judged by numbers: it puts the preset on the
-    listening list, not the pass list. Any other metric over its tolerance fails it. Returns (status, reasons):
-    "pass", "fail" or "listen".
+    Any metric over its tolerance fails the preset. A metric whose self-variation is above half its tolerance puts
+    the preset on the listening list as well: under its tolerance that makes it "listen", not "pass"; over it, the
+    preset still fails (spec §9.5: it stays failed while a tolerance is in question) and the reason says to listen
+    too. Self-variation never turns a fail into a listen. Returns (status, reasons): "pass", "fail" or "listen".
 
     The render window doesn't change the verdict: the Engine's own window is the one compared with the Reference.
     Where its two window sizes differ beyond a tolerance (on a metric that doesn't vary by itself), window size
     matters for that preset (spec §9.1 says to stop worrying only when they agree), and the reasons say so for the
     report to ask about."""
     noisy = set(over(calibration, 0.5)) if calibration else set()
-    failed = [m for m in over(engine) if m not in noisy]
-    reasons = [f"{m} {fmt(engine[m])} > {TOLERANCES[m]:g}" for m in failed]
+    failed = over(engine)
+    reasons = []
+    for m in failed:
+        reasons.append(f"{m} {fmt(engine[m])} > {TOLERANCES[m]:g}" + (
+            f" (fail; self-variation {fmt(calibration[m])} > {TOLERANCES[m] / 2:g}: listen too)" if m in noisy else ""))
     listen = [f"self-variation {m} {fmt(calibration[m])} > {TOLERANCES[m] / 2:g}"
-              for m in sorted(noisy, key=METRICS.index)]
+              for m in sorted(noisy - set(failed), key=METRICS.index)]
     windowed = [f"render window: {m} {fmt(window[m])} > {TOLERANCES[m]:g}"
                 for m in over(window or {}) if m not in noisy]
-    if failed:
-        return "fail", reasons + listen + windowed
-    if noisy:
-        return "listen", listen + windowed
-    return "pass", windowed
+    status = "fail" if failed else "listen" if noisy else "pass"
+    return status, reasons + listen + windowed
 
 
 def window_matters(window, calibration=None):

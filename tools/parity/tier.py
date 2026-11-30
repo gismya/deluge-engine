@@ -8,7 +8,11 @@ self-variation), and the second window size with the first (the render-window ch
 fail or listen; a preset missing a render is "not run".
 
 The smoke tier's CI half has no delugemu: each `pack/` synth's Reference is stored in the repo as numbers only, its
-features and its self-variation (parity/references/pack/, written by `store`), and only the Engine renders.
+features, its self-variation and the Engine's worst value per metric when it was stored (parity/references/pack/,
+written by `store`), and only the Engine renders. The presets known to fail are listed, with the metrics over
+tolerance and their values, in parity/known-failures.json. CI fails on any other failure, a metric over tolerance
+that the list doesn't name, or a named one that got larger (gate()). `store` refuses to write anything worse than
+what is stored unless it is named with --accept-worse.
 
 Factory content never goes in the repo (spec §2): a report or stored Reference for a preset that isn't on the
 firmware's pack/ card is refused inside the repo. Nothing here plays audio.
@@ -29,6 +33,7 @@ from tools.parity import driver, firmware, metrics, script as scripts, wavfile
 ROOT = driver.ROOT
 PACK_REFS = ROOT / "parity" / "references" / "pack"
 PACK_REPORT = ROOT / "parity" / "report.md"
+KNOWN_FAILURES = ROOT / "parity" / "known-failures.json"
 CACHE = Path.home() / ".cache" / "deluge-engine"
 LISTEN_ROOT = CACHE / "listening"
 REPORT_ROOT = CACHE / "parity"
@@ -36,7 +41,8 @@ LISTEN_MAX = 20  # pairs, worst first
 LISTEN_RANDOM = 3  # plus this many from the rest, at random
 LISTEN_RMS_DB = -20.0  # both sides of a pair are set to this RMS
 LISTEN_PEAK_DB = -1.0  # unless a peak would pass this: then both come down together
-STORED_FORMAT = 1
+STORED_FORMAT = 2  # 2: the Engine's worst values stored too, readable JSON
+SIGNIFICANT = 4  # digits a stored metric value keeps; the gate compares at this rounding
 
 # Spec §9.1's local smoke presets: about 12 factory presets covering each sound type. The factory card has no
 # wavetable or DX7 synth, so those two types are covered by none (the report says so).
@@ -76,13 +82,16 @@ class Result:
     excluded: str = ""  # why the preset can't be judged in this tier at all (not run, and not a failure)
     start_sample: int = None  # the Reference's audio sample timer as its play lines went in
     stored_status: str = None  # the verdict when its Reference was stored (the CI tier's baseline)
+    known: dict = None  # its parity/known-failures.json entry, if it is a known failure
+    regression: list = field(default_factory=list)  # why the gate fails it (gate())
 
     def badness(self):
         return metrics.badness(self.engine) if self.engine else 0.0
 
     def summary(self):
         out = {k: getattr(self, k) for k in ("preset", "kind", "card", "status", "reasons", "engine", "calibration",
-                                             "window", "notes", "wavs", "label", "excluded", "stored_status")}
+                                             "window", "notes", "wavs", "label", "excluded", "stored_status", "known",
+                                             "regression")}
         return json.loads(json.dumps(out, default=_json_default))
 
 
@@ -238,17 +247,150 @@ def stored_path(preset, folder=PACK_REFS):
     return Path(folder) / (driver.safe_name(preset) + ".json")
 
 
-def store(results, presets, commit, folder=PACK_REFS):
-    """Writes each preset's Reference as numbers: its features and its self-variation. Only `pack/` presets."""
+def rounded(v):
+    """A metric value as stored: SIGNIFICANT digits, inf as "inf", None kept."""
+    if v is None:
+        return None
+    if isinstance(v, str) or math.isinf(v):
+        return "inf"
+    return float(f"{v:.{SIGNIFICANT}g}")
+
+
+def _value(v):
+    return math.inf if v == "inf" else v
+
+
+def readable_json(data):
+    """JSON a diff can read: one key per line, sorted; a list of plain values stays on one line."""
+    def enc(v, ind):
+        pad = " " * (ind + 1)
+        if isinstance(v, dict):
+            if not v:
+                return "{}"
+            return "{\n" + ",\n".join(f"{pad}{json.dumps(k)}: {enc(v[k], ind + 1)}" for k in sorted(v)) + \
+                "\n" + " " * ind + "}"
+        if isinstance(v, list) and any(isinstance(x, (dict, list)) for x in v):
+            return "[\n" + ",\n".join(pad + enc(x, ind + 1) for x in v) + "\n" + " " * ind + "]"
+        return json.dumps(v, separators=(", ", ": "))
+    return enc(data, 0) + "\n"
+
+
+def known_entry(result):
+    """A failing Result's parity/known-failures.json entry: its status, the metrics over tolerance with their
+    (rounded) values, and the metrics that also vary by themselves."""
+    return {"status": result.status,
+            "over": {m: rounded(result.engine[m]) for m in metrics.over(result.engine or {})},
+            "self_varies": metrics.over(result.calibration or {}, 0.5)}
+
+
+def known_beside(folder):
+    """The known-failures list that goes with a folder of stored References."""
+    return KNOWN_FAILURES if Path(folder) == PACK_REFS else Path(folder) / "known-failures.json"
+
+
+def load_known(path=KNOWN_FAILURES):
+    path = Path(path)
+    return json.loads(path.read_text())["presets"] if path.exists() else {}
+
+
+def write_known(results, path=KNOWN_FAILURES, commit=None):
+    entries = {r.preset: known_entry(r) for r in results if r.status == "fail"}
+    data = {
+        "about": "The pack/ synths the smoke Parity tier knows fail (spec §9.5: a failed preset stays failed, at its "
+                 "tolerance; listed for E7). Per preset: the metrics over tolerance with the Engine's worst value "
+                 f"({SIGNIFICANT} significant digits), and those whose self-variation is above half the tolerance "
+                 "(listen too). CI fails on any other failure, on a metric over tolerance not named here, and on a "
+                 "named one now larger. Written by `python3 -m tools.parity store`, which refuses to make an entry "
+                 "worse unless --accept-worse names the preset.",
+        "firmware_commit": commit,
+        "tolerances": dict(metrics.TOLERANCES),
+        "presets": entries,
+    }
+    Path(path).write_text(readable_json(data))
+    return entries
+
+
+def worse(before, status, engine):
+    """How `status` and `engine` (worst value per metric) are worse than `before` ({"status", "over": the metrics
+    over tolerance with their stored values}; None: a preset stored as passing or listening, nothing over). The gate's
+    rule, and `store`'s: a worse verdict (pass < listen < fail < not run), a metric over tolerance that wasn't, or
+    one that was and is now larger than stored at SIGNIFICANT digits. Returns the reasons (empty: not worse)."""
+    out = []
+    was = (before or {}).get("status") or "pass"
+    if RANK[status] > RANK[was]:
+        out.append(f"{was} when stored, {status} now" if before else f"not stored before, {status} now")
+    before = before or {}
+    allowed = before.get("over") or {}
+    for m in metrics.over(engine or {}):
+        now = rounded(engine[m])
+        if m not in allowed:
+            out.append(f"{m} {metrics.fmt(engine[m])} > {metrics.TOLERANCES[m]:g}: was under tolerance")
+        elif _value(now) > _value(allowed[m]):
+            out.append(f"{m} {metrics.fmt(engine[m])}: was {metrics.fmt(_value(allowed[m]))}, larger now")
+    if engine is not None:
+        for m in allowed:
+            if engine.get(m) is None:
+                out.append(f"{m} no longer measured (was {metrics.fmt(_value(allowed[m]))})")
+    return out
+
+
+def _stored_baseline(path):
+    """The baseline a stored Reference holds: {"status", "over"} (None when there is none)."""
+    if not path.exists():
+        return None
+    data = json.loads(path.read_text())
+    engine = _unfinite(data.get("engine")) or {}
+    return {"status": data.get("status"), "over": {m: rounded(engine[m]) for m in metrics.over(engine)}}
+
+
+def _matches(name, preset):
+    return name in (preset, Path(preset).stem)
+
+
+def store(results, presets, commit, folder=PACK_REFS, known_path=None, accept=(), log=print):
+    """Writes each preset's Reference as numbers (its features, its self-variation, the Engine's worst values and the
+    verdict) and parity/known-failures.json. Only `pack/` presets.
+
+    Refuses (writes nothing, raises StoreRefused) when a preset would be stored worse than it is now (worse()), or
+    a stored preset would be dropped while it is still on pack/ and judged, unless `accept` names it (its card path
+    or its file name without .XML). Each acceptance is logged. A preset now excluded or gone from pack/ is dropped."""
     folder = Path(folder)
-    guard_repo_paths([folder], presets)
+    known_path = Path(known_path) if known_path else known_beside(folder)
+    guard_repo_paths([folder, known_path], presets)
+    known = load_known(known_path)
+    keep = [(r, p) for r, p in zip(results, presets) if r.features is not None and r.calibration is not None]
+    kept = {p.card_path for _, p in keep}
+    gone = {p.card_path for r, p in zip(results, presets) if r.excluded}
+    refused, accepted, used = [], [], set()
+    for result, preset in keep:
+        before = known.get(preset.card_path) or _stored_baseline(stored_path(preset, folder))
+        reasons = worse(before, result.status, result.engine)
+        if reasons:
+            names = [a for a in accept if _matches(a, preset.card_path)]
+            (accepted if names else refused).append((preset.card_path, reasons))
+            used.update(names)
+    on_pack = {p.card_path for p in presets}
+    for old in sorted(folder.glob("*.json")) if folder.exists() else []:
+        card_path = json.loads(old.read_text()).get("preset", old.name)
+        if card_path in kept or card_path in gone:
+            continue
+        if card_path not in on_pack:  # renamed or removed from pack/: nothing to keep
+            continue
+        names = [a for a in accept if _matches(a, card_path)]
+        (accepted if names else refused).append((card_path, ["would be dropped: no Reference or calibration this run"]))
+        used.update(names)
+    for name, reasons in accepted:
+        log(f"ACCEPTED WORSE {name}: " + "; ".join(reasons))
+    for name in accept:
+        if name not in used:
+            log(f"--accept-worse {name}: nothing worse to accept")
+    if refused:
+        raise StoreRefused(refused)
     folder.mkdir(parents=True, exist_ok=True)
-    for old in folder.glob("*.json"):  # a preset no longer stored (renamed, or now excluded) leaves nothing behind
+    for old in folder.glob("*.json"):  # a preset no longer stored (gone, now excluded, or accepted) leaves nothing
         os.remove(old)
     written = []
-    for result, preset in zip(results, presets):
-        if result.features is None or result.calibration is None:
-            continue
+    for result, preset in keep:
         data = {
             "format": STORED_FORMAT,
             "preset": preset.card_path,
@@ -257,18 +399,28 @@ def store(results, presets, commit, folder=PACK_REFS):
             "script_hash": preset.script_hash,
             "firmware_commit": commit,
             "calibration": _finite(result.calibration),
+            "engine": {m: rounded(v) for m, v in (result.engine or {}).items()},
             "start_sample": result.start_sample,
             "status": result.status,
             "features": result.features,
         }
         path = stored_path(preset, folder)
-        path.write_text(json.dumps(data, separators=(",", ":"), sort_keys=True) + "\n")
+        path.write_text(readable_json(data))
         written.append(path)
+    write_known([r for r, _ in keep], known_path, commit)
     return written
 
 
-def stored_check(presets, *, engine, out, folder=PACK_REFS, card_cache=None, commit=None, log=print):
-    """The smoke tier without delugemu: the Engine against each preset's stored Reference."""
+class StoreRefused(RuntimeError):
+    def __init__(self, refused):
+        self.refused = refused
+        super().__init__("store refused: " + " | ".join(f"{n}: {'; '.join(r)}" for n, r in refused)
+                         + " (name each with --accept-worse to accept it)")
+
+
+def stored_check(presets, *, engine, out, folder=PACK_REFS, known_path=None, card_cache=None, commit=None, log=print):
+    """The smoke tier without delugemu: the Engine against each preset's stored Reference, then gate()."""
+    known = load_known(known_path or known_beside(folder))
     out = Path(out).resolve()
     out.mkdir(parents=True, exist_ok=True)
     scratch = Path(tempfile.mkdtemp(prefix=".engine-", dir=out))
@@ -300,6 +452,7 @@ def stored_check(presets, *, engine, out, folder=PACK_REFS, card_cache=None, com
                 result.reasons.append(f"stored Reference from firmware {data.get('firmware_commit', '?')[:9]}, "
                                       f"the Engine is built from {commit[:9]}")
             result.stored_status = data.get("status")
+            result.known = known.get(preset.card_path)
             wavs, result.engine_error = engine_renders(preset, engine=engine, out=out, scratch=scratch,
                                                        card_cache=card_cache, start_sample=data.get("start_sample"))
             if wavs[0]:
@@ -307,18 +460,26 @@ def stored_check(presets, *, engine, out, folder=PACK_REFS, card_cache=None, com
             results.append(finish(result, data["features"], wavs, _unfinite(data["calibration"]), log=log))
     finally:
         shutil.rmtree(scratch, ignore_errors=True)
+    gate(results)
     return results
 
 
 RANK = {"pass": 0, "listen": 1, "fail": 2, "not run": 3}
 
 
+def gate(results):
+    """The CI tier's gate: sets each Result's `regression` (worse(), against its known-failures.json entry, or for a
+    preset not on that list, its stored verdict with nothing over tolerance). A known failure that is no worse stays
+    failed in the report, at its tolerance, and passes the gate. Returns the Results that regressed."""
+    for r in results:
+        if r.excluded:
+            continue
+        r.regression = worse(r.known or {"status": r.stored_status, "over": {}}, r.status, r.engine)
+    return regressions(results)
+
+
 def regressions(results):
-    """The CI tier's gate: presets now worse than when their Reference was stored (pass < listen < fail < not run).
-    A preset stored as failing stays failed in every report, at its tolerance, and is listed for E7; CI fails on a
-    change for the worse, not on a failure it already knew."""
-    return [r for r in results if not r.excluded
-            and RANK[r.status] > RANK.get(r.stored_status or "pass", 0)]
+    return [r for r in results if r.regression]
 
 
 # ---- the report
@@ -344,9 +505,10 @@ def _cell(worst, m):
     return f"**{text}**" if v > metrics.TOLERANCES[m] else text
 
 
-def report(results, *, title, path, presets, meta=None, notes=()):
-    """Writes the Markdown report: per preset its status and worst metrics, then the reasons, worst first. No
-    audio."""
+def report(results, *, title, path, presets, meta=None, notes=(), known=None):
+    """Writes the Markdown report: per preset its status and worst metrics, the gate's regressions, the known
+    failures (`known`: parity/known-failures.json's presets, or None to leave the section out), then the reasons,
+    worst first. No audio."""
     path = Path(path)
     guard_repo_paths([path], presets)
     counts = {s: sum(1 for r in results if r.status == s) for s in ("pass", "fail", "listen", "not run")}
@@ -362,10 +524,11 @@ def report(results, *, title, path, presets, meta=None, notes=()):
     lines += [
         "Tolerances (spec §9.1's starting ones; never loosened to pass, spec §9.5): "
         + ", ".join(f"{metrics.LABELS[m]} {metrics.TOLERANCES[m]:g}" for m in metrics.METRICS) + ".",
-        "Each metric cell is the Engine's worst note against the Reference; **bold** is over the tolerance. "
-        "*Self-var.* lists the metrics whose self-variation (the Reference against itself started 37 ms later) is "
-        "above half the tolerance: those are judged by listening, not by numbers. *Window* is the worst ratio to "
-        "tolerance between the Engine's two host window sizes.",
+        "Each metric cell is the Engine's worst note against the Reference; **bold** is over the tolerance, and any "
+        "bold cell fails the preset. *Self-var.* lists the metrics whose self-variation (the Reference against itself "
+        "started 37 ms later) is above half the tolerance: they put the preset on the listening list too, and under "
+        "the tolerance they make it listen rather than pass; they never turn a fail into a listen (spec §9.5). "
+        "*Window* is the worst ratio to tolerance between the Engine's two host window sizes.",
         "",
         "| Preset | Status | " + " | ".join(metrics.LABELS[m] for m in metrics.METRICS) + " | Self-var. | Window |",
         "|---|---|" + "---|" * len(metrics.METRICS) + "---|---|",
@@ -375,8 +538,20 @@ def report(results, *, title, path, presets, meta=None, notes=()):
             "-" if r.calibration else "?")
         window = metrics.fmt(metrics.badness(r.window)) if r.window else "-"
         name = r.preset + (f" ({r.label})" if r.label else "")
-        lines.append(f"| {name} | {r.status} | " + " | ".join(_cell(r.engine, m) for m in metrics.METRICS)
+        status = "not judged here" if r.excluded else r.status
+        lines.append(f"| {name} | {status} | " + " | ".join(_cell(r.engine, m) for m in metrics.METRICS)
                      + f" | {noisy} | {window} |")
+    regressed = [r for r in results if r.regression]
+    if regressed:
+        lines += ["", "## Regressions (the gate fails on these)", ""]
+        lines += [f"- **{r.preset}**: " + "; ".join(r.regression) for r in regressed]
+    if known is not None:
+        lines += ["", f"## Known failures ({KNOWN_FAILURES.relative_to(ROOT)}, listed for E7)", ""]
+        lines += [f"- **{name}**: " + ", ".join(f"{metrics.LABELS[m]} {metrics.fmt(_value(v))}"
+                                              for m, v in entry["over"].items())
+                  + (f"; self-varies: {', '.join(metrics.LABELS[m] for m in entry['self_varies'])}"
+                     if entry.get("self_varies") else "")
+                  for name, entry in sorted(known.items())] or ["- none"]
     flagged = sorted((r for r in results if r.status != "pass" and not r.excluded),
                      key=lambda r: (r.status == "not run", -r.badness()))
     if flagged:
@@ -397,7 +572,7 @@ def report(results, *, title, path, presets, meta=None, notes=()):
     if excluded:
         lines += ["", "## Not judged in this tier", ""]
         lines += [f"- **{r.preset}**: {r.excluded}" for r in excluded]
-    questions = tolerance_questions(results)
+    questions = tolerance_questions(results) + window_questions(results)
     if questions or notes:
         lines += ["", "## Notes and questions for the user", ""]
         lines += [f"- {n}" for n in notes]
@@ -415,9 +590,33 @@ def tolerance_questions(results):
         noisy = [r for r in judged if m in metrics.over(r.calibration, 0.5)]
         if len(judged) >= 4 and len(noisy) * 2 > len(judged):
             out.append(f"{metrics.LABELS[m]}: {len(noisy)} of {len(judged)} presets vary by themselves by more than "
-                       f"half the {metrics.TOLERANCES[m]:g} tolerance, so this metric sends them to listening. Is the "
+                       f"half the {metrics.TOLERANCES[m]:g} tolerance, so it puts them on the listening list (and those over "
+                       "it stay failed). Is the "
                        "tolerance, or the way it is measured (spec §9.1), what you want for these sounds?")
     return out
+
+
+def window_questions(results):
+    """When the Engine's two window sizes disagree on presets that don't vary by themselves, the second window size
+    itself is in question: the report asks, citing the largest finite gap, on a preset with no self-variation above
+    half a tolerance if there is one."""
+    judged = [r for r in results if r.window]
+    windowed = [r for r in judged if metrics.window_matters(r.window, r.calibration)]
+    if not windowed:
+        return []
+    gaps = [(r, m) for r in windowed for m in metrics.window_matters(r.window, r.calibration)
+            if not math.isinf(r.window[m])]
+    quiet = [(r, m) for r, m in gaps if not metrics.over(r.calibration or {}, 0.5)]
+    example = ""
+    if gaps:
+        r, m = max(quiet or gaps, key=lambda g: g[0].window[g[1]] / metrics.TOLERANCES[g[1]])
+        example = (f" The largest{' on a preset that varies by itself on no metric' if quiet else ''}: "
+                   f"{Path(r.preset).stem}, {metrics.LABELS[m]} {metrics.fmt(r.window[m])}.")
+    return [f"Render window: {len(windowed)} of {len(judged)} presets differ between the Engine's two host window "
+            "sizes beyond a tolerance on a metric that doesn't vary by itself." + example + " The second size is "
+            f"`--ticks-per-read {driver.WINDOW_TICKS_PER_READ[1]}` (about 59 samples a window against 8.5). Is that "
+            "render sound, or does running the virtual clock that much faster per timer read change more than the "
+            "window size? The verdicts use the default window only."]
 
 
 def write_results(results, path, meta=None):

@@ -422,19 +422,36 @@ class DirenessSamplingTest(unittest.TestCase):
     """capture() asks for the test port's state on a fixed grid of virtual time and records the longest span a
     direness spike could hide in: from one request to the next reply."""
 
-    def run_capture(self, reply_ms):
+    def run_capture(self, reply_ms, inject_ms=0, direness=lambda n: 0):
         emu = ClockEmu()
         requests = []
 
         def state(_probe, _gen, e):
             requests.append(e.t)
             e.t += reply_ms(len(requests)) * ClockGenEmu.MS
-            return {"cpu_direness": 0, "voices": 2, "sample_timer": 44100 * e.t // 1_000_000_000}
+            return {"cpu_direness": direness(len(requests)), "voices": 2,
+                    "sample_timer": 44100 * e.t // 1_000_000_000}
 
-        mods = (None, None, ClockGenEmu, ClockPresetEmu)
+        class SlowInject(ClockPresetEmu):
+            @staticmethod
+            def inject(e, line):
+                e.t += inject_ms * ClockGenEmu.MS
+
+        mods = (None, None, ClockGenEmu, SlowInject)
         with mock.patch.object(reference, "stepped_state", side_effect=state):
             got = reference.capture(mods, emu, script.build("synth", "SYNTHS/A.XML"))
+        self.last = got
         return requests[1:], got["direness"], got["gap_ms"]  # the first asks for the start sample
+
+    def test_the_start_sample_and_the_injects_are_inside_the_sampling(self):
+        """The play lines' injects take ~10 ms each (~150 ms for a script): no span from the start sample's request
+        through them may go unmeasured, and the start sample's own reply counts."""
+        lines = script.play_lines(script.build("synth", "SYNTHS/A.XML"))
+        self.assertGreater(len(lines) * 12, reference.DIRENESS_HOLD_MS, "the injects alone outlast a spike")
+        _, direness, gap = self.run_capture(lambda n: 10, inject_ms=12)
+        self.assertLessEqual(gap, reference.DIRENESS_HOLD_MS)
+        _, direness, _ = self.run_capture(lambda n: 10, inject_ms=12, direness=lambda n: 1 if n == 1 else 0)
+        self.assertEqual(direness, 1, "the start sample's reply is a sample")
 
     def test_requests_sit_on_a_fixed_grid_whatever_the_reply_takes(self):
         requests, direness, gap = self.run_capture(lambda n: 30 if n % 2 else 10)

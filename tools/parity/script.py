@@ -21,7 +21,9 @@ from pathlib import Path
 # 5: one delugemu boot per preset (state outlived a preset in a shared boot, even after silence).
 # 6: the silence wait comes before the load (after it, it moved free-running LFOs' phase at the first note).
 # 7: the Reference records the firmware's sample timer as its play lines go in (the Engine starts there).
-SCRIPT_VERSION = 7
+# 8: the start sample's state request and the play lines' injects are inside the direness sampling (a request
+#    between injects whenever 50 ms have passed), so no span from the capture's start goes unmeasured.
+SCRIPT_VERSION = 8
 
 FOLLOW_ON, FOLLOW_OFF = 0x9F, 0x8F  # MIDI follow's channel A under "hold midi_setup": channel 16
 VELOCITY = 100

@@ -113,7 +113,8 @@ def stepped_state(deluge_probe, gen_emu, emu):
 
 class StateSampler:
     """The capture's state samples: the highest cpu_direness and voice count, and the longest span from one request
-    to the next reply (ms of virtual time), the longest a direness spike could go unseen."""
+    to the next reply (ms of virtual time), the longest a direness spike could go unseen. It takes every state request
+    from the start sample's on (start_sample()), so the play lines' injects are inside a span it measures."""
 
     def __init__(self, deluge_probe, gen_emu, emu):
         self.probe, self.gen_emu, self.emu = deluge_probe, gen_emu, emu
@@ -121,11 +122,16 @@ class StateSampler:
         self.voices = 0
         self.gap_ms = 0.0
         self.last_request = None
+        self.state = None  # the last reply
+
+    def due(self):
+        """Whether STATE_EVERY_MS has passed since the last request."""
+        return self.last_request is not None and self.emu.t - self.last_request >= STATE_EVERY_MS * self.gen_emu.MS
 
     def sample(self):
-        """Asks for the state now. Returns the request's virtual time (ns)."""
+        """Asks for the state now. Returns the request's virtual time (ns); the reply is in self.state."""
         request = self.emu.t
-        state = stepped_state(self.probe, self.gen_emu, self.emu)
+        state = self.state = stepped_state(self.probe, self.gen_emu, self.emu)
         if self.last_request is not None:
             self.gap_ms = max(self.gap_ms, (self.emu.t - self.last_request) / self.gen_emu.MS)
         self.last_request = request
@@ -152,12 +158,13 @@ def settle(gen_emu, emu):
     return None
 
 
-def start_sample(deluge_probe, gen_emu, emu):
-    """The firmware's audio sample timer now, from the test port's state: the request goes out, the firmware reads
-    the timer somewhere before its reply, and the play lines go in at the reply. So the middle of that span."""
-    request = emu.t
-    state = stepped_state(deluge_probe, gen_emu, emu)
-    return int(state["sample_timer"]) + round((emu.t - request) / gen_emu.MS * wavfile.RATE / 1000 / 2)
+def start_sample(sampler):
+    """The firmware's audio sample timer now, from the test port's state (the sampler's first request, so its
+    cpu_direness counts): the request goes out, the firmware reads the timer somewhere before its reply, and the play
+    lines go in at the reply. So the middle of that span."""
+    request = sampler.sample()
+    return int(sampler.state["sample_timer"]) + round((sampler.emu.t - request) / sampler.gen_emu.MS
+                                                      * wavfile.RATE / 1000 / 2)
 
 
 def capture(mods, emu, lines):
@@ -173,13 +180,15 @@ def capture(mods, emu, lines):
     if event is None or not event.startswith("preset_loaded "):
         return {"event": event, "pcm": b"", "direness": None, "voices": None, "gap_ms": None, "settle_ms": settled,
                 "start_sample": None}
-    started = start_sample(deluge_probe, gen_emu, emu)
+    sampler = StateSampler(deluge_probe, gen_emu, emu)
+    started = start_sample(sampler)
     start = emu.dump_size()
-    for line in play:
+    for n, line in enumerate(play):
+        if n and sampler.due():  # the injects take ~10 ms each: keep the grid's spans through them
+            sampler.sample()
         preset_emu.inject(emu, line)
     ms = scripts.played_ms(play)
     end = emu.t + ms * gen_emu.MS
-    sampler = StateSampler(deluge_probe, gen_emu, emu)
     while True:
         request = sampler.sample()
         if emu.t >= end:

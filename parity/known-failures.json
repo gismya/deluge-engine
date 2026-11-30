@@ -1,0 +1,111 @@
+{
+ "about": "The pack/ synths the smoke Parity tier knows fail (spec \u00a79.5: a failed preset stays failed, at its tolerance; listed for E7). Per preset: the metrics over tolerance with the Engine's worst value (4 significant digits), and those whose self-variation is above half the tolerance (listen too). CI fails on any other failure, on a metric over tolerance not named here, and on a named one now larger. Written by `python3 -m tools.parity store`, which refuses to make an entry worse unless --accept-worse names the preset.",
+ "firmware_commit": "1d4f3a544efe2eb3528f64595b8e32f62ca7f7cc",
+ "presets": {
+  "SYNTHS/GENERATIVE/FX/GEN Fall.XML": {
+   "over": {
+    "envelope_db": 3.556,
+    "f0_cents": 23.17,
+    "spectrum_db": 2.83
+   },
+   "self_varies": ["envelope_db", "f0_cents", "spectrum_db"],
+   "status": "fail"
+  },
+  "SYNTHS/GENERATIVE/FX/GEN Impact Wash.XML": {
+   "over": {
+    "envelope_db": 1.95,
+    "spectrum_db": 6.362
+   },
+   "self_varies": ["envelope_db", "spectrum_db"],
+   "status": "fail"
+  },
+  "SYNTHS/GENERATIVE/FX/GEN Impact.XML": {
+   "over": {
+    "envelope_db": 4.747,
+    "f0_cents": "inf",
+    "spectrum_db": 3.157
+   },
+   "self_varies": ["envelope_db", "f0_cents", "spectrum_db", "release_ratio"],
+   "status": "fail"
+  },
+  "SYNTHS/GENERATIVE/FX/GEN Riser.XML": {
+   "over": {
+    "envelope_db": 19.38,
+    "f0_cents": 5.403,
+    "spectrum_db": 3.716
+   },
+   "self_varies": ["envelope_db", "f0_cents", "spectrum_db", "release_ratio"],
+   "status": "fail"
+  },
+  "SYNTHS/GENERATIVE/FX/GEN Siren.XML": {
+   "over": {
+    "envelope_db": 4.054,
+    "f0_cents": "inf"
+   },
+   "self_varies": ["envelope_db", "f0_cents", "spectrum_db"],
+   "status": "fail"
+  },
+  "SYNTHS/GENERATIVE/GEN Ambient Bass 4.XML": {
+   "over": {
+    "envelope_db": 1.556
+   },
+   "self_varies": [],
+   "status": "fail"
+  },
+  "SYNTHS/GENERATIVE/GEN Ambient Drone 1.XML": {
+   "over": {
+    "envelope_db": 2.2
+   },
+   "self_varies": ["envelope_db", "spectrum_db"],
+   "status": "fail"
+  },
+  "SYNTHS/GENERATIVE/GEN Dark FM Pad High.XML": {
+   "over": {
+    "envelope_db": 3.34,
+    "f0_cents": 4.832
+   },
+   "self_varies": ["envelope_db", "f0_cents", "spectrum_db"],
+   "status": "fail"
+  },
+  "SYNTHS/GENERATIVE/GEN Echo Chord Dry.XML": {
+   "over": {
+    "envelope_db": 6.029,
+    "spectrum_db": 3.211
+   },
+   "self_varies": ["envelope_db", "spectrum_db", "release_ratio"],
+   "status": "fail"
+  },
+  "SYNTHS/GENERATIVE/GEN FM Lead Soft.XML": {
+   "over": {
+    "f0_cents": 18.75
+   },
+   "self_varies": ["envelope_db", "f0_cents", "spectrum_db", "release_ratio"],
+   "status": "fail"
+  },
+  "SYNTHS/GENERATIVE/GEN Psy Bass.XML": {
+   "over": {
+    "spectrum_db": 3.162
+   },
+   "self_varies": ["spectrum_db"],
+   "status": "fail"
+  },
+  "SYNTHS/GENERATIVE/GEN Short Sharp Dry.XML": {
+   "over": {
+    "envelope_db": 28.54,
+    "f0_cents": 5.732,
+    "level_db": 4.437,
+    "spectrum_db": 5.168
+   },
+   "self_varies": ["level_db", "envelope_db", "spectrum_db"],
+   "status": "fail"
+  }
+ },
+ "tolerances": {
+  "balance_db": 0.5,
+  "envelope_db": 1.5,
+  "f0_cents": 3.0,
+  "level_db": 0.5,
+  "release_ratio": 0.1,
+  "spectrum_db": 1.5
+ }
+}
