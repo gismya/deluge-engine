@@ -244,6 +244,31 @@ void main() {
       expect(env.model.playingWavPath, isNull);
     });
 
+    test('playing a Render stops the live Piece first', () async {
+      final env = await _start(
+        backend: FakeBackend(
+          stepDelay: Duration.zero,
+          capabilities: const ['pieces', 'render', 'audition', 'play_live'],
+        ),
+      );
+      await env.model.renderB();
+      await pumpEventQueue();
+      await env.model.toggleLive();
+      expect(env.sent(pb.ToEngine_Kind.playPiece), hasLength(1));
+      expect(env.model.livePlaying, isTrue);
+
+      await env.model.togglePlay();
+      await pumpEventQueue();
+      expect(env.model.livePlaying, isFalse);
+      expect(env.sent(pb.ToEngine_Kind.stopPiece), hasLength(1));
+      final kinds = env.backend.sentMessages.map((m) => m.whichKind()).toList();
+      expect(
+        kinds.lastIndexOf(pb.ToEngine_Kind.stopPiece),
+        lessThan(kinds.lastIndexOf(pb.ToEngine_Kind.play)),
+      );
+      expect(env.model.playingWavPath, env.model.activeRender!.wavPath);
+    });
+
     test('a failed render keeps its code', () async {
       final backend = FakeBackend(stepDelay: Duration.zero)
         ..nextRenderFailure = pb.RenderFailed(
@@ -423,7 +448,7 @@ void main() {
       await pumpEventQueue();
       await env.model.togglePlay();
       await pumpEventQueue();
-      expect(env.model.playingWavPath, env.model.slotBDone!.wavPath);
+      expect(env.model.playingWavPath, env.model.activeRender!.wavPath);
 
       env.model.setAB('A'); // Tab: A is still empty, B plays on
       backend.releaseRender(first);
@@ -454,7 +479,7 @@ void main() {
       backend.releaseRender(first);
       await pumpEventQueue();
       expect(env.model.ab, 'B');
-      expect(env.model.playingWavPath, env.model.slotBDone!.wavPath);
+      expect(env.model.playingWavPath, env.model.activeRender!.wavPath);
       expect(env.sent(pb.ToEngine_Kind.play), hasLength(plays));
     });
 

@@ -52,7 +52,8 @@ class ProtocolServeTests(unittest.TestCase):
             self.assertEqual(hello.protocol_version, 1)
             self.assertTrue(hello.engine_version, "engine_version should be non-empty")
             self.assertTrue(hello.firmware_commit, "firmware_commit should be non-empty")
-            self.assertEqual(list(hello.capabilities), ["pieces", "render", "setups", "audition"])  # E15, E12
+            # E15, E12, E19
+            self.assertEqual(list(hello.capabilities), ["pieces", "render", "setups", "audition", "play_live"])
 
             # E16: Devices goes out right after Hello (spec §7.4).
             first = client.recv(timeout=5.0)

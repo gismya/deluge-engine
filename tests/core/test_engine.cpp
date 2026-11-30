@@ -7,6 +7,7 @@
 //   --load-all-twice CARD_DIR CACHE_DIR         Boot once, load every Synth & Kit preset twice and render a note
 //   --load-many CARD_DIR CACHE_DIR N            The same, with as many passes as N loads take; memory must not grow
 #include "core/engine.h"
+#include "core/live_piece.h"
 #include "core/midi_input.h"
 #include "core/piece_render.h"
 #include "core/test_script.h"
@@ -346,6 +347,13 @@ void testPieceHelpers() {
 	// Entry lines: comments, blanks and surrounding space go.
 	const std::vector<std::string> entry = core::pieceEntryLines("# c\n\n  button SHIFT down \r\nwait 100\n#x\n");
 	CHECK(entry.size() == 2 && entry[0] == "button SHIFT down" && entry[1] == "wait 100");
+	// The live Piece's entry (E19): the lines from the "#@ song-view" marker on; none without it.
+	const std::string text = "# from the clip\nbutton SESSION_VIEW down\n\n#@ song-view: here\n# opens GENERATIVE\nbutton "
+	                         "SHIFT down\nwait 100\n";
+	CHECK(core::pieceEntryLines(text).size() == 3);
+	const std::vector<std::string> fromSongView = core::pieceEntryLinesFromSongView(text);
+	CHECK(fromSongView.size() == 2 && fromSongView[0] == "button SHIFT down" && fromSongView[1] == "wait 100");
+	CHECK(core::pieceEntryLinesFromSongView("button SHIFT down\n# @ song-view\n").empty());
 
 	// Recipe lines (spec 6.1): the Seed sets seed and entropy; picks keep their paths with spaces.
 	core::PieceRequest request;

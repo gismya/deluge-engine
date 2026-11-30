@@ -147,7 +147,8 @@ class LiveServeTests(unittest.TestCase):
         """Ticket #28: the pack/ card, a Setup of three presets, Notes; MidiActivity and voices above 0 on --audio null.
         Then a Setup with one bad path gets one error and two oks."""
         with Live(self.tmp) as live:
-            self.assertEqual(list(live.client.hello.capabilities), ["pieces", "render", "setups", "audition"])
+            self.assertEqual(list(live.client.hello.capabilities),
+                             ["pieces", "render", "setups", "audition", "play_live"])
             # Before the card, a Note can't play.
             live.send(note(1, 48, True))
             reply = live.recv_until(lambda m: kind(m) == "error")

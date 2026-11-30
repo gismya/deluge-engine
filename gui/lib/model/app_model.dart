@@ -1163,7 +1163,14 @@ class AppModel extends ChangeNotifier {
     if (r == null) return;
     var at = _playheadPositionS;
     if (at >= r.durationS - _kEndToleranceS) at = 0; // ended: from the top
-    _livePlaying = false;
+    if (_livePlaying) {
+      // The live Piece and a Render would both sound: the Piece stops, and the
+      // Engine loads the Setup again (spec §6.6).
+      _livePlaying = false;
+      try {
+        await backend.stopPiece();
+      } catch (_) {}
+    }
     await _play(r.wavPath, at);
   }
 

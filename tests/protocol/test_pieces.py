@@ -144,7 +144,7 @@ def no_render_files(wav):
 class CardTest(unittest.TestCase):
     def test_set_card_sends_ready_then_catalog_and_genres(self):
         with tempfile.TemporaryDirectory(prefix="e15-card-") as tmp, Session(tmp) as client:
-            self.assertEqual(list(client.hello.capabilities), ["pieces", "render", "setups", "audition"])
+            self.assertEqual(list(client.hello.capabilities), ["pieces", "render", "setups", "audition", "play_live"])
             seen = set_card(client)
             kinds = [kind(m) for m in seen if kind(m) not in ("heartbeat", "devices")]
             self.assertTrue(all(k == "card_status" for k in kinds[:-3]), kinds)
