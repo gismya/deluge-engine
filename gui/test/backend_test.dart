@@ -18,7 +18,7 @@ class _FakeUnixEngineServer {
 
   final String socketPath;
   final Future<void> Function(Socket client, Stream<pb.ToEngine> incoming)
-      _onClient;
+  _onClient;
 
   ServerSocket? _server;
   final List<Socket> _clients = [];
@@ -73,9 +73,7 @@ class _FakeUnixEngineServer {
 void main() {
   group('FrameDecoder & encodeFrame', () {
     test('round-trips a ToEngine frame with 4-byte little-endian length', () {
-      final msg = pb.ToEngine(
-        setCard: pb.SetCard(folder: '/tmp/my-card'),
-      );
+      final msg = pb.ToEngine(setCard: pb.SetCard(folder: '/tmp/my-card'));
       final encoded = encodeFrame(msg);
       final expectedPayload = msg.writeToBuffer();
       final bd = ByteData.sublistView(encoded, 0, 4);
@@ -131,34 +129,36 @@ void main() {
   });
 
   group('RestartPolicy', () {
-    test('allows auto-restart on first two failures and stops on third in 60s',
-        () {
-      var now = DateTime(2026, 1, 1, 12, 0, 0);
-      final policy = RestartPolicy(
-        maxFailuresInWindow: 3,
-        window: const Duration(minutes: 1),
-        now: () => now,
-      );
+    test(
+      'allows auto-restart on first two failures and stops on third in 60s',
+      () {
+        var now = DateTime(2026, 1, 1, 12, 0, 0);
+        final policy = RestartPolicy(
+          maxFailuresInWindow: 3,
+          window: const Duration(minutes: 1),
+          now: () => now,
+        );
 
-      expect(policy.recordFailureAndShouldRestart(), isTrue);
-      expect(policy.recentFailureCount, 1);
+        expect(policy.recordFailureAndShouldRestart(), isTrue);
+        expect(policy.recentFailureCount, 1);
 
-      now = now.add(const Duration(seconds: 10));
-      expect(policy.recordFailureAndShouldRestart(), isTrue);
-      expect(policy.recentFailureCount, 2);
+        now = now.add(const Duration(seconds: 10));
+        expect(policy.recordFailureAndShouldRestart(), isTrue);
+        expect(policy.recentFailureCount, 2);
 
-      now = now.add(const Duration(seconds: 10));
-      expect(policy.recordFailureAndShouldRestart(), isFalse);
-      expect(policy.recentFailureCount, 3);
+        now = now.add(const Duration(seconds: 10));
+        expect(policy.recordFailureAndShouldRestart(), isFalse);
+        expect(policy.recentFailureCount, 3);
 
-      // After 61 seconds from the first failure, old entries expire.
-      now = DateTime(2026, 1, 1, 12, 1, 15);
-      expect(policy.recordFailureAndShouldRestart(), isTrue);
+        // After 61 seconds from the first failure, old entries expire.
+        now = DateTime(2026, 1, 1, 12, 1, 15);
+        expect(policy.recordFailureAndShouldRestart(), isTrue);
 
-      // Manual reset clears the window.
-      policy.reset();
-      expect(policy.recentFailureCount, 0);
-    });
+        // Manual reset clears the window.
+        policy.reset();
+        expect(policy.recentFailureCount, 0);
+      },
+    );
   });
 
   group('EngineBackend over Unix domain socket', () {
@@ -174,21 +174,12 @@ void main() {
       }
     });
 
-    test('createSocketPath always returns a Unix socket path under 100 bytes',
-        () {
-      final (sockPath, dir) = EngineBackend.createSocketPath();
-      addTearDown(() {
-        if (dir.existsSync()) dir.deleteSync(recursive: true);
-      });
-      expect(sockPath.length, lessThan(kMaxUnixSocketPathBytes));
-    });
-
-    test('handshakes Hello, exchanges framed messages, and shuts down cleanly',
-        () async {
+    test('concurrent sends all arrive, in order, with no StreamSink error', () async {
+      // Switching sounds fires several sends without awaiting each one; a send
+      // while the previous flush was pending threw 'StreamSink is bound to a
+      // stream'.
       final sockPath = p.join(tempDir.path, 'e.sock');
-      final received = <pb.ToEngine>[];
-      final gotShutdown = Completer<void>();
-
+      final received = <String>[];
       final server = _FakeUnixEngineServer(sockPath, (client, incoming) async {
         _FakeUnixEngineServer.send(
           client,
@@ -197,27 +188,13 @@ void main() {
               protocolVersion:
                   pb.ProtocolVersion.PROTOCOL_VERSION_CURRENT.value,
               engineVersion: 'test-1.0',
-              firmwareCommit: 'abc1234',
-              capabilities: ['setups', 'pieces', 'render'],
+              capabilities: ['setups'],
             ),
           ),
         );
-        _FakeUnixEngineServer.send(
-          client,
-          pb.FromEngine(heartbeat: pb.Heartbeat(voices: 4, cpuLoad: 0.12)),
-        );
         await for (final msg in incoming) {
-          received.add(msg);
           if (msg.whichKind() == pb.ToEngine_Kind.setCard) {
-            _FakeUnixEngineServer.send(
-              client,
-              pb.FromEngine(
-                cardStatus: pb.CardStatus(ready: pb.CardReady()),
-              ),
-            );
-          } else if (msg.whichKind() == pb.ToEngine_Kind.shutdown) {
-            if (!gotShutdown.isCompleted) gotShutdown.complete();
-            await client.close();
+            received.add(msg.setCard.folder);
           }
         }
       });
@@ -231,50 +208,132 @@ void main() {
         heartbeatTimeout: const Duration(seconds: 5),
       );
       addTearDown(backend.dispose);
+      await backend.start();
 
-      final events = <pb.FromEngine>[];
-      final sub = backend.events.listen(events.add);
-      addTearDown(sub.cancel);
-
-      // Calling start() twice concurrently must open only one session.
-      await Future.wait([backend.start(), backend.start()]);
-      expect(server.connectionCount, 1);
-      expect(backend.status, BackendStatus.running);
-      expect(backend.hello?.engineVersion, 'test-1.0');
-      expect(backend.hasCapability('pieces'), isTrue);
-      expect(backend.hasCapability('play_live'), isFalse);
-      // Hello must be emitted strictly before any following frame in the same chunk.
-      expect(events, isNotEmpty);
-      expect(events.first.whichKind(), pb.FromEngine_Kind.hello);
-
-      await backend.send(pb.ToEngine(setCard: pb.SetCard(folder: '/cards/a')));
-
-      await Future<void>.delayed(const Duration(milliseconds: 50));
-      expect(
-        received.any(
-          (m) =>
-              m.whichKind() == pb.ToEngine_Kind.setCard &&
-              m.setCard.folder == '/cards/a',
-        ),
-        isTrue,
-      );
-      expect(
-        events.any(
-          (e) =>
-              e.whichKind() == pb.FromEngine_Kind.cardStatus &&
-              e.cardStatus.whichState() == pb.CardStatus_State.ready,
-        ),
-        isTrue,
-      );
-
+      // A big frame first, so its flush is still pending when the rest come.
+      final big = 'x' * (1 << 20);
+      final sends = [
+        backend.send(pb.ToEngine(setCard: pb.SetCard(folder: big))),
+        for (var i = 0; i < 50; i++)
+          backend.send(pb.ToEngine(setCard: pb.SetCard(folder: '/c/$i'))),
+      ];
+      await Future.wait(sends);
+      final deadline = DateTime.now().add(const Duration(seconds: 5));
+      while (received.length < 51 && DateTime.now().isBefore(deadline)) {
+        await Future<void>.delayed(const Duration(milliseconds: 10));
+      }
+      expect(received.length, 51);
+      expect(received.first, big);
+      expect(received.skip(1), [for (var i = 0; i < 50; i++) '/c/$i']);
       await backend.shutdown();
-      await gotShutdown.future.timeout(const Duration(seconds: 2));
-      expect(backend.status, BackendStatus.stopped);
     });
 
     test(
-        'fails with versionMismatch without emitting trailing frames and does not restart',
-        () async {
+      'createSocketPath always returns a Unix socket path under 100 bytes',
+      () {
+        final (sockPath, dir) = EngineBackend.createSocketPath();
+        addTearDown(() {
+          if (dir.existsSync()) dir.deleteSync(recursive: true);
+        });
+        expect(sockPath.length, lessThan(kMaxUnixSocketPathBytes));
+      },
+    );
+
+    test(
+      'handshakes Hello, exchanges framed messages, and shuts down cleanly',
+      () async {
+        final sockPath = p.join(tempDir.path, 'e.sock');
+        final received = <pb.ToEngine>[];
+        final gotShutdown = Completer<void>();
+
+        final server = _FakeUnixEngineServer(sockPath, (
+          client,
+          incoming,
+        ) async {
+          _FakeUnixEngineServer.send(
+            client,
+            pb.FromEngine(
+              hello: pb.Hello(
+                protocolVersion:
+                    pb.ProtocolVersion.PROTOCOL_VERSION_CURRENT.value,
+                engineVersion: 'test-1.0',
+                firmwareCommit: 'abc1234',
+                capabilities: ['setups', 'pieces', 'render'],
+              ),
+            ),
+          );
+          _FakeUnixEngineServer.send(
+            client,
+            pb.FromEngine(heartbeat: pb.Heartbeat(voices: 4, cpuLoad: 0.12)),
+          );
+          await for (final msg in incoming) {
+            received.add(msg);
+            if (msg.whichKind() == pb.ToEngine_Kind.setCard) {
+              _FakeUnixEngineServer.send(
+                client,
+                pb.FromEngine(cardStatus: pb.CardStatus(ready: pb.CardReady())),
+              );
+            } else if (msg.whichKind() == pb.ToEngine_Kind.shutdown) {
+              if (!gotShutdown.isCompleted) gotShutdown.complete();
+              await client.close();
+            }
+          }
+        });
+        await server.start();
+        addTearDown(server.close);
+
+        final backend = EngineBackend(
+          audioBackend: 'null',
+          socketPathOverride: sockPath,
+          spawnProcess: false,
+          heartbeatTimeout: const Duration(seconds: 5),
+        );
+        addTearDown(backend.dispose);
+
+        final events = <pb.FromEngine>[];
+        final sub = backend.events.listen(events.add);
+        addTearDown(sub.cancel);
+
+        // Calling start() twice concurrently must open only one session.
+        await Future.wait([backend.start(), backend.start()]);
+        expect(server.connectionCount, 1);
+        expect(backend.status, BackendStatus.running);
+        expect(backend.hello?.engineVersion, 'test-1.0');
+        expect(backend.hasCapability('pieces'), isTrue);
+        expect(backend.hasCapability('play_live'), isFalse);
+        // Hello must be emitted strictly before any following frame in the same chunk.
+        expect(events, isNotEmpty);
+        expect(events.first.whichKind(), pb.FromEngine_Kind.hello);
+
+        await backend.send(
+          pb.ToEngine(setCard: pb.SetCard(folder: '/cards/a')),
+        );
+
+        await Future<void>.delayed(const Duration(milliseconds: 50));
+        expect(
+          received.any(
+            (m) =>
+                m.whichKind() == pb.ToEngine_Kind.setCard &&
+                m.setCard.folder == '/cards/a',
+          ),
+          isTrue,
+        );
+        expect(
+          events.any(
+            (e) =>
+                e.whichKind() == pb.FromEngine_Kind.cardStatus &&
+                e.cardStatus.whichState() == pb.CardStatus_State.ready,
+          ),
+          isTrue,
+        );
+
+        await backend.shutdown();
+        await gotShutdown.future.timeout(const Duration(seconds: 2));
+        expect(backend.status, BackendStatus.stopped);
+      },
+    );
+
+    test('fails with versionMismatch without emitting trailing frames and does not restart', () async {
       final sockPath = p.join(tempDir.path, 'mismatch.sock');
       final server = _FakeUnixEngineServer(sockPath, (client, incoming) async {
         // Send mismatched Hello + Heartbeat in a single coalesced write, then
@@ -282,15 +341,10 @@ void main() {
         final coalesced = Uint8List.fromList([
           ...encodeFrame(
             pb.FromEngine(
-              hello: pb.Hello(
-                protocolVersion: 99,
-                engineVersion: 'future-99',
-              ),
+              hello: pb.Hello(protocolVersion: 99, engineVersion: 'future-99'),
             ),
           ),
-          ...encodeFrame(
-            pb.FromEngine(heartbeat: pb.Heartbeat(voices: 3)),
-          ),
+          ...encodeFrame(pb.FromEngine(heartbeat: pb.Heartbeat(voices: 3))),
         ]);
         client.add(coalesced);
         await client.flush();
@@ -320,9 +374,7 @@ void main() {
       expect(events, isEmpty);
     });
 
-    test(
-        'non-Hello first frame followed by immediate close fails without restarting',
-        () async {
+    test('non-Hello first frame followed by immediate close fails without restarting', () async {
       final sockPath = p.join(tempDir.path, 'bad_handshake.sock');
       final server = _FakeUnixEngineServer(sockPath, (client, _) async {
         _FakeUnixEngineServer.send(
@@ -351,132 +403,156 @@ void main() {
       expect(server.connectionCount, 1);
     });
 
-    test('sync listener disposing on restarting does not spawn replacement',
-        () async {
-      final sockPath = p.join(tempDir.path, 'sync_dispose.sock');
-      final clients = <Socket>[];
-      final server = _FakeUnixEngineServer(sockPath, (client, incoming) async {
-        clients.add(client);
-        _FakeUnixEngineServer.send(
+    test(
+      'sync listener disposing on restarting does not spawn replacement',
+      () async {
+        final sockPath = p.join(tempDir.path, 'sync_dispose.sock');
+        final clients = <Socket>[];
+        final server = _FakeUnixEngineServer(sockPath, (
           client,
+          incoming,
+        ) async {
+          clients.add(client);
+          _FakeUnixEngineServer.send(
+            client,
+            pb.FromEngine(
+              hello: pb.Hello(
+                protocolVersion:
+                    pb.ProtocolVersion.PROTOCOL_VERSION_CURRENT.value,
+                engineVersion: 'test-1.0',
+              ),
+            ),
+          );
+          await incoming.drain<void>();
+        });
+        await server.start();
+        addTearDown(server.close);
+
+        final backend = EngineBackend(
+          audioBackend: 'null',
+          socketPathOverride: sockPath,
+          spawnProcess: false,
+          heartbeatTimeout: const Duration(seconds: 10),
+          // Long enough that a leaked restart timer is still pending below.
+          restartDelay: const Duration(seconds: 10),
+        );
+        addTearDown(backend.dispose);
+
+        final sub = backend.lifecycle.listen((event) {
+          if (event.status == BackendStatus.restarting) {
+            backend.dispose();
+          }
+        });
+        addTearDown(sub.cancel);
+
+        await backend.start();
+        expect(server.connectionCount, 1);
+
+        _FakeUnixEngineServer.send(
+          clients.last,
           pb.FromEngine(
-            hello: pb.Hello(
-              protocolVersion:
-                  pb.ProtocolVersion.PROTOCOL_VERSION_CURRENT.value,
-              engineVersion: 'test-1.0',
+            freeze_9: pb.Freeze(code: 'E380', message: 'boom'),
+          ),
+        );
+        await Future<void>.delayed(const Duration(milliseconds: 50));
+        expect(backend.status, isNot(BackendStatus.running));
+        expect(backend.hasPendingRestart, isFalse);
+        expect(server.connectionCount, 1);
+      },
+    );
+
+    test(
+      'restarts on Freeze and stops after 3 freezes within a minute',
+      () async {
+        final sockPath = p.join(tempDir.path, 'freeze.sock');
+        final clients = <Socket>[];
+        final server = _FakeUnixEngineServer(sockPath, (
+          client,
+          incoming,
+        ) async {
+          clients.add(client);
+          _FakeUnixEngineServer.send(
+            client,
+            pb.FromEngine(
+              hello: pb.Hello(
+                protocolVersion:
+                    pb.ProtocolVersion.PROTOCOL_VERSION_CURRENT.value,
+                engineVersion: 'test-1.0',
+              ),
+            ),
+          );
+          // Keep connection open until server closes it or client disconnects.
+          await incoming.drain<void>();
+        });
+        await server.start();
+        addTearDown(server.close);
+
+        final backend = EngineBackend(
+          audioBackend: 'null',
+          socketPathOverride: sockPath,
+          spawnProcess: false,
+          heartbeatTimeout: const Duration(seconds: 10),
+          restartDelay: const Duration(milliseconds: 20),
+        );
+        addTearDown(backend.dispose);
+
+        await backend.start();
+        expect(backend.status, BackendStatus.running);
+        expect(server.connectionCount, 1);
+
+        // Freeze 1 -> auto-restarts -> connection 2
+        _FakeUnixEngineServer.send(
+          clients.last,
+          pb.FromEngine(
+            freeze_9: pb.Freeze(
+              code: 'E380',
+              message: 'boom 1',
+              loaded: '000 Bass',
             ),
           ),
         );
-        await incoming.drain<void>();
-      });
-      await server.start();
-      addTearDown(server.close);
+        await Future<void>.delayed(const Duration(milliseconds: 120));
+        expect(backend.status, BackendStatus.running);
+        expect(server.connectionCount, 2);
+        expect(backend.lastFreeze?.code, 'E380');
 
-      final backend = EngineBackend(
-        audioBackend: 'null',
-        socketPathOverride: sockPath,
-        spawnProcess: false,
-        heartbeatTimeout: const Duration(seconds: 10),
-        // Long enough that a leaked restart timer is still pending below.
-        restartDelay: const Duration(seconds: 10),
-      );
-      addTearDown(backend.dispose);
-
-      final sub = backend.lifecycle.listen((event) {
-        if (event.status == BackendStatus.restarting) {
-          backend.dispose();
-        }
-      });
-      addTearDown(sub.cancel);
-
-      await backend.start();
-      expect(server.connectionCount, 1);
-
-      _FakeUnixEngineServer.send(
-        clients.last,
-        pb.FromEngine(freeze_9: pb.Freeze(code: 'E380', message: 'boom')),
-      );
-      await Future<void>.delayed(const Duration(milliseconds: 50));
-      expect(backend.status, isNot(BackendStatus.running));
-      expect(backend.hasPendingRestart, isFalse);
-      expect(server.connectionCount, 1);
-    });
-
-    test('restarts on Freeze and stops after 3 freezes within a minute',
-        () async {
-      final sockPath = p.join(tempDir.path, 'freeze.sock');
-      final clients = <Socket>[];
-      final server = _FakeUnixEngineServer(sockPath, (client, incoming) async {
-        clients.add(client);
+        // Freeze 2 -> auto-restarts -> connection 3
         _FakeUnixEngineServer.send(
-          client,
+          clients.last,
           pb.FromEngine(
-            hello: pb.Hello(
-              protocolVersion:
-                  pb.ProtocolVersion.PROTOCOL_VERSION_CURRENT.value,
-              engineVersion: 'test-1.0',
+            freeze_9: pb.Freeze(
+              code: 'E381',
+              message: 'boom 2',
+              loaded: '001 Sync',
             ),
           ),
         );
-        // Keep connection open until server closes it or client disconnects.
-        await incoming.drain<void>();
-      });
-      await server.start();
-      addTearDown(server.close);
+        await Future<void>.delayed(const Duration(milliseconds: 120));
+        expect(backend.status, BackendStatus.running);
+        expect(server.connectionCount, 3);
 
-      final backend = EngineBackend(
-        audioBackend: 'null',
-        socketPathOverride: sockPath,
-        spawnProcess: false,
-        heartbeatTimeout: const Duration(seconds: 10),
-        restartDelay: const Duration(milliseconds: 20),
-      );
-      addTearDown(backend.dispose);
+        // Freeze 3 within 1 minute -> stops restarting (crashed)
+        _FakeUnixEngineServer.send(
+          clients.last,
+          pb.FromEngine(
+            freeze_9: pb.Freeze(
+              code: 'S002',
+              message: 'boom 3',
+              loaded: '003 Kit',
+            ),
+          ),
+        );
+        await Future<void>.delayed(const Duration(milliseconds: 120));
+        expect(backend.status, BackendStatus.crashed);
+        expect(backend.lastFreeze?.code, 'S002');
+        expect(server.connectionCount, 3);
 
-      await backend.start();
-      expect(backend.status, BackendStatus.running);
-      expect(server.connectionCount, 1);
-
-      // Freeze 1 -> auto-restarts -> connection 2
-      _FakeUnixEngineServer.send(
-        clients.last,
-        pb.FromEngine(
-          freeze_9: pb.Freeze(code: 'E380', message: 'boom 1', loaded: '000 Bass'),
-        ),
-      );
-      await Future<void>.delayed(const Duration(milliseconds: 120));
-      expect(backend.status, BackendStatus.running);
-      expect(server.connectionCount, 2);
-      expect(backend.lastFreeze?.code, 'E380');
-
-      // Freeze 2 -> auto-restarts -> connection 3
-      _FakeUnixEngineServer.send(
-        clients.last,
-        pb.FromEngine(
-          freeze_9: pb.Freeze(code: 'E381', message: 'boom 2', loaded: '001 Sync'),
-        ),
-      );
-      await Future<void>.delayed(const Duration(milliseconds: 120));
-      expect(backend.status, BackendStatus.running);
-      expect(server.connectionCount, 3);
-
-      // Freeze 3 within 1 minute -> stops restarting (crashed)
-      _FakeUnixEngineServer.send(
-        clients.last,
-        pb.FromEngine(
-          freeze_9: pb.Freeze(code: 'S002', message: 'boom 3', loaded: '003 Kit'),
-        ),
-      );
-      await Future<void>.delayed(const Duration(milliseconds: 120));
-      expect(backend.status, BackendStatus.crashed);
-      expect(backend.lastFreeze?.code, 'S002');
-      expect(server.connectionCount, 3);
-
-      // Manual restart clears the window and reconnects -> connection 4
-      await backend.restart();
-      expect(backend.status, BackendStatus.running);
-      expect(server.connectionCount, 4);
-    });
+        // Manual restart clears the window and reconnects -> connection 4
+        await backend.restart();
+        expect(backend.status, BackendStatus.running);
+        expect(server.connectionCount, 4);
+      },
+    );
 
     test('treats missed Heartbeat as HANG and restarts', () async {
       final sockPath = p.join(tempDir.path, 'hang.sock');
@@ -530,8 +606,7 @@ void main() {
       expect(sw.elapsedMilliseconds, lessThan(2000));
     });
 
-    test('escalates SIGTERM to SIGKILL on HANG/dispose with no orphan child',
-        () async {
+    test('escalates SIGTERM to SIGKILL on HANG/dispose with no orphan child', () async {
       // Executable script that installs trap "" TERM, signals readiness on stderr,
       // and never binds the socket.
       final script = File(p.join(tempDir.path, 'ignore_term.sh'));
@@ -569,8 +644,7 @@ void main() {
       expect(alive, isFalse);
     });
 
-    test('concurrent restart() calls leave no orphan SIGTERM-ignoring child',
-        () async {
+    test('concurrent restart() calls leave no orphan SIGTERM-ignoring child', () async {
       final pidsLog = File(p.join(tempDir.path, 'restart_pids.log'));
       final script = File(p.join(tempDir.path, 'ignore_term_restart.sh'));
       script.writeAsStringSync(
@@ -616,8 +690,7 @@ void main() {
       }
     });
 
-    test('restart() during shutdown() waits for teardown and keeps new session running',
-        () async {
+    test('restart() during shutdown() waits for teardown and keeps new session running', () async {
       final sockPath = p.join(tempDir.path, 'restart_during_shutdown.sock');
       final pidsLog = File(p.join(tempDir.path, 'shutdown_pids.log'));
       final prevAliveLog = File(p.join(tempDir.path, 'prev_alive.log'));
@@ -715,25 +788,27 @@ while True:
       }
     });
 
-    test('escalates SIGTERM to SIGKILL on HANG for a connected hung child',
-        () async {
-      final sockPath = p.join(tempDir.path, 'hung_child.sock');
-      final helloFrame = encodeFrame(
-        pb.FromEngine(
-          hello: pb.Hello(
-            protocolVersion: pb.ProtocolVersion.PROTOCOL_VERSION_CURRENT.value,
-            engineVersion: 'hung-test',
+    test(
+      'escalates SIGTERM to SIGKILL on HANG for a connected hung child',
+      () async {
+        final sockPath = p.join(tempDir.path, 'hung_child.sock');
+        final helloFrame = encodeFrame(
+          pb.FromEngine(
+            hello: pb.Hello(
+              protocolVersion:
+                  pb.ProtocolVersion.PROTOCOL_VERSION_CURRENT.value,
+              engineVersion: 'hung-test',
+            ),
           ),
-        ),
-      );
-      final hexFrame = helloFrame
-          .map((b) => b.toRadixString(16).padLeft(2, '0'))
-          .join();
+        );
+        final hexFrame = helloFrame
+            .map((b) => b.toRadixString(16).padLeft(2, '0'))
+            .join();
 
-      // Python child that ignores SIGTERM, accepts on --socket, sends Hello,
-      // and then hangs forever without sending Heartbeat.
-      final script = File(p.join(tempDir.path, 'hung_engine.py'));
-      script.writeAsStringSync('''#!/usr/bin/env python3
+        // Python child that ignores SIGTERM, accepts on --socket, sends Hello,
+        // and then hangs forever without sending Heartbeat.
+        final script = File(p.join(tempDir.path, 'hung_engine.py'));
+        script.writeAsStringSync('''#!/usr/bin/env python3
 import os, signal, socket, sys, time
 signal.signal(signal.SIGTERM, signal.SIG_IGN)
 sock_path = sys.argv[sys.argv.index("--socket") + 1]
@@ -747,172 +822,181 @@ conn.sendall(bytes.fromhex("$hexFrame"))
 while True:
     time.sleep(10)
 ''');
-      Process.runSync('chmod', ['+x', script.path]);
+        Process.runSync('chmod', ['+x', script.path]);
 
-      final backend = EngineBackend(
-        executablePath: script.path,
-        audioBackend: 'null',
-        socketPathOverride: sockPath,
-        heartbeatTimeout: const Duration(milliseconds: 120),
-        restartDelay: const Duration(milliseconds: 50),
-        killTermTimeout: const Duration(milliseconds: 100),
-      );
-      addTearDown(backend.dispose);
+        final backend = EngineBackend(
+          executablePath: script.path,
+          audioBackend: 'null',
+          socketPathOverride: sockPath,
+          heartbeatTimeout: const Duration(milliseconds: 120),
+          restartDelay: const Duration(milliseconds: 50),
+          killTermTimeout: const Duration(milliseconds: 100),
+        );
+        addTearDown(backend.dispose);
 
-      await backend.start();
-      expect(backend.status, BackendStatus.running);
-      final firstPid = backend.activeProcessPid;
-      expect(firstPid, isNotNull);
+        await backend.start();
+        expect(backend.status, BackendStatus.running);
+        final firstPid = backend.activeProcessPid;
+        expect(firstPid, isNotNull);
 
-      // Wait for HANG -> SIGTERM -> SIGKILL -> replacement child start.
-      for (var i = 0; i < 40; i++) {
-        if (backend.lastFreeze?.code == 'HANG' &&
-            backend.activeProcessPid != null &&
-            backend.activeProcessPid != firstPid) {
-          break;
+        // Wait for HANG -> SIGTERM -> SIGKILL -> replacement child start.
+        for (var i = 0; i < 40; i++) {
+          if (backend.lastFreeze?.code == 'HANG' &&
+              backend.activeProcessPid != null &&
+              backend.activeProcessPid != firstPid) {
+            break;
+          }
+          await Future<void>.delayed(const Duration(milliseconds: 50));
         }
-        await Future<void>.delayed(const Duration(milliseconds: 50));
-      }
 
-      expect(backend.lastFreeze?.code, 'HANG');
-      final secondPid = backend.activeProcessPid;
-      expect(secondPid, isNotNull);
-      expect(secondPid, isNot(firstPid));
+        expect(backend.lastFreeze?.code, 'HANG');
+        final secondPid = backend.activeProcessPid;
+        expect(secondPid, isNotNull);
+        expect(secondPid, isNot(firstPid));
 
-      // The first hung process must have been SIGKILLed (no orphan).
-      final firstAlive =
-          Process.runSync('kill', ['-0', '$firstPid']).exitCode == 0;
-      expect(firstAlive, isFalse);
+        // The first hung process must have been SIGKILLed (no orphan).
+        final firstAlive =
+            Process.runSync('kill', ['-0', '$firstPid']).exitCode == 0;
+        expect(firstAlive, isFalse);
 
-      // Disposing kills the second hung process too.
-      await backend.dispose();
-      final secondAlive =
-          Process.runSync('kill', ['-0', '$secondPid']).exitCode == 0;
-      expect(secondAlive, isFalse);
-    });
+        // Disposing kills the second hung process too.
+        await backend.dispose();
+        final secondAlive =
+            Process.runSync('kill', ['-0', '$secondPid']).exitCode == 0;
+        expect(secondAlive, isFalse);
+      },
+    );
   });
 
   group('FakeBackend', () {
-    test('provides catalog, genres, renders with peaks/sections/notes, and freeze',
-        () async {
-      final backend = FakeBackend(
-        stepDelay: Duration.zero,
-        restartDelay: Duration.zero,
-      );
-      addTearDown(backend.dispose);
+    test(
+      'provides catalog, genres, renders with peaks/sections/notes, and freeze',
+      () async {
+        final backend = FakeBackend(
+          stepDelay: Duration.zero,
+          restartDelay: Duration.zero,
+        );
+        addTearDown(backend.dispose);
 
-      final events = <pb.FromEngine>[];
-      final sub = backend.events.listen(events.add);
-      addTearDown(sub.cancel);
+        final events = <pb.FromEngine>[];
+        final sub = backend.events.listen(events.add);
+        addTearDown(sub.cancel);
 
-      await backend.start();
-      expect(backend.status, BackendStatus.running);
-      expect(backend.hello?.protocolVersion,
-          pb.ProtocolVersion.PROTOCOL_VERSION_CURRENT.value);
+        await backend.start();
+        expect(backend.status, BackendStatus.running);
+        expect(
+          backend.hello?.protocolVersion,
+          pb.ProtocolVersion.PROTOCOL_VERSION_CURRENT.value,
+        );
 
-      await backend.send(pb.ToEngine(setCard: pb.SetCard(folder: '/fake/card')));
-      await Future<void>.delayed(const Duration(milliseconds: 20));
+        await backend.send(
+          pb.ToEngine(setCard: pb.SetCard(folder: '/fake/card')),
+        );
+        await Future<void>.delayed(const Duration(milliseconds: 20));
 
-      expect(
-        events.any((e) => e.whichKind() == pb.FromEngine_Kind.catalog),
-        isTrue,
-      );
-      expect(
-        events.any((e) => e.whichKind() == pb.FromEngine_Kind.genres),
-        isTrue,
-      );
+        expect(
+          events.any((e) => e.whichKind() == pb.FromEngine_Kind.catalog),
+          isTrue,
+        );
+        expect(
+          events.any((e) => e.whichKind() == pb.FromEngine_Kind.genres),
+          isTrue,
+        );
 
-      final genresMsg = events
-          .firstWhere((e) => e.whichKind() == pb.FromEngine_Kind.genres)
-          .genres;
-      expect(genresMsg.genres, isNotEmpty);
+        final genresMsg = events
+            .firstWhere((e) => e.whichKind() == pb.FromEngine_Kind.genres)
+            .genres;
+        expect(genresMsg.genres, isNotEmpty);
 
-      await backend.send(
-        pb.ToEngine(
-          renderPiece: pb.RenderPiece(
-            id: 'r1',
-            lengthS: 60.0,
-            wavPath: '/tmp/fake_r1.wav',
-            recipe: pb.Recipe(genre: genresMsg.genres.first.id, seed: 12345),
+        await backend.send(
+          pb.ToEngine(
+            renderPiece: pb.RenderPiece(
+              id: 'r1',
+              lengthS: 60.0,
+              wavPath: '/tmp/fake_r1.wav',
+              recipe: pb.Recipe(genre: genresMsg.genres.first.id, seed: 12345),
+            ),
           ),
-        ),
-      );
-      await Future<void>.delayed(const Duration(milliseconds: 20));
+        );
+        await Future<void>.delayed(const Duration(milliseconds: 20));
 
-      final done = events
-          .firstWhere((e) => e.whichKind() == pb.FromEngine_Kind.renderDone)
-          .renderDone;
-      expect(done.id, 'r1');
-      expect(done.peaks.length, greaterThan(100));
-      expect(done.sections, isNotEmpty);
-      expect(done.notes, isNotEmpty);
-      expect(done.peakVoices, greaterThan(0));
+        final done = events
+            .firstWhere((e) => e.whichKind() == pb.FromEngine_Kind.renderDone)
+            .renderDone;
+        expect(done.id, 'r1');
+        expect(done.peaks.length, greaterThan(100));
+        expect(done.sections, isNotEmpty);
+        expect(done.notes, isNotEmpty);
+        expect(done.peakVoices, greaterThan(0));
 
-      // Deterministic peaks across renders of the same recipe.
-      await backend.send(
-        pb.ToEngine(
-          renderPiece: pb.RenderPiece(
-            id: 'r2',
-            lengthS: 60.0,
-            wavPath: '/tmp/fake_r2.wav',
-            recipe: pb.Recipe(genre: genresMsg.genres.first.id, seed: 12345),
+        // Deterministic peaks across renders of the same recipe.
+        await backend.send(
+          pb.ToEngine(
+            renderPiece: pb.RenderPiece(
+              id: 'r2',
+              lengthS: 60.0,
+              wavPath: '/tmp/fake_r2.wav',
+              recipe: pb.Recipe(genre: genresMsg.genres.first.id, seed: 12345),
+            ),
           ),
-        ),
-      );
-      await Future<void>.delayed(const Duration(milliseconds: 20));
-      final done2 = events
-          .lastWhere((e) => e.whichKind() == pb.FromEngine_Kind.renderDone)
-          .renderDone;
-      expect(done2.peaks.first.max, done.peaks.first.max);
-      expect(done2.peaks.last.min, done.peaks.last.min);
+        );
+        await Future<void>.delayed(const Duration(milliseconds: 20));
+        final done2 = events
+            .lastWhere((e) => e.whichKind() == pb.FromEngine_Kind.renderDone)
+            .renderDone;
+        expect(done2.peaks.first.max, done.peaks.first.max);
+        expect(done2.peaks.last.min, done.peaks.last.min);
 
-      // PlayPiece without play_live capability returns ErrorReply.
-      await backend.playPiece(pb.Recipe(genre: genresMsg.genres.first.id, seed: 1));
-      await Future<void>.delayed(const Duration(milliseconds: 10));
-      expect(
-        events.any(
-          (e) =>
-              e.whichKind() == pb.FromEngine_Kind.error &&
-              e.error.command == 'play_piece',
-        ),
-        isTrue,
-      );
+        // PlayPiece without play_live capability returns ErrorReply.
+        await backend.playPiece(
+          pb.Recipe(genre: genresMsg.genres.first.id, seed: 1),
+        );
+        await Future<void>.delayed(const Duration(milliseconds: 10));
+        expect(
+          events.any(
+            (e) =>
+                e.whichKind() == pb.FromEngine_Kind.error &&
+                e.error.command == 'play_piece',
+          ),
+          isTrue,
+        );
 
-      // Audition of preset fails when all 16 channels are bound, while .wav succeeds.
-      await backend.setSetup({
-        for (var ch = 1; ch <= 16; ch++) ch: 'SYNTHS/000 Rich Saw Bass.XML',
-      });
-      events.clear();
-      await backend.audition(path: 'SYNTHS/165 Acid Arp.XML');
-      await Future<void>.delayed(const Duration(milliseconds: 10));
-      expect(
-        events.any(
-          (e) =>
-              e.whichKind() == pb.FromEngine_Kind.error &&
-              e.error.command == 'audition',
-        ),
-        isTrue,
-      );
+        // Audition of preset fails when all 16 channels are bound, while .wav succeeds.
+        await backend.setSetup({
+          for (var ch = 1; ch <= 16; ch++) ch: 'SYNTHS/000 Rich Saw Bass.XML',
+        });
+        events.clear();
+        await backend.audition(path: 'SYNTHS/165 Acid Arp.XML');
+        await Future<void>.delayed(const Duration(milliseconds: 10));
+        expect(
+          events.any(
+            (e) =>
+                e.whichKind() == pb.FromEngine_Kind.error &&
+                e.error.command == 'audition',
+          ),
+          isTrue,
+        );
 
-      events.clear();
-      await backend.audition(path: 'SAMPLES/DRUMS/909 Kick.wav');
-      await Future<void>.delayed(const Duration(milliseconds: 10));
-      expect(
-        events.any((e) => e.whichKind() == pb.FromEngine_Kind.error),
-        isFalse,
-      );
+        events.clear();
+        await backend.audition(path: 'SAMPLES/DRUMS/909 Kick.wav');
+        await Future<void>.delayed(const Duration(milliseconds: 10));
+        expect(
+          events.any((e) => e.whichKind() == pb.FromEngine_Kind.error),
+          isFalse,
+        );
 
-      // simulateFreeze clears active setup (spec §7.3), so audition works again after restart.
-      await backend.simulateFreeze();
-      await Future<void>.delayed(const Duration(milliseconds: 20));
-      events.clear();
-      await backend.audition(path: 'SYNTHS/165 Acid Arp.XML');
-      await Future<void>.delayed(const Duration(milliseconds: 10));
-      expect(
-        events.any((e) => e.whichKind() == pb.FromEngine_Kind.error),
-        isFalse,
-      );
-    });
+        // simulateFreeze clears active setup (spec §7.3), so audition works again after restart.
+        await backend.simulateFreeze();
+        await Future<void>.delayed(const Duration(milliseconds: 20));
+        events.clear();
+        await backend.audition(path: 'SYNTHS/165 Acid Arp.XML');
+        await Future<void>.delayed(const Duration(milliseconds: 10));
+        expect(
+          events.any((e) => e.whichKind() == pb.FromEngine_Kind.error),
+          isFalse,
+        );
+      },
+    );
   });
 
   // serve exits with status 75 when the firmware can't boot again in its process: a SetCard naming another card
@@ -1026,41 +1110,45 @@ os._exit(0)
       }
     }
 
-    test('a card change ending in exit 75 restarts the Engine with no freeze', () async {
-      final script = engineScript(status: 75);
-      final backend = EngineBackend(
-        executablePath: script.path,
-        audioBackend: 'null',
-        restartDelay: const Duration(milliseconds: 20),
-      );
-      final events = <BackendLifecycleEvent>[];
-      backend.lifecycle.listen(events.add);
-      addTearDown(backend.dispose);
+    test(
+      'a card change ending in exit 75 restarts the Engine with no freeze',
+      () async {
+        final script = engineScript(status: 75);
+        final backend = EngineBackend(
+          executablePath: script.path,
+          audioBackend: 'null',
+          restartDelay: const Duration(milliseconds: 20),
+        );
+        final events = <BackendLifecycleEvent>[];
+        backend.lifecycle.listen(events.add);
+        addTearDown(backend.dispose);
 
-      await backend.start();
-      expect(backend.status, BackendStatus.running);
-      final first = backend.activeProcessPid;
+        await backend.start();
+        expect(backend.status, BackendStatus.running);
+        final first = backend.activeProcessPid;
 
-      await backend.setCard('/cards/B');
-      await until(
-        'the second Engine',
-        () =>
-            backend.status == BackendStatus.running &&
-            backend.activeProcessPid != null &&
-            backend.activeProcessPid != first,
-      );
+        await backend.setCard('/cards/B');
+        await until(
+          'the second Engine',
+          () =>
+              backend.status == BackendStatus.running &&
+              backend.activeProcessPid != null &&
+              backend.activeProcessPid != first,
+        );
 
-      final restarting =
-          events.where((e) => e.status == BackendStatus.restarting).toList();
-      expect(restarting, isNotEmpty);
-      expect(restarting.every((e) => e.planned), isTrue);
-      expect(restarting.every((e) => e.freeze == null), isTrue);
-      expect(backend.lastFreeze, isNull);
-      expect(events.last.status, BackendStatus.running);
-      expect(events.last.isRestart, isTrue);
-      expect(events.last.planned, isTrue);
-      expect(runPids(), hasLength(2));
-    });
+        final restarting = events
+            .where((e) => e.status == BackendStatus.restarting)
+            .toList();
+        expect(restarting, isNotEmpty);
+        expect(restarting.every((e) => e.planned), isTrue);
+        expect(restarting.every((e) => e.freeze == null), isTrue);
+        expect(backend.lastFreeze, isNull);
+        expect(events.last.status, BackendStatus.running);
+        expect(events.last.isRestart, isTrue);
+        expect(events.last.planned, isTrue);
+        expect(runPids(), hasLength(2));
+      },
+    );
 
     test('while a closed socket waits for the exit status, send drops messages without an error', () async {
       final script = engineScript(status: 75, exitDelayS: 2);
@@ -1075,7 +1163,9 @@ os._exit(0)
       await backend.start();
       final first = backend.activeProcessPid;
       await backend.setCard('/cards/B');
-      await Future<void>.delayed(const Duration(milliseconds: 500)); // closed, not exited yet
+      await Future<void>.delayed(
+        const Duration(milliseconds: 500),
+      ); // closed, not exited yet
       expect(backend.status, BackendStatus.running);
       for (var i = 0; i < 20; i++) {
         await backend.sendNote(channel: 1, note: 60, velocity: 100, on: true);
@@ -1090,58 +1180,77 @@ os._exit(0)
       expect(backend.lastFreeze, isNull);
     });
 
-    test('another exit status after the socket closes is a failure named EXIT(n)', () async {
-      final script = engineScript(status: 3);
-      final backend = EngineBackend(
-        executablePath: script.path,
-        audioBackend: 'null',
-        restartDelay: const Duration(milliseconds: 20),
-      );
-      final events = <BackendLifecycleEvent>[];
-      backend.lifecycle.listen(events.add);
-      addTearDown(backend.dispose);
+    test(
+      'another exit status after the socket closes is a failure named EXIT(n)',
+      () async {
+        final script = engineScript(status: 3);
+        final backend = EngineBackend(
+          executablePath: script.path,
+          audioBackend: 'null',
+          restartDelay: const Duration(milliseconds: 20),
+        );
+        final events = <BackendLifecycleEvent>[];
+        backend.lifecycle.listen(events.add);
+        addTearDown(backend.dispose);
 
-      await backend.start();
-      final first = backend.activeProcessPid;
-      await backend.setCard('/cards/B');
-      await until(
-        'the second Engine',
-        () =>
-            backend.status == BackendStatus.running &&
-            backend.activeProcessPid != first,
-      );
+        await backend.start();
+        final first = backend.activeProcessPid;
+        await backend.setCard('/cards/B');
+        await until(
+          'the second Engine',
+          () =>
+              backend.status == BackendStatus.running &&
+              backend.activeProcessPid != first,
+        );
 
-      expect(backend.lastFreeze?.code, 'EXIT(3)');
-      final restarting =
-          events.where((e) => e.status == BackendStatus.restarting).toList();
-      expect(restarting.any((e) => e.planned), isFalse);
-      expect(restarting.first.freeze?.code, 'EXIT(3)');
-    });
+        expect(backend.lastFreeze?.code, 'EXIT(3)');
+        final restarting = events
+            .where((e) => e.status == BackendStatus.restarting)
+            .toList();
+        expect(restarting.any((e) => e.planned), isFalse);
+        expect(restarting.first.freeze?.code, 'EXIT(3)');
+      },
+    );
 
-    test('planned restarts leave the freeze window alone, up to their own limit', () async {
-      // Every run exits 75 at once: a boot that fails after the firmware started, again and again. Three planned
-      // restarts are allowed in the window; the fourth exit counts as a failure, and three failures stop it.
-      final script = engineScript(status: 75, exitRuns: 1000, onConnect: true);
-      final backend = EngineBackend(
-        executablePath: script.path,
-        audioBackend: 'null',
-        restartDelay: const Duration(milliseconds: 10),
-        plannedRestartPolicy: RestartPolicy(maxFailuresInWindow: 4),
-      );
-      final events = <BackendLifecycleEvent>[];
-      backend.lifecycle.listen(events.add);
-      addTearDown(backend.dispose);
+    test(
+      'planned restarts leave the freeze window alone, up to their own limit',
+      () async {
+        // Every run exits 75 at once: a boot that fails after the firmware started, again and again. Three planned
+        // restarts are allowed in the window; the fourth exit counts as a failure, and three failures stop it.
+        final script = engineScript(
+          status: 75,
+          exitRuns: 1000,
+          onConnect: true,
+        );
+        final backend = EngineBackend(
+          executablePath: script.path,
+          audioBackend: 'null',
+          restartDelay: const Duration(milliseconds: 10),
+          plannedRestartPolicy: RestartPolicy(maxFailuresInWindow: 4),
+        );
+        final events = <BackendLifecycleEvent>[];
+        backend.lifecycle.listen(events.add);
+        addTearDown(backend.dispose);
 
-      await backend.start();
-      await until('the restarts to stop', () => backend.status == BackendStatus.crashed);
+        await backend.start();
+        await until(
+          'the restarts to stop',
+          () => backend.status == BackendStatus.crashed,
+        );
 
-      expect(backend.lastFreeze?.code, 'EXIT(75)');
-      final planned = events
-          .where((e) => e.status == BackendStatus.restarting && e.freeze == null && e.planned)
-          .length;
-      expect(planned, greaterThanOrEqualTo(3));
-      // 1 first run + 3 planned restarts + 2 failure restarts; the 3rd failure stops it.
-      expect(runPids(), hasLength(6));
-    });
+        expect(backend.lastFreeze?.code, 'EXIT(75)');
+        final planned = events
+            .where(
+              (e) =>
+                  e.status == BackendStatus.restarting &&
+                  e.freeze == null &&
+                  e.planned,
+            )
+            .length;
+        expect(planned, greaterThanOrEqualTo(3));
+        // 1 first run + 3 planned restarts + 2 failure restarts; the 3rd failure stops it.
+        expect(runPids(), hasLength(6));
+      },
+    );
   });
 }

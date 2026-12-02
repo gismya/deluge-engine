@@ -34,10 +34,11 @@ class EngineBackend extends Backend {
     RestartPolicy? restartPolicy,
     RestartPolicy? plannedRestartPolicy,
     DateTime Function()? now,
-  })  : _now = now ?? DateTime.now,
-        _restartPolicy = restartPolicy ?? RestartPolicy(now: now),
-        _plannedRestartPolicy = plannedRestartPolicy ??
-            RestartPolicy(maxFailuresInWindow: 6, now: now);
+  }) : _now = now ?? DateTime.now,
+       _restartPolicy = restartPolicy ?? RestartPolicy(now: now),
+       _plannedRestartPolicy =
+           plannedRestartPolicy ??
+           RestartPolicy(maxFailuresInWindow: 6, now: now);
 
   final String? executablePath;
   final String audioBackend;
@@ -233,9 +234,28 @@ class EngineBackend extends Backend {
     if (sock == null || _status != BackendStatus.running) {
       throw StateError('EngineBackend is not running (status: $_status)');
     }
-    sock.add(encodeFrame(message));
-    await sock.flush();
+    // One write at a time: a Socket refuses add() while an earlier flush() is
+    // pending ('StreamSink is bound to a stream'), and callers don't await each
+    // send (switching sounds sends several at once).
+    final previous = _sendTail;
+    final done = Completer<void>();
+    _sendTail = done.future;
+    try {
+      await previous;
+      // The session may have ended while this send waited its turn.
+      if (_socketClosed && _status == BackendStatus.running) return;
+      if (!identical(_socket, sock)) {
+        throw StateError('EngineBackend session ended before the send');
+      }
+      sock.add(encodeFrame(message));
+      await sock.flush();
+    } finally {
+      done.complete();
+    }
   }
+
+  /// The last send's completion (never an error): the next send waits for it.
+  Future<void> _sendTail = Future<void>.value();
 
   @override
   Future<void> shutdown() async {
@@ -265,6 +285,10 @@ class EngineBackend extends Backend {
     await _trackCleanup(() async {
       var shutdownSent = false;
       if (sock != null) {
+        // Let a send in flight finish, so Shutdown doesn't hit a pending flush.
+        try {
+          await _sendTail.timeout(const Duration(seconds: 1));
+        } catch (_) {}
         try {
           sock.add(encodeFrame(pb.ToEngine(shutdown: pb.Shutdown())));
           await sock.flush();
@@ -328,7 +352,8 @@ class EngineBackend extends Backend {
     if (freeze != null) _lastFreeze = freeze;
     if (errorMessage != null) _errorMessage = errorMessage;
     // A planned restart's events say so until it ends, however it ends.
-    final planned = _plannedRestart &&
+    final planned =
+        _plannedRestart &&
         (next == BackendStatus.restarting || next == BackendStatus.running);
     if (next != BackendStatus.restarting) _plannedRestart = false;
     if (!_disposed && !_lifecycle.isClosed) {
@@ -405,14 +430,11 @@ class EngineBackend extends Backend {
       final stderrSub = proc.stderr
           .transform(const Utf8Decoder(allowMalformed: true))
           .transform(const LineSplitter())
-          .listen(
-            (line) {
-              if (session != _sessionId || _disposed) return;
-              _stderrTail.add(line);
-              if (_stderrTail.length > 50) _stderrTail.removeAt(0);
-            },
-            onError: (_) {},
-          );
+          .listen((line) {
+            if (session != _sessionId || _disposed) return;
+            _stderrTail.add(line);
+            if (_stderrTail.length > 50) _stderrTail.removeAt(0);
+          }, onError: (_) {});
 
       // If dispose/shutdown/restart ran while Process.start was in flight,
       // terminate this process under _pendingCleanup without touching state.
@@ -432,12 +454,14 @@ class EngineBackend extends Backend {
       _stderrSub = stderrSub;
       _stderrTail.clear();
 
-      unawaited(proc.exitCode.then((code) {
-        if (session != _sessionId || _intentionalStop || _disposed) return;
-        _processExited = true;
-        _processExitCode = code;
-        if (_status == BackendStatus.running) _onEngineExit(code);
-      }));
+      unawaited(
+        proc.exitCode.then((code) {
+          if (session != _sessionId || _intentionalStop || _disposed) return;
+          _processExited = true;
+          _processExitCode = code;
+          if (_status == BackendStatus.running) _onEngineExit(code);
+        }),
+      );
     } else {
       _ownedSocketDir = createdDir;
     }
@@ -792,10 +816,12 @@ class EngineBackend extends Backend {
       delayDone = true;
       maybeStartReplacement();
     });
-    unawaited(cleanupFuture.whenComplete(() {
-      cleanupDone = true;
-      maybeStartReplacement();
-    }));
+    unawaited(
+      cleanupFuture.whenComplete(() {
+        cleanupDone = true;
+        maybeStartReplacement();
+      }),
+    );
   }
 
   Future<Socket> _connectWithRetry(String socketPath, int session) async {
