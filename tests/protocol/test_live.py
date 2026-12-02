@@ -13,7 +13,6 @@ Every Engine run has a timeout. Nothing here reads the factory card, and nothing
 
 import math
 import os
-import shutil
 import subprocess
 import sys
 import tempfile
@@ -27,6 +26,7 @@ ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "tools"))
 
 import engine_client  # noqa: E402
+from tests.core.test_engine import make_din_mpe_card  # noqa: E402
 from tests.pump.midi_sender import MidiSender  # noqa: E402
 from proto_gen import engine_pb2 as pb  # noqa: E402
 
@@ -210,18 +210,7 @@ class LiveServeTests(unittest.TestCase):
         16. The Engine feeds every input through the DIN ring, and the firmware turned zone channels into zones, which
         match no binding: both were silent, with no error."""
         card = self.tmp / "card"
-        shutil.copytree(PACK, card)
-        (card / "SETTINGS").mkdir()
-        (card / "SETTINGS/MIDIDevices.XML").write_text(
-            '<?xml version="1.0" encoding="UTF-8"?>\n'
-            '<midiDevices firmwareVersion="c1.3.0" earliestCompatibleFirmware="4.0.0">\n'
-            '\t<dinPorts port="din">\n'
-            '\t\t<input>\n'
-            '\t\t\t<mpeLowerZone numMemberChannels="1" />\n'
-            '\t\t\t<mpeUpperZone numMemberChannels="13" />\n'
-            '\t\t</input>\n'
-            '\t</dinPorts>\n'
-            '</midiDevices>\n')
+        make_din_mpe_card(card)
         with Live(self.tmp) as live:
             self.assertEqual(kind(live.set_card(card)), "genres")
             self.assertEqual(live.apply((1, SINE)), [(1, True, "")])

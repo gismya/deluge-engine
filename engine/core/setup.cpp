@@ -13,7 +13,6 @@
 #include "gui/ui/ui.h"
 #include "gui/views/session_view.h"
 #include "gui/views/view.h"
-#include "io/midi/midi_device_manager.h"
 #include "io/midi/midi_engine.h"
 #include "io/midi/midi_follow.h"
 #include "model/action/action_logger.h"
@@ -296,27 +295,14 @@ bool ours(const Output* output) {
 	return false;
 }
 
-// Every input (the Mac's MIDI inputs, the GUI's Notes, the audition's own notes) reaches the firmware through the DIN
-// ring, so the DIN input port's MPE zones apply to all of them. A card's SETTINGS/MIDIDevices.XML can set zones for
-// the Deluge's DIN socket, and the firmware then turns a zone's channels into the zone (MIDIPort::channelToZone),
-// which no binding's channel matches: those channels played nothing. A Setup is plain channels (spec §5), so Setup
-// mode turns the zones off, in memory only (nothing writes MIDIDevices.XML back). An MPE controller's MCM can't turn
-// them on again: MIDICable::dataEntryMessageReceived only resizes a zone that is already on.
-void plainDinChannels() {
-	MIDIPort& in = MIDIDeviceManager::dinMIDIPorts.ports[MIDI_DIRECTION_INPUT_TO_DELUGE];
-	in.mpeLowerZoneLastMemberChannel = 0;  // off
-	in.mpeUpperZoneLastMemberChannel = 15; // off
-}
-
-// Setup mode: MIDI follow off (it would also play the follow channel's notes on the current clip), the DIN input's MPE
-// zones off, the blank song's default clip gone (setupBlankSong's ensureAtLeastOneSessionClip; a preset loadPreset()
-// put there goes too), and session view as the root UI.
+// Setup mode: MIDI follow off (it would also play the follow channel's notes on the current clip), the blank song's
+// default clip gone (setupBlankSong's ensureAtLeastOneSessionClip; a preset loadPreset() put there goes too), and
+// session view as the root UI.
 void enterSetupMode(Engine& engine) {
 	if (g.active) {
 		return;
 	}
 	g.active = true;
-	plainDinChannels();
 	engine.setMidiFollowAnyChannel(false);
 	for (auto& follow : midiEngine.midiFollowChannelType) {
 		follow.clear();
