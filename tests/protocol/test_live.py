@@ -26,6 +26,7 @@ ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "tools"))
 
 import engine_client  # noqa: E402
+from tests.core.test_engine import make_din_mpe_card  # noqa: E402
 from tests.pump.midi_sender import MidiSender  # noqa: E402
 from proto_gen import engine_pb2 as pb  # noqa: E402
 
@@ -202,6 +203,25 @@ class LiveServeTests(unittest.TestCase):
             reply = live.recv_until(lambda m: kind(m) == "error")
             self.assertEqual(reply.error.command, "audition")
             self.assertIn("all 16 channels", reply.error.message)
+
+    def test_card_mpe_zones_on_din_dont_take_setup_channels(self):
+        """G12: a card whose SETTINGS/MIDIDevices.XML puts the DIN input's channels in MPE zones (here every channel:
+        a lower zone of 1 member, an upper zone of 13) still plays a binding on channel 1 and an Audition on channel
+        16. The Engine feeds every input through the DIN ring, and the firmware turned zone channels into zones, which
+        match no binding: both were silent, with no error."""
+        card = self.tmp / "card"
+        make_din_mpe_card(card)
+        with Live(self.tmp) as live:
+            self.assertEqual(kind(live.set_card(card)), "genres")
+            self.assertEqual(live.apply((1, SINE)), [(1, True, "")])
+            live.send(note(1, 60, True))
+            live.heartbeats_until(lambda h: h.voices > 0, timeout=30)
+            live.send(note(1, 60, False))
+            live.heartbeats_until(lambda h: h.voices == 0, timeout=30)
+            live.send(pb.ToEngine(audition=pb.Audition(path=DUB, note=60, velocity=100, ms=600)))
+            live.heartbeats_until(lambda h: h.voices > 0, timeout=30)
+            errors = [m for m in live.seen if kind(m) == "error"]
+            self.assertEqual(errors, [])
 
     def test_forced_freeze_arrives_as_freeze_then_exit_70(self):
         with Live(self.tmp, "--test-freeze-note", str(FREEZE_NOTE)) as live:

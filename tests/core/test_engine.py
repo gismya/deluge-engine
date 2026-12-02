@@ -8,6 +8,7 @@ import shutil
 import subprocess
 import tempfile
 import unittest
+import wave
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -161,6 +162,35 @@ CC0_LONG_SAMPLE_KIT_XML = """<?xml version="1.0" encoding="UTF-8"?>
 """
 
 
+# SETTINGS/MIDIDevices.XML with MPE zones on the DIN input that cover every channel (a lower zone of 1 member, an
+# upper zone of 13), as a user's card had them (G12). Written by the tests; not factory content.
+DIN_MPE_ZONES_XML = """<?xml version="1.0" encoding="UTF-8"?>
+<midiDevices firmwareVersion="c1.3.0" earliestCompatibleFirmware="4.0.0">
+\t<dinPorts port="din">
+\t\t<input>
+\t\t\t<mpeLowerZone numMemberChannels="1" />
+\t\t\t<mpeUpperZone numMemberChannels="13" />
+\t\t</input>
+\t</dinPorts>
+</midiDevices>
+"""
+
+
+def make_din_mpe_card(dst: Path):
+    """A copy of pack/ whose SETTINGS/MIDIDevices.XML puts every DIN input channel in an MPE zone."""
+    shutil.copytree(FIRMWARE / "pack", dst)
+    (dst / "SETTINGS").mkdir()
+    (dst / "SETTINGS/MIDIDevices.XML").write_text(DIN_MPE_ZONES_XML)
+
+
+def wav_peak(path: Path) -> int:
+    with wave.open(str(path), "rb") as w:
+        width = w.getsampwidth()
+        raw = w.readframes(w.getnframes())
+    return max((abs(int.from_bytes(raw[i:i + width], "little", signed=True)) for i in range(0, len(raw), width)),
+               default=0)
+
+
 def build_dir():
     return Path(os.environ.get("DELUGE_ENGINE_BUILD", ROOT / "build/release"))
 
@@ -281,6 +311,25 @@ class EngineCoreTests(unittest.TestCase):
             )
             self.assertEqual(r.returncode, 1, r.stdout + r.stderr)
             self.assertEqual(r.stderr.count("preset not found on card image"), 1, r.stderr)
+
+    def test_card_din_mpe_zones_dont_silence_a_single_preset(self):
+        """G12: render --preset folds its notes onto channel 16 for MIDI follow; a card whose MIDIDevices.XML puts the
+        DIN input's channels in MPE zones made channel 16 a zone, which follow didn't match, and the render was
+        silent. The Engine turns the DIN zones off at boot."""
+        engine = str(build_dir() / "deluge-engine")
+        with tempfile.TemporaryDirectory(prefix="deluge-g12-") as tmp:
+            card = Path(tmp) / "card"
+            make_din_mpe_card(card)
+            out = Path(tmp) / "out.wav"
+            r = subprocess.run(
+                [engine, "render", "--card", str(card), "--card-cache", str(Path(tmp) / "cache"),
+                 "--preset", "SYNTHS/GENERATIVE/GEN Sine Sub.XML", "--notes", "60:0.5", "--out", str(out),
+                 "--audio", "null"],
+                capture_output=True, text=True, timeout=TIMEOUT_S,
+            )
+            self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+            # Above -60 dBFS (24-bit): silence here reads 1 LSB (-138.5 dBFS), the note about -25 dBFS.
+            self.assertGreater(wav_peak(out), (1 << 23) // 1000, "the note played nothing: " + r.stderr[-2000:])
 
     def test_f7_grainfx_preset_swap_under_asan(self):
         """F7 regression test: swapping away from a grainFX Synth frees GMA-allocated grainFX cleanly."""

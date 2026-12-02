@@ -174,6 +174,22 @@ void deleteUnusedAudioFiles() {
 
 } // namespace detail
 
+// Every input reaches the firmware through the DIN ring: the Mac's MIDI inputs, the GUI's Notes, a Setup audition's
+// own notes, and the test port's (single-preset mode folds its notes onto channel 16 for MIDI follow). The DIN input
+// port's MPE zones apply to all of them. A card's SETTINGS/MIDIDevices.XML can set zones for the Deluge's DIN socket,
+// and the firmware then turns a zone's channels into the zone (MIDIPort::channelToZone), which neither a Setup
+// binding's channel nor MIDI follow's channel matches: those notes played nothing, with no error (G12). The Engine's
+// inputs are plain channels (spec §5), so boot turns the zones off, in memory only (nothing writes MIDIDevices.XML
+// back). An MPE controller's MCM can't turn them on again: MIDICable::dataEntryMessageReceived only resizes a zone
+// that is already on.
+namespace {
+void plainDinChannels() {
+	MIDIPort& in = MIDIDeviceManager::dinMIDIPorts.ports[MIDI_DIRECTION_INPUT_TO_DELUGE];
+	in.mpeLowerZoneLastMemberChannel = 0;  // off
+	in.mpeUpperZoneLastMemberChannel = 15; // off
+}
+} // namespace
+
 using detail::resolvePresetKind;
 using detail::deleteUnusedAudioFiles;
 
@@ -457,6 +473,7 @@ bool Engine::boot(const Config& config, std::string* errorOut) {
 
 	// 3. Boot firmware headless, attach DMA sink and scheduler clock.
 	plat::bootFirmware();
+	plainDinChannels();
 	plat::resetDma();
 	plat::setAudioSink(&Impl::audioSink);
 	plat::setDmaFollowsClock(true);
