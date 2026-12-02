@@ -268,8 +268,8 @@ class PieceBar extends StatelessWidget {
           // the semantics label) names the state.
           tooltip: model.livePlaying
               ? 'Stop live (L)'
-              : 'Play live (L): the Engine plays the Piece live, so a new '
-                    'pick is heard at once',
+              : 'Play live (L): the Engine plays the Piece in real time. '
+                    'Stop live before changing it',
           onTap: running ? () => unawaited(model.toggleLive()) : null,
         ),
         const SizedBox(width: 8),
