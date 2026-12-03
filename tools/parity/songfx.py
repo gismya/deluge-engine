@@ -206,20 +206,21 @@ def summary_lines(*, stored=None, excluded=(), presets_path=REPORT_ROOT / "resul
     return lines
 
 
-def update_repo_report(path=tier.PACK_REPORT, *, previous=None, **kwargs):
+def pack_excluded(pack=None):
+    """[(card path, why)]: the pack/ synths with a send this tier can't judge (they lack samples), for the Song FX
+    section's "not judged here" lines."""
+    pack = pack_presets() if pack is None else pack
+    return [(p.card_path, tier.exclude(p).excluded) for p in pack if tier.missing_samples(p)]
+
+
+def update_repo_report(path=tier.PACK_REPORT, *, previous=None, excluded=None, **kwargs):
     """Writes the Song FX section (between REPORT_BEGIN and REPORT_END) in the committed report, replacing what was
-    there, or at its end."""
+    there, or at its end. `excluded` defaults to pack_excluded(): a caller that leaves it out keeps the "not judged
+    here" lines (E26)."""
     path = Path(path)
-    text = path.read_text() if path.exists() else ""
-    previous = text if previous is None else previous
-    lines = summary_lines(previous=previous, **kwargs)
-    block = "\n".join([REPORT_BEGIN, ""] + [line if line.startswith("  - ") else f"- {line}" for line in lines]
-                      + ["", REPORT_END]) + "\n"
-    if REPORT_BEGIN in text and REPORT_END in text:
-        head, rest = text.split(REPORT_BEGIN, 1)
-        after = rest.split(REPORT_END, 1)[1].lstrip("\n")
-        text = head + block + ("\n" + after if after else "")  # the blank line before what follows stays
-    else:
-        text = text.rstrip("\n") + "\n\n## Song FX\n\n" + block
-    path.write_text(text)
+    previous = (path.read_text() if path.exists() else "") if previous is None else previous
+    excluded = pack_excluded() if excluded is None else excluded
+    lines = summary_lines(previous=previous, excluded=excluded, **kwargs)
+    tier.update_section(path, REPORT_BEGIN, REPORT_END, "Song FX",
+                        [line if line.startswith("  - ") else f"- {line}" for line in lines])
     return path

@@ -149,17 +149,10 @@ def parser():
     return p
 
 
-def songfx_excluded(pack=None):
-    """[(card path, why)]: the pack/ synths with a send this tier can't judge (they lack samples), for the Song FX
-    section's "not judged here" lines."""
-    pack = songfx.pack_presets() if pack is None else pack
-    return [(p.card_path, tier.exclude(p).excluded) for p in pack if tier.missing_samples(p)]
-
-
 def run_songfx(args):
     """`songfx`: the local song FX tier, or (--store) the pack/ set stored for CI. See the module docstring."""
     pack = songfx.pack_presets()
-    excluded = songfx_excluded(pack)
+    excluded = songfx.pack_excluded(pack)
     if args.store:
         stored = store_set(args, pack, tier.SONGFX_REFS, tier.SONGFX_KNOWN, tier.SONGFX_REPORT, "songfx-pack")
         if stored is None:
@@ -414,7 +407,7 @@ def main(argv=None):
         if pieces_lines:
             piece.update_repo_report(tier.PACK_REPORT, pieces_lines)
         if songfx.REPORT_BEGIN in before or songfx.stored_entries():
-            songfx.update_repo_report(tier.PACK_REPORT, previous=before, excluded=songfx_excluded())
+            songfx.update_repo_report(tier.PACK_REPORT, previous=before, excluded=songfx.pack_excluded())
         judged = [r for r in results if not r.excluded]
         print(f"stored {len(written)} of {len(judged)} References in {tier.PACK_REFS}, "
               f"{len(tier.load_known())} known failures in {tier.KNOWN_FAILURES} "
