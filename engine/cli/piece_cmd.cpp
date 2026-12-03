@@ -48,74 +48,6 @@ bool parseDouble(const char* s, double* out) {
 	return true;
 }
 
-bool parseUint32(const char* s, uint32_t* out) {
-	if (s == nullptr || *s < '0' || *s > '9') {
-		return false;
-	}
-	char* end = nullptr;
-	errno = 0;
-	const unsigned long long v = std::strtoull(s, &end, 10);
-	if (errno != 0 || *end != '\0' || v > 0xFFFFFFFFull) {
-		return false;
-	}
-	*out = static_cast<uint32_t>(v);
-	return true;
-}
-
-// part:P=PATH or lane:L=PATH
-bool parsePick(const std::string& text, core::PiecePick* out) {
-	const size_t colon = text.find(':');
-	const size_t eq = text.find('=');
-	if (colon == std::string::npos || eq == std::string::npos || eq < colon + 2 || eq + 1 >= text.size()) {
-		return false;
-	}
-	const std::string kind = text.substr(0, colon);
-	if (kind != "part" && kind != "lane") {
-		return false;
-	}
-	uint32_t index = 0;
-	const uint32_t limit = static_cast<uint32_t>(kind == "lane" ? core::kPieceLanes : core::kPieceParts);
-	if (!parseUint32(text.substr(colon + 1, eq - colon - 1).c_str(), &index) || index >= limit) {
-		return false;
-	}
-	out->lane = kind == "lane";
-	out->index = static_cast<int32_t>(index);
-	out->path = text.substr(eq + 1);
-	return true;
-}
-
-bool parseInt32(const char* s, int32_t lo, int32_t hi, int32_t* out) {
-	if (s == nullptr || *s == '\0') {
-		return false;
-	}
-	char* end = nullptr;
-	errno = 0;
-	const long long v = std::strtoll(s, &end, 10);
-	if (errno != 0 || *end != '\0' || v < lo || v > hi) {
-		return false;
-	}
-	*out = static_cast<int32_t>(v);
-	return true;
-}
-
-// E,D,C,M: four OLED points, 0 to 50.
-bool parseMacros(const std::string& text, core::PieceRequest* request) {
-	size_t from = 0;
-	for (int32_t m = 0; m < core::kNumMacros; ++m) {
-		const size_t comma = text.find(',', from);
-		if ((m < core::kNumMacros - 1) != (comma != std::string::npos)) {
-			return false;
-		}
-		int32_t v = 0;
-		if (!parseInt32(text.substr(from, comma - from).c_str(), 0, core::kPieceMacroPoints, &v)) {
-			return false;
-		}
-		request->macros[m] = v;
-		from = comma + 1;
-	}
-	return true;
-}
-
 // The files a render in progress owns, removed on every way out but success, a freeze too (it exits from inside the
 // firmware, so no destructor runs).
 struct PartFiles {
@@ -235,180 +167,76 @@ void printPieceUsage() {
 }
 
 int cmdRenderPiece(int argc, char** argv) {
-	core::PieceRequest request;
+	for (int i = 0; i < argc; ++i) {
+		if (std::strcmp(argv[i], "--help") == 0 || std::strcmp(argv[i], "-h") == 0) {
+			printPieceUsage();
+			return 0;
+		}
+	}
+	// The Piece and the worker's flags are the shared codec's (E34: serve writes them with workerArgs); this command's
+	// own flags come back in `rest`.
+	static const std::vector<std::string> kOwnValued = {"--card-image", "--result", "--recipe-file",
+	                                                    "--test-freeze-at", "--test-stall-at"};
+	server::PieceArgs pieceArgs;
+	std::vector<std::string> rest;
+	std::string parseError;
+	if (!server::parsePieceArgs(std::vector<std::string>(argv, argv + argc), kOwnValued, &pieceArgs, &rest,
+	                            &parseError)) {
+		std::fprintf(stderr, "render: %s\n", parseError.c_str());
+		return 2;
+	}
+	core::PieceRequest& request = pieceArgs.request;
 	request.entryText = kPieceEntryText;
-	std::string cardFolder;
+	const std::string& cardFolder = pieceArgs.cardFolder;
+	const std::string& cardCacheDir = pieceArgs.cardCacheDir;
+	const std::string& outPath = pieceArgs.outPath;
+	const std::string& frameId = pieceArgs.frameId;
+	const bool frames = pieceArgs.frames;
 	std::string cardImage;
-	std::string cardCacheDir;
-	std::string outPath;
 	std::string resultPath;
 	std::string recipeFilePath;
-	std::string audioDevice = "null";
-	std::string frameId;
-	bool frames = false;
-	bool haveGenre = false;
-	bool haveSeed = false;
 	double freezeAt = -1.0;
 	double stallAt = -1.0;
 	bool stallBeforeDone = false;
 	bool printEvents = false;
 
-	for (int i = 0; i < argc; ++i) {
-		const std::string arg = argv[i];
-		auto value = [&]() -> const char* {
-			if (i + 1 >= argc) {
-				std::fprintf(stderr, "render: %s requires a value\n", arg.c_str());
-				return nullptr;
-			}
-			return argv[++i];
-		};
-		const char* v = nullptr;
-		if (arg == "--piece") {
-			continue;
-		}
+	for (size_t i = 0; i < rest.size(); ++i) {
+		const std::string& arg = rest[i];
 		if (arg == "--events") {
 			printEvents = true;
-			continue;
 		}
-		if (arg == "--test-no-recipe") {
+		else if (arg == "--test-no-recipe") {
 			request.skipRecipeLines = true;
-			continue;
 		}
-		if (arg == "--test-stall-before-done") {
+		else if (arg == "--test-stall-before-done") {
 			stallBeforeDone = true;
-			continue;
 		}
-		if (arg == "--help" || arg == "-h") {
-			printPieceUsage();
-			return 0;
-		}
-		static const char* const kValued[] = {"--card",   "--card-image", "--card-cache", "--genre",  "--seed",
-		                                      "--entropy", "--pick",      "--length",     "--out",    "--result",
-		                                      "--audio",  "--test-freeze-at", "--test-stall-at", "--frames",
-		                                      "--macros", "--tempo",      "--key",        "--scale",  "--swing",
-		                                      "--recipe-file"};
-		if (std::find(std::begin(kValued), std::end(kValued), arg) == std::end(kValued)) {
+		else if (std::find(kOwnValued.begin(), kOwnValued.end(), arg) == kOwnValued.end()) {
 			std::fprintf(stderr, "render: unknown option for --piece: %s\n", arg.c_str());
 			return 2;
 		}
-		if ((v = value()) == nullptr) {
-			return 2;
-		}
-		int32_t n = 0;
-		if (arg == "--card") {
-			cardFolder = v;
-		}
-		else if (arg == "--card-image") {
-			cardImage = v;
-		}
-		else if (arg == "--card-cache") {
-			cardCacheDir = v;
-		}
-		else if (arg == "--genre") {
-			request.genre = v;
-			haveGenre = !request.genre.empty();
-		}
-		else if (arg == "--seed") {
-			if (!parseUint32(v, &request.seed)) {
-				std::fprintf(stderr, "render: --seed takes 0 to 4294967295\n");
-				return 2;
+		else {
+			const std::string& v = rest[++i]; // parsePieceArgs keeps each with its value
+			if (arg == "--card-image") {
+				cardImage = v;
 			}
-			haveSeed = true;
-		}
-		else if (arg == "--entropy") {
-			uint32_t entropy = 0;
-			if (!parseUint32(v, &entropy)) {
-				std::fprintf(stderr, "render: --entropy takes 0 to 4294967295\n");
-				return 2;
+			else if (arg == "--result") {
+				resultPath = v;
 			}
-			request.entropy = entropy;
-		}
-		else if (arg == "--pick") {
-			core::PiecePick pick;
-			if (!parsePick(v, &pick)) {
-				std::fprintf(stderr,
-				             "render: --pick takes part:P=PATH (P 0 to 6) or lane:L=PATH (L 0 to 14) (got '%s')\n", v);
-				return 2;
+			else if (arg == "--recipe-file") {
+				recipeFilePath = v;
 			}
-			request.picks.push_back(pick);
-		}
-		else if (arg == "--macros") {
-			if (!parseMacros(v, &request)) {
-				std::fprintf(stderr, "render: --macros takes four values of 0 to 50: Energy,Density,Complexity,Motion\n");
-				return 2;
+			else {
+				double at = -1.0;
+				if (!parseDouble(v.c_str(), &at) || at < 0.0) {
+					std::fprintf(stderr, "render: %s takes virtual seconds\n", arg.c_str());
+					return 2;
+				}
+				(arg == "--test-freeze-at" ? freezeAt : stallAt) = at;
 			}
-		}
-		else if (arg == "--tempo") {
-			double bpm = 0.0;
-			const double hundredths = parseDouble(v, &bpm) ? std::round(bpm * 100.0) : -1.0;
-			if (hundredths < core::kPieceMinTempo || hundredths > core::kPieceMaxTempo) {
-				std::fprintf(stderr, "render: --tempo takes 10 to 999 BPM\n");
-				return 2;
-			}
-			request.tempoHundredths = static_cast<int32_t>(hundredths);
-		}
-		else if (arg == "--key") {
-			if (!parseInt32(v, 0, 11, &n)) {
-				std::fprintf(stderr, "render: --key takes a pitch class, 0 (C) to 11\n");
-				return 2;
-			}
-			request.key = n;
-		}
-		else if (arg == "--scale") {
-			if (!parseInt32(v, 0, core::kPieceScales - 1, &n)) {
-				std::fprintf(stderr, "render: --scale takes the firmware's Scale, 0 to 11\n");
-				return 2;
-			}
-			request.scale = n;
-		}
-		else if (arg == "--swing") {
-			if (!parseInt32(v, -core::kPieceMaxSwing, core::kPieceMaxSwing, &n)) {
-				std::fprintf(stderr, "render: --swing takes -49 to 49\n");
-				return 2;
-			}
-			request.swing = n;
-		}
-		else if (arg == "--length") {
-			if (!parseDouble(v, &request.seconds) || request.seconds <= 0.0
-			    || request.seconds > core::kMaxPieceSeconds) {
-				std::fprintf(stderr, "render: --length takes more than 0 and at most 1200 seconds\n");
-				return 2;
-			}
-		}
-		else if (arg == "--out") {
-			outPath = v;
-		}
-		else if (arg == "--result") {
-			resultPath = v;
-		}
-		else if (arg == "--recipe-file") {
-			recipeFilePath = v;
-		}
-		else if (arg == "--audio") {
-			audioDevice = v;
-		}
-		else if (arg == "--frames") {
-			frameId = v;
-			frames = true;
-		}
-		else if (arg == "--test-freeze-at" || arg == "--test-stall-at") {
-			double at = -1.0;
-			if (!parseDouble(v, &at) || at < 0.0) {
-				std::fprintf(stderr, "render: %s takes virtual seconds\n", arg.c_str());
-				return 2;
-			}
-			(arg == "--test-freeze-at" ? freezeAt : stallAt) = at;
 		}
 	}
 
-	if (audioDevice != "null") {
-		std::fprintf(stderr, "render: offline rendering only supports --audio null (got '%s')\n", audioDevice.c_str());
-		return 2;
-	}
-	if (!haveGenre || !haveSeed || outPath.empty()) {
-		std::fprintf(stderr, "render: --piece needs --genre NAME, --seed N and --out WAV\n");
-		return 2;
-	}
 	const char* envImage = std::getenv("DELUGE_SD_IMAGE");
 	if (cardFolder.empty() && cardImage.empty() && (envImage == nullptr || envImage[0] == '\0')) {
 		std::fprintf(stderr, "render: --card FOLDER (or --card-image / DELUGE_SD_IMAGE) is required\n");
