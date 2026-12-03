@@ -439,6 +439,17 @@ void main() {
       },
     );
 
+    test('the Engine stopping ends the audition', () async {
+      final (model, backend) = await readyModel();
+      await model.auditionSound('SYNTHS/001 Sync Bass.XML', ms: 5000);
+      expect(model.auditioningPath, 'SYNTHS/001 Sync Bass.XML');
+
+      await backend.shutdown();
+      await Future<void>.delayed(Duration.zero);
+      expect(model.backendStatus, BackendStatus.stopped);
+      expect(model.auditioningPath, isNull);
+    });
+
     test('an audition ErrorReply ends the audition', () async {
       final (model, _) = await readyModel(
         bindings: {for (var c = 1; c <= 16; c++) c: 'SYNTHS/001 Sync Bass.XML'},

@@ -275,6 +275,21 @@ class AppModel extends ChangeNotifier {
     return older.any((e) => e.value.genre == genre) ? 'B' : 'A';
   }
 
+  /// What Render slot [ab] ('A' or 'B') shows besides its Render: the
+  /// newest render under way when it fills [ab], else the last failed render
+  /// when it was meant for [ab]. Compare and Timeline both read it.
+  SlotStatus slotStatus(String ab) {
+    final progress = renderProgress;
+    if (progress != null && renderingInto == ab) {
+      return SlotStatus._(progress: progress);
+    }
+    final failed = _lastRenderFailure;
+    if (failed != null && _lastRenderFailureSlot == ab) {
+      return SlotStatus._(failure: failed);
+    }
+    return SlotStatus.idle;
+  }
+
   /// The newest pending render's progress, 0 to 1, or null when none runs.
   double? get renderProgress {
     if (_pendingRenders.isEmpty) return null;
@@ -411,6 +426,7 @@ class AppModel extends ChangeNotifier {
         _lastError = event.errorMessage ?? backend.errorMessage;
         _statusMessage = _lastError ?? 'Engine error';
       case BackendStatus.stopped:
+        _endAudition();
         _voices = 0;
         _playingWavPath = null;
         _livePlaying = false;
@@ -1173,6 +1189,19 @@ class AppModel extends ChangeNotifier {
     await _play(r.wavPath, at);
   }
 
+  /// The play button of Render slot [ab]: stops [ab] when it plays, else
+  /// plays it from the playhead. While the other slot plays, [ab] takes over
+  /// at the same position (spec §6.5). An empty slot plays nothing.
+  Future<void> playSlot(String ab) async {
+    if ((ab == 'A' ? slotADone : slotBDone) == null) return;
+    if (_ab == ab && _playingWavPath != null) {
+      await togglePlay();
+      return;
+    }
+    if (_ab != ab) setAB(ab);
+    if (_playingWavPath == null) await togglePlay();
+  }
+
   Future<void> _play(String wavPath, double at) async {
     _playingWavPath = wavPath;
     _playheadPositionS = at;
@@ -1360,6 +1389,33 @@ class AppModel extends ChangeNotifier {
 }
 
 /// A render the GUI asked for and still waits on.
+/// What a Render slot shows besides its Render ([AppModel.slotStatus]).
+@immutable
+class SlotStatus {
+  const SlotStatus._({this.progress, this.failure});
+
+  /// No render under way into the slot, and none failed that was meant for it.
+  static const idle = SlotStatus._();
+
+  /// The render under way into the slot, 0 to 1; null when none is.
+  final double? progress;
+
+  /// The failed render that was meant for the slot.
+  final pb.RenderFailed? failure;
+
+  bool get failed => failure != null;
+
+  /// The slot's note ("Rendering… 40%", "Render failed", "Failed (E380)"),
+  /// or null when idle.
+  String? get label {
+    final p = progress;
+    if (p != null) return 'Rendering… ${(100 * p).round()}%';
+    final f = failure;
+    if (f == null) return null;
+    return f.freezeCode.isEmpty ? 'Render failed' : 'Failed (${f.freezeCode})';
+  }
+}
+
 class _RenderRequest {
   const _RenderRequest({required this.auto, required this.genre});
   final bool auto;

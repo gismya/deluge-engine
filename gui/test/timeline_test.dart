@@ -2,6 +2,7 @@ import 'package:deluge_engine_gui/compare/compare.dart';
 import 'package:deluge_engine_gui/model/piece_slots.dart';
 import 'package:deluge_engine_gui/proto/engine.pb.dart' as pb;
 import 'package:deluge_engine_gui/timeline/timeline.dart';
+import 'package:deluge_engine_gui/ui/tokens.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
@@ -298,6 +299,57 @@ void main() {
     expect(rendering('B'), findsOneWidget);
     await tester.pump(const Duration(seconds: 1));
     await env.settle();
+  });
+
+  testWidgets('a failed render shows on the Render row it was meant for', (
+    tester,
+  ) async {
+    final env = await pumpPiece(tester);
+    await env.tap(byKey('tab-timeline'));
+    final err = AppTokens.of(tester.element(byKey('timeline-render-A'))).err;
+    Finder failed(String ab, String text) => find.descendant(
+      of: byKey('timeline-render-$ab'),
+      matching: find.textContaining(text, findRichText: true),
+    );
+    // The colour of the span that says the render failed.
+    Color? colorOf(Finder f) {
+      Color? color;
+      tester.widget<RichText>(f).text.visitChildren((span) {
+        if (span is TextSpan && (span.text ?? '').contains('ailed')) {
+          color = span.style?.color;
+          return false;
+        }
+        return true;
+      });
+      return color;
+    }
+
+    // No A yet: the render was meant for A, an empty row.
+    env.backend.nextRenderFailure = pb.RenderFailed(
+      error: 'the firmware froze',
+      freezeCode: 'E380',
+    );
+    await env.tap(byKey('piece-render'));
+    expect(failed('A', 'Failed (E380)'), findsOneWidget);
+    expect(colorOf(failed('A', 'Failed (E380)')), err);
+    expect(failed('B', 'Fail'), findsNothing);
+
+    await env.tap(byKey('piece-render')); // A
+    expect(failed('A', 'Fail'), findsNothing);
+
+    // Meant for B, with A filled; and on B's filled row once B has a Render.
+    env.backend.nextRenderFailure = pb.RenderFailed(error: 'froze');
+    await env.tap(byKey('piece-render'));
+    expect(failed('B', 'Render failed'), findsOneWidget);
+    expect(colorOf(failed('B', 'Render failed')), err);
+    expect(failed('A', 'Fail'), findsNothing);
+    await env.tap(byKey('piece-render')); // B
+    env.backend.nextRenderFailure = pb.RenderFailed(error: 'froze');
+    await env.tap(byKey('piece-render'));
+    expect(env.model.slotBId, isNotNull);
+    expect(failed('B', 'Render failed'), findsOneWidget);
+    expect(colorOf(failed('B', 'Render failed')), err);
+    await tester.pump(const Duration(seconds: 1));
   });
 
   test('a hit draws a tail only from half a bar', () {
