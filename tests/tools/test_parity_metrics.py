@@ -257,6 +257,17 @@ class JudgeTest(unittest.TestCase):
         status, reasons = metrics.judge(dict(self.CLEAN, envelope_db=1.4), dict(self.CLEAN, envelope_db=0.8))
         self.assertEqual((status, reasons), ("listen", ["self-variation envelope_db 0.8 > 0.75"]))
 
+    def test_unknown_self_variation_never_passes_and_keeps_the_other_reasons(self):
+        # No calibration: never pass (as piece.judge()). The render window's reasons stay beside it.
+        window = dict(self.CLEAN, spectrum_db=2.0)
+        self.assertEqual(metrics.judge(self.CLEAN, None, window),
+                         ("listen", ["render window: spectrum_db 2 > 1.5",
+                                     "no calibration Reference: self-variation unknown"]))
+        self.assertEqual(metrics.judge(self.CLEAN, None),
+                         ("listen", ["no calibration Reference: self-variation unknown"]))
+        self.assertEqual(metrics.judge(dict(self.CLEAN, level_db=0.6), None),
+                         ("fail", ["level_db 0.6 > 0.5", "no calibration Reference: self-variation unknown"]))
+
     def test_render_window_disagreement_is_reported_not_judged(self):
         """The Engine's default window is what meets the Reference; two window sizes that disagree mean window size
         matters, which the report asks about."""

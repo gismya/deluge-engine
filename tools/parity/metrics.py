@@ -451,7 +451,8 @@ def judge(engine, calibration=None, window=None):
     Any metric over its tolerance fails the preset. A metric whose self-variation is above half its tolerance puts
     the preset on the listening list as well: under its tolerance that makes it "listen", not "pass"; over it, the
     preset still fails (spec §9.5: it stays failed while a tolerance is in question) and the reason says to listen
-    too. Self-variation never turns a fail into a listen. Returns (status, reasons): "pass", "fail" or "listen".
+    too. Self-variation never turns a fail into a listen. No calibration (None): the self-variation is unknown, so the
+    preset never passes (as piece.judge()). Returns (status, reasons): "pass", "fail" or "listen".
 
     The render window doesn't change the verdict: the Engine's own window is the one compared with the Reference.
     Where its two window sizes differ beyond a tolerance (on a metric that doesn't vary by itself), window size
@@ -467,8 +468,9 @@ def judge(engine, calibration=None, window=None):
               for m in sorted(noisy - set(failed), key=METRICS.index)]
     windowed = [f"render window: {m} {fmt(window[m])} > {TOLERANCES[m]:g}"
                 for m in over(window or {}) if m not in noisy]
-    status = "fail" if failed else "listen" if noisy else "pass"
-    return status, reasons + listen + windowed
+    unknown = [] if calibration is not None else ["no calibration Reference: self-variation unknown"]
+    status = "fail" if failed else "listen" if noisy or unknown else "pass"
+    return status, reasons + listen + windowed + unknown
 
 
 def window_matters(window, calibration=None):
