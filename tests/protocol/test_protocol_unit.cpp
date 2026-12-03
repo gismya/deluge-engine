@@ -327,7 +327,7 @@ void testWorkerArgs() {
 	const std::vector<std::string> want = {
 	    "render", "--piece", "--frames", "A", "--audio", "null", "--card", "/cards/cc0", "--card-cache", "/tmp/cache",
 	    "--genre", "techno-dub", "--seed", "42", "--pick", "part:6=SYNTHS/a=b c.XML", "--pick", "lane:14=SAMPLES/x.wav",
-	    "--length", "60.000000", "--out", "/r/a b.wav", "--test-freeze-at", "6"};
+	    "--length", "60", "--out", "/r/a b.wav", "--test-freeze-at", "6"};
 	CHECK(args == want);
 
 	r->set_entropy(7);
@@ -350,7 +350,7 @@ void testWorkerArgs() {
 		return false;
 	};
 	CHECK(has("--entropy", "7") && has("--macros", "0,10,20,50") && has("--tempo", "124.50") && has("--key", "11")
-	      && has("--scale", "1") && has("--swing", "-49") && has("--length", "2.500000"));
+	      && has("--scale", "1") && has("--swing", "-49") && has("--length", "2.5"));
 
 	auto refused = [&](auto edit) {
 		epb::RenderPiece bad = req;
@@ -375,6 +375,158 @@ void testWorkerArgs() {
 	CHECK(refused([](epb::RenderPiece& b) { b.mutable_recipe()->add_picks()->set_path("X"); }));
 	std::vector<std::string> out;
 	CHECK(!srv::workerArgs(req, srv::WorkerSetup{}, &out, &error) && error.find("SetCard") != std::string::npos);
+}
+
+// E34: the fields a render worker's command line carries, compared one by one (PieceRequest has no operator==).
+bool samePiece(const deluge::engine::core::PieceRequest& a, const deluge::engine::core::PieceRequest& b) {
+	bool same = a.genre == b.genre && a.seed == b.seed && a.entropy == b.entropy
+	            && a.tempoHundredths == b.tempoHundredths && a.key == b.key && a.scale == b.scale
+	            && a.swing == b.swing && a.seconds == b.seconds && a.picks.size() == b.picks.size();
+	for (int32_t m = 0; m < deluge::engine::core::kNumMacros; ++m) {
+		same = same && a.macros[m] == b.macros[m];
+	}
+	for (size_t i = 0; same && i < a.picks.size(); ++i) {
+		same = a.picks[i].lane == b.picks[i].lane && a.picks[i].index == b.picks[i].index
+		       && a.picks[i].path == b.picks[i].path;
+	}
+	return same;
+}
+
+// workerArgs() as the worker reads it: parsePieceArgs() on the arguments after "render".
+bool roundTrip(const epb::RenderPiece& req, const srv::WorkerSetup& setup, srv::PieceArgs* got,
+               std::vector<std::string>* rest) {
+	std::vector<std::string> args;
+	std::string error;
+	if (!srv::workerArgs(req, setup, &args, &error) || args.empty() || args[0] != "render") {
+		std::fprintf(stderr, "workerArgs: %s\n", error.c_str());
+		return false;
+	}
+	args.erase(args.begin());
+	if (!srv::parsePieceArgs(args, {"--test-freeze-at"}, got, rest, &error)) {
+		std::fprintf(stderr, "parsePieceArgs: %s\n", error.c_str());
+		return false;
+	}
+	return true;
+}
+
+// E34: RenderPiece -> workerArgs -> parsePieceArgs gives the PieceRequest pieceRequestFromRecipe makes of it, every
+// field, so serve and `render --piece` can't drift apart.
+void testPieceArgsRoundTrip() {
+	namespace core = deluge::engine::core;
+	const srv::WorkerSetup setup{"/cards/cc0", "/tmp/cache", {"--test-freeze-at", "6", "--test-no-recipe"}};
+	epb::RenderPiece req;
+	req.set_id("job 1");
+	req.set_wav_path("/r/a b.wav");
+	epb::Recipe* r = req.mutable_recipe();
+	r->set_genre("techno-dub");
+	r->set_seed(4294967295u);
+
+	// The defaults: no optional field, length_s 0 (60 s).
+	srv::PieceArgs got;
+	std::vector<std::string> rest;
+	CHECK(roundTrip(req, setup, &got, &rest));
+	core::PieceRequest want;
+	std::string error;
+	CHECK(srv::pieceRequestFromRecipe(*r, &want, &error));
+	CHECK(want.seconds == core::kDefaultPieceSeconds);
+	CHECK(samePiece(got.request, want));
+	CHECK(!got.request.entropy && !got.request.tempoHundredths && !got.request.key && !got.request.scale
+	      && !got.request.swing && !got.request.macros[0] && got.request.picks.empty());
+	CHECK(got.frames && got.frameId == "job 1" && got.cardFolder == "/cards/cc0" && got.cardCacheDir == "/tmp/cache"
+	      && got.outPath == "/r/a b.wav");
+	CHECK((rest == std::vector<std::string>{"--test-freeze-at", "6", "--test-no-recipe"}));
+
+	// Every optional field, picks of both kinds (one with no path, left to the roll), an odd length.
+	r->set_entropy(0);
+	for (int32_t v : {0, 10, 50, 25}) {
+		r->add_macros(v);
+	}
+	r->set_tempo(124.57);
+	r->set_key(0);
+	r->set_scale(11);
+	r->set_swing(-49);
+	auto pick = [&](bool lane, uint32_t index, const char* path) {
+		epb::SoundPick* p = r->add_picks();
+		lane ? p->set_lane(index) : p->set_part(index);
+		p->set_path(path);
+	};
+	pick(false, 6, "SYNTHS/a=b c.XML");
+	pick(true, 14, "SAMPLES/x.wav");
+	pick(true, 3, "");
+	pick(false, 0, "SYNTHS/--genre.XML");
+	pick(true, 0, "SAMPLES/k.wav");
+	req.set_length_s(1.0 / 3.0);
+	CHECK(roundTrip(req, srv::WorkerSetup{"/c", "", {}}, &got, &rest));
+	CHECK(srv::pieceRequestFromRecipe(*r, &want, &error));
+	want.seconds = 1.0 / 3.0;
+	CHECK(samePiece(got.request, want));
+	CHECK(got.request.entropy == 0u && got.request.tempoHundredths == 12457 && got.request.key == 0
+	      && got.request.scale == 11 && got.request.swing == -49 && got.request.macros[3] == 25
+	      && got.request.picks.size() == 4 && got.request.picks[3].lane && got.request.picks[3].index == 0);
+	CHECK(got.cardCacheDir.empty() && rest.empty());
+
+	// The shortest length the renderer plays (one sample) round-trips; one that rounds to no sample, or that "%.6f"
+	// would print as 0.000000, is refused here rather than by the worker.
+	const double oneSample = 1.0 / core::kSampleRate;
+	for (double length : {oneSample, 0.6 / core::kSampleRate, 1200.0}) {
+		req.set_length_s(length);
+		CHECK(roundTrip(req, setup, &got, &rest) && got.request.seconds == length);
+	}
+	for (double length : {4e-7, 1e-9, 0.49 / core::kSampleRate, -1e-9, 1200.000001}) {
+		req.set_length_s(length);
+		std::vector<std::string> args;
+		CHECK(!srv::workerArgs(req, setup, &args, &error) && error.find("length_s") != std::string::npos);
+	}
+}
+
+// E34: the worker side refuses what workerArgs would: each with the flag in its message.
+void testParsePieceArgsRefuses() {
+	const std::vector<std::string> base = {"--piece", "--genre", "techno-dub", "--seed", "1", "--out", "/o.wav"};
+	auto refused = [&](std::vector<std::string> extra, const std::string& text) {
+		std::vector<std::string> args = base;
+		args.insert(args.end(), extra.begin(), extra.end());
+		srv::PieceArgs got;
+		std::vector<std::string> rest;
+		std::string error;
+		const bool ok = srv::parsePieceArgs(args, {"--result"}, &got, &rest, &error);
+		if (ok || error.find(text) == std::string::npos) {
+			std::fprintf(stderr, "parsePieceArgs(%s ...): ok %d, error '%s'\n", extra.empty() ? "" : extra[0].c_str(),
+			             ok, error.c_str());
+		}
+		return !ok && error.find(text) != std::string::npos;
+	};
+	CHECK(refused({"--length", "0"}, "--length"));
+	CHECK(refused({"--length", "0.000000"}, "--length"));
+	CHECK(refused({"--length", "1e-6"}, "--length"));
+	CHECK(refused({"--length", "1200.5"}, "--length"));
+	CHECK(refused({"--length", "nan"}, "--length"));
+	CHECK(refused({"--seed", "-1"}, "--seed"));
+	CHECK(refused({"--entropy", "4294967296"}, "--entropy"));
+	CHECK(refused({"--macros", "1,2,3"}, "--macros"));
+	CHECK(refused({"--macros", "1,2,3,51"}, "--macros"));
+	CHECK(refused({"--tempo", "9.99"}, "--tempo"));
+	CHECK(refused({"--key", "12"}, "--key"));
+	CHECK(refused({"--scale", "-1"}, "--scale"));
+	CHECK(refused({"--swing", "50"}, "--swing"));
+	CHECK(refused({"--pick", "part:7=Y"}, "--pick takes"));
+	CHECK(refused({"--pick", "lane:15=Y"}, "--pick takes"));
+	CHECK(refused({"--pick", "slot:1=Y"}, "--pick takes"));
+	CHECK(refused({"--pick", "lane:1="}, "--pick takes"));
+	CHECK(refused({"--audio", "default"}, "--audio null"));
+	CHECK(refused({"--genre", ""}, "--genre"));
+	CHECK(refused({"--result"}, "--result requires a value"));
+	CHECK(refused({"--seed"}, "--seed requires a value"));
+
+	// No --out: the CLI's own flags are left in `rest`, a valued one's value too, even one that looks like a flag.
+	srv::PieceArgs got;
+	std::vector<std::string> rest;
+	std::string error;
+	CHECK(!srv::parsePieceArgs({"--genre", "g", "--seed", "1"}, {}, &got, &rest, &error)
+	      && error.find("--out") != std::string::npos);
+	CHECK(srv::parsePieceArgs({"--events", "--genre", "g", "--result", "--seed", "--seed", "3", "--out", "o", "--x"},
+	                          {"--result"}, &got, &rest, &error));
+	CHECK((rest == std::vector<std::string>{"--events", "--result", "--seed", "--x"}));
+	CHECK(got.request.seed == 3u && !got.frames && got.outPath == "o");
 }
 
 // E15: a finished render as RenderDone (spec §7.5).
@@ -478,6 +630,8 @@ int main() {
 	testServeLoopAndExtensionSeam();
 	testFormatTrace();
 	testWorkerArgs();
+	testPieceArgsRoundTrip();
+	testParsePieceArgsRefuses();
 	testSpawnChildPassesNoOtherFds();
 	testRenderDone();
 	testHeartbeatsWhileShuttingDown(false);

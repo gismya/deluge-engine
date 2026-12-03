@@ -2,14 +2,17 @@
 #include "server/render_messages.h"
 
 #include <algorithm>
+#include <cerrno>
 #include <cmath>
 #include <cstdio>
+#include <cstdlib>
+#include <limits>
 
 namespace deluge::engine::server {
 
 namespace {
 
-std::string number(double v, int decimals) {
+std::string fixed(double v, int decimals) {
 	char buf[64];
 	std::snprintf(buf, sizeof(buf), "%.*f", decimals, v);
 	return buf;
@@ -20,11 +23,157 @@ bool fail(std::string* error, const std::string& why) {
 	return false;
 }
 
+// Out-of-range values stay out of range, so validatePieceRequest refuses them: no wrap into range.
+int32_t saturate(double v) {
+	if (std::isnan(v)) {
+		return std::numeric_limits<int32_t>::min();
+	}
+	return static_cast<int32_t>(std::clamp(v, double(std::numeric_limits<int32_t>::min()),
+	                                       double(std::numeric_limits<int32_t>::max())));
+}
+int32_t saturate(uint32_t v) {
+	return static_cast<int32_t>(std::min<uint32_t>(v, std::numeric_limits<int32_t>::max()));
+}
+
+// The refusals in flag terms (`render --piece`, E14's wording).
+constexpr const char* kNeedsFlags = "--piece needs --genre NAME, --seed N and --out WAV";
+constexpr const char* kMacrosFlag = "--macros takes four values of 0 to 50: Energy,Density,Complexity,Motion";
+constexpr const char* kMacrosRecipe = "macros takes 4 values (Energy, Density, Complexity, Motion) or none";
+constexpr const char* kTempoFlag = "--tempo takes 10 to 999 BPM";
+constexpr const char* kKeyFlag = "--key takes a pitch class, 0 (C) to 11";
+constexpr const char* kScaleFlag = "--scale takes the firmware's Scale, 0 to 11";
+constexpr const char* kSwingFlag = "--swing takes -49 to 49";
+constexpr const char* kPickFlag = "--pick takes part:P=PATH (P 0 to 6) or lane:L=PATH (L 0 to 14)";
+constexpr const char* kLengthFlag = "--length takes at least one sample (1/44100 s) and at most 1200 seconds";
+
+bool parseDouble(const std::string& s, double* out) {
+	if (s.empty()) {
+		return false;
+	}
+	char* end = nullptr;
+	errno = 0;
+	const double v = std::strtod(s.c_str(), &end);
+	if (errno != 0 || *end != '\0' || !std::isfinite(v)) {
+		return false;
+	}
+	*out = v;
+	return true;
+}
+
+bool parseUint32(const std::string& s, uint32_t* out) {
+	if (s.empty() || s[0] < '0' || s[0] > '9') {
+		return false;
+	}
+	char* end = nullptr;
+	errno = 0;
+	const unsigned long long v = std::strtoull(s.c_str(), &end, 10);
+	if (errno != 0 || *end != '\0' || v > 0xFFFFFFFFull) {
+		return false;
+	}
+	*out = static_cast<uint32_t>(v);
+	return true;
+}
+
+bool parseInt32(const std::string& s, int32_t* out) {
+	if (s.empty()) {
+		return false;
+	}
+	char* end = nullptr;
+	errno = 0;
+	const long long v = std::strtoll(s.c_str(), &end, 10);
+	if (errno != 0 || *end != '\0' || v < std::numeric_limits<int32_t>::min()
+	    || v > std::numeric_limits<int32_t>::max()) {
+		return false;
+	}
+	*out = static_cast<int32_t>(v);
+	return true;
+}
+
+// part:P=PATH or lane:L=PATH, with a path. The index's range is validatePieceRequest's.
+bool parsePick(const std::string& text, core::PiecePick* out) {
+	const size_t colon = text.find(':');
+	const size_t eq = text.find('=');
+	if (colon == std::string::npos || eq == std::string::npos || eq < colon + 2 || eq + 1 >= text.size()) {
+		return false;
+	}
+	const std::string kind = text.substr(0, colon);
+	uint32_t index = 0;
+	if ((kind != "part" && kind != "lane") || !parseUint32(text.substr(colon + 1, eq - colon - 1), &index)) {
+		return false;
+	}
+	out->lane = kind == "lane";
+	out->index = saturate(index);
+	out->path = text.substr(eq + 1);
+	return true;
+}
+
+// E,D,C,M: four whole numbers. Their range is validatePieceRequest's.
+bool parseMacros(const std::string& text, core::PieceRequest* request) {
+	size_t from = 0;
+	for (int32_t m = 0; m < core::kNumMacros; ++m) {
+		const size_t comma = text.find(',', from);
+		if ((m < core::kNumMacros - 1) != (comma != std::string::npos)) {
+			return false;
+		}
+		int32_t v = 0;
+		if (!parseInt32(text.substr(from, comma - from), &v)) {
+			return false;
+		}
+		request->macros[m] = v;
+		from = comma + 1;
+	}
+	return true;
+}
+
 } // namespace
 
+bool validatePieceRequest(const core::PieceRequest& r, PieceNames names, std::string* error) {
+	const bool flags = names == PieceNames::Flags;
+	auto refuse = [&](const char* recipeWhy, const char* flagWhy) { return fail(error, flags ? flagWhy : recipeWhy); };
+	if (r.genre.empty()) {
+		return refuse("the Recipe needs a genre", kNeedsFlags);
+	}
+	int32_t macros = 0;
+	for (int32_t m = 0; m < core::kNumMacros; ++m) {
+		if (r.macros[m]) {
+			++macros;
+			if (*r.macros[m] < 0 || *r.macros[m] > core::kPieceMacroPoints) {
+				return refuse("a macro takes 0 to 50", kMacrosFlag);
+			}
+		}
+	}
+	if (macros != 0 && macros != core::kNumMacros) {
+		return refuse(kMacrosRecipe, kMacrosFlag);
+	}
+	if (r.tempoHundredths && (*r.tempoHundredths < core::kPieceMinTempo || *r.tempoHundredths > core::kPieceMaxTempo)) {
+		return refuse("tempo takes 10 to 999 BPM", kTempoFlag);
+	}
+	if (r.key && (*r.key < 0 || *r.key > 11)) {
+		return refuse("key takes a pitch class, 0 to 11", kKeyFlag);
+	}
+	if (r.scale && (*r.scale < 0 || *r.scale >= core::kPieceScales)) {
+		return refuse("scale takes 0 to 11", kScaleFlag);
+	}
+	if (r.swing && (*r.swing < -core::kPieceMaxSwing || *r.swing > core::kPieceMaxSwing)) {
+		return refuse("swing takes -49 to 49", kSwingFlag);
+	}
+	for (const core::PiecePick& p : r.picks) {
+		if (p.index < 0 || p.index >= (p.lane ? core::kPieceLanes : core::kPieceParts)) {
+			return refuse(p.lane ? "a pick's lane takes 0 to 14" : "a pick's part takes a roster index, 0 to 6",
+			              kPickFlag);
+		}
+	}
+	// The renderer plays llround(seconds * rate) frames and refuses none: so must this (E34).
+	if (!std::isfinite(r.seconds) || r.seconds > core::kMaxPieceSeconds
+	    || std::llround(r.seconds * core::kSampleRate) < 1) {
+		return refuse("length_s must be at least one sample (1/44100 s) and at most 1200 s", kLengthFlag);
+	}
+	return true;
+}
+
 bool pieceRequestFromRecipe(const proto::Recipe& recipe, core::PieceRequest* out, std::string* error) {
-	if (recipe.genre().empty()) {
-		return fail(error, "the Recipe needs a genre");
+	if (recipe.macros_size() > core::kNumMacros) {
+		return fail(error, kMacrosRecipe);
 	}
 	core::PieceRequest r;
 	r.genre = recipe.genre();
@@ -32,100 +181,57 @@ bool pieceRequestFromRecipe(const proto::Recipe& recipe, core::PieceRequest* out
 	if (recipe.has_entropy()) {
 		r.entropy = recipe.entropy();
 	}
-	if (recipe.macros_size() != 0) {
-		if (recipe.macros_size() != core::kNumMacros) {
-			return fail(error, "macros takes 4 values (Energy, Density, Complexity, Motion) or none");
-		}
-		for (int32_t m = 0; m < core::kNumMacros; ++m) {
-			const int32_t v = recipe.macros(m);
-			if (v < 0 || v > core::kPieceMacroPoints) {
-				return fail(error, "a macro takes 0 to 50");
-			}
-			r.macros[m] = v;
-		}
+	for (int32_t m = 0; m < recipe.macros_size(); ++m) {
+		r.macros[m] = recipe.macros(m);
 	}
 	if (recipe.has_tempo()) {
-		const double hundredths = std::round(recipe.tempo() * 100.0);
-		if (!std::isfinite(hundredths) || hundredths < core::kPieceMinTempo || hundredths > core::kPieceMaxTempo) {
-			return fail(error, "tempo takes 10 to 999 BPM");
-		}
-		r.tempoHundredths = static_cast<int32_t>(hundredths);
+		r.tempoHundredths = saturate(std::round(recipe.tempo() * 100.0));
 	}
 	if (recipe.has_key()) {
-		if (recipe.key() > 11) {
-			return fail(error, "key takes a pitch class, 0 to 11");
-		}
-		r.key = static_cast<int32_t>(recipe.key());
+		r.key = saturate(recipe.key());
 	}
 	if (recipe.has_scale()) {
-		if (recipe.scale() >= static_cast<uint32_t>(core::kPieceScales)) {
-			return fail(error, "scale takes 0 to 11");
-		}
-		r.scale = static_cast<int32_t>(recipe.scale());
+		r.scale = saturate(recipe.scale());
 	}
 	if (recipe.has_swing()) {
-		if (recipe.swing() < -core::kPieceMaxSwing || recipe.swing() > core::kPieceMaxSwing) {
-			return fail(error, "swing takes -49 to 49");
-		}
 		r.swing = recipe.swing();
 	}
 	for (const proto::SoundPick& pick : recipe.picks()) {
 		core::PiecePick p;
 		if (pick.has_part()) {
-			if (pick.part() >= static_cast<uint32_t>(core::kPieceParts)) {
-				return fail(error, "a pick's part takes a roster index, 0 to 6");
-			}
-			p.index = static_cast<int32_t>(pick.part());
+			p.index = saturate(pick.part());
 		}
 		else if (pick.has_lane()) {
-			if (pick.lane() >= static_cast<uint32_t>(core::kPieceLanes)) {
-				return fail(error, "a pick's lane takes 0 to 14");
-			}
 			p.lane = true;
-			p.index = static_cast<int32_t>(pick.lane());
+			p.index = saturate(pick.lane());
 		}
 		else {
 			return fail(error, "a pick names neither a part nor a lane");
 		}
-		if (!pick.path().empty()) {
-			p.path = pick.path();
-			r.picks.push_back(std::move(p));
-		}
+		p.path = pick.path();
+		r.picks.push_back(std::move(p));
 	}
+	if (!validatePieceRequest(r, PieceNames::Recipe, error)) {
+		return false;
+	}
+	// A pick with no path is checked like the others, then left to the roll.
+	std::erase_if(r.picks, [](const core::PiecePick& p) { return p.path.empty(); });
 	*out = std::move(r);
 	return true;
 }
 
-bool workerArgs(const proto::RenderPiece& request, const WorkerSetup& setup, std::vector<std::string>* args,
-                std::string* error) {
-	if (request.id().empty()) {
-		return fail(error, "RenderPiece needs an id");
+std::vector<std::string> encodePieceArgs(const PieceArgs& args) {
+	const core::PieceRequest& piece = args.request;
+	std::vector<std::string> a = {"render", "--piece"};
+	if (args.frames) {
+		a.insert(a.end(), {"--frames", args.frameId});
 	}
-	if (request.wav_path().empty()) {
-		return fail(error, "RenderPiece needs a wav_path");
+	a.insert(a.end(), {"--audio", "null"});
+	if (!args.cardFolder.empty()) {
+		a.insert(a.end(), {"--card", args.cardFolder});
 	}
-	if (request.recipe().genre().empty()) {
-		return fail(error, "the Recipe needs a genre");
-	}
-	double length = request.length_s();
-	if (length == 0.0) {
-		length = core::kDefaultPieceSeconds;
-	}
-	if (!std::isfinite(length) || length < 0.0 || length > core::kMaxPieceSeconds) {
-		return fail(error, "length_s must be more than 0 and at most 1200 s");
-	}
-	if (setup.cardFolder.empty()) {
-		return fail(error, "no card: send SetCard first");
-	}
-	core::PieceRequest piece;
-	if (!pieceRequestFromRecipe(request.recipe(), &piece, error)) {
-		return false;
-	}
-
-	std::vector<std::string> a = {"render", "--piece", "--frames", request.id(), "--audio", "null",
-	                              "--card", setup.cardFolder};
-	if (!setup.cardCacheDir.empty()) {
-		a.insert(a.end(), {"--card-cache", setup.cardCacheDir});
+	if (!args.cardCacheDir.empty()) {
+		a.insert(a.end(), {"--card-cache", args.cardCacheDir});
 	}
 	a.insert(a.end(), {"--genre", piece.genre, "--seed", std::to_string(piece.seed)});
 	if (piece.entropy) {
@@ -139,7 +245,7 @@ bool workerArgs(const proto::RenderPiece& request, const WorkerSetup& setup, std
 		a.insert(a.end(), {"--macros", list});
 	}
 	if (piece.tempoHundredths) {
-		a.insert(a.end(), {"--tempo", number(*piece.tempoHundredths / 100.0, 2)});
+		a.insert(a.end(), {"--tempo", fixed(*piece.tempoHundredths / 100.0, 2)});
 	}
 	if (piece.key) {
 		a.insert(a.end(), {"--key", std::to_string(*piece.key)});
@@ -154,9 +260,149 @@ bool workerArgs(const proto::RenderPiece& request, const WorkerSetup& setup, std
 		a.insert(a.end(), {"--pick", std::string(pick.lane ? "lane:" : "part:") + std::to_string(pick.index) + "="
 		                                 + pick.path});
 	}
-	a.insert(a.end(), {"--length", number(length, 6), "--out", request.wav_path()});
-	a.insert(a.end(), setup.extraArgs.begin(), setup.extraArgs.end());
-	*args = std::move(a);
+	// %.17g reads back as the same double: a length the validator took is the length the worker gets.
+	char length[64];
+	std::snprintf(length, sizeof(length), "%.17g", piece.seconds);
+	a.insert(a.end(), {"--length", length, "--out", args.outPath});
+	return a;
+}
+
+bool parsePieceArgs(const std::vector<std::string>& args, const std::vector<std::string>& otherValued,
+                    PieceArgs* out, std::vector<std::string>* rest, std::string* error) {
+	static const char* const kValued[] = {"--frames", "--audio",  "--card",  "--card-cache", "--genre",
+	                                      "--seed",   "--entropy", "--macros", "--tempo",     "--key",
+	                                      "--scale",  "--swing",  "--pick",  "--length",     "--out"};
+	auto in = [](const auto& list, const std::string& arg) {
+		return std::find(std::begin(list), std::end(list), arg) != std::end(list);
+	};
+	PieceArgs a;
+	std::vector<std::string> others;
+	bool haveSeed = false;
+	bool haveOut = false;
+	for (size_t i = 0; i < args.size(); ++i) {
+		const std::string& arg = args[i];
+		if (arg == "--piece") {
+			continue;
+		}
+		const bool ours = in(kValued, arg);
+		if (!ours && !in(otherValued, arg)) {
+			others.push_back(arg);
+			continue;
+		}
+		if (i + 1 >= args.size()) {
+			return fail(error, arg + " requires a value");
+		}
+		const std::string& v = args[++i];
+		if (!ours) {
+			others.insert(others.end(), {arg, v});
+			continue;
+		}
+		core::PieceRequest& r = a.request;
+		int32_t n = 0;
+		double d = 0.0;
+		if (arg == "--frames") {
+			a.frames = true;
+			a.frameId = v;
+		}
+		else if (arg == "--audio") {
+			if (v != "null") {
+				return fail(error, "offline rendering only supports --audio null (got '" + v + "')");
+			}
+		}
+		else if (arg == "--card") {
+			a.cardFolder = v;
+		}
+		else if (arg == "--card-cache") {
+			a.cardCacheDir = v;
+		}
+		else if (arg == "--genre") {
+			r.genre = v;
+		}
+		else if (arg == "--seed") {
+			if (!parseUint32(v, &r.seed)) {
+				return fail(error, "--seed takes 0 to 4294967295");
+			}
+			haveSeed = true;
+		}
+		else if (arg == "--entropy") {
+			uint32_t entropy = 0;
+			if (!parseUint32(v, &entropy)) {
+				return fail(error, "--entropy takes 0 to 4294967295");
+			}
+			r.entropy = entropy;
+		}
+		else if (arg == "--macros") {
+			if (!parseMacros(v, &r)) {
+				return fail(error, kMacrosFlag);
+			}
+		}
+		else if (arg == "--tempo") {
+			if (!parseDouble(v, &d)) {
+				return fail(error, kTempoFlag);
+			}
+			r.tempoHundredths = saturate(std::round(d * 100.0));
+		}
+		else if (arg == "--key" || arg == "--scale" || arg == "--swing") {
+			if (!parseInt32(v, &n)) {
+				return fail(error, arg == "--key" ? kKeyFlag : arg == "--scale" ? kScaleFlag : kSwingFlag);
+			}
+			(arg == "--key" ? r.key : arg == "--scale" ? r.scale : r.swing) = n;
+		}
+		else if (arg == "--pick") {
+			core::PiecePick pick;
+			if (!parsePick(v, &pick)) {
+				return fail(error, std::string(kPickFlag) + " (got '" + v + "')");
+			}
+			r.picks.push_back(std::move(pick));
+		}
+		else if (arg == "--length") {
+			if (!parseDouble(v, &r.seconds)) {
+				return fail(error, kLengthFlag);
+			}
+		}
+		else if (arg == "--out") {
+			a.outPath = v;
+			haveOut = !v.empty();
+		}
+	}
+	if (a.request.genre.empty() || !haveSeed || !haveOut) {
+		return fail(error, kNeedsFlags);
+	}
+	if (!validatePieceRequest(a.request, PieceNames::Flags, error)) {
+		return false;
+	}
+	*out = std::move(a);
+	*rest = std::move(others);
+	return true;
+}
+
+bool workerArgs(const proto::RenderPiece& request, const WorkerSetup& setup, std::vector<std::string>* args,
+                std::string* error) {
+	if (request.id().empty()) {
+		return fail(error, "RenderPiece needs an id");
+	}
+	if (request.wav_path().empty()) {
+		return fail(error, "RenderPiece needs a wav_path");
+	}
+	if (setup.cardFolder.empty()) {
+		return fail(error, "no card: send SetCard first");
+	}
+	PieceArgs a;
+	if (!pieceRequestFromRecipe(request.recipe(), &a.request, error)) {
+		return false;
+	}
+	a.request.seconds = request.length_s() == 0.0 ? core::kDefaultPieceSeconds : request.length_s();
+	if (!validatePieceRequest(a.request, PieceNames::Recipe, error)) {
+		return false;
+	}
+	a.frames = true;
+	a.frameId = request.id();
+	a.cardFolder = setup.cardFolder;
+	a.cardCacheDir = setup.cardCacheDir;
+	a.outPath = request.wav_path();
+	std::vector<std::string> line = encodePieceArgs(a);
+	line.insert(line.end(), setup.extraArgs.begin(), setup.extraArgs.end());
+	*args = std::move(line);
 	return true;
 }
 
