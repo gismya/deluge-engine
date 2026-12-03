@@ -152,17 +152,9 @@ class _Hero extends StatelessWidget {
     );
   }
 
-  String _role(AppTokens t, String ab, RenderRecord? r) {
-    final progress = model.renderProgress;
-    if (progress != null && model.renderingInto == ab) {
-      return 'Rendering… ${(100 * progress).round()}%';
-    }
-    final failed = model.lastRenderFailure;
-    if (failed != null && model.lastRenderFailureSlot == ab) {
-      return failed.freezeCode.isEmpty
-          ? 'Render failed'
-          : 'Failed (${failed.freezeCode})';
-    }
+  String _role(String ab, SlotStatus status, RenderRecord? r) {
+    final note = status.label;
+    if (note != null) return note;
     if (ab == 'A') return r == null ? 'Nothing rendered' : 'Reference';
     if (r == null) return 'Nothing rendered';
     return model.bOutOfDate ? 'Out of date' : 'Candidate';
@@ -171,11 +163,11 @@ class _Hero extends StatelessWidget {
   Widget _key(BuildContext context, String ab, RenderRecord? r) {
     final t = AppTokens.of(context);
     final on = model.ab == ab;
-    final role = _role(t, ab, r);
-    final roleColor = model.lastRenderFailure != null &&
-            model.lastRenderFailureSlot == ab
+    final status = model.slotStatus(ab);
+    final role = _role(ab, status, r);
+    final roleColor = status.failed
         ? t.err
-        : (model.renderingInto == ab ||
+        : (status.progress != null ||
                   (ab == 'B' && r != null && model.bOutOfDate)
               ? t.accent
               : t.text3);

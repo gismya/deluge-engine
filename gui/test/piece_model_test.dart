@@ -570,6 +570,139 @@ void main() {
     });
   });
 
+  group('Render slot status', () {
+    test('both slots are idle with no render under way or failed', () async {
+      final env = await _start();
+      for (final ab in ['A', 'B']) {
+        final s = env.model.slotStatus(ab);
+        expect(s.progress, isNull);
+        expect(s.failure, isNull);
+        expect(s.label, isNull);
+      }
+    });
+
+    test('a render under way shows on the slot it fills', () async {
+      final backend = FakeBackend(stepDelay: Duration.zero)
+        ..holdRenders = true;
+      final env = await _start(backend: backend);
+      await env.model.renderB(); // meant for A
+      await pumpEventQueue();
+      expect(env.model.slotStatus('A').progress, isNotNull);
+      expect(env.model.slotStatus('A').label, startsWith('Rendering… '));
+      expect(env.model.slotStatus('A').failed, isFalse);
+      expect(env.model.slotStatus('B').label, isNull);
+    });
+
+    test('a failed render shows on the slot it was meant for, with its code',
+        () async {
+      final backend = FakeBackend(stepDelay: Duration.zero)
+        ..nextRenderFailure = pb.RenderFailed(error: 'boom', freezeCode: 'E380');
+      final env = await _start(backend: backend);
+      await env.model.renderB(); // meant for A
+      await pumpEventQueue();
+      expect(env.model.slotStatus('A').failed, isTrue);
+      expect(env.model.slotStatus('A').label, 'Failed (E380)');
+      expect(env.model.slotStatus('B').label, isNull);
+
+      await env.model.renderB(); // A
+      await pumpEventQueue();
+      backend.nextRenderFailure = pb.RenderFailed(error: 'boom');
+      await env.model.renderB(); // meant for B
+      await pumpEventQueue();
+      expect(env.model.slotStatus('A').label, isNull);
+      expect(env.model.slotStatus('B').failed, isTrue);
+      expect(env.model.slotStatus('B').label, 'Render failed');
+    });
+
+    test('a B-meant render failing while A is still under way shows on B',
+        () async {
+      final backend = FakeBackend(stepDelay: Duration.zero)
+        ..holdRenders = true;
+      final env = await _start(backend: backend);
+      await env.model.renderB(); // meant for A
+      await env.model.renderB(); // meant for B
+      await pumpEventQueue();
+      final [_, second] = backend.heldRenderIds;
+      backend.nextRenderFailure = pb.RenderFailed(error: 'boom');
+      backend.releaseRender(second);
+      await pumpEventQueue();
+      expect(env.model.slotStatus('B').failed, isTrue);
+      expect(env.model.slotStatus('A').failed, isFalse);
+      expect(env.model.slotStatus('A').progress, isNotNull);
+    });
+  });
+
+  group('playSlot', () {
+    Future<_Env> twoRenders() async {
+      final env = await _start();
+      await env.model.renderB(); // A
+      await pumpEventQueue();
+      env.model.setPick('part:0', _other(env.model, 'part:0'));
+      await env.model.renderB(); // B
+      await pumpEventQueue();
+      expect(env.model.slotBId, isNotNull);
+      return env;
+    }
+
+    test('plays the slot from the playhead, and stops it when it plays',
+        () async {
+      final env = await twoRenders();
+      env.model.setAB('B');
+      await env.model.seekTo(5);
+      await env.model.playSlot('A');
+      await pumpEventQueue();
+      expect(env.model.ab, 'A');
+      expect(env.model.playingWavPath, env.model.slotADone!.wavPath);
+      final play = env.sent(pb.ToEngine_Kind.play).last.play;
+      expect(play.wavPath, env.model.slotADone!.wavPath);
+      expect(play.positionS, 5);
+
+      await env.model.playSlot('A');
+      await pumpEventQueue();
+      expect(env.model.playingWavPath, isNull);
+      expect(env.sent(pb.ToEngine_Kind.stop), hasLength(1));
+    });
+
+    test('while one slot plays, the other takes over at the same position',
+        () async {
+      final env = await twoRenders();
+      env.model.setAB('A');
+      await env.model.seekTo(5);
+      await env.model.playSlot('A');
+      await pumpEventQueue();
+      final plays = env.sent(pb.ToEngine_Kind.play).length;
+
+      await env.model.playSlot('B');
+      await pumpEventQueue();
+      expect(env.model.ab, 'B');
+      expect(env.model.playingWavPath, env.model.slotBDone!.wavPath);
+      final sent = env.sent(pb.ToEngine_Kind.play).toList();
+      expect(sent, hasLength(plays + 1), reason: 'one hand-over, no stop');
+      expect(sent.last.play.positionS, 5);
+      expect(env.sent(pb.ToEngine_Kind.stop), isEmpty);
+    });
+
+    test('a slot at its end plays from the top', () async {
+      final env = await twoRenders();
+      final a = env.model.slotADone!;
+      env.model.setAB('A');
+      await env.model.seekTo(a.durationS - 0.0005);
+      await env.model.playSlot('A');
+      await pumpEventQueue();
+      expect(env.sent(pb.ToEngine_Kind.play).last.play.positionS, 0);
+    });
+
+    test('an empty slot plays nothing', () async {
+      final env = await _start();
+      await env.model.renderB(); // A only
+      await pumpEventQueue();
+      await env.model.playSlot('B');
+      await pumpEventQueue();
+      expect(env.model.ab, 'A');
+      expect(env.sent(pb.ToEngine_Kind.play), isEmpty);
+    });
+  });
+
   group('Piece while A is another genre', () {
     test('A\'s picks are not matched to the new genre\'s rows', () async {
       final env = await _start();
