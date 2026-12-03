@@ -434,6 +434,11 @@ Scanned all 502 compiled firmware TUs (`src/deluge`, `src/OSLikeStuff`, `src/fat
 - **The firmware's boot writes land in the overlay.** With no `SETTINGS/MIDIDevices.XML`, `readDevicesFromFile` calls `f_mkdir("SETTINGS")` and `f_rename`. Those go through FatFS to `disk_write`, into the per-process sector overlay over the card image (opened `O_RDONLY`), and never reach the card folder.
 - **The app keeps no Engine log.** `EngineBackend` keeps the last 50 stderr lines in memory (`stderrTail`), and nothing shows or saves them. To see the Engine's log, run serve by hand (`--audio null`) on the same card.
 
+## G14: one Render slot status for Compare and Timeline
+
+- **`AppModel.slotStatus(ab)` decides a slot's note.** It returns a `SlotStatus`: the newest pending render's progress when it fills `ab`, else the last failure when it was meant for `ab`, else idle. Its `label` is the text ("Rendering… N%", "Render failed", "Failed (CODE)") and `failed` picks the error colour. Compare's A/B keys and the Timeline's Render rows both read it, so a new slot state goes there, not into a tab. Progress wins over a failure on the same slot: when A's render fails while B's is still pending, the pending one now fills A, so A reads "Rendering…".
+- **`find.textContaining(..., findRichText: true)` finds a `Text` as its `RichText`.** To read a matched note's colour, walk the `RichText`'s span with `visitChildren` (a `Text`'s style sits on the root span, a `Text.rich`'s on a child).
+
 ## E35: Parity cleanups (`tools/parity`)
 
 - **`tools.parity render` was not `check`'s Engine render.** `driver.render()` ran the Engine without `--start-sample` and kept any render that exited 0, while `check` (`tier.engine_renders()`) starts at the Reference's start sample and refuses a render with DMA overruns, a line late on the sample clock, or a "report sample" stamp missing or not within one render window of the Reference's. Both now call `driver.engine_problem()` for that rule, so a WAV from `render` is one `check` would judge. `render`'s `engine_error` now reads `Engine timeout after N s` / `Engine exit N: …`, as `check`'s did. `stamp_problem()` and `STAMP_GAP_MAX` moved from `tier` to `driver`.
