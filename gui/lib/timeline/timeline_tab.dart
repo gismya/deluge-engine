@@ -547,18 +547,6 @@ class _RenderRow extends StatelessWidget {
   final double headW;
   final double laneW;
 
-  void _play() {
-    final on = model.ab == ab;
-    if (on && model.playingWavPath != null) {
-      unawaited(model.togglePlay());
-      return;
-    }
-    // While the other one plays, A/B hands the player over at the same
-    // position.
-    if (!on) model.setAB(ab);
-    if (model.playingWavPath == null) unawaited(model.togglePlay());
-  }
-
   @override
   Widget build(BuildContext context) {
     final t = AppTokens.of(context);
@@ -566,10 +554,9 @@ class _RenderRow extends StatelessWidget {
     final done = ab == 'A' ? model.slotADone : model.slotBDone;
     final on = model.ab == ab && r != null;
     final playing = on && model.playingWavPath != null;
-    final progress = model.renderProgress;
-    final String? note = progress != null && model.renderingInto == ab
-        ? 'Rendering… ${(100 * progress).round()}%'
-        : null;
+    final status = model.slotStatus(ab);
+    final note = status.label;
+    final noteColor = status.failed ? t.err : t.accent;
     final over = r != null && model.voicesOver(r.peakVoices);
     return HoverBox(
       key: ValueKey('timeline-render-$ab'),
@@ -595,7 +582,7 @@ class _RenderRow extends StatelessWidget {
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,
                               style: t.small.copyWith(
-                                color: note == null ? t.text3 : t.accent,
+                                color: note == null ? t.text3 : noteColor,
                               ),
                             )
                           : Column(
@@ -618,7 +605,7 @@ class _RenderRow extends StatelessWidget {
                                         style: t.numSmall.copyWith(
                                           color: note == null
                                               ? t.text3
-                                              : t.accent,
+                                              : noteColor,
                                         ),
                                       ),
                                     ],
@@ -652,7 +639,7 @@ class _RenderRow extends StatelessWidget {
                         filled: true,
                         active: on,
                         tooltip: playing ? 'Stop  (Space)' : 'Play $ab',
-                        onTap: _play,
+                        onTap: () => unawaited(model.playSlot(ab)),
                       ),
                   ],
                 ),
