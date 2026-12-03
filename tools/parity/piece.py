@@ -26,7 +26,8 @@ The checks, each pass, fail or not run:
    tolerance fails; self-variation above half a tolerance puts the Piece on the listening list (under the tolerance
    it makes it listen; over it, it stays failed, decision #10). No calibration: never pass.
 
-A Piece's verdict is the worst of the three (pass < listen < fail < not run). A check-1 or check-2 failure is an Engine
+A Piece's verdict is the worst of the three (pass < listen < not run < fail: a check that ran and
+failed outranks one that didn't run, RANK). A check-1 or check-2 failure is an Engine
 bug (the ticket's rule); a check-3 failure stays failed with its metrics. TOLERANCES are spec §9.3's starting ones:
 never loosen one to pass (spec §9.5).
 
@@ -55,7 +56,7 @@ import xml.etree.ElementTree as ET
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from tools.parity import driver, dsp, firmware, procs, wavfile
+from tools.parity import driver, dsp, firmware, procs, tier, wavfile
 from tools.parity.piece_reference import FORMAT as WORKER_FORMAT, PLAY_AFTER_WATCH_S, event_text, garbled, lost_gaps, \
     put_back
 
@@ -924,16 +925,7 @@ def previous_lines(text):
 def update_repo_report(path, lines):
     """Puts `lines` between REPORT_BEGIN and REPORT_END at the end of the committed report (replacing what was
     there)."""
-    path = Path(path)
-    text = path.read_text() if path.exists() else ""
-    block = "\n".join([REPORT_BEGIN, ""] + [f"- {line}" for line in lines] + ["", REPORT_END]) + "\n"
-    if REPORT_BEGIN in text and REPORT_END in text:
-        head, rest = text.split(REPORT_BEGIN, 1)
-        after = rest.split(REPORT_END, 1)[1].lstrip("\n")
-        text = head + block + ("\n" + after if after else "")  # the blank line before what follows stays
-    else:
-        text = text.rstrip("\n") + "\n\n## Pieces\n\n" + block
-    path.write_text(text)
+    tier.update_section(path, REPORT_BEGIN, REPORT_END, "Pieces", [f"- {line}" for line in lines])
 
 
 # ---- the run
@@ -1170,4 +1162,7 @@ def stored_check(engine, out_dir, path=PACK_STORED, card_cache=None, fw=None, re
         was = stored["engine"].get(m)
         if was is None or was <= TOLERANCES[m] or rounded(r.engine[m]) > was:
             regressions.append(f"{m} {fmt(r.engine[m])} > {TOLERANCES[m]:g} (stored {fmt(was)})")
+    for m in over(stored["engine"]):  # as tier.worse(): a known failure can't stop being measured unseen
+        if r.engine.get(m) is None:
+            regressions.append(f"{m} no longer measured (was {fmt(stored['engine'][m])})")
     return r, regressions

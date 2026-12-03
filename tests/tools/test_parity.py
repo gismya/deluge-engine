@@ -226,8 +226,67 @@ class DriverTest(unittest.TestCase):
                                                 qemu=tmp, engine=slow, cache_root=tmp / "refs",
                                                 elf_root=tmp / "elf", log=lambda _: None)
             self.assertEqual(len(failed), 1)
-            self.assertEqual(summary["presets"][0]["engine_error"], "timeout after 1 s")
+            self.assertEqual(summary["presets"][0]["engine_error"], "Engine timeout after 1 s")
             self.assertTrue((tmp / "out" / "run.json").exists(), "a timeout still writes run.json")
+
+    def cached_render(self, stderr):
+        """driver.render() of GEN Sine Sub on a cached Reference whose start sample is 1000, with a fake Engine
+        writing `stderr`: (the summary's entry, the start_sample the Engine got)."""
+        p = driver.make_preset(SINE)
+        got = []
+
+        def fake(preset, engine, dst, scratch, card_cache=None, ticks_per_read=None, start_sample=None):
+            got.append(start_sample)
+            Path(dst).write_bytes(b"")
+            return 0, stderr, 0.1
+
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp = Path(tmp)
+            img = tmp / "sd.img"
+            img.write_bytes(b"x")
+            card = driver.card_identity(img)
+            stem = p.ref_stem(tmp / "refs", "c0", card)
+            stem.parent.mkdir(parents=True)
+            wavfile.write_s32_as_24(stem.with_suffix(".wav"), b"\0" * 8)
+            stem.with_suffix(".json").write_text(json.dumps({"ok": True, "key": p.key("c0", card),
+                                                             "cpu_direness": 0, "start_sample": 1000,
+                                                             "stamp": 23050}))
+            with mock.patch.object(driver.firmware, "commit", return_value="c0"), \
+                    mock.patch.object(driver, "run_engine", side_effect=fake):
+                summary, failed = driver.render([p], out=tmp / "out", jobs=1, sd_image=img, delugemu=tmp,
+                                                qemu=tmp, engine="engine", cache_root=tmp / "refs",
+                                                elf_root=tmp / "elf", log=lambda _: None)
+        return summary["presets"][0], got, failed
+
+    def test_render_starts_the_engine_at_the_references_start_sample(self):
+        # As `check` does (tier.engine_renders): a free-running LFO's phase at the first note follows it.
+        entry, got, failed = self.cached_render("play event: sample_timer sample=23050\n")
+        self.assertEqual(got, [1000])
+        self.assertIn("engine_wav", entry)
+        self.assertNotIn("engine_error", entry)
+        self.assertEqual(failed, [])
+
+    def test_render_refuses_an_engine_render_check_would_refuse(self):
+        for stderr, why in (("play event: sample_timer sample=23050\nwrote x: 1 frames (24-bit), overruns 3\n",
+                             "3 DMA overruns"),
+                            ("play event: sample_timer sample=23050\nplay event: sample_late due=67150 at=67158\n",
+                             "sample_late due=67150 at=67158"),
+                            ("render windows: 10 renders, mean 8.5 samples\n", "no sample_timer stamp"),
+                            ("play event: sample_timer sample=23049\n", "from the Reference's 23050")):
+            entry, _, failed = self.cached_render(stderr)
+            self.assertNotIn("engine_wav", entry, why)
+            self.assertIn(why, entry["engine_error"])
+            self.assertEqual(len(failed), 1, why)
+
+    def test_engine_problem_is_the_rule_for_one_render(self):
+        p = driver.make_preset(SINE)
+        ok = "play event: sample_timer sample=23050\n"
+        self.assertEqual(driver.engine_problem(p, 0, ok, 1000), "")
+        self.assertEqual(driver.engine_problem(p, "timeout", "", 1000),
+                         f"Engine timeout after {driver.ENGINE_TIMEOUT_S} s")
+        self.assertEqual(driver.engine_problem(p, 2, "a\nboom\n", 1000), "Engine exit 2: boom")
+        self.assertTrue(driver.engine_problem(p, 0, "", 1000, ticks_per_read=33).startswith(
+            "Engine render at --ticks-per-read 33: "))
 
     def test_concurrent_runs_get_their_own_scratch(self):
         p = driver.make_preset(SINE)

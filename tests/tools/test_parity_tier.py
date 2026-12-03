@@ -67,6 +67,12 @@ class FinishTest(unittest.TestCase):
         r = tier.finish(self.result(), self.ref, [self.same, None], CLEAN, log=lambda _: None)
         self.assertEqual(r.status, "listen")
 
+    def test_unknown_self_variation_keeps_the_render_window_reasons(self):
+        r = tier.finish(self.result(), self.ref, [self.same, self.loud], None, log=lambda _: None)
+        self.assertEqual(r.status, "listen")
+        self.assertTrue(any(x.startswith("render window: level_db") for x in r.reasons), r.reasons)
+        self.assertEqual(r.reasons.count("no calibration Reference: self-variation unknown"), 1, r.reasons)
+
     def test_no_engine_render_is_not_run(self):
         r = self.result()
         r.engine_error = "Engine exit 1: boom"
@@ -110,8 +116,8 @@ class SampleClockTest(unittest.TestCase):
 
     def test_an_engine_stamp_before_the_references_or_past_a_window_refuses_the_render(self):
         # start_sample 1000 + the 500 ms lead-in's 22050 samples: the Reference's stamp is 23050.
-        for sample, ok in ((23050, True), (23050 + tier.STAMP_GAP_MAX, True), (23049, False),
-                           (23050 + tier.STAMP_GAP_MAX + 1, False)):
+        for sample, ok in ((23050, True), (23050 + driver.STAMP_GAP_MAX, True), (23049, False),
+                           (23050 + driver.STAMP_GAP_MAX + 1, False)):
             wavs, error, _ = self.run_renders(f"play event: sample_timer sample={sample}\n")
             self.assertEqual(all(wavs), ok, (sample, error))
             if not ok:
@@ -204,11 +210,6 @@ class ReportTest(unittest.TestCase):
                                known_path=tier.DX7_KNOWN).read_text()
         self.assertIn("## Known failures (parity/dx7-known-failures.json", text)
 
-    def test_the_dx7_known_failures_say_whose_they_are(self):
-        with tempfile.TemporaryDirectory() as tmp, mock.patch.object(tier, "DX7_KNOWN", Path(tmp) / "k.json"):
-            tier.write_known([], tier.DX7_KNOWN)
-            self.assertIn("DX7 test card", json.loads(tier.DX7_KNOWN.read_text())["about"])
-
     def test_excluded_presets_read_not_judged_here(self):
         excluded = tier.Result("SYNTHS/E.XML", "synth", "c", excluded="names a sample pack/ lacks")
         with tempfile.TemporaryDirectory() as tmp:
@@ -278,6 +279,43 @@ class ListeningPackTest(unittest.TestCase):
     def test_the_pack_never_goes_in_the_repo(self):
         with self.assertRaisesRegex(RuntimeError, "never inside the repo"):
             tier.listening_pack([], ROOT / "build" / "listen")
+
+
+class KnownFailuresTest(unittest.TestCase):
+    def test_each_stored_set_has_its_known_failures_file(self):
+        self.assertEqual(tier.known_beside(tier.PACK_REFS), tier.KNOWN_FAILURES)
+        self.assertEqual(tier.known_beside(tier.DX7_REFS), tier.DX7_KNOWN)
+        self.assertEqual(tier.known_beside(tier.SONGFX_REFS), tier.SONGFX_KNOWN)
+        self.assertEqual(tier.known_beside("/tmp/refs"), Path("/tmp/refs") / "known-failures.json")
+
+    def test_each_list_says_which_set_it_is(self):
+        for known, which in ((tier.KNOWN_FAILURES, "The pack/ synths"), (tier.DX7_KNOWN, "The DX7 test card's"),
+                             (tier.SONGFX_KNOWN, "The pack/ synths with a reverb or delay send")):
+            self.assertTrue(tier.known_about(known).startswith(which), known)
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "known-failures.json"
+            tier.write_known([], path, commit="abc")
+            self.assertEqual(json.loads(path.read_text())["about"], tier.known_about(path))
+
+
+class UpdateSectionTest(unittest.TestCase):
+    """tier.update_section(): one marked section of parity/report.md, the Pieces' and the Song FX's."""
+
+    def test_it_adds_the_section_at_the_end_with_its_heading(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "report.md"
+            path.write_text("# R\n\nbody\n")
+            tier.update_section(path, "<!-- a -->", "<!-- /a -->", "A", ["- one", "  - two"])
+            self.assertEqual(path.read_text(), "# R\n\nbody\n\n## A\n\n<!-- a -->\n\n- one\n  - two\n\n"
+                                               "<!-- /a -->\n")
+
+    def test_it_replaces_the_section_and_keeps_the_blank_line_before_the_next(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "report.md"
+            path.write_text("# R\n\n## A\n\n<!-- a -->\n\n- old\n\n<!-- /a -->\n\n## B\n\nx\n")
+            for _ in range(2):
+                tier.update_section(path, "<!-- a -->", "<!-- /a -->", "A", ["- new"])
+            self.assertEqual(path.read_text(), "# R\n\n## A\n\n<!-- a -->\n\n- new\n\n<!-- /a -->\n\n## B\n\nx\n")
 
 
 class StoredTest(unittest.TestCase):

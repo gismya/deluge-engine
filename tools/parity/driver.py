@@ -286,6 +286,47 @@ def run_engine(preset, engine, out_wav, scratch, card_cache=None, ticks_per_read
     return code, err, time.monotonic() - t
 
 
+STAMP_GAP_MAX = 128  # samples: the longest render window the firmware renders (F8), the most a window can carry past
+
+
+def stamp_problem(lines, start_sample, stamp):
+    """Why an Engine render's "report sample" stamp can't be trusted, or None. On a clocked script (one with a
+    "report sample" line) the stamp must be there and lie 0 to STAMP_GAP_MAX samples after the Reference's (its start
+    sample plus the lead-in): the Engine reaches the start sample at a render window's end, so it can only be late,
+    by under a window."""
+    if scripts.REPORT_SAMPLE not in scripts.play_lines(lines):
+        return None
+    if stamp is None:
+        return "no sample_timer stamp from its \"report sample\" line"
+    if start_sample is None:
+        return None
+    expected = start_sample + scripts.lead_in_samples(lines)
+    if not 0 <= stamp - expected <= STAMP_GAP_MAX:
+        return (f"its stamp {stamp} is {stamp - expected} samples from the Reference's {expected} (0 to "
+                f"{STAMP_GAP_MAX}: at most one render window late)")
+    return None
+
+
+def engine_problem(preset, code, err, start_sample=None, ticks_per_read=None):
+    """Why one Engine render (run_engine()'s exit code and stderr) can't be judged, or "": it failed or timed out,
+    had DMA overruns, ran a line late on the sample clock (sample_late), or its "report sample" stamp is missing or
+    not within a render window after the Reference's (stamp_problem()). The rule for every Engine render Parity
+    judges or hands out: tier.engine_renders() and render()."""
+    if code != 0:
+        tail = err.strip().splitlines()[-1] if err.strip() else ""
+        return f"Engine timeout after {ENGINE_TIMEOUT_S} s" if code == "timeout" else f"Engine exit {code}: {tail}"
+    at = f"Engine render at --ticks-per-read {ticks_per_read}" if ticks_per_read else "Engine render"
+    lost = overruns(err)
+    if lost:
+        return f"{at} had {lost} DMA overruns: audio no window rendered was captured"
+    events = play_events(err)
+    late = scripts.late_lines(events)
+    if late:
+        return f"{at}: a line ran late on the sample clock (" + "; ".join(late[:3]) + ")"
+    bad_stamp = stamp_problem(preset.lines, start_sample, scripts.stamp(events))
+    return f"{at}: {bad_stamp}" if bad_stamp else ""
+
+
 def safe_name(preset):
     return re.sub(r"[^A-Za-z0-9._-]+", "_", f"{preset.kind}-{preset.name}") + ("-cal" if preset.calibration else "")
 
@@ -313,8 +354,8 @@ def speed_report(metas, boots, measured, instances):
         "fits_budget": full <= BUDGET_S,
         "line": (f"speed: {len(timed)} presets timed, {per:.1f} s wall each for {audio:.1f} s of audio "
                  f"({audio / per:.2f}x real time) with {measured} instance(s) running; the full tier "
-                 f"({FULL_TIER_PRESETS} x {RENDERS_PER_PRESET}) at {instances} instance(s) projects to {full / 3600:.2f} h: {verdict} the "
-                 f"3 h budget" + ("" if full <= BUDGET_S else
+                 f"({FULL_TIER_PRESETS} x {RENDERS_PER_PRESET}) at {instances} instance(s) projects to "
+                 f"{full / 3600:.2f} h: {verdict} the 3 h budget" + ("" if full <= BUDGET_S else
                                   " (spec 9.2: run the smoke presets plus every 4th synth and kit)")),
     }
 
@@ -363,14 +404,15 @@ def render(presets, *, out, jobs, sd_image, delugemu, qemu, engine, cache_root, 
             entry["render_window"] = info.get("render_window")
         if engine_side:
             dst = out / f"{name}.engine.wav"
-            code, err, wall = run_engine(p, engine, dst, scratch, card_cache)
+            # As `check` renders it (tier.engine_renders()): from the Reference's start sample, refused alike.
+            code, err, wall = run_engine(p, engine, dst, scratch, card_cache,
+                                         start_sample=entry.get("start_sample"))
             entry["engine_wall_s"] = round(wall, 2)
-            if code == 0:
-                entry["engine_wav"] = str(dst)
-            elif code == "timeout":
-                entry["engine_error"] = f"timeout after {ENGINE_TIMEOUT_S} s"
+            problem = engine_problem(p, code, err, entry.get("start_sample"))
+            if problem:
+                entry["engine_error"] = problem
             else:
-                entry["engine_error"] = f"exit {code}: " + (err.strip().splitlines()[-1] if err.strip() else "")
+                entry["engine_wav"] = str(dst)
         results.append(entry)
         status = "ok" if ("reference_wav" in entry and (not engine_side or "engine_wav" in entry)) else "FAIL"
         ref_state = ("cached" if entry["reference_cached"] else "rendered" if "reference_wav" in entry

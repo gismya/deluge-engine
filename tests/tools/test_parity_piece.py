@@ -527,6 +527,15 @@ class StoredCheckTest(unittest.TestCase):
         self.assertGreater(r.engine["tail"], piece.TOLERANCES["tail"])
         self.assertTrue(any(line.startswith("tail ") for line in regressions), regressions)
 
+    def test_a_stored_metric_over_tolerance_no_longer_measured_is_a_regression(self):
+        # As tier.worse(): a known failure that stops being measured can't stay green unseen. This Piece has no tail
+        # windows, so its tail metric is None now.
+        self.stored["checks"]["levels"] = "fail"
+        self.stored["engine"]["tail"] = 2.5
+        r, regressions = self.check()
+        self.assertIsNone(r.engine["tail"])
+        self.assertEqual(regressions, ["tail no longer measured (was 2.5)"])
+
     def test_a_known_failure_may_stay_but_not_grow(self):
         self.stored["checks"]["levels"] = "fail"
         self.stored["engine"].update(rms=1.6, window=1.6, band=1.6)

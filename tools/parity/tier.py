@@ -162,10 +162,6 @@ def finish(result, reference, engine_wavs, calibration_features=None, log=print)
     if second is not None:
         result.window = metrics.compare(engine, metrics.analyse(second, lines, align_to=engine))["worst"]
     status, reasons = metrics.judge(result.engine, result.calibration, result.window)
-    if result.calibration is None and status == "pass":
-        status, reasons = "listen", ["no calibration Reference: self-variation unknown"]
-    elif result.calibration is None:
-        reasons.append("no calibration Reference: self-variation unknown")
     if second is None:
         reasons.append("render window not checked: the second Engine render failed")
         if status == "pass":
@@ -176,65 +172,24 @@ def finish(result, reference, engine_wavs, calibration_features=None, log=print)
     return result
 
 
-STAMP_GAP_MAX = 128  # samples: the longest render window the firmware renders (F8), the most a window can carry past
-
-
-def stamp_problem(lines, start_sample, stamp):
-    """Why an Engine render's "report sample" stamp can't be trusted, or None. On a clocked script (one with a
-    "report sample" line) the stamp must be there and lie 0 to STAMP_GAP_MAX samples after the Reference's (its start
-    sample plus the lead-in): the Engine reaches the start sample at a render window's end, so it can only be late,
-    by under a window."""
-    if scripts.REPORT_SAMPLE not in scripts.play_lines(lines):
-        return None
-    if stamp is None:
-        return "no sample_timer stamp from its \"report sample\" line"
-    if start_sample is None:
-        return None
-    expected = start_sample + scripts.lead_in_samples(lines)
-    if not 0 <= stamp - expected <= STAMP_GAP_MAX:
-        return (f"its stamp {stamp} is {stamp - expected} samples from the Reference's {expected} (0 to "
-                f"{STAMP_GAP_MAX}: at most one render window late)")
-    return None
-
-
 def engine_renders(preset, *, engine, out, scratch, card_cache, start_sample=None, windows=None, stamps=None):
     """The Engine at both window sizes, from the Reference's `start_sample`: ([wav or None, wav or None], first
     error or ""). Each render's mean window in samples goes in `windows` (a list), and its "report sample" stamp in
-    `stamps` (a list), when given. A render where a line ran late on the sample clock (sample_late), or whose stamp
-    is missing or not within a render window after the Reference's (stamp_problem()), is refused."""
+    `stamps` (a list), when given. A render driver.engine_problem() finds a problem with is refused (None): DMA
+    overruns, a line late on the sample clock, or a stamp missing or not within a render window after the
+    Reference's."""
     wavs, error = [], ""
     for ticks in driver.WINDOW_TICKS_PER_READ:
         dst = Path(out) / f"{driver.safe_name(preset)}.engine-t{ticks}.wav"
         code, err, _wall = driver.run_engine(preset, engine, dst, scratch, card_cache, ticks_per_read=ticks,
                                              start_sample=start_sample)
-        lost = driver.overruns(err) if code == 0 else 0
-        events = driver.play_events(err) if code == 0 else []
-        late = scripts.late_lines(events)
         if windows is not None:
             windows.append(driver.window_mean(err) if code == 0 else None)
-        stamped = scripts.stamp(events) if code == 0 else None
         if stamps is not None:
-            stamps.append(stamped)
-        bad_stamp = stamp_problem(preset.lines, start_sample, stamped) if code == 0 else None
-        if code == 0 and not lost and not late and not bad_stamp:
-            wavs.append(str(dst))
-        elif code == 0 and lost:
-            wavs.append(None)
-            error = error or (f"Engine render at --ticks-per-read {ticks} had {lost} DMA overruns: audio no window "
-                              "rendered was captured")
-        elif code == 0 and late:
-            wavs.append(None)
-            error = error or (f"Engine render at --ticks-per-read {ticks}: a line ran late on the sample clock ("
-                              + "; ".join(late[:3]) + ")")
-        elif code == 0:
-            wavs.append(None)
-            error = error or f"Engine render at --ticks-per-read {ticks}: {bad_stamp}"
-        else:
-            wavs.append(None)
-            if not error:
-                tail = err.strip().splitlines()[-1] if err.strip() else ""
-                error = (f"Engine timeout after {driver.ENGINE_TIMEOUT_S} s" if code == "timeout"
-                         else f"Engine exit {code}: {tail}")
+            stamps.append(scripts.stamp(driver.play_events(err)) if code == 0 else None)
+        problem = driver.engine_problem(preset, code, err, start_sample, ticks_per_read=ticks)
+        wavs.append(None if problem else str(dst))
+        error = error or problem
     return wavs, error
 
 
@@ -345,6 +300,22 @@ def readable_json(data):
     return enc(data, 0) + "\n"
 
 
+def update_section(path, begin, end, heading, lines):
+    """Puts `lines` between the `begin` and `end` markers of the report at `path`, replacing what was there, or at its
+    end under "## `heading`". The Pieces' and Song FX sections of parity/report.md, which other runs rewrite around."""
+    path = Path(path)
+    text = path.read_text() if path.exists() else ""
+    block = "\n".join([begin, ""] + list(lines) + ["", end]) + "\n"
+    if begin in text and end in text:
+        head, rest = text.split(begin, 1)
+        after = rest.split(end, 1)[1].lstrip("\n")
+        text = head + block + ("\n" + after if after else "")  # the blank line before what follows stays
+    else:
+        text = text.rstrip("\n") + f"\n\n## {heading}\n\n" + block
+    path.write_text(text)
+    return path
+
+
 def known_entry(result):
     """A failing Result's parity/known-failures.json entry: its status, the metrics over tolerance with their
     (rounded) values, and the metrics that also vary by themselves."""
@@ -353,9 +324,33 @@ def known_entry(result):
             "self_varies": metrics.over(result.calibration or {}, 0.5)}
 
 
+# Each stored set's folder: its known-failures list, which presets it holds, and the tickets that say what was tried.
+KNOWN_SETS = {
+    PACK_REFS: (KNOWN_FAILURES, "pack/ synths", "E7 and E23"),
+    DX7_REFS: (DX7_KNOWN, "DX7 test card's synths (tests/fixtures/dx7-card)", "E20"),
+    SONGFX_REFS: (SONGFX_KNOWN, "pack/ synths with a reverb or delay send (song FX, E18: rendered with a 4 s tail)",
+                  "E18"),
+}
+
+
 def known_beside(folder):
-    """The known-failures list that goes with a folder of stored References."""
-    return KNOWN_FAILURES if Path(folder) == PACK_REFS else Path(folder) / "known-failures.json"
+    """The known-failures list that goes with a folder of stored References (another folder: its own
+    known-failures.json)."""
+    known = KNOWN_SETS.get(Path(folder))
+    return known[0] if known else Path(folder) / "known-failures.json"
+
+
+def known_about(path):
+    """The "about" text of the known-failures list at `path`."""
+    which, tried = next(((which, tried) for known, which, tried in KNOWN_SETS.values() if known == Path(path)),
+                        KNOWN_SETS[PACK_REFS][1:])
+    return (f"The {which} the smoke Parity tier knows fail (spec §9.5: a failed preset stays failed, at its "
+            f"tolerance; see docs/implementation-notes.md, {tried}, for what was tried). Per preset: the "
+            "metrics over tolerance with the Engine's worst value "
+            f"({SIGNIFICANT} significant digits), and those whose self-variation is above half the tolerance "
+            "(listen too). CI fails on any other failure, on a metric over tolerance not named here, and on a "
+            "named one now larger. Written by `python3 -m tools.parity store`, which refuses to make an entry "
+            "worse unless --accept-worse names the preset.")
 
 
 def load_known(path=KNOWN_FAILURES):
@@ -365,19 +360,8 @@ def load_known(path=KNOWN_FAILURES):
 
 def write_known(results, path=KNOWN_FAILURES, commit=None):
     entries = {r.preset: known_entry(r) for r in results if r.status == "fail"}
-    about = {
-        DX7_KNOWN: ("DX7 test card's synths (tests/fixtures/dx7-card)", "E20"),
-        SONGFX_KNOWN: ("pack/ synths with a reverb or delay send (song FX, E18: rendered with a 4 s tail)", "E18"),
-    }
-    which, tried = about.get(Path(path), ("pack/ synths", "E7 and E23"))
     data = {
-        "about": f"The {which} the smoke Parity tier knows fail (spec §9.5: a failed preset stays failed, at its "
-                 f"tolerance; see docs/implementation-notes.md, {tried}, for what was tried). Per preset: the "
-                 "metrics over tolerance with the Engine's worst value "
-                 f"({SIGNIFICANT} significant digits), and those whose self-variation is above half the tolerance "
-                 "(listen too). CI fails on any other failure, on a metric over tolerance not named here, and on a "
-                 "named one now larger. Written by `python3 -m tools.parity store`, which refuses to make an entry "
-                 "worse unless --accept-worse names the preset.",
+        "about": known_about(path),
         "firmware_commit": commit,
         "tolerances": dict(metrics.TOLERANCES),
         "presets": entries,

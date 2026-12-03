@@ -213,6 +213,17 @@ class RepoSectionTest(unittest.TestCase):
         self.assertIn("Seeds 7 and 12345 for techno-dub and dub, Seed 5 for psytrance-classic,",
                       songfx._pieces_line(pieces))
 
+    def test_the_not_judged_lines_are_written_by_default(self):
+        # E26 lost them once when a caller left `excluded` out: the default is the pack/ synths that lack samples.
+        report = self.dir / "report.md"
+        report.write_text("# Parity report: pack\n\nbody\n")
+        excluded = songfx.pack_excluded()
+        self.assertTrue(excluded, "pack/ has synths with a send that lack samples")
+        songfx.update_repo_report(report)
+        self.assertEqual(report.read_text().split(songfx.REPORT_BEGIN)[1].count("not judged here"), len(excluded))
+        songfx.update_repo_report(report, excluded=())
+        self.assertNotIn("not judged here", report.read_text(), "an explicit () still writes none")
+
     def test_a_pack_restore_keeps_the_not_judged_lines(self):
         # E26: `store` (the pack/ tier) rewrites parity/report.md and then the Song FX section: the pack/ synths with a
         # send that lack samples keep their "not judged here" lines, as `songfx` writes them.
@@ -220,7 +231,7 @@ class RepoSectionTest(unittest.TestCase):
 
         report = self.dir / "report.md"
         report.write_text("# Parity report: pack\n\nbody\n")
-        excluded = cli.songfx_excluded()
+        excluded = songfx.pack_excluded()
         self.assertTrue(excluded, "pack/ has synths with a send that lack samples")
         songfx.update_repo_report(report, excluded=excluded)
         before = report.read_text().split(songfx.REPORT_BEGIN)[1]
