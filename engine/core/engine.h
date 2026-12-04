@@ -264,12 +264,14 @@ public:
 	// (ok false, nothing changed) for a channel outside 1-16, a channel given twice, an empty path, or while another
 	// Setup change or audition is running (a load yields to the scheduler, which may call back into the Engine).
 	//
-	// `fxSong` (E36, spec §5) is the Setup's FX song, a card path ("SONGS/MY SONG.XML"); empty is None. Only when it
-	// differs from what is applied: the Song FX go back to the blank song's defaults (tempo included), then the file's
-	// song-level part (its reverb, delay, mod FX, EQ, filters, lo-fi, stutter, pan, master compressor, volume, reverb
-	// send, and its tempo) is read into the song: nothing else (no clip, instrument, swing or key). Tails ringing go on
-	// through the new FX; bindings and held notes are untouched. A song that doesn't read leaves the defaults
-	// (fxSong.status Failed) and the bindings load as usual.
+	// `fxSong` (E36, spec §5.1) is the Setup's FX song, a card path ("SONGS/MY SONG.XML"); empty is None. Only when
+	// it differs from what is applied: the file's song-level part (its reverb, delay, mod FX, EQ, filters, lo-fi,
+	// stutter, pan, master compressor, volume, reverb send, and its tempo) is read into a scratch blank song, and the
+	// song the Setup plays in switches to all of it in one step (None: to the scratch song's blank defaults, 120 BPM).
+	// Nothing else is taken (no clip, instrument, swing or key). Tails ringing go on through the new FX, except that a
+	// song with another reverb model replaces the reverb (it starts empty) and one with its delay off ends the echoes.
+	// Bindings and held notes are untouched. A song that doesn't read leaves the blank defaults (fxSong.status Failed)
+	// and the bindings load as usual.
 	SetupResult setSetup(const std::vector<SetupBinding>& bindings, std::string_view fxSong = {});
 	// The FX song outside a Setup (a single preset: render --preset, play --preset), as setSetup takes it. Doesn't
 	// start Setup mode. Refused (Failed) while a Setup change or audition runs, or in the card routine.

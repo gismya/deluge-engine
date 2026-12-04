@@ -412,8 +412,9 @@ class LiveFxSongTests(unittest.TestCase):
             live.set_card(self.tmp / "card")
             catalog = next(m.catalog for m in live.seen if kind(m) == "catalog")
             self.assertEqual([(e.path, e.name) for e in catalog.songs],
-                             [("SONGS/EMPTY.XML", "EMPTY"), ("SONGS/FX SONG 2.XML", "FX SONG 2"),
-                              ("SONGS/FX SONG.XML", "FX SONG"), ("SONGS/OLD.XML", "OLD")])
+                             [("SONGS/CHORUS.XML", "CHORUS"), ("SONGS/EMPTY.XML", "EMPTY"),
+                              ("SONGS/FX SONG 2.XML", "FX SONG 2"), ("SONGS/FX SONG.XML", "FX SONG"),
+                              ("SONGS/OLD.XML", "OLD"), ("SONGS/TOO NEW.XML", "TOO NEW")])
             results, fx = live.apply_fx((1, SINE), fx_song=FX_SONG)
             self.assertEqual((results, fx), ([(1, True, "")], (True, "")), live.stderr()[-3000:])
             live.send(note(1, 45, True))

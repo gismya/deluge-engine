@@ -353,6 +353,23 @@ int runFxSongTests(const std::string& card, const std::string& tmp) {
 	CHECK_FX(fx, "bpm", "120.00");
 	CHECK_FX(fx, "delay_sync_file", "7");
 
+	// 5b. A song chorus saved on its DEPTH param with the feedback at its minimum plays: the mod FX run only while
+	// the param the song's gold knobs point at is above its minimum (GlobalEffectable::getActiveModFXType).
+	r = engine.setSetup({{1, kSine}}, "SONGS/CHORUS.XML");
+	CHECK_MSG(r.fxSong.status == core::FxSongStatus::Applied, r.fxSong.error);
+	fx = engine.songFxSummary();
+	CHECK(fxValue(fx, "mod_fx_type") != "0");
+	CHECK_FX(fx, "mod_fx_param", "0"); // ModFXParam::DEPTH
+	r = engine.setSetup({{1, kSine}}, "");
+	CHECK_MSG(engine.songFxSummary() == blank, fxDiff(engine.songFxSummary(), blank));
+
+	// 5c. A song for a newer firmware: refused, as the firmware refuses it, and the blank defaults stay.
+	CHECK(engine.setSetup({{1, kSine}}, kFxSong).fxSong.status == core::FxSongStatus::Applied);
+	r = engine.setSetup({{1, kSine}}, "SONGS/TOO NEW.XML");
+	CHECK_MSG(r.fxSong.status == core::FxSongStatus::Failed && r.fxSong.error.find("newer firmware") != std::string::npos,
+	          r.fxSong.error);
+	CHECK_MSG(engine.songFxSummary() == blank, fxDiff(engine.songFxSummary(), blank));
+
 	// 6. A song from before 1.2: its LPF's 50 % resonance with the LPF open is put back to 0, as Song::readFromFile
 	// does.
 	r = engine.setSetup({{1, kSine}}, "SONGS/OLD.XML");

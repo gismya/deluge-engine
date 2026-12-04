@@ -59,9 +59,11 @@ bool endOfSongLevel(const char* tag) {
 }
 
 // Song-level tags the globalEffectable reader would take that aren't Song FX: learned MIDI knobs (CCs from any input
-// would move the song's params), and which param the gold knobs edit.
+// would move the song's params), and which filter the gold knobs edit (only the knob handlers read it).
+// `modFXCurrentParam` is not among them: the mod FX play only while the param it names is above its minimum
+// (GlobalEffectable::getActiveModFXType, every render), so a song chorus saved on DEPTH needs it.
 bool notSongFx(const char* tag) {
-	for (const char* name : {"midiKnobs", "modFXCurrentParam", "currentFilterType"}) {
+	for (const char* name : {"midiKnobs", "currentFilterType"}) {
 		if (std::strcmp(tag, name) == 0) {
 			return true;
 		}
@@ -180,16 +182,11 @@ void readLegacyCompressor(Deserializer& reader, Song* song) {
 }
 
 // Song::calculateBPM() for ticks of `timePerTimerTickBig` (32.32 samples) at tick magnitude `magnitude`.
+// A power of two by ldexp, not a shift: a malformed magnitude far outside [-31, 31] gives 0 or inf (refused by the
+// caller's range check), not a shift of undefined width.
 float bpmOf(uint64_t timePerTimerTickBig, int32_t magnitude) {
-	float timePerTimerTick = static_cast<float>(timePerTimerTickBig) / 4294967296.0f;
-	if (magnitude > 0) {
-		timePerTimerTick *= static_cast<float>(uint32_t{1} << magnitude);
-	}
-	float bpm = 110250.0f / timePerTimerTick;
-	if (magnitude < 0) {
-		bpm *= static_cast<float>(uint32_t{1} << -magnitude);
-	}
-	return bpm;
+	const float timePerTimerTick = static_cast<float>(timePerTimerTickBig) / 4294967296.0f;
+	return std::ldexp(110250.0f / timePerTimerTick, -magnitude);
 }
 
 // The blank song's tempo (Song::setupDefault: the default tempo menu's range, 120 to 120 unless the settings say
@@ -313,7 +310,13 @@ bool readSongFxInto(Song* song, const std::string& path, float* bpm, std::string
 			reader.exitTag("songParams", true);
 		}
 		else if (!std::strcmp(tag, "firmwareVersion") || !std::strcmp(tag, "earliestCompatibleFirmware")) {
-			reader.tryReadingFirmwareTagFromFile(tag, false);
+			// Too new a firmware (earliestCompatibleFirmware) closes the file and says so: the song doesn't apply.
+			const Error result = reader.tryReadingFirmwareTagFromFile(tag, false);
+			if (result != Error::NONE && result != Error::RESULT_TAG_UNUSED) {
+				*error = "the song needs newer firmware (firmware error " + std::to_string(static_cast<int>(result))
+				         + "): " + path;
+				return false; // the reader closed the file
+			}
 			reader.exitTag(tag);
 		}
 		else if (notSongFx(tag)) {
@@ -350,7 +353,7 @@ bool readSongFxInto(Song* song, const std::string& path, float* bpm, std::string
 
 // Every Song FX setting and param of `from` onto `to`, and the tempo, in one go (nothing here yields, so the live
 // song never plays half of a change). Settings only: the delay keeps its buffer and the compressor its envelope, so
-// what rings on goes through the new FX. Not taken: learned MIDI knobs and the gold knobs' UI state.
+// what rings on goes through the new FX. Not taken: learned MIDI knobs and the filter the gold knobs edit.
 void copySongFx(Song* from, Song* to, float bpm) {
 	to->model = from->model;
 	to->reverbRoomSize = from->reverbRoomSize;
@@ -372,6 +375,7 @@ void copySongFx(Song* from, Song* to, float bpm) {
 	t.filterRoute = f.filterRoute;
 	t.clippingAmount = f.clippingAmount;
 	t.setModFXType(f.getModFXType());
+	t.currentModFXParam = f.currentModFXParam; // which param switches the mod FX off at its minimum
 	t.delay.pingPong = f.delay.pingPong;
 	t.delay.analog = f.delay.analog;
 	t.delay.syncLevel = f.delay.syncLevel;
@@ -491,6 +495,7 @@ std::string songFxSummary() {
 	add("hpf_mode", lpfTypeToString(g.hpfMode));
 	add("filter_route", filterRouteToString(g.filterRoute));
 	add("mod_fx_type", static_cast<int>(g.getModFXType()));
+	add("mod_fx_param", static_cast<int>(g.currentModFXParam));
 	add("clipping_amount", static_cast<int>(g.clippingAmount));
 	add("compressor_threshold", static_cast<int>(g.compressor.getThreshold()));
 	add("compressor_ratio", static_cast<int>(g.compressor.getRatio()));

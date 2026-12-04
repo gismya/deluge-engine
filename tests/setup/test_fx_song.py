@@ -39,6 +39,35 @@ EMPTY_SONG_XML = """<?xml version="1.0" encoding="UTF-8"?>
 
 # A song from firmware 1.1: no reverb model, and an open LPF with 50 % resonance, which Song::readFromFile puts back to
 # 0 for files older than 1.2 (GlobalEffectable::compensateVolumeForResonance).
+# A song chorus as the Deluge saves one: a chorus may not have FEEDBACK as its gold-knob param
+# (ensureModFXParamIsValid), so the song is saved on DEPTH, with the feedback at its minimum. The mod FX only plays
+# while the param `modFXCurrentParam` names is above its minimum (GlobalEffectable::getActiveModFXType).
+CHORUS_SONG_XML = """<?xml version="1.0" encoding="UTF-8"?>
+<song
+\tfirmwareVersion="c1.3.0"
+\tmodFXType="chorus"
+\tmodFXCurrentParam="depth">
+\t<songParams
+\t\tmodFXDepth="0x60000000"
+\t\tmodFXRate="0x20000000"
+\t\tmodFXOffset="0x00000000"
+\t\tmodFXFeedback="0x80000000" />
+\t<instruments>
+\t</instruments>
+</song>
+"""
+
+# A song for a firmware from the future: the firmware refuses it (earliestCompatibleFirmware), and so does the Engine.
+TOO_NEW_SONG_XML = """<?xml version="1.0" encoding="UTF-8"?>
+<song
+\tfirmwareVersion="c99.0.0"
+\tearliestCompatibleFirmware="c99.0.0"
+\ttimePerTimerTick="551">
+\t<reverb
+\t\troomSize="1932735283" />
+</song>
+"""
+
 OLD_SONG_XML = """<?xml version="1.0" encoding="UTF-8"?>
 <song
 \tfirmwareVersion="1.1.0"
@@ -63,8 +92,8 @@ OLD_SONG_XML = """<?xml version="1.0" encoding="UTF-8"?>
 
 
 def make_fx_song_card(dst: Path):
-    """pack/ with the CC0 Kit (tests/core), the fixture FX song and its twin with a smaller room, and the empty and
-    old songs."""
+    """pack/ with the CC0 Kit (tests/core), the fixture FX song and its twin with a smaller room, and the empty, old,
+    chorus and too-new songs."""
     make_cc0_card_with_kit(dst)
     songs = dst / "SONGS"
     songs.mkdir(exist_ok=True)
@@ -75,6 +104,8 @@ def make_fx_song_card(dst: Path):
                                          encoding="utf-8")
     (songs / "EMPTY.XML").write_text(EMPTY_SONG_XML, encoding="utf-8")
     (songs / "OLD.XML").write_text(OLD_SONG_XML, encoding="utf-8")
+    (songs / "CHORUS.XML").write_text(CHORUS_SONG_XML, encoding="utf-8")
+    (songs / "TOO NEW.XML").write_text(TOO_NEW_SONG_XML, encoding="utf-8")
 
 
 class EngineApiFxSongTests(unittest.TestCase):
@@ -230,3 +261,22 @@ class RenderFxSongTests(unittest.TestCase):
         self.assertIn("play: fx song applied", r.stderr)
         self.assertIn("FREEZE_WITH_ERROR HANG", r.stderr)
         self.assertIn(f"loaded: {SINE}", r.stderr)
+
+    def test_a_song_chorus_saved_on_its_depth_param_is_heard(self):
+        """A held sine under the chorus song beats (its level moves with the chorus's sweep); under None it is steady.
+        The chorus plays only because the song's gold-knob param (DEPTH) comes with it."""
+        mid = self.tmp / "chorus.mid"
+        write_midi(mid, [(1, 57, 0.1, 2.5)])
+        common = ["--setup", f"1={SINE}", "--midi", str(mid), "--lead-in", "0", "--duration", "3",
+                  "--start-sample", str(START_SAMPLE)]
+        plain, _ = self.run_engine("chorus-none", *common)
+        chorus, err = self.run_engine("chorus", *common, "--fx-song", "SONGS/CHORUS.XML")
+        self.assertRegex(err, r"setup: fx song applied SONGS/CHORUS\.XML")
+
+        def swing(audio):
+            levels = [db(e) for e in envelope(read_wav24(audio), 0.6, 2.4, win=0.02)]
+            return max(levels) - min(levels)
+
+        steady, swept = swing(plain), swing(chorus)
+        self.assertLess(steady, 1.0, f"the plain sine isn't steady: {steady:.2f} dB")
+        self.assertGreater(swept, steady + 1.0, f"no chorus: {swept:.2f} dB of swing, {steady:.2f} dB without")
