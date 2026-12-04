@@ -778,9 +778,11 @@ class SetupBinding extends $pb.GeneratedMessage {
 class SetSetup extends $pb.GeneratedMessage {
   factory SetSetup({
     $core.Iterable<SetupBinding>? bindings,
+    $core.String? fxSong,
   }) {
     final result = SetSetup._();
     if (bindings != null) result.bindings.addAll(bindings);
+    if (fxSong != null) result.fxSong = fxSong;
     return result;
   }
 
@@ -800,6 +802,7 @@ class SetSetup extends $pb.GeneratedMessage {
       createEmptyInstance: SetSetup.$_createMessage)
     ..pPM<SetupBinding>(1, _omitFieldNames ? '' : 'bindings',
         subBuilder: SetupBinding.$_createMessage)
+    ..aOS(2, _omitFieldNames ? '' : 'fxSong')
     ..hasRequiredFields = false;
 
   @$core.Deprecated('See https://github.com/google/protobuf.dart/issues/998.')
@@ -824,6 +827,17 @@ class SetSetup extends $pb.GeneratedMessage {
 
   @$pb.TagNumber(1)
   $pb.PbList<SetupBinding> get bindings => $_getList(0);
+
+  /// The Setup's FX song (E36, spec §5): a card path such as "SONGS/MY SONG.XML" whose Song FX and tempo the Setup
+  /// plays under. Empty: None, the blank song's defaults.
+  @$pb.TagNumber(2)
+  $core.String get fxSong => $_getSZ(1);
+  @$pb.TagNumber(2)
+  set fxSong($core.String value) => $_setString(1, value);
+  @$pb.TagNumber(2)
+  $core.bool hasFxSong() => $_has(1);
+  @$pb.TagNumber(2)
+  void clearFxSong() => $_clearField(2);
 }
 
 class Audition extends $pb.GeneratedMessage {
@@ -2294,10 +2308,12 @@ class Catalog extends $pb.GeneratedMessage {
   factory Catalog({
     $core.Iterable<PresetEntry>? synths,
     $core.Iterable<PresetEntry>? kits,
+    $core.Iterable<PresetEntry>? songs,
   }) {
     final result = Catalog._();
     if (synths != null) result.synths.addAll(synths);
     if (kits != null) result.kits.addAll(kits);
+    if (songs != null) result.songs.addAll(songs);
     return result;
   }
 
@@ -2318,6 +2334,8 @@ class Catalog extends $pb.GeneratedMessage {
     ..pPM<PresetEntry>(1, _omitFieldNames ? '' : 'synths',
         subBuilder: PresetEntry.$_createMessage)
     ..pPM<PresetEntry>(2, _omitFieldNames ? '' : 'kits',
+        subBuilder: PresetEntry.$_createMessage)
+    ..pPM<PresetEntry>(3, _omitFieldNames ? '' : 'songs',
         subBuilder: PresetEntry.$_createMessage)
     ..hasRequiredFields = false;
 
@@ -2346,6 +2364,9 @@ class Catalog extends $pb.GeneratedMessage {
 
   @$pb.TagNumber(2)
   $pb.PbList<PresetEntry> get kits => $_getList(1);
+
+  @$pb.TagNumber(3)
+  $pb.PbList<PresetEntry> get songs => $_getList(2);
 }
 
 class PaletteEntry extends $pb.GeneratedMessage {
@@ -2797,12 +2818,86 @@ class BindingResult extends $pb.GeneratedMessage {
   void clearError() => $_clearField(3);
 }
 
+/// How the Setup's FX song went (E36): ok false with why when it didn't read (the blank song's defaults apply then).
+/// None is always ok.
+class FxSongResult extends $pb.GeneratedMessage {
+  factory FxSongResult({
+    $core.bool? ok,
+    $core.String? error,
+  }) {
+    final result = FxSongResult._();
+    if (ok != null) result.ok = ok;
+    if (error != null) result.error = error;
+    return result;
+  }
+
+  FxSongResult._();
+
+  factory FxSongResult.fromBuffer($core.List<$core.int> data,
+          [$pb.ExtensionRegistry registry = $pb.ExtensionRegistry.EMPTY]) =>
+      FxSongResult()..mergeFromBuffer(data, registry);
+  factory FxSongResult.fromJson($core.String json,
+          [$pb.ExtensionRegistry registry = $pb.ExtensionRegistry.EMPTY]) =>
+      FxSongResult()..mergeFromJson(json, registry);
+
+  static final $pb.BuilderInfo _i = $pb.BuilderInfo(
+      _omitMessageNames ? '' : 'FxSongResult',
+      package:
+          const $pb.PackageName(_omitMessageNames ? '' : 'deluge.engine.proto'),
+      createEmptyInstance: FxSongResult.$_createMessage)
+    ..aOB(1, _omitFieldNames ? '' : 'ok')
+    ..aOS(2, _omitFieldNames ? '' : 'error')
+    ..hasRequiredFields = false;
+
+  @$core.Deprecated('See https://github.com/google/protobuf.dart/issues/998.')
+  FxSongResult clone() => deepCopy();
+  @$core.Deprecated('See https://github.com/google/protobuf.dart/issues/998.')
+  FxSongResult copyWith(void Function(FxSongResult) updates) =>
+      super.copyWith((message) => updates(message as FxSongResult))
+          as FxSongResult;
+
+  @$core.override
+  $pb.BuilderInfo get info_ => _i;
+
+  @$core.pragma('dart2js:noInline')
+  @$core.Deprecated('Use FxSongResult() / FxSongResult.new instead')
+  static FxSongResult create() => FxSongResult._();
+  static $pb.GeneratedMessage $_createMessage() => FxSongResult._();
+  @$core.override
+  FxSongResult createEmptyInstance() => FxSongResult._();
+  @$core.pragma('dart2js:noInline')
+  static FxSongResult getDefault() =>
+      _defaultInstance ??= $pb.GeneratedMessage.$_defaultFor<FxSongResult>(
+          FxSongResult.$_createMessage);
+  static FxSongResult? _defaultInstance;
+
+  @$pb.TagNumber(1)
+  $core.bool get ok => $_getBF(0);
+  @$pb.TagNumber(1)
+  set ok($core.bool value) => $_setBool(0, value);
+  @$pb.TagNumber(1)
+  $core.bool hasOk() => $_has(0);
+  @$pb.TagNumber(1)
+  void clearOk() => $_clearField(1);
+
+  @$pb.TagNumber(2)
+  $core.String get error => $_getSZ(1);
+  @$pb.TagNumber(2)
+  set error($core.String value) => $_setString(1, value);
+  @$pb.TagNumber(2)
+  $core.bool hasError() => $_has(1);
+  @$pb.TagNumber(2)
+  void clearError() => $_clearField(2);
+}
+
 class SetupApplied extends $pb.GeneratedMessage {
   factory SetupApplied({
     $core.Iterable<BindingResult>? results,
+    FxSongResult? fxSongResult,
   }) {
     final result = SetupApplied._();
     if (results != null) result.results.addAll(results);
+    if (fxSongResult != null) result.fxSongResult = fxSongResult;
     return result;
   }
 
@@ -2822,6 +2917,8 @@ class SetupApplied extends $pb.GeneratedMessage {
       createEmptyInstance: SetupApplied.$_createMessage)
     ..pPM<BindingResult>(1, _omitFieldNames ? '' : 'results',
         subBuilder: BindingResult.$_createMessage)
+    ..aOM<FxSongResult>(2, _omitFieldNames ? '' : 'fxSongResult',
+        subBuilder: FxSongResult.$_createMessage)
     ..hasRequiredFields = false;
 
   @$core.Deprecated('See https://github.com/google/protobuf.dart/issues/998.')
@@ -2848,6 +2945,17 @@ class SetupApplied extends $pb.GeneratedMessage {
 
   @$pb.TagNumber(1)
   $pb.PbList<BindingResult> get results => $_getList(0);
+
+  @$pb.TagNumber(2)
+  FxSongResult get fxSongResult => $_getN(1);
+  @$pb.TagNumber(2)
+  set fxSongResult(FxSongResult value) => $_setField(2, value);
+  @$pb.TagNumber(2)
+  $core.bool hasFxSongResult() => $_has(1);
+  @$pb.TagNumber(2)
+  void clearFxSongResult() => $_clearField(2);
+  @$pb.TagNumber(2)
+  FxSongResult ensureFxSongResult() => $_ensure(1);
 }
 
 class MidiActivity extends $pb.GeneratedMessage {

@@ -28,6 +28,7 @@ sys.path.insert(0, str(ROOT / "tools"))
 import engine_client  # noqa: E402
 from tests.core.test_engine import make_din_mpe_card  # noqa: E402
 from tests.pump.midi_sender import MidiSender  # noqa: E402
+from tests.setup.test_fx_song import FX_SONG, make_fx_song_card  # noqa: E402
 from proto_gen import engine_pb2 as pb  # noqa: E402
 
 FIRMWARE = Path(os.environ.get("DELUGE_FIRMWARE_DIR", ROOT / "firmware"))  # tools/check.py --firmware-dir
@@ -62,8 +63,9 @@ def note(channel, number, on, velocity=100):
     return pb.ToEngine(note=pb.Note(channel=channel, note=number, velocity=velocity, on=on))
 
 
-def setup(*bindings):
-    return pb.ToEngine(set_setup=pb.SetSetup(bindings=[pb.SetupBinding(channel=c, path=p) for c, p in bindings]))
+def setup(*bindings, fx_song=""):
+    return pb.ToEngine(set_setup=pb.SetSetup(bindings=[pb.SetupBinding(channel=c, path=p) for c, p in bindings],
+                                             fx_song=fx_song))
 
 
 def read_wav24_left(path):
@@ -118,9 +120,15 @@ class Live:
 
     def apply(self, *bindings, timeout=STEP_TIMEOUT_S):
         """SetSetup; returns SetupApplied's results as (channel, ok, error)."""
-        self.send(setup(*bindings))
-        applied = self.recv_until(lambda m: kind(m) == "setup_applied", timeout=timeout)
-        return [(r.channel, r.ok, r.error) for r in applied.setup_applied.results]
+        return self.apply_fx(*bindings, timeout=timeout)[0]
+
+    def apply_fx(self, *bindings, fx_song="", timeout=STEP_TIMEOUT_S):
+        """SetSetup with an FX song; returns SetupApplied's results as (channel, ok, error), and its fx_song_result as
+        (ok, error)."""
+        self.send(setup(*bindings, fx_song=fx_song))
+        applied = self.recv_until(lambda m: kind(m) == "setup_applied", timeout=timeout).setup_applied
+        return ([(r.channel, r.ok, r.error) for r in applied.results],
+                (applied.fx_song_result.ok, applied.fx_song_result.error))
 
     def heartbeats_until(self, predicate, timeout=30):  # a limit, not a speed (ASan on CI's VM)
         return self.recv_until(lambda m: kind(m) == "heartbeat" and predicate(m.heartbeat), timeout=timeout)
@@ -385,6 +393,55 @@ class LiveServeTests(unittest.TestCase):
                 self.assertNotIn(kind(m), ("freeze", "error"), m)
             self.assertEqual(live.client.proc.wait(timeout=60), 75, live.stderr()[-3000:])
 
+class LiveFxSongTests(unittest.TestCase):
+    """E36 (spec §5, §7.4): SetSetup.fx_song, SetupApplied.fx_song_result and Catalog.songs over the socket."""
+
+    def setUp(self):
+        self._tmp = tempfile.TemporaryDirectory(prefix="deluge-e36-")
+        self.tmp = Path(self._tmp.name)
+        make_fx_song_card(self.tmp / "card")
+
+    def tearDown(self):
+        self._tmp.cleanup()
+
+    def test_the_fx_song_changes_without_disturbing_a_held_note(self):
+        """Catalog lists the card's songs. A note held on channel 1 through three SetSetups that change only the FX
+        song (the fixture, None, a missing song) plays on: the binding is never loaded again, which would release it.
+        None and the missing song both leave the blank song's defaults, so the note's level is the same under both."""
+        capture = self.tmp / "live.wav"
+        with Live(self.tmp, "--capture", str(capture), "--fifo", "2048") as live:
+            live.set_card(self.tmp / "card")
+            catalog = next(m.catalog for m in live.seen if kind(m) == "catalog")
+            self.assertEqual([(e.path, e.name) for e in catalog.songs],
+                             [("SONGS/EMPTY.XML", "EMPTY"), ("SONGS/FX SONG.XML", "FX SONG"), ("SONGS/OLD.XML", "OLD")])
+            results, fx = live.apply_fx((1, SINE), fx_song=FX_SONG)
+            self.assertEqual((results, fx), ([(1, True, "")], (True, "")), live.stderr()[-3000:])
+            live.send(note(1, 45, True))
+            live.heartbeats_until(lambda h: h.voices > 0, timeout=10)
+            time.sleep(1.0)
+            self.assertEqual(live.apply_fx((1, SINE), fx_song=""), ([(1, True, "")], (True, "")))
+            time.sleep(1.0)
+            results, (ok, error) = live.apply_fx((1, SINE), fx_song="SONGS/NO SUCH SONG.XML")
+            self.assertEqual(results, [(1, True, "")])
+            self.assertFalse(ok)
+            self.assertIn("not found", error)
+            time.sleep(1.0)
+            live.send(note(1, 45, False))
+            live.heartbeats_until(lambda h: h.voices == 0, timeout=30)
+            errors = [m for m in live.seen if kind(m) in ("error", "freeze")]
+            self.assertEqual(live.client.shutdown(timeout=20.0), 0)
+        self.assertEqual(errors, [])
+        tenths = windows_db(read_wav24_left(capture), 4410)
+        onset = next(i for i, db in enumerate(tenths) if db > -40.0)
+        held = tenths[onset + 1:onset + 29]  # the 3 s the note is held, its attack left out
+        self.assertTrue(all(db > -40.0 for db in held), f"the held note stopped: {[round(d, 1) for d in held]}")
+        # The second and third seconds (None, then the missing song), with 0.3 s of margin for wall-clock timing at each
+        # end: the same level.
+        none, missing = held[13:17], held[23:27]
+        spread = max(none + missing) - min(none + missing)
+        self.assertLess(spread, 1.0, f"None {[round(d, 1) for d in none]}, missing {[round(d, 1) for d in missing]}")
+
+
 def windows_db(samples, size):
     """Each `size`-sample window's peak in dBFS (24-bit), -inf for digital silence."""
     out = []
@@ -420,8 +477,10 @@ class LivePieceTests(unittest.TestCase):
         capture = self.tmp / "live.wav"
         fifo = "2048" if os.environ.get("GITHUB_ACTIONS") else "512"
         with Live(self.tmp, "--capture", str(capture), "--fifo", fifo) as live:
-            live.set_card()
-            self.assertEqual(live.apply((1, SINE)), [(1, True, "")])
+            # pack/ and the FX song fixture (E36): the Setup comes back after the Piece with its FX song.
+            make_fx_song_card(self.tmp / "card")
+            live.set_card(self.tmp / "card")
+            self.assertEqual(live.apply_fx((1, SINE), fx_song=FX_SONG), ([(1, True, "")], (True, "")))
             first_beat = len(live.seen)
             self.play_piece(live)
             # The entry takes a few seconds of the firmware's time; the Piece's voices show once it plays.
@@ -432,6 +491,7 @@ class LivePieceTests(unittest.TestCase):
             live.send(pb.ToEngine(stop_piece=pb.StopPiece()))
             applied = live.recv_until(lambda m: kind(m) == "setup_applied", timeout=STEP_TIMEOUT_S)
             self.assertEqual([(r.channel, r.ok, r.error) for r in applied.setup_applied.results], [(1, True, "")])
+            self.assertTrue(applied.setup_applied.fx_song_result.ok, applied.setup_applied.fx_song_result.error)
             stopped_at = len(live.seen)
             live.heartbeats_until(lambda h: h.voices == 0, timeout=30)
             time.sleep(2.0)  # the Piece's tails (delay, reverb) fade before the Setup's note

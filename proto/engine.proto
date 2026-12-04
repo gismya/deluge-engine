@@ -84,6 +84,9 @@ message SetupBinding {
 
 message SetSetup {
   repeated SetupBinding bindings = 1;
+  // The Setup's FX song (E36, spec §5): a card path such as "SONGS/MY SONG.XML" whose Song FX and tempo the Setup
+  // plays under. Empty: None, the blank song's defaults.
+  string fx_song = 2;
 }
 
 message Audition {
@@ -200,6 +203,7 @@ message PresetEntry {
 message Catalog {
   repeated PresetEntry synths = 1;
   repeated PresetEntry kits = 2;
+  repeated PresetEntry songs = 3; // every SONGS/*.XML on the card (subfolders too), for the FX song (E36)
 }
 
 message PaletteEntry {
@@ -239,8 +243,16 @@ message BindingResult {
   string error = 3;
 }
 
+// How the Setup's FX song went (E36): ok false with why when it didn't read (the blank song's defaults apply then).
+// None is always ok.
+message FxSongResult {
+  bool ok = 1;
+  string error = 2;
+}
+
 message SetupApplied {
   repeated BindingResult results = 1;
+  FxSongResult fx_song_result = 2;
 }
 
 message MidiActivity {

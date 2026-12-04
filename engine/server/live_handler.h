@@ -62,6 +62,22 @@ struct LiveBindingResult {
 	std::string error; // why it failed; or, when ok, a missing sample it plays without
 };
 
+// A SetSetup: the bindings and the FX song (E36, spec §5; empty: None).
+struct LiveSetup {
+	std::vector<LiveBinding> bindings;
+	std::string fxSong;
+};
+
+struct LiveFxSongResult {
+	bool ok = true;
+	std::string error; // why it didn't read (the blank song's defaults apply)
+};
+
+struct LiveSetupResult {
+	std::vector<LiveBindingResult> bindings;
+	LiveFxSongResult fxSong;
+};
+
 struct LiveStats {
 	uint32_t voices = 0;
 	float cpuLoad = 0.0f; // the engine thread's busy share of wall time since the last call, 0 to 1
@@ -109,8 +125,7 @@ public:
 	virtual BootResult boot(const std::string& cardFolder, std::string* err) = 0;
 	// After boot. Run on the engine thread one at a time; `done` is called there with the outcome. It must only hand
 	// the outcome on (no I/O, no waiting).
-	virtual void setSetup(const std::vector<LiveBinding>& bindings,
-	                      std::function<void(std::vector<LiveBindingResult>)> done) = 0;
+	virtual void setSetup(const LiveSetup& setup, std::function<void(LiveSetupResult)> done) = 0;
 	virtual void audition(const std::string& path, uint8_t note, uint8_t velocity, uint32_t ms,
 	                      std::function<void(bool ok, std::string error)> done) = 0;
 	// After boot (E19, spec §6.6). Unloads the Setup and plays `piece` in Perform with a render's lines (its length and
@@ -185,7 +200,7 @@ private:
 	void enqueue(Job job);
 	void runJobs();
 	void boot();
-	void runSetup(const std::vector<LiveBinding>& bindings);
+	void runSetup(const LiveSetup& setup);
 	void runAudition(const std::string& path, uint8_t note, uint8_t velocity, uint32_t ms);
 	void runPlayPiece(const core::PieceRequest& piece);
 	void runStopPiece();
@@ -193,7 +208,7 @@ private:
 	// shutting down meanwhile.
 	bool leaveAndReloadSetup();
 	// Live thread: the Setup's SetSetup on the engine thread, answered with SetupApplied. False when shutting down.
-	bool applySetup(const std::vector<LiveBinding>& bindings);
+	bool applySetup(const LiveSetup& setup);
 	// Live thread: waits for an outcome the engine thread sets. False when shutting down meanwhile.
 	template <typename T>
 	bool await(const std::shared_ptr<T>& outcome);
@@ -223,7 +238,7 @@ private:
 	std::thread liveThread_;
 	// Live thread only: the Setup the last SetSetup asked for (a Piece's end loads it again), and whether a Piece holds
 	// the firmware (from PlayPiece until StopPiece, a failed start included).
-	std::vector<LiveBinding> setup_;
+	LiveSetup setup_;
 	bool piece_ = false;
 
 	// The report thread: MidiActivity, and Devices after a MIDI input change (handed over from CoreMIDI's thread).

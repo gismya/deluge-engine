@@ -136,16 +136,19 @@ public:
 		}
 		return srv::BootResult::Ok;
 	}
-	void setSetup(const std::vector<srv::LiveBinding>& bindings,
-	              std::function<void(std::vector<srv::LiveBindingResult>)> done) override {
-		post("setup " + std::to_string(bindings.size()), [bindings, done = std::move(done)] {
-			std::vector<srv::LiveBindingResult> results;
-			for (const srv::LiveBinding& b : bindings) {
-				const bool bad = b.path.find("BAD") != std::string::npos;
-				results.push_back({b.channel, !bad, bad ? "not found: " + b.path : ""});
-			}
-			done(std::move(results));
-		});
+	void setSetup(const srv::LiveSetup& setup, std::function<void(srv::LiveSetupResult)> done) override {
+		post("setup " + std::to_string(setup.bindings.size()) + (setup.fxSong.empty() ? "" : " fx " + setup.fxSong),
+		     [setup, done = std::move(done)] {
+			     srv::LiveSetupResult result;
+			     for (const srv::LiveBinding& b : setup.bindings) {
+				     const bool bad = b.path.find("BAD") != std::string::npos;
+				     result.bindings.push_back({b.channel, !bad, bad ? "not found: " + b.path : ""});
+			     }
+			     if (setup.fxSong.find("BAD") != std::string::npos) {
+				     result.fxSong = {false, "song not found: " + setup.fxSong};
+			     }
+			     done(std::move(result));
+		     });
 	}
 	void audition(const std::string& path, uint8_t note, uint8_t velocity, uint32_t ms,
 	              std::function<void(bool, std::string)> done) override {
@@ -302,8 +305,9 @@ struct Rig {
 		m.mutable_set_card()->set_folder(folder);
 		send(m);
 	}
-	void setSetup(std::vector<std::pair<uint32_t, std::string>> bindings) {
+	void setSetup(std::vector<std::pair<uint32_t, std::string>> bindings, const std::string& fxSong = {}) {
 		epb::ToEngine m;
+		m.mutable_set_setup()->set_fx_song(fxSong);
 		for (auto& [ch, path] : bindings) {
 			auto* b = m.mutable_set_setup()->add_bindings();
 			b->set_channel(ch);
@@ -350,6 +354,11 @@ void testCapabilitiesAndBeforeTheCard() {
 	CHECK(rig.sender.waitFor(epb::FromEngine::kSetupApplied, &msg, &at));
 	CHECK(msg.setup_applied().results_size() == 1 && !msg.setup_applied().results(0).ok()
 	      && msg.setup_applied().results(0).error().find("SetCard") != std::string::npos);
+	CHECK(msg.setup_applied().fx_song_result().ok()); // None needs no firmware
+	rig.setSetup({{1, "SYNTHS/A.XML"}}, "SONGS/S.XML");
+	CHECK(rig.sender.waitFor(epb::FromEngine::kSetupApplied, &msg, &at));
+	CHECK(!msg.setup_applied().fx_song_result().ok()
+	      && msg.setup_applied().fx_song_result().error().find("SetCard") != std::string::npos);
 	rig.note(1, 60, true);
 	CHECK(rig.sender.waitFor(epb::FromEngine::kError, &msg, &at));
 	CHECK(msg.error().command() == "note");
@@ -760,6 +769,38 @@ void testPieceLive() {
 	CHECK(rig.firmware.get(&FakeFirmware::maxInFlight) == 1);
 }
 
+// E36 (spec §5): the Setup's FX song goes to the firmware with its bindings, SetupApplied says how it went, and it
+// comes back with the Setup after a live Piece.
+void testFxSong() {
+	Rig rig;
+	rig.setCard("/cards/pack");
+	CHECK(rig.waitBooted());
+	epb::FromEngine msg;
+	size_t at = 0;
+	rig.setSetup({{1, "SYNTHS/A.XML"}}, "SONGS/S.XML");
+	CHECK(rig.sender.waitFor(epb::FromEngine::kSetupApplied, &msg, &at));
+	CHECK(msg.setup_applied().results_size() == 1 && msg.setup_applied().results(0).ok());
+	CHECK(msg.setup_applied().has_fx_song_result() && msg.setup_applied().fx_song_result().ok()
+	      && msg.setup_applied().fx_song_result().error().empty());
+	// A song that doesn't read: its error, and the bindings as usual.
+	rig.setSetup({{1, "SYNTHS/A.XML"}, {2, "SYNTHS/B.XML"}}, "SONGS/BAD.XML");
+	CHECK(rig.sender.waitFor(epb::FromEngine::kSetupApplied, &msg, &at));
+	CHECK(!msg.setup_applied().fx_song_result().ok()
+	      && msg.setup_applied().fx_song_result().error() == "song not found: SONGS/BAD.XML");
+	CHECK(msg.setup_applied().results_size() == 2 && msg.setup_applied().results(1).ok());
+	// A live Piece unloads the Setup, FX song and all; StopPiece brings it back with its FX song.
+	rig.setSetup({{1, "SYNTHS/A.XML"}}, "SONGS/S.XML");
+	CHECK(rig.sender.waitFor(epb::FromEngine::kSetupApplied, &msg, &at));
+	rig.send(playPiece("techno-dub", 7));
+	rig.send(stopPiece());
+	CHECK(rig.sender.waitFor(epb::FromEngine::kSetupApplied, &msg, &at));
+	CHECK(msg.setup_applied().fx_song_result().ok());
+	CHECK(rig.firmware.waitRan(6));
+	CHECK((rig.firmware.ran() == std::vector<std::string>{"setup 1 fx SONGS/S.XML", "setup 2 fx SONGS/BAD.XML",
+	                                                       "setup 1 fx SONGS/S.XML", "play techno-dub 7 picks 1", "leave",
+	                                                       "setup 1 fx SONGS/S.XML"}));
+}
+
 } // namespace
 
 int main() {
@@ -775,6 +816,7 @@ int main() {
 	testNoMidiBackend();
 	testFreeze();
 	testPieceLive();
+	testFxSong();
 	if (gFailures != 0) {
 		std::fprintf(stderr, "test_live_unit: %d failure(s)\n", gFailures);
 		return 1;

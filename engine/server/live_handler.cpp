@@ -175,11 +175,12 @@ void LiveHandler::handle(const proto::ToEngine& msg, MessageSender& sender) {
 		setCard(msg, sender);
 		return;
 	case proto::ToEngine::kSetSetup: {
-		std::vector<LiveBinding> bindings;
+		LiveSetup setup;
 		for (const proto::SetupBinding& b : msg.set_setup().bindings()) {
-			bindings.push_back({b.channel(), b.path()});
+			setup.bindings.push_back({b.channel(), b.path()});
 		}
-		enqueue([this, bindings = std::move(bindings)] { runSetup(bindings); });
+		setup.fxSong = msg.set_setup().fx_song();
+		enqueue([this, setup = std::move(setup)] { runSetup(setup); });
 		return;
 	}
 	case proto::ToEngine::kNote:
@@ -359,7 +360,7 @@ void LiveHandler::boot() {
 	std::fprintf(stderr, "serve: live Engine: playing\n");
 }
 
-void LiveHandler::runSetup(const std::vector<LiveBinding>& bindings) {
+void LiveHandler::runSetup(const LiveSetup& setup) {
 	if (!booted_.load(std::memory_order_acquire)) {
 		std::string why;
 		{
@@ -369,20 +370,25 @@ void LiveHandler::runSetup(const std::vector<LiveBinding>& bindings) {
 		}
 		proto::FromEngine out;
 		auto* applied = out.mutable_setup_applied();
-		for (const LiveBinding& b : bindings) {
+		for (const LiveBinding& b : setup.bindings) {
 			auto* item = applied->add_results();
 			item->set_channel(b.channel);
 			item->set_ok(false);
 			item->set_error(why);
 		}
+		// None needs nothing from the firmware; a song does.
+		applied->mutable_fx_song_result()->set_ok(setup.fxSong.empty());
+		if (!setup.fxSong.empty()) {
+			applied->mutable_fx_song_result()->set_error(why);
+		}
 		send(out);
 		return;
 	}
-	setup_ = bindings;
+	setup_ = setup;
 	if (piece_) {
 		return; // it loads when the Piece stops, and SetupApplied comes then
 	}
-	applySetup(bindings);
+	applySetup(setup);
 }
 
 template <typename T>
@@ -398,20 +404,22 @@ bool LiveHandler::await(const std::shared_ptr<T>& outcome) {
 	return true;
 }
 
-bool LiveHandler::applySetup(const std::vector<LiveBinding>& bindings) {
-	auto outcome = std::make_shared<Outcome<std::vector<LiveBindingResult>>>();
-	firmware_.setSetup(bindings, [outcome](std::vector<LiveBindingResult> r) { outcome->set(std::move(r)); });
+bool LiveHandler::applySetup(const LiveSetup& setup) {
+	auto outcome = std::make_shared<Outcome<LiveSetupResult>>();
+	firmware_.setSetup(setup, [outcome](LiveSetupResult r) { outcome->set(std::move(r)); });
 	if (!await(outcome)) {
 		return false;
 	}
 	proto::FromEngine out;
 	auto* applied = out.mutable_setup_applied();
-	for (const LiveBindingResult& r : *outcome->value) {
+	for (const LiveBindingResult& r : outcome->value->bindings) {
 		auto* item = applied->add_results();
 		item->set_channel(r.channel);
 		item->set_ok(r.ok);
 		item->set_error(r.error);
 	}
+	applied->mutable_fx_song_result()->set_ok(outcome->value->fxSong.ok);
+	applied->mutable_fx_song_result()->set_error(outcome->value->fxSong.error);
 	send(out);
 	return true;
 }
