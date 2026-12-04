@@ -17,7 +17,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT))
-from tools.parity import tempo_grid  # noqa: E402
+from tools.parity import piece, tempo_grid  # noqa: E402
 FIRMWARE = Path(os.environ.get("DELUGE_FIRMWARE_DIR", ROOT / "firmware"))  # tools/check.py --firmware-dir
 PACK = FIRMWARE / "pack"
 RENDER_TIMEOUT_S = 300  # ASan renders a 30 s Piece in well under a minute
@@ -152,8 +152,6 @@ class PieceRenderTest(unittest.TestCase):
 
     def test_writes_the_recipe_as_it_played_as_a_recipe_file(self):
         # Piece Parity's check 1 (E17) holds this against the Recipe delugemu's quick save writes.
-        from tools.parity import piece
-
         res = self.result()
         texts = [js.with_suffix(".recipe.xml").read_text() for _r, _wav, js in self.runs]
         self.assertEqual(texts[0], texts[1], "the Recipe file differs between two renders")
@@ -279,6 +277,15 @@ class PieceFailureTest(unittest.TestCase):
         self.assertEqual(recipe["macros"], {"energy": 10, "density": 20, "complexity": 30, "motion": 40})
         self.assertEqual((recipe["tempo"], recipe["key"], recipe["scale"], recipe["swing"]), (123.5, 4, 1, -5))
 
+    def test_the_firmware_s_last_scale_is_played_and_named(self):
+        # Whatever the firmware's count (#123): its last scale renders under its own name.
+        names = piece.scale_names(FIRMWARE)
+        out = self.dir / "last-scale.wav"
+        r = render_piece(self.cache, out, "--scale", str(len(names) - 1), length=2, picks={})
+        self.assertEqual(r.returncode, 0, r.stderr[-2000:])
+        recipe = json.loads(out.with_suffix(".json").read_text())["recipe"]
+        self.assertEqual((recipe["scale"], recipe["scale_name"]), (len(names) - 1, names[-1]))
+
     def test_rolled_picks_on_a_card_without_them_warn(self):
         out = self.dir / "rolled.wav"
         r = render_piece(self.cache, out, length=2, picks={}, seed=7)
@@ -302,7 +309,7 @@ class PieceFailureTest(unittest.TestCase):
             (["--macros", "1,2,3,51"], "--macros"),
             (["--tempo", "9.99"], "--tempo"),
             (["--key", "12"], "--key"),
-            (["--scale", "12"], "--scale"),
+            (["--scale", str(len(piece.scale_names(FIRMWARE)))], "--scale"),
             (["--swing", "50"], "--swing"),
             (["--length", "0"], "--length"),
             (["--length", "1201"], "--length"),

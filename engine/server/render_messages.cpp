@@ -41,8 +41,11 @@ constexpr const char* kMacrosFlag = "--macros takes four values of 0 to 50: Ener
 constexpr const char* kMacrosRecipe = "macros takes 4 values (Energy, Density, Complexity, Motion) or none";
 constexpr const char* kTempoFlag = "--tempo takes 10 to 999 BPM";
 constexpr const char* kKeyFlag = "--key takes a pitch class, 0 (C) to 11";
-constexpr const char* kScaleFlag = "--scale takes the firmware's Scale, 0 to 11";
 constexpr const char* kSwingFlag = "--swing takes -49 to 49";
+// The firmware's count, read at configure time: the pin and generative's tip may differ (#123).
+const std::string kLastScale = std::to_string(core::kPieceScales - 1);
+const std::string kScaleRecipe = "scale takes 0 to " + kLastScale;
+const std::string kScaleFlag = "--scale takes the firmware's Scale, 0 to " + kLastScale;
 constexpr const char* kPickFlag = "--pick takes part:P=PATH (P 0 to 6) or lane:L=PATH (L 0 to 14)";
 constexpr const char* kLengthFlag = "--length takes at least one sample (1/44100 s) and at most 1200 seconds";
 
@@ -152,7 +155,7 @@ bool validatePieceRequest(const core::PieceRequest& r, PieceNames names, std::st
 		return refuse("key takes a pitch class, 0 to 11", kKeyFlag);
 	}
 	if (r.scale && (*r.scale < 0 || *r.scale >= core::kPieceScales)) {
-		return refuse("scale takes 0 to 11", kScaleFlag);
+		return refuse(kScaleRecipe.c_str(), kScaleFlag.c_str());
 	}
 	if (r.swing && (*r.swing < -core::kPieceMaxSwing || *r.swing > core::kPieceMaxSwing)) {
 		return refuse("swing takes -49 to 49", kSwingFlag);
@@ -344,7 +347,7 @@ bool parsePieceArgs(const std::vector<std::string>& args, const std::vector<std:
 		}
 		else if (arg == "--key" || arg == "--scale" || arg == "--swing") {
 			if (!parseInt32(v, &n)) {
-				return fail(error, arg == "--key" ? kKeyFlag : arg == "--scale" ? kScaleFlag : kSwingFlag);
+				return fail(error, arg == "--key" ? kKeyFlag : arg == "--scale" ? kScaleFlag.c_str() : kSwingFlag);
 			}
 			(arg == "--key" ? r.key : arg == "--scale" ? r.scale : r.swing) = n;
 		}

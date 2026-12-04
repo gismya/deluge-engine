@@ -786,5 +786,15 @@ class SetTest(unittest.TestCase):
         self.assertNotEqual(p.ref_paths("/x", "c1", 0), p.ref_paths("/x", "c1", 500))
 
 
+class ScaleNamesTest(unittest.TestCase):
+    def test_the_firmware_s_own_names_in_enum_order(self):
+        # gen_emu.scale_names(), imported from the firmware (never copied): the pin has 12, generative 13 or more.
+        names = piece.scale_names()
+        self.assertEqual(names[:3], ["major", "minor", "dorian"])
+        self.assertIn("harmonic-minor", names)
+        self.assertGreaterEqual(len(names), 12)
+        self.assertEqual(len(names), len(set(names)))
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -608,6 +608,17 @@ def genres(fw=None):
     return gen_emu.genre_names()
 
 
+def scale_names(fw=None):
+    """The firmware's Scale enum in order, kebab case (gen_emu.scale_names()). gen_emu reads the types.h beside it, so
+    `fw` (tools/check.py --firmware-dir) picks the checkout: the pin and generative's tip may differ (#123)."""
+    folder = str(firmware.scripts_dir(fw))
+    if folder not in sys.path:
+        sys.path.insert(0, folder)
+    import gen_emu  # noqa: E402
+
+    return gen_emu.scale_names()
+
+
 def cached(piece, cache_root, commit, card_id, delay_ms):
     wav, meta = piece.ref_paths(cache_root, commit, delay_ms)
     if not (wav.exists() and meta.exists()):

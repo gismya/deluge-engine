@@ -26,13 +26,21 @@ namespace {
 namespace gen = deluge::generative;
 namespace compose = deluge::generative::compose;
 
+// SongWriter::base's value type, as the firmware declares it: generative widened it from int8_t to int16_t (#542)
+// after the pin, and the Engine builds against both (#123).
+template <typename> struct SecondParameter;
+template <typename C, typename R, typename A, typename B> struct SecondParameter<R (C::*)(A, B)> {
+	using type = B;
+};
+using BaseValue = SecondParameter<decltype(&compose::SongWriter::base)>::type;
+
 // Records what a replay plays: its notes and the song's tempo map. Everything else a song needs is left out.
 class NoteRecorder final : public compose::SongWriter {
 public:
 	void begin(const gen::Recipe& recipe) override { startTempo = recipe.tempo; }
 	void note(const compose::Note& note) override { notes.push_back(note); }
 	void node(const compose::Automated&, const compose::Node&) override {}
-	void base(const compose::Automated&, int8_t) override {}
+	void base(const compose::Automated&, BaseValue) override {}
 	void end(int32_t tick, uint32_t) override { endTick = tick; }
 	void tempo(const compose::TempoNode& node) override { tempos.push_back(node); }
 
