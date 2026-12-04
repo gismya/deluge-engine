@@ -48,6 +48,13 @@ class ProtocolError(RuntimeError):
     pass
 
 
+def setup_message(bindings, fx_song=""):
+    """A SetSetup (spec §7.4): `bindings` as (channel, card path) pairs, `fx_song` the Setup's FX song, a card path
+    such as "SONGS/MY SONG.XML", or "" for None (the blank song's defaults; spec §5)."""
+    return pb.ToEngine(set_setup=pb.SetSetup(
+        bindings=[pb.SetupBinding(channel=channel, path=path) for channel, path in bindings], fx_song=fx_song))
+
+
 def make_socket_path(prefix="deluge-engine"):
     """Create a short temporary directory and Unix socket path (< 100 bytes per spec §7.1)."""
     tmpdir = os.environ.get("TMPDIR", "/tmp")
@@ -208,6 +215,13 @@ class EngineClient:
             if predicate(msg):
                 return msg, skipped
             skipped.append(msg)
+
+    def set_setup(self, bindings, fx_song="", timeout=60.0):
+        """Sends setup_message(bindings, fx_song) and returns the SetupApplied that answers it (its `results` per
+        binding, and `fx_song_result`)."""
+        self.send(setup_message(bindings, fx_song))
+        msg, _ = self.recv_until(lambda m: m.WhichOneof("kind") == "setup_applied", timeout=timeout)
+        return msg.setup_applied
 
     def shutdown(self, timeout=5.0):
         """Send Shutdown, wait for clean process exit, and return the exit code."""

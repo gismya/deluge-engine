@@ -368,13 +368,14 @@ const SetSetup$json = {
       '6': '.deluge.engine.proto.SetupBinding',
       '10': 'bindings'
     },
+    {'1': 'fx_song', '3': 2, '4': 1, '5': 9, '10': 'fxSong'},
   ],
 };
 
 /// Descriptor for `SetSetup`. Decode as a `google.protobuf.DescriptorProto`.
 final $typed_data.Uint8List setSetupDescriptor = $convert.base64Decode(
     'CghTZXRTZXR1cBI9CghiaW5kaW5ncxgBIAMoCzIhLmRlbHVnZS5lbmdpbmUucHJvdG8uU2V0dX'
-    'BCaW5kaW5nUghiaW5kaW5ncw==');
+    'BCaW5kaW5nUghiaW5kaW5ncxIXCgdmeF9zb25nGAIgASgJUgZmeFNvbmc=');
 
 @$core.Deprecated('Use auditionDescriptor instead')
 const Audition$json = {
@@ -751,6 +752,14 @@ const Catalog$json = {
       '6': '.deluge.engine.proto.PresetEntry',
       '10': 'kits'
     },
+    {
+      '1': 'songs',
+      '3': 3,
+      '4': 3,
+      '5': 11,
+      '6': '.deluge.engine.proto.PresetEntry',
+      '10': 'songs'
+    },
   ],
 };
 
@@ -758,7 +767,8 @@ const Catalog$json = {
 final $typed_data.Uint8List catalogDescriptor = $convert.base64Decode(
     'CgdDYXRhbG9nEjgKBnN5bnRocxgBIAMoCzIgLmRlbHVnZS5lbmdpbmUucHJvdG8uUHJlc2V0RW'
     '50cnlSBnN5bnRocxI0CgRraXRzGAIgAygLMiAuZGVsdWdlLmVuZ2luZS5wcm90by5QcmVzZXRF'
-    'bnRyeVIEa2l0cw==');
+    'bnRyeVIEa2l0cxI2CgVzb25ncxgDIAMoCzIgLmRlbHVnZS5lbmdpbmUucHJvdG8uUHJlc2V0RW'
+    '50cnlSBXNvbmdz');
 
 @$core.Deprecated('Use paletteEntryDescriptor instead')
 const PaletteEntry$json = {
@@ -887,6 +897,19 @@ final $typed_data.Uint8List bindingResultDescriptor = $convert.base64Decode(
     'Cg1CaW5kaW5nUmVzdWx0EhgKB2NoYW5uZWwYASABKA1SB2NoYW5uZWwSDgoCb2sYAiABKAhSAm'
     '9rEhQKBWVycm9yGAMgASgJUgVlcnJvcg==');
 
+@$core.Deprecated('Use fxSongResultDescriptor instead')
+const FxSongResult$json = {
+  '1': 'FxSongResult',
+  '2': [
+    {'1': 'ok', '3': 1, '4': 1, '5': 8, '10': 'ok'},
+    {'1': 'error', '3': 2, '4': 1, '5': 9, '10': 'error'},
+  ],
+};
+
+/// Descriptor for `FxSongResult`. Decode as a `google.protobuf.DescriptorProto`.
+final $typed_data.Uint8List fxSongResultDescriptor = $convert.base64Decode(
+    'CgxGeFNvbmdSZXN1bHQSDgoCb2sYASABKAhSAm9rEhQKBWVycm9yGAIgASgJUgVlcnJvcg==');
+
 @$core.Deprecated('Use setupAppliedDescriptor instead')
 const SetupApplied$json = {
   '1': 'SetupApplied',
@@ -899,13 +922,22 @@ const SetupApplied$json = {
       '6': '.deluge.engine.proto.BindingResult',
       '10': 'results'
     },
+    {
+      '1': 'fx_song_result',
+      '3': 2,
+      '4': 1,
+      '5': 11,
+      '6': '.deluge.engine.proto.FxSongResult',
+      '10': 'fxSongResult'
+    },
   ],
 };
 
 /// Descriptor for `SetupApplied`. Decode as a `google.protobuf.DescriptorProto`.
 final $typed_data.Uint8List setupAppliedDescriptor = $convert.base64Decode(
     'CgxTZXR1cEFwcGxpZWQSPAoHcmVzdWx0cxgBIAMoCzIiLmRlbHVnZS5lbmdpbmUucHJvdG8uQm'
-    'luZGluZ1Jlc3VsdFIHcmVzdWx0cw==');
+    'luZGluZ1Jlc3VsdFIHcmVzdWx0cxJHCg5meF9zb25nX3Jlc3VsdBgCIAEoCzIhLmRlbHVnZS5l'
+    'bmdpbmUucHJvdG8uRnhTb25nUmVzdWx0UgxmeFNvbmdSZXN1bHQ=');
 
 @$core.Deprecated('Use midiActivityDescriptor instead')
 const MidiActivity$json = {

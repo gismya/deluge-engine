@@ -72,6 +72,7 @@ struct State {
 	std::vector<NoteOff> auditionNotes;
 	double auditionLastNoteAt = 0.0; // virtual time of its last note-on/off sent through the DIN ring
 	std::vector<Retiring> retiring;
+	std::string fxSong; // the FX song whose Song FX apply (E36); empty: the blank song's defaults
 };
 
 State g;
@@ -342,7 +343,36 @@ void setSetupFreezeContext() {
 	if (g.audition.instrument != nullptr) {
 		text += " audition " + std::to_string(g.auditionChannel + 1) + "=" + g.audition.path;
 	}
+	if (!g.fxSong.empty()) {
+		text += " fx " + g.fxSong;
+	}
 	plat::setFreezeLoadedContext(text.c_str());
+}
+
+// The FX song (E36, spec §5), only when it differs from the one applied. A failed one leaves the blank song's defaults
+// and isn't remembered, so the same path asked for again is read again. Inside a BusyScope: the read yields.
+FxSongResult applyFxSong(std::string_view requested) {
+	FxSongResult r;
+	r.path = normalisePath(requested);
+	if (r.path == g.fxSong) {
+		r.status = FxSongStatus::Unchanged;
+		return r;
+	}
+	const double t0 = plat::virtualSeconds();
+	if (r.path.empty()) {
+		detail::resetSongFx();
+		r.status = FxSongStatus::Applied;
+	}
+	else {
+		// A freeze while it reads names the song; after it, what was loaded before (the Setup sets its own after).
+		const std::string loaded = plat::freezeLoadedContext();
+		plat::setFreezeLoadedContext(("fx song " + r.path).c_str());
+		r.status = detail::readFxSong(r.path, &r.error) ? FxSongStatus::Applied : FxSongStatus::Failed;
+		plat::setFreezeLoadedContext(loaded.c_str());
+	}
+	g.fxSong = r.status == FxSongStatus::Applied ? r.path : std::string{};
+	r.loadVirtualSeconds = plat::virtualSeconds() - t0;
+	return r;
 }
 
 void injectNote(bool on, int32_t channel, uint8_t note, uint8_t velocity) {
@@ -407,7 +437,7 @@ void serviceSetup() {
 
 } // namespace detail
 
-SetupResult Engine::setSetup(const std::vector<SetupBinding>& requested) {
+SetupResult Engine::setSetup(const std::vector<SetupBinding>& requested, std::string_view fxSong) {
 	SetupResult result;
 	if (!isBooted()) {
 		result.error = "engine is not booted";
@@ -446,6 +476,8 @@ SetupResult Engine::setSetup(const std::vector<SetupBinding>& requested) {
 	BusyScope busy;
 	enterSetupMode(*this);
 	result.ok = true;
+	// The FX song first: it takes effect at once, while the bindings load.
+	result.fxSong = applyFxSong(fxSong);
 
 	// Channels the new Setup leaves out: released, freed once silent.
 	for (int32_t c = 0; c < kMidiChannels; ++c) {
@@ -508,6 +540,30 @@ SetupResult Engine::setSetup(const std::vector<SetupBinding>& requested) {
 		result.bindings.push_back(std::move(br));
 	}
 	setSetupFreezeContext();
+	return result;
+}
+
+FxSongResult Engine::setFxSong(std::string_view fxSong) {
+	FxSongResult result;
+	result.path = normalisePath(fxSong);
+	result.status = FxSongStatus::Failed;
+	if (!isBooted()) {
+		result.error = "engine is not booted";
+		return result;
+	}
+	if (g.busy) {
+		result.error = "busy: a Setup change or audition is running";
+		return result;
+	}
+	if (sdRoutineLock) {
+		result.error = "busy: the card routine is running";
+		return result;
+	}
+	BusyScope busy;
+	result = applyFxSong(fxSong);
+	if (g.active) {
+		setSetupFreezeContext();
+	}
 	return result;
 }
 
@@ -620,6 +676,10 @@ bool Engine::unloadSetup(std::string_view loaded, std::string* error) {
 		for (const auto& [instrument, clip] : all) {
 			freeLinked(instrument, clip);
 		}
+		// A Piece never plays under the FX song (spec §6.6): the next setSetup() reads it again.
+		if (!g.fxSong.empty()) {
+			detail::resetSongFx();
+		}
 	}
 	// Not Setup mode any more: the next setSetup or audition enters it again (it frees whatever clips the song has
 	// then, and puts session view back as the root UI). MIDI follow stays off.
@@ -641,6 +701,7 @@ SetupState Engine::setupState() const {
 		s.auditionPath = g.audition.path;
 	}
 	s.retiring = static_cast<int32_t>(g.retiring.size());
+	s.fxSong = g.fxSong;
 	return s;
 }
 

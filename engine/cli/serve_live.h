@@ -41,8 +41,7 @@ public:
 
 	void setOnFreeze(std::function<void(const server::LiveFreeze&)> onFreeze) override;
 	server::BootResult boot(const std::string& cardFolder, std::string* err) override;
-	void setSetup(const std::vector<server::LiveBinding>& bindings,
-	              std::function<void(std::vector<server::LiveBindingResult>)> done) override;
+	void setSetup(const server::LiveSetup& setup, std::function<void(server::LiveSetupResult)> done) override;
 	void audition(const std::string& path, uint8_t note, uint8_t velocity, uint32_t ms,
 	              std::function<void(bool ok, std::string error)> done) override;
 	void playPiece(const core::PieceRequest& piece, std::function<void(bool ok, std::string error)> done) override;

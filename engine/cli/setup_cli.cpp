@@ -94,6 +94,30 @@ bool parseAuditionAt(const std::string& text, TimedSetupCommand* out, std::strin
 	return true;
 }
 
+bool parseFxSongAt(const std::string& text, TimedSetupCommand* out, std::string* error) {
+	const size_t colon = text.find(':');
+	if (colon == std::string::npos || !parseSeconds(text.substr(0, colon), &out->atSeconds)) {
+		*error = "--fx-song-at takes SECONDS:PATH, or SECONDS: for None (got '" + text + "')";
+		return false;
+	}
+	out->audition = false;
+	out->fxSongChange = true;
+	out->fxSong = text.substr(colon + 1);
+	return true;
+}
+
+void printFxSongResult(const core::FxSongResult& result, const char* prefix) {
+	const char* status = result.status == core::FxSongStatus::Unchanged ? "unchanged"
+	                     : result.status == core::FxSongStatus::Applied ? "applied"
+	                                                                     : "failed";
+	if (result.path.empty() && result.status != core::FxSongStatus::Failed) {
+		std::fprintf(stderr, "%s: fx song none (%s)\n", prefix, status);
+		return;
+	}
+	std::fprintf(stderr, "%s: fx song %s %s (%.1f ms)%s%s\n", prefix, status, result.path.c_str(),
+	             result.loadVirtualSeconds * 1000.0, result.error.empty() ? "" : ": ", result.error.c_str());
+}
+
 int printSetupResult(const core::SetupResult& result, const char* prefix) {
 	if (!result.ok) {
 		std::fprintf(stderr, "%s: refused: %s\n", prefix, result.error.c_str());
@@ -111,6 +135,7 @@ int printSetupResult(const core::SetupResult& result, const char* prefix) {
 		std::fprintf(stderr, "%s: ch %d %s %s %s (%.1f ms)%s%s\n", prefix, b.channel, status, kindName(b.kind),
 		             b.path.c_str(), b.loadVirtualSeconds * 1000.0, b.error.empty() ? "" : ": ", b.error.c_str());
 	}
+	printFxSongResult(result.fxSong, prefix);
 	return failed;
 }
 
@@ -125,7 +150,10 @@ int renderSetup(const SetupRenderOptions& options) {
 		std::fprintf(stderr, "render: %s\n", bootErr.c_str());
 		return 1;
 	}
-	const core::SetupResult initial = engine.setSetup(options.bindings);
+	// What the Setup is now: a --setup-at keeps the FX song, an --fx-song-at keeps the bindings.
+	std::vector<core::SetupBinding> bindings = options.bindings;
+	std::string fxSong = options.fxSong;
+	const core::SetupResult initial = engine.setSetup(bindings, fxSong);
 	printSetupResult(initial, "setup");
 	if (!initial.ok) {
 		return 1;
@@ -211,7 +239,13 @@ int renderSetup(const SetupRenderOptions& options) {
 				             static_cast<unsigned long long>(engine.dmaOverruns() - overruns0));
 			}
 			else {
-				const core::SetupResult r = engine.setSetup(c.bindings);
+				if (c.fxSongChange) {
+					fxSong = c.fxSong;
+				}
+				else {
+					bindings = c.bindings;
+				}
+				const core::SetupResult r = engine.setSetup(bindings, fxSong);
 				std::fprintf(stderr, "setup-at: at %.4f s took %.1f ms virtual, %llu overruns\n", at,
 				             (engine.virtualSeconds() - t0) * 1000.0,
 				             static_cast<unsigned long long>(engine.dmaOverruns() - overruns0));

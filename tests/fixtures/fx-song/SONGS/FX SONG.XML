@@ -1,0 +1,110 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<song
+	firmwareVersion="c1.3.0"
+	earliestCompatibleFirmware="4.1.0-alpha"
+	xScroll="0"
+	xZoom="12"
+	timePerTimerTick="551"
+	timerTickFraction="1073741824"
+	rootNote="5"
+	inputTickMagnitude="1"
+	swingAmount="20"
+	swingInterval="7"
+	affectEntire="0"
+	activeModFunction="3"
+	modFXCurrentParam="depth"
+	currentFilterType="hpf"
+	modFXType="none"
+	lpfMode="12dB"
+	hpfMode="HPLadder"
+	filterRoute="H2L"
+	sessionLayout="1">
+	<modeNotes>
+		<modeNote>0</modeNote>
+		<modeNote>2</modeNote>
+		<modeNote>3</modeNote>
+		<modeNote>5</modeNote>
+		<modeNote>7</modeNote>
+		<modeNote>8</modeNote>
+		<modeNote>10</modeNote>
+	</modeNotes>
+	<reverb
+		roomSize="1932735283"
+		dampening="644245094"
+		width="2147483647"
+		hpf="214748364"
+		lpf="1717986918"
+		pan="0"
+		model="2">
+		<compressor
+			attack="0"
+			release="0"
+			volume="-21474836"
+			shape="-601295438"
+			syncLevel="6" />
+	</reverb>
+	<delay
+		pingPong="0"
+		analog="1"
+		syncLevel="6"
+		syncType="0" />
+	<sidechain
+		attack="327244"
+		release="936"
+		syncLevel="6"
+		syncType="0" />
+	<audioCompressor
+		attack="83886080"
+		release="83886080"
+		thresh="1610612736"
+		ratio="1073741824"
+		compHPF="0"
+		compBlend="2147483647" />
+	<stutter
+		quantized="1"
+		reverse="0"
+		pingPong="0" />
+	<songParams
+		reverbAmount="0x40000000"
+		volume="0x00000000"
+		pan="0x00000000"
+		sidechainCompressorShape="0xDC28F5B2"
+		modFXDepth="0x00000000"
+		modFXRate="0xE0000000"
+		stutterRate="0x00000000"
+		sampleRateReduction="0x80000000"
+		bitCrush="0x80000000"
+		modFXOffset="0x00000000"
+		modFXFeedback="0x80000000"
+		compressorThreshold="0x00000000"
+		lpfMorph="0x80000000"
+		hpfMorph="0x80000000"
+		tempo="0x00002710"
+		arpeggiatorRate="0x00000000">
+		<delay
+			rate="0x00000000"
+			feedback="0xC0000000" />
+		<lpf
+			frequency="0x40000000"
+			resonance="0x80000000" />
+		<hpf
+			frequency="0xA0000000"
+			resonance="0x80000000" />
+		<equalizer
+			bass="0x10000000"
+			treble="0xF0000000"
+			bassFrequency="0x00000000"
+			trebleFrequency="0x00000000" />
+	</songParams>
+	<instruments>
+		<sound
+			name="NOT PLAYED"
+			presetSlot="0"
+			presetSubSlot="-1">
+			<osc1 type="square" />
+			<osc2 type="square" />
+		</sound>
+	</instruments>
+	<sessionClips>
+	</sessionClips>
+</song>

@@ -187,13 +187,16 @@ void printRenderUsage() {
 	std::fprintf(stderr,
 	             "  deluge-engine render --card FOLDER --preset PATH (--midi FILE.mid | --notes LIST) --out WAV\n"
 	             "                       [--card-image FILE] [--card-cache DIR] [--lead-in S] [--tail S]\n"
-	             "                       [--duration S] [--pace F] [--audio null]\n"
+	             "                       [--duration S] [--pace F] [--audio null] [--fx-song PATH]\n"
 	             "  deluge-engine render --card FOLDER --setup \"1=SYNTHS/A.XML,10=KITS/B.XML\" (--midi FILE.mid | --notes LIST)\n"
 	             "                       --out WAV [--setup-at S:SPEC]... [--audition-at S:NOTE:VEL:MS:PATH]...\n"
 	             "                       [--card-image FILE] [--card-cache DIR] [--lead-in S] [--tail S] [--duration S]\n"
-	             "                       [--start-sample N]\n"
+	             "                       [--start-sample N] [--fx-song PATH] [--fx-song-at S:PATH]...\n"
 	             "      a Setup (spec 5): each channel's MIDI plays the preset bound to it, a Kit's first row on note 36.\n"
 	             "      --setup-at, --audition-at: change the Setup, or audition a preset, S seconds into the WAV\n"
+	             "      --fx-song PATH (with --preset or --setup): play under the card song PATH's Song FX and tempo\n"
+	             "                     (spec 5, the FX song). --fx-song-at S:PATH changes it S seconds into a Setup's\n"
+	             "                     WAV (S: alone for None, the blank song's defaults)\n"
 	             "  deluge-engine render --card FOLDER --script FILE --out WAV [--card-image FILE] [--card-cache DIR]\n"
 	             "                       [--pace F] [--ticks-per-read N] [--start-sample N] [--audio null]\n"
 	             "      FILE: test-port lines (Parity, spec 9.1): loads, then midi/wait lines; captures their waits\n"
@@ -217,6 +220,7 @@ int cmdRender(int argc, char** argv) {
 	std::string notesSpec;
 	std::string scriptPath;
 	std::string setupSpec;
+	std::string fxSong;
 	std::vector<TimedSetupCommand> setupCommands;
 	std::string outPath;
 	std::string audioDevice = "null";
@@ -277,13 +281,22 @@ int cmdRender(int argc, char** argv) {
 			if (v == nullptr) return 2;
 			setupSpec = v;
 		}
-		else if (std::strcmp(arg, "--setup-at") == 0 || std::strcmp(arg, "--audition-at") == 0) {
+		else if (std::strcmp(arg, "--fx-song") == 0) {
+			const char* v = needValue("--fx-song");
+			if (v == nullptr) return 2;
+			fxSong = v;
+		}
+		else if (std::strcmp(arg, "--setup-at") == 0 || std::strcmp(arg, "--audition-at") == 0
+		         || std::strcmp(arg, "--fx-song-at") == 0) {
 			const bool audition = std::strcmp(arg, "--audition-at") == 0;
+			const bool fxSongAt = std::strcmp(arg, "--fx-song-at") == 0;
 			const char* v = needValue(arg);
 			if (v == nullptr) return 2;
 			TimedSetupCommand c;
 			std::string err;
-			if (!(audition ? parseAuditionAt(v, &c, &err) : parseSetupAt(v, &c, &err))) {
+			if (!(audition   ? parseAuditionAt(v, &c, &err)
+			      : fxSongAt ? parseFxSongAt(v, &c, &err)
+			                 : parseSetupAt(v, &c, &err))) {
 				std::fprintf(stderr, "render: %s\n", err.c_str());
 				return 2;
 			}
@@ -367,9 +380,9 @@ int cmdRender(int argc, char** argv) {
 	}
 	core::TestScript script;
 	if (!scriptPath.empty()) {
-		if (!presetPath.empty() || !setupSpec.empty() || !midiPath.empty() || !notesSpec.empty()) {
-			std::fprintf(stderr,
-			             "render: --script takes no --preset, --setup, --midi or --notes (the script loads and plays)\n");
+		if (!presetPath.empty() || !setupSpec.empty() || !midiPath.empty() || !notesSpec.empty() || !fxSong.empty()) {
+			std::fprintf(stderr, "render: --script takes no --preset, --setup, --fx-song, --midi or --notes "
+			                     "(the script loads and plays)\n");
 			return 2;
 		}
 		std::string text;
@@ -394,7 +407,7 @@ int cmdRender(int argc, char** argv) {
 		return 2;
 	}
 	if (setupSpec.empty() && !setupCommands.empty()) {
-		std::fprintf(stderr, "render: --setup-at and --audition-at need --setup\n");
+		std::fprintf(stderr, "render: --setup-at, --audition-at and --fx-song-at need --setup\n");
 		return 2;
 	}
 	std::vector<core::SetupBinding> setupBindings;
@@ -459,6 +472,7 @@ int cmdRender(int argc, char** argv) {
 		SetupRenderOptions options;
 		options.config = cfg;
 		options.bindings = std::move(setupBindings);
+		options.fxSong = fxSong;
 		options.commands = std::move(setupCommands);
 		options.midi = std::move(seq);
 		options.leadInSeconds = leadInSec;
@@ -479,6 +493,11 @@ int cmdRender(int argc, char** argv) {
 	if (!loaded.ok) {
 		std::fprintf(stderr, "render: %s\n", loaded.error.c_str());
 		return 1;
+	}
+	// The FX song (E36, spec §5): as a Setup's, a song that doesn't read leaves the blank song's defaults and the
+	// render goes on.
+	if (!fxSong.empty()) {
+		printFxSongResult(engine.setFxSong(fxSong), "render");
 	}
 
 	core::Callbacks renderCallbacks;

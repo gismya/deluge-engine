@@ -34,8 +34,8 @@ std::string lower(std::string s) {
 	return s;
 }
 
-// Every preset under the card's `top` folder (SYNTHS or KITS, any case), subfolders too, as card paths in
-// case-insensitive order. Hidden files and folders are skipped, as the card image skips them.
+// Every preset (or song) under the card's `top` folder (SYNTHS, KITS or SONGS, any case), subfolders too, as card
+// paths in case-insensitive order. Hidden files and folders are skipped, as the card image skips them.
 std::vector<proto::PresetEntry> presets(const fs::path& card, const std::string& top) {
 	std::vector<proto::PresetEntry> out;
 	std::error_code ec;
@@ -198,6 +198,9 @@ int cmdList(int argc, char** argv) {
 	for (proto::PresetEntry& p : presets(cardFolder, "KITS")) {
 		*catalog.mutable_catalog()->add_kits() = std::move(p);
 	}
+	for (proto::PresetEntry& p : presets(cardFolder, "SONGS")) { // the FX songs (E36)
+		*catalog.mutable_catalog()->add_songs() = std::move(p);
+	}
 
 	std::vector<core::GenreListing> listings;
 	if (!engine.genres(&listings, &error, laneRolls)) {
@@ -209,8 +212,8 @@ int cmdList(int argc, char** argv) {
 	}
 	send(catalog);
 	send(genres);
-	std::fprintf(stderr, "list: %d synths, %d kits, %d genres\n", catalog.catalog().synths_size(),
-	             catalog.catalog().kits_size(), genres.genres().genres_size());
+	std::fprintf(stderr, "list: %d synths, %d kits, %d songs, %d genres\n", catalog.catalog().synths_size(),
+	             catalog.catalog().kits_size(), catalog.catalog().songs_size(), genres.genres().genres_size());
 	return 0;
 }
 

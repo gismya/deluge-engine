@@ -121,35 +121,38 @@ server::BootResult ServeLive::boot(const std::string& cardFolder, std::string* e
 	return server::BootResult::Ok;
 }
 
-void ServeLive::setSetup(const std::vector<server::LiveBinding>& bindings,
-                         std::function<void(std::vector<server::LiveBindingResult>)> done) {
+void ServeLive::setSetup(const server::LiveSetup& setup, std::function<void(server::LiveSetupResult)> done) {
 	pump::Pump* pump = running_.load(std::memory_order_acquire);
 	if (pump == nullptr) {
-		std::vector<server::LiveBindingResult> results;
-		for (const server::LiveBinding& b : bindings) {
-			results.push_back({b.channel, false, "the live Engine isn't running"});
+		server::LiveSetupResult results;
+		for (const server::LiveBinding& b : setup.bindings) {
+			results.bindings.push_back({b.channel, false, "the live Engine isn't running"});
 		}
+		results.fxSong = {setup.fxSong.empty(), setup.fxSong.empty() ? "" : "the live Engine isn't running"};
 		done(std::move(results));
 		return;
 	}
-	pump->post([this, bindings, done = std::move(done)] {
+	pump->post([this, setup, done = std::move(done)] {
 		std::vector<core::SetupBinding> request;
-		request.reserve(bindings.size());
-		for (const server::LiveBinding& b : bindings) {
+		request.reserve(setup.bindings.size());
+		for (const server::LiveBinding& b : setup.bindings) {
 			request.push_back({static_cast<int32_t>(b.channel), b.path, core::PresetKind::Auto});
 		}
-		const core::SetupResult r = engine_.setSetup(request);
-		std::vector<server::LiveBindingResult> results;
+		const core::SetupResult r = engine_.setSetup(request, setup.fxSong);
+		server::LiveSetupResult results;
 		if (!r.ok) {
 			// Refused as a whole (a channel outside 1-16 or given twice, an empty path): nothing changed.
-			for (const server::LiveBinding& b : bindings) {
-				results.push_back({b.channel, false, r.error});
+			for (const server::LiveBinding& b : setup.bindings) {
+				results.bindings.push_back({b.channel, false, r.error});
 			}
+			results.fxSong = {false, r.error};
 		}
 		else {
 			for (const core::BindingResult& b : r.bindings) {
-				results.push_back({static_cast<uint32_t>(b.channel), b.status != core::BindingStatus::Failed, b.error});
+				results.bindings.push_back(
+				    {static_cast<uint32_t>(b.channel), b.status != core::BindingStatus::Failed, b.error});
 			}
+			results.fxSong = {r.fxSong.status != core::FxSongStatus::Failed, r.fxSong.error};
 		}
 		done(std::move(results));
 	});

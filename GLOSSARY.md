@@ -55,3 +55,11 @@ _Avoid_: Capture, take, bounce
 **Audition**:
 Playing a sound briefly, from the picker or the on-screen keyboard, before choosing it.
 _Avoid_: Preview, test, try
+
+**Song FX**:
+The effects that belong to a song rather than to a sound: its reverb, delay, mod FX, EQ, filters, lo-fi, stutter, pan, master compressor and volume. Everything the song plays goes through them, so every Binding in a Setup shares one set. A Setup plays under the blank song's defaults, or under the Song FX of its FX song. Generative mode's Perform also plays under the blank song's defaults.
+_Avoid_: Master FX, global FX, send FX
+
+**FX song**:
+The song file on the card that a Setup takes its Song FX and tempo from. Nothing else in the file plays: not its clips, its instruments, its swing or its key.
+_Avoid_: Template song, base song, song preset

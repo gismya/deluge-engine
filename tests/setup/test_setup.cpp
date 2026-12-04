@@ -1,8 +1,9 @@
 // Setups through the Engine API (E11, spec §5): the command queue runs Setup changes one after another, nothing
-// re-enters a running change, the audition's channel, and memory after a Setup is emptied.
+// re-enters a running change, the audition's channel, and memory after a Setup is emptied; the FX song's Song FX.
 //
 //   test_setup --unit-pure
 //   test_setup --engine CARD TMP     CARD: a copy of firmware/pack/ with tests/core's CC0 Kit (KITS/TEST CC0 KIT.XML)
+//   test_setup --fx-song CARD TMP    the FX song (E36): CARD as tests/setup/test_fx_song.py makes it
 #include "core/engine.h"
 #include "pump/pump.h"
 
@@ -223,6 +224,175 @@ int runEngineTests(const std::string& card, const std::string& tmp) {
 	return gFailures == 0 ? 0 : 1;
 }
 
+// The Song FX summary's value for `key` ("bpm" -> "120.00"), or "(none)".
+std::string fxValue(const std::string& summary, const std::string& key) {
+	const std::string needle = key + "=";
+	size_t at = 0;
+	while ((at = summary.find(needle, at)) != std::string::npos) {
+		if (at == 0 || summary[at - 1] == '\n') {
+			const size_t end = summary.find('\n', at);
+			const size_t from = at + needle.size();
+			return summary.substr(from, end == std::string::npos ? std::string::npos : end - from);
+		}
+		at += needle.size();
+	}
+	return "(none)";
+}
+
+void checkFx(const std::string& summary, const std::string& key, const std::string& expected, int line) {
+	const std::string got = fxValue(summary, key);
+	check(got == expected, (key + " == " + expected).c_str(), line, got);
+}
+
+#define CHECK_FX(summary, key, expected) checkFx((summary), (key), (expected), __LINE__)
+
+// The lines of two summaries that differ, for a failure's detail.
+std::string fxDiff(const std::string& a, const std::string& b) {
+	std::string out;
+	size_t i = 0;
+	size_t j = 0;
+	while (i < a.size() || j < b.size()) {
+		const size_t ei = a.find('\n', i);
+		const size_t ej = b.find('\n', j);
+		const std::string la = a.substr(i, ei == std::string::npos ? std::string::npos : ei - i);
+		const std::string lb = b.substr(j, ej == std::string::npos ? std::string::npos : ej - j);
+		if (la != lb) {
+			out += (out.empty() ? "" : "; ") + la + " vs " + lb;
+		}
+		i = ei == std::string::npos ? a.size() : ei + 1;
+		j = ej == std::string::npos ? b.size() : ej + 1;
+	}
+	return out;
+}
+
+// E36 (spec §5, the FX song): a Setup takes its FX song's Song FX and tempo, nothing else, and "None" (or a song that
+// fails) puts the blank song's defaults back. CARD: pack/ with the CC0 Kit, tests/fixtures/fx-song's SONGS/FX SONG.XML,
+// and the generated SONGS/EMPTY.XML (no song-level tag) and SONGS/OLD.XML (firmware 1.1, before reverb models).
+int runFxSongTests(const std::string& card, const std::string& tmp) {
+	core::Engine engine;
+	core::Config cfg;
+	cfg.cardFolder = card;
+	cfg.cardCacheDir = tmp + "/cache";
+	std::string err;
+	if (!engine.boot(cfg, &err)) {
+		std::fprintf(stderr, "boot failed: %s\n", err.c_str());
+		return 2;
+	}
+	constexpr const char* kFxSong = "SONGS/FX SONG.XML";
+	const std::string blank = engine.songFxSummary();
+	CHECK_FX(blank, "bpm", "120.00");
+	CHECK_FX(blank, "reverb_model", "1");
+	CHECK_FX(blank, "audio_engine_reverb_model", "1");
+	CHECK_FX(blank, "delay_sync_file", "7"); // a 16th note
+	const std::string keyAtBoot = fxValue(blank, "root_note");
+	const std::string swingAtBoot = fxValue(blank, "swing_amount");
+
+	// 1. The FX song with the bindings: its Song FX and tempo, pushed to the AudioEngine's live reverb.
+	core::SetupResult r = engine.setSetup({{1, kSine}}, kFxSong);
+	CHECK_MSG(r.ok, r.error);
+	CHECK_MSG(r.fxSong.status == core::FxSongStatus::Applied && r.fxSong.error.empty(), r.fxSong.error);
+	CHECK(r.fxSong.path == kFxSong);
+	CHECK(r.bindings.size() == 1 && r.bindings[0].status == core::BindingStatus::Loaded);
+	CHECK(engine.setupState().fxSong == kFxSong);
+	std::string fx = engine.songFxSummary();
+	CHECK_FX(fx, "bpm", "100.00");
+	CHECK_FX(fx, "reverb_model", "2");
+	CHECK_FX(fx, "audio_engine_reverb_model", "2");
+	CHECK_FX(fx, "audio_engine_reverb_room_size", "0.900");
+	CHECK_FX(fx, "audio_engine_reverb_damping", "0.300");
+	CHECK_FX(fx, "audio_engine_reverb_lpf", "0.800");
+	// The file says an 8th at its magnitude 1; the song plays at magnitude 2: still an 8th, at 100 BPM.
+	CHECK_FX(fx, "delay_sync_file", "6");
+	CHECK_FX(fx, "delay_ping_pong", "0");
+	CHECK_FX(fx, "delay_analog", "1");
+	CHECK_FX(fx, "reverb_sidechain_sync_file", "6");
+	CHECK_FX(fx, "lpf_mode", "12dB");
+	CHECK_FX(fx, "compressor_threshold", "1610612736"); // the compressor's own field, not the param
+	CHECK_FX(fx, "param_reverb_send", "1073741824");
+	CHECK_FX(fx, "param_delay_amount", "-1073741824");
+	CHECK_FX(fx, "param_lpf_freq", "1073741824");
+	// Nothing else from the file: not its key or swing, and not its gold-knob UI state.
+	CHECK_FX(fx, "root_note", keyAtBoot);
+	CHECK_FX(fx, "swing_amount", swingAtBoot);
+	CHECK_FX(fx, "mod_knob_mode", fxValue(blank, "mod_knob_mode"));
+
+	// 2. The same Setup again: nothing changes, nothing loads.
+	r = engine.setSetup({{1, kSine}}, kFxSong);
+	CHECK(r.ok && r.fxSong.status == core::FxSongStatus::Unchanged && r.fxSong.error.empty());
+	CHECK(r.bindings.size() == 1 && r.bindings[0].status == core::BindingStatus::Unchanged);
+	CHECK(engine.songFxSummary() == fx);
+
+	// 3. "None": the blank song's defaults, tempo included; the binding stays as it is.
+	r = engine.setSetup({{1, kSine}}, "");
+	CHECK(r.ok && r.fxSong.status == core::FxSongStatus::Applied && r.fxSong.path.empty());
+	CHECK(r.bindings.size() == 1 && r.bindings[0].status == core::BindingStatus::Unchanged);
+	CHECK_MSG(engine.songFxSummary() == blank, fxDiff(engine.songFxSummary(), blank));
+	r = engine.setSetup({{1, kSine}}, "");
+	CHECK(r.ok && r.fxSong.status == core::FxSongStatus::Unchanged);
+
+	// 4. A song that fails leaves the blank defaults, and the bindings load as usual.
+	CHECK(engine.setSetup({{1, kSine}}, kFxSong).fxSong.status == core::FxSongStatus::Applied);
+	r = engine.setSetup({{1, kSine}, {2, kDub}}, "SONGS/NO SUCH SONG.XML");
+	CHECK_MSG(r.ok && r.fxSong.status == core::FxSongStatus::Failed
+	              && r.fxSong.error.find("not found") != std::string::npos,
+	          r.fxSong.error);
+	CHECK(r.bindings.size() == 2 && r.bindings[1].status == core::BindingStatus::Loaded);
+	CHECK_MSG(engine.songFxSummary() == blank, fxDiff(engine.songFxSummary(), blank));
+	CHECK(engine.setupState().fxSong.empty());
+	r = engine.setSetup({{1, kSine}, {2, kDub}}, kSine); // a preset, not a song
+	CHECK_MSG(r.fxSong.status == core::FxSongStatus::Failed
+	              && r.fxSong.error.find("as a song file") != std::string::npos,
+	          r.fxSong.error);
+	CHECK_MSG(engine.songFxSummary() == blank, fxDiff(engine.songFxSummary(), blank));
+
+	// 5. A song with no song-level tag: as the firmware reads one, the reverb is the old Freeverb; the tempo stays.
+	r = engine.setSetup({{1, kSine}}, "SONGS/EMPTY.XML");
+	CHECK_MSG(r.fxSong.status == core::FxSongStatus::Applied, r.fxSong.error);
+	fx = engine.songFxSummary();
+	CHECK_FX(fx, "reverb_model", "0");
+	CHECK_FX(fx, "bpm", "120.00");
+	CHECK_FX(fx, "delay_sync_file", "7");
+
+	// 5b. A song chorus saved on its DEPTH param with the feedback at its minimum plays: the mod FX run only while
+	// the param the song's gold knobs point at is above its minimum (GlobalEffectable::getActiveModFXType).
+	r = engine.setSetup({{1, kSine}}, "SONGS/CHORUS.XML");
+	CHECK_MSG(r.fxSong.status == core::FxSongStatus::Applied, r.fxSong.error);
+	fx = engine.songFxSummary();
+	CHECK(fxValue(fx, "mod_fx_type") != "0");
+	CHECK_FX(fx, "mod_fx_param", "0"); // ModFXParam::DEPTH
+	r = engine.setSetup({{1, kSine}}, "");
+	CHECK_MSG(engine.songFxSummary() == blank, fxDiff(engine.songFxSummary(), blank));
+
+	// 5c. A song for a newer firmware: refused, as the firmware refuses it, and the blank defaults stay.
+	CHECK(engine.setSetup({{1, kSine}}, kFxSong).fxSong.status == core::FxSongStatus::Applied);
+	r = engine.setSetup({{1, kSine}}, "SONGS/TOO NEW.XML");
+	CHECK_MSG(r.fxSong.status == core::FxSongStatus::Failed
+	              && r.fxSong.error.find("newer firmware") != std::string::npos,
+	          r.fxSong.error);
+	CHECK_MSG(engine.songFxSummary() == blank, fxDiff(engine.songFxSummary(), blank));
+
+	// 6. A song from before 1.2: its LPF's 50 % resonance with the LPF open is put back to 0, as Song::readFromFile
+	// does.
+	r = engine.setSetup({{1, kSine}}, "SONGS/OLD.XML");
+	CHECK_MSG(r.fxSong.status == core::FxSongStatus::Applied, r.fxSong.error);
+	fx = engine.songFxSummary();
+	CHECK_FX(fx, "reverb_model", "0");
+	CHECK_FX(fx, "param_lpf_res", "-2147483648");
+	CHECK_FX(fx, "audio_engine_reverb_room_size", "0.500");
+
+	// 7. A Piece never takes it: unloading the Setup puts the defaults back, and the next Setup applies it again.
+	CHECK(engine.setSetup({{1, kSine}}, kFxSong).fxSong.status == core::FxSongStatus::Applied);
+	CHECK(engine.unloadSetup("piece"));
+	CHECK_MSG(engine.songFxSummary() == blank, fxDiff(engine.songFxSummary(), blank));
+	r = engine.setSetup({{1, kSine}}, kFxSong);
+	CHECK(r.fxSong.status == core::FxSongStatus::Applied);
+	CHECK_FX(engine.songFxSummary(), "bpm", "100.00");
+	engine.render(nullptr, core::kSampleRate / 2);
+
+	std::fprintf(stderr, "fx song tests: %d failure(s)\n", gFailures);
+	return gFailures == 0 ? 0 : 1;
+}
+
 } // namespace
 
 int main(int argc, char** argv) {
@@ -235,8 +405,11 @@ int main(int argc, char** argv) {
 	else if (argc == 4 && std::strcmp(argv[1], "--engine") == 0) {
 		status = runEngineTests(argv[2], argv[3]);
 	}
+	else if (argc == 4 && std::strcmp(argv[1], "--fx-song") == 0) {
+		status = runFxSongTests(argv[2], argv[3]);
+	}
 	else {
-		std::fprintf(stderr, "usage: test_setup --unit-pure | --engine CARD TMP\n");
+		std::fprintf(stderr, "usage: test_setup --unit-pure | --engine CARD TMP | --fx-song CARD TMP\n");
 	}
 	std::fflush(nullptr);
 	std::_Exit(status);
