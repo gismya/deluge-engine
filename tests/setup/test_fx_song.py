@@ -37,8 +37,6 @@ EMPTY_SONG_XML = """<?xml version="1.0" encoding="UTF-8"?>
 </song>
 """
 
-# A song from firmware 1.1: no reverb model, and an open LPF with 50 % resonance, which Song::readFromFile puts back to
-# 0 for files older than 1.2 (GlobalEffectable::compensateVolumeForResonance).
 # A song chorus as the Deluge saves one: a chorus may not have FEEDBACK as its gold-knob param
 # (ensureModFXParamIsValid), so the song is saved on DEPTH, with the feedback at its minimum. The mod FX only plays
 # while the param `modFXCurrentParam` names is above its minimum (GlobalEffectable::getActiveModFXType).
@@ -68,6 +66,8 @@ TOO_NEW_SONG_XML = """<?xml version="1.0" encoding="UTF-8"?>
 </song>
 """
 
+# A song from firmware 1.1: no reverb model, and an open LPF with 50 % resonance, which Song::readFromFile puts back to
+# 0 for files older than 1.2 (GlobalEffectable::compensateVolumeForResonance).
 OLD_SONG_XML = """<?xml version="1.0" encoding="UTF-8"?>
 <song
 \tfirmwareVersion="1.1.0"

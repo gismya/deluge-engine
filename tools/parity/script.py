@@ -111,17 +111,19 @@ def preset_kind(card_path):
     return "kit" if card_path.replace("\\", "/").lstrip("/").upper().startswith("KITS/") else "synth"
 
 
-def build(kind, card_path, preset_bytes=None, calibration=False, tail_ms=None):
-    """The script for one preset: its load line, then its notes. `calibration`: the second Reference's, whose notes
+def build(kind, card_path, preset_bytes=None, calibration=False, tail_ms=None, fx_song=None):
+    """The script for one preset: its load line(s), then its notes. `calibration`: the second Reference's, whose notes
     start CALIBRATION_SHIFT_MS later (spec §9.1), so its free-running oscillators and LFOs meet them elsewhere.
-    `tail_ms`: the wait after the last note-off (the song FX tier's SONGFX_TAIL_MS; RELEASE_MS when None)."""
+    `tail_ms`: the wait after the last note-off (the song FX tier's SONGFX_TAIL_MS; RELEASE_MS when None).
+    `fx_song`: card path of an FX song (E37); prepends "load song PATH" before the preset load."""
     lead_in = LEAD_IN_MS + (CALIBRATION_SHIFT_MS if calibration else 0)
     if kind == "kit":
         drums = kit_drum_count(preset_bytes) if preset_bytes is not None else None
         lines = kit_lines(min(KIT_DRUMS, drums) if drums else KIT_DRUMS, lead_in, tail_ms)
     else:
         lines = synth_lines(lead_in, tail_ms)
-    return [f"load {kind} {card_path}"] + lines
+    loads = ([f"load song {fx_song}"] if fx_song else []) + [f"load {kind} {card_path}"]
+    return loads + lines
 
 
 def played_ms(lines):
@@ -161,6 +163,17 @@ def stamp(events):
 def late_lines(events):
     """The "sample_late due=N at=N" events in `events`: a clocked line ran after its wait's due sample."""
     return [EVENT_TIME.sub("", line, count=1) for line in events if "sample_late " in line]
+
+
+def load_lines(script):
+    """The leading load lines (an optional "load song PATH", then "load synth|kit PATH")."""
+    last = max((i for i, line in enumerate(script) if line.startswith("load ")), default=-1)
+    return script[:last + 1]
+
+
+def engine_lines(script):
+    """The script for the Engine: without "load song", which the Engine takes via --fx-song (E37)."""
+    return [line for line in script if not line.startswith("load song ")]
 
 
 def play_lines(script):

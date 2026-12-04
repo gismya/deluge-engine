@@ -92,10 +92,13 @@ bool injectLine(core::Engine& engine, const std::string& line) {
 	return false;
 }
 
-// `--script FILE` (E5, spec §9.1): the Parity route. Setup lines go in one by one, each load waited out by its
-// preset_loaded event; then the play lines go in at once and the capture lasts as long as their waits.
+// `--script FILE` (E5, spec §9.1): the Parity route. An optional `--fx-song PATH` (E37) applies its Song FX and tempo
+// before the script's loads (at `--fx-song-sample N` when given, matching when delugemu's `load song` constructed a
+// new reverb model so its tank LFOs start at the same phase) and fails the render if the song doesn't read. Setup lines
+// go in one by one, each load waited out by its preset_loaded event; then the play lines go in at once and the capture
+// lasts as long as their waits.
 int renderScript(core::Engine& engine, const core::TestScript& script, const std::string& outPath,
-                 int64_t startSample) {
+                 int64_t startSample, const std::string& fxSong, int64_t fxSongSample) {
 	std::vector<std::string> events;
 	core::Callbacks callbacks;
 	callbacks.onTestEvent = [&events](std::string_view ev) { events.emplace_back(ev); };
@@ -104,8 +107,41 @@ int renderScript(core::Engine& engine, const core::TestScript& script, const std
 	};
 	engine.setCallbacks(std::move(callbacks));
 
+	auto advanceTo = [&](int64_t sample, const char* flag, const char* when) -> bool {
+		if (sample < 0) {
+			return true;
+		}
+		const uint32_t target = static_cast<uint32_t>(sample);
+		if (static_cast<int32_t>(engine.audioSampleTimer() - target) > 0) {
+			std::fprintf(stderr, "render: %s %u is behind the Engine's sample timer %u %s\n", flag, target,
+			             engine.audioSampleTimer(), when);
+			return false;
+		}
+		while (static_cast<int32_t>(engine.audioSampleTimer() - target) < 0) {
+			const uint32_t left = target - engine.audioSampleTimer();
+			engine.render(nullptr, std::min<size_t>(left, 64));
+		}
+		return true;
+	};
+
+	auto applyFx = [&]() -> bool {
+		if (!advanceTo(fxSongSample, "--fx-song-sample", "before FX song")) {
+			return false;
+		}
+		const core::FxSongResult fxRes = engine.setFxSong(fxSong);
+		printFxSongResult(fxRes, "render");
+		return fxRes.status != core::FxSongStatus::Failed;
+	};
+
+	bool fxApplied = fxSong.empty();
 	std::string loadEvents;
 	for (const std::string& line : script.setupLines) {
+		if (!fxApplied && line.rfind("load ", 0) == 0) {
+			if (!applyFx()) {
+				return 1;
+			}
+			fxApplied = true;
+		}
 		const size_t seen = events.size();
 		if (!injectLine(engine, line)) {
 			return 1;
@@ -137,19 +173,14 @@ int renderScript(core::Engine& engine, const core::TestScript& script, const std
 		loadEvents += " " + result.substr(result.find("preset_loaded "));
 	}
 
+	if (!fxApplied && !applyFx()) {
+		return 1;
+	}
+
 	// --start-sample: the Reference's audioSampleTimer when its play lines went in. Render (and drop) until the
 	// Engine's reaches it, so a free-running LFO meets the first note at the same phase (spec 9.1, E6).
-	if (startSample >= 0) {
-		const uint32_t target = static_cast<uint32_t>(startSample);
-		if (static_cast<int32_t>(engine.audioSampleTimer() - target) > 0) {
-			std::fprintf(stderr, "render: --start-sample %u is behind the Engine's sample timer %u after setup\n", target,
-			             engine.audioSampleTimer());
-			return 1;
-		}
-		while (static_cast<int32_t>(engine.audioSampleTimer() - target) < 0) {
-			const uint32_t left = target - engine.audioSampleTimer();
-			engine.render(nullptr, std::min<size_t>(left, 64));
-		}
+	if (!advanceTo(startSample, "--start-sample", "after setup")) {
+		return 1;
 	}
 	std::fprintf(stderr, "start sample: %u\n", engine.audioSampleTimer());
 
@@ -198,7 +229,8 @@ void printRenderUsage() {
 	             "                     (spec 5, the FX song). --fx-song-at S:PATH changes it S seconds into a Setup's\n"
 	             "                     WAV (S: alone for None, the blank song's defaults)\n"
 	             "  deluge-engine render --card FOLDER --script FILE --out WAV [--card-image FILE] [--card-cache DIR]\n"
-	             "                       [--pace F] [--ticks-per-read N] [--start-sample N] [--audio null]\n"
+	             "                       [--pace F] [--ticks-per-read N] [--start-sample N]\n"
+	             "                       [--fx-song PATH [--fx-song-sample N]] [--audio null]\n"
 	             "      FILE: test-port lines (Parity, spec 9.1): loads, then midi/wait lines; captures their waits\n"
 	             "      --ticks-per-read N: virtual clock ticks per timer read (default 33, ~1 us); bigger renders\n"
 	             "                          bigger audio windows (spec 9.1's render-window check)\n"
@@ -230,6 +262,7 @@ int cmdRender(int argc, char** argv) {
 	double pace = 0.0;
 	uint32_t ticksPerRead = 0;
 	int64_t startSample = -1;
+	int64_t fxSongSample = -1;
 
 	for (int i = 0; i < argc; ++i) {
 		const char* arg = argv[i];
@@ -350,15 +383,16 @@ int cmdRender(int argc, char** argv) {
 			}
 			ticksPerRead = static_cast<uint32_t>(n);
 		}
-		else if (std::strcmp(arg, "--start-sample") == 0) {
-			const char* v = needValue("--start-sample");
+		else if (std::strcmp(arg, "--start-sample") == 0 || std::strcmp(arg, "--fx-song-sample") == 0) {
+			const bool isFx = std::strcmp(arg, "--fx-song-sample") == 0;
+			const char* v = needValue(arg);
 			char* end = nullptr;
 			const unsigned long long n = v != nullptr ? std::strtoull(v, &end, 10) : 0;
 			if (v == nullptr || end == v || *end != '\0' || n > 0xFFFFFFFFull) {
-				std::fprintf(stderr, "render: invalid --start-sample value (0..4294967295)\n");
+				std::fprintf(stderr, "render: invalid %s value (0..4294967295)\n", arg);
 				return 2;
 			}
-			startSample = static_cast<int64_t>(n);
+			(isFx ? fxSongSample : startSample) = static_cast<int64_t>(n);
 		}
 		else if (std::strcmp(arg, "--help") == 0 || std::strcmp(arg, "-h") == 0) {
 			printRenderUsage();
@@ -380,8 +414,8 @@ int cmdRender(int argc, char** argv) {
 	}
 	core::TestScript script;
 	if (!scriptPath.empty()) {
-		if (!presetPath.empty() || !setupSpec.empty() || !midiPath.empty() || !notesSpec.empty() || !fxSong.empty()) {
-			std::fprintf(stderr, "render: --script takes no --preset, --setup, --fx-song, --midi or --notes "
+		if (!presetPath.empty() || !setupSpec.empty() || !midiPath.empty() || !notesSpec.empty()) {
+			std::fprintf(stderr, "render: --script takes no --preset, --setup, --midi or --notes "
 			                     "(the script loads and plays)\n");
 			return 2;
 		}
@@ -404,6 +438,10 @@ int cmdRender(int argc, char** argv) {
 	}
 	else if (presetPath.empty()) {
 		std::fprintf(stderr, "render: --preset PATH (or --setup SPEC or --script FILE) is required\n");
+		return 2;
+	}
+	if (fxSongSample >= 0 && (scriptPath.empty() || fxSong.empty())) {
+		std::fprintf(stderr, "render: --fx-song-sample requires --script and --fx-song\n");
 		return 2;
 	}
 	if (setupSpec.empty() && !setupCommands.empty()) {
@@ -442,7 +480,7 @@ int cmdRender(int argc, char** argv) {
 			std::fprintf(stderr, "render: %s\n", bootErr.c_str());
 			return 1;
 		}
-		return renderScript(engine, script, outPath, startSample);
+		return renderScript(engine, script, outPath, startSample, fxSong, fxSongSample);
 	}
 
 	core::MidiSequence seq;

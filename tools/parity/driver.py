@@ -76,6 +76,7 @@ class Preset:
     calibration: bool = False
     timings: dict = field(default_factory=dict)
     tail_ms: int = None  # the wait after the last note-off when not the script's RELEASE_MS (the song FX tier)
+    fx_song: tuple = None  # (card path, local Path) of an FX song (E37), or None for the blank song's defaults
 
     @property
     def name(self):
@@ -112,9 +113,33 @@ def card_root_of(path):
     raise ValueError(f"{path} is not under a SYNTHS or KITS folder: pass --card")
 
 
-def make_preset(path, card=None, calibration=False, tail_ms=None):
+def resolve_fx_song(fx_song, card_root):
+    """(card path, resolved local Path) for an FX song, or None. Accepts (card_path, local_path), a card-relative path
+    on `card_root`, or a local file path."""
+    if fx_song is None:
+        return None
+    if isinstance(fx_song, (tuple, list)):
+        card_path, local = fx_song
+        local = Path(local).resolve()
+        if not local.is_file():
+            raise FileNotFoundError(f"FX song not found: {local}")
+        return str(card_path).replace("\\", "/").lstrip("/"), local
+    found = scripts.find_on_card(card_root, str(fx_song))
+    if found is not None:
+        return str(fx_song).replace("\\", "/").lstrip("/"), found.resolve()
+    local = Path(fx_song).resolve()
+    if not local.is_file():
+        raise FileNotFoundError(f"FX song not found: {fx_song}")
+    for parent in local.parents:
+        if parent.name.upper() == "SONGS":
+            return local.relative_to(parent.parent).as_posix(), local
+    return f"SONGS/{local.name}", local
+
+
+def make_preset(path, card=None, calibration=False, tail_ms=None, fx_song=None):
     """The Preset for a preset file; `calibration`: its calibration twin, whose script starts 37 ms later;
-    `tail_ms`: the wait after its last note-off (scripts.build())."""
+    `tail_ms`: the wait after its last note-off (scripts.build()); `fx_song`: (card path, local file) or path of an
+    FX song (E37) whose Song FX and tempo both sides play under."""
     path = Path(path).resolve()
     root = Path(card).resolve() if card else card_root_of(path)
     try:
@@ -123,15 +148,19 @@ def make_preset(path, card=None, calibration=False, tail_ms=None):
         raise ValueError(f"{path} is not on the card {root}") from None
     kind = scripts.preset_kind(card_path)
     files = scripts.preset_files(root, card_path)
-    lines = scripts.build(kind, card_path, path.read_bytes(), calibration=calibration, tail_ms=tail_ms)
+    fx = resolve_fx_song(fx_song, root)
+    if fx is not None:
+        files = list(files) + [fx]  # puts the song on delugemu's card clone and hashes its bytes into preset_hash
+    lines = scripts.build(kind, card_path, path.read_bytes(), calibration=calibration, tail_ms=tail_ms,
+                          fx_song=fx[0] if fx else None)
     return Preset(root, card_path, kind, files, lines, scripts.preset_hash(files), scripts.script_hash(lines),
-                  calibration=calibration, tail_ms=tail_ms)
+                  calibration=calibration, tail_ms=tail_ms, fx_song=fx)
 
 
 def twin(preset):
-    """The calibration twin of `preset`: the same script (tail included), its notes 37 ms later."""
+    """The calibration twin of `preset`: the same script (tail and FX song included), its notes 37 ms later."""
     return make_preset(Path(preset.card_root) / preset.card_path, preset.card_root, calibration=True,
-                       tail_ms=preset.tail_ms)
+                       tail_ms=preset.tail_ms, fx_song=preset.fx_song)
 
 
 def card_presets(card, kinds=("SYNTHS", "KITS")):
@@ -152,6 +181,8 @@ def cached(preset, cache_root, commit, card_id):
         return None
     info = json.loads(meta.read_text())
     if not info.get("ok") or info.get("key") != preset.key(commit, card_id) or info.get("cpu_direness") != 0:
+        return None
+    if preset.fx_song is not None and info.get("fx_song_sample") is None:
         return None
     return wav, info
 
@@ -266,15 +297,45 @@ def run_worker(job_path, log_path, deadline, grace=procs.GRACE_S, cmd=None):
     return code
 
 
-def run_engine(preset, engine, out_wav, scratch, card_cache=None, ticks_per_read=None, start_sample=None):
+def stage_card(preset, scratch):
+    """The card folder the Engine reads: `preset.card_root` as-is unless `preset.fx_song` is a fixture outside it, in
+    which case a copy with the FX song added is staged once per (card, song) inside `scratch` so every render in the
+    run shares one Engine card image."""
+    if preset.fx_song is None:
+        return preset.card_root
+    fx_card_path, fx_local = preset.fx_song
+    fx_bytes = Path(fx_local).read_bytes()
+    existing = scripts.find_on_card(preset.card_root, fx_card_path)
+    if existing is not None and existing.read_bytes() == fx_bytes:
+        return preset.card_root
+    key = hashlib.sha256(
+        f"{Path(preset.card_root).resolve()}\0{fx_card_path}\0".encode() + hashlib.sha256(fx_bytes).digest()
+    ).hexdigest()[:12]
+    staged = Path(scratch) / f"card-{key}"
+    if not staged.exists():
+        shutil.copytree(preset.card_root, staged)
+        dst = staged / fx_card_path
+        dst.parent.mkdir(parents=True, exist_ok=True)
+        dst.write_bytes(fx_bytes)
+    return staged
+
+
+def run_engine(preset, engine, out_wav, scratch, card_cache=None, ticks_per_read=None, start_sample=None,
+               fx_song_sample=None):
     """The Engine side: the session lines and the script through `deluge-engine render --script` (inject route).
     `ticks_per_read` sets the host render window (WINDOW_TICKS_PER_READ); `start_sample` is the Reference's audio
     sample timer as its play lines went in, where the Engine starts its own (a free-running LFO's phase at the
-    first note follows it)."""
+    first note follows it). An FX song (E37) goes via --fx-song (not `load song` in the script), at `fx_song_sample`
+    when given so a newly constructed reverb model starts its tank LFOs at the same phase as delugemu's `load song`."""
+    card = stage_card(preset, scratch)
     script_file = Path(scratch) / (safe_name(preset) + ".script.txt")
-    script_file.write_text(scripts.text(list(scripts.SESSION_LINES) + preset.lines))
-    cmd = [str(engine), "render", "--card", str(preset.card_root), "--script", str(script_file), "--out",
+    script_file.write_text(scripts.text(list(scripts.SESSION_LINES) + scripts.engine_lines(preset.lines)))
+    cmd = [str(engine), "render", "--card", str(card), "--script", str(script_file), "--out",
            str(out_wav), "--audio", "null"]
+    if preset.fx_song is not None:
+        cmd += ["--fx-song", preset.fx_song[0]]
+        if fx_song_sample is not None:
+            cmd += ["--fx-song-sample", str(fx_song_sample)]
     if card_cache:
         cmd += ["--card-cache", str(card_cache)]
     if ticks_per_read:
@@ -316,6 +377,8 @@ def engine_problem(preset, code, err, start_sample=None, ticks_per_read=None):
         tail = err.strip().splitlines()[-1] if err.strip() else ""
         return f"Engine timeout after {ENGINE_TIMEOUT_S} s" if code == "timeout" else f"Engine exit {code}: {tail}"
     at = f"Engine render at --ticks-per-read {ticks_per_read}" if ticks_per_read else "Engine render"
+    if preset.fx_song is not None and "fx song applied " not in (err or ""):
+        return f"{at}: FX song {preset.fx_song[0]} was not applied"
     lost = overruns(err)
     if lost:
         return f"{at} had {lost} DMA overruns: audio no window rendered was captured"
@@ -400,13 +463,15 @@ def render(presets, *, out, jobs, sd_image, delugemu, qemu, engine, cache_root, 
             entry["reference_wav"] = str(dst)
             entry["cpu_direness"] = info["cpu_direness"]
             entry["start_sample"] = info.get("start_sample")
+            entry["fx_song_sample"] = info.get("fx_song_sample")
             entry["stamp"] = info.get("stamp")
             entry["render_window"] = info.get("render_window")
         if engine_side:
             dst = out / f"{name}.engine.wav"
             # As `check` renders it (tier.engine_renders()): from the Reference's start sample, refused alike.
+            extra = {"fx_song_sample": entry["fx_song_sample"]} if entry.get("fx_song_sample") is not None else {}
             code, err, wall = run_engine(p, engine, dst, scratch, card_cache,
-                                         start_sample=entry.get("start_sample"))
+                                         start_sample=entry.get("start_sample"), **extra)
             entry["engine_wall_s"] = round(wall, 2)
             problem = engine_problem(p, code, err, entry.get("start_sample"))
             if problem:
