@@ -6,8 +6,14 @@
 // legacy `songCompressor` are read inline in Song::readFromFile, with no function of their own to call, so they are
 // read here tag by tag as it reads them. It stops at the first clip or instrument tag: nothing of those is read, nothing loads.
 //
+// The file is read into a scratch blank song, not the live one: reading yields on card reads, and the live song
+// mustn't play half a change, or the blank defaults in between. Then every Song FX setting and param is copied onto
+// the live song at once (settings only: the song delay keeps its buffer, the reverb its model unless the model
+// changes), so what rings goes on through the new FX.
+//
 // Traps (docs/implementation-notes.md, E36):
-// - The live reverb is AudioEngine's, not the Song's: the Song's fields are pushed with getReverbParamsFromSong().
+// - The live reverb is AudioEngine's, not the Song's: the Song's fields are pushed to it, and Reverb::setModel() is
+//   called only when the model changes (it emplaces a fresh reverb even for the same model, cutting the tail).
 // - The file's sync levels count from its own inputTickMagnitude, and its tempo is ticks at that magnitude. Read into
 //   the live song, a sync level converts through the live song's magnitude (as the firmware converts a preset's), and
 //   the tempo is set as BPM, so a synced delay keeps its note length whatever magnitude the file was saved at.
@@ -18,7 +24,6 @@
 
 #include "definitions_cxx.hpp"
 #include "dsp/reverb/reverb.hpp"
-#include "generative/firmware/settings_tracker.h"
 #include "gui/menu_item/integer_range.h"
 #include "model/global_effectable/global_effectable.h"
 #include "model/mod_controllable/filters/filter_config.h"
@@ -208,38 +213,66 @@ std::string fixed(double value, int decimals) {
 	return (n < 0 ? "-" : "") + std::to_string(whole) + (decimals > 0 ? "." + frac : "");
 }
 
+// The song's reverb into the AudioEngine's live one (getReverbParamsFromSong(), but the model is set only when it
+// changes: Reverb::setModel() emplaces a fresh, empty reverb even for the same model, which would cut its tail).
 void pushReverb(Song* song) {
-	AudioEngine::getReverbParamsFromSong(song);
+	dsp::Reverb& reverb = AudioEngine::reverb;
+	if (reverb.getModel() != song->model) {
+		reverb.setModel(song->model);
+	}
+	reverb.setRoomSize(song->reverbRoomSize);
+	reverb.setHPF(song->reverbHPF);
+	reverb.setLPF(song->reverbLPF);
+	reverb.setDamping(song->reverbDamp);
+	reverb.setWidth(song->reverbWidth);
+	AudioEngine::reverbPan = song->reverbPan;
+	AudioEngine::reverbSidechainVolume = song->reverbSidechainVolume;
+	AudioEngine::reverbSidechainShape = song->reverbSidechainShape;
+	AudioEngine::reverbSidechain.attack = song->reverbSidechainAttack;
+	AudioEngine::reverbSidechain.release = song->reverbSidechainRelease;
+	AudioEngine::reverbSidechain.syncLevel = song->reverbSidechainSync;
 	AudioEngine::reverbSidechain.syncType = SYNC_TYPE_EVEN; // as resetSongSettings(); song files don't hold it
 	AudioEngine::mustUpdateReverbParamsBeforeNextRender = true;
 }
 
-} // namespace
-
-namespace detail {
-
-void resetSongFx() {
-	Song* song = currentSong;
-	// The Song constructor's reverb, sidechain, compressor and FX settings, pushed to the AudioEngine (Perform's own
-	// reset of a song's non-param settings), then setupBlankSong()'s params and the default tempo.
-	generative::firmware::resetSongSettings(*song, true);
+// A blank song to read a song file's Song FX into, as setupBlankSong() and LoadSongUI make one (Song(), its unpatched
+// params, GlobalEffectable::initParams), at the live song's tick magnitude so its sync levels convert as the live
+// song's do. Its defaults are the blank song's Song FX. nullptr when out of memory.
+Song* makeScratchSong(const Song& live) {
+	void* memory = GeneralMemoryAllocator::get().allocMaxSpeed(sizeof(Song));
+	if (memory == nullptr) {
+		return nullptr;
+	}
+	Song* song = new (memory) Song();
+	if (song->paramManager.setupUnpatched() != Error::NONE) {
+		song->~Song();
+		delugeDealloc(memory);
+		return nullptr;
+	}
 	GlobalEffectable::initParams(&song->paramManager);
-	song->setBPM(blankTempo(), false);
-	pushReverb(song);
+	song->insideWorldTickMagnitude = live.insideWorldTickMagnitude;
+	song->insideWorldTickMagnitudeOffsetFromBPM = live.insideWorldTickMagnitudeOffsetFromBPM;
+	return song;
 }
 
-bool readFxSong(const std::string& path, std::string* error) {
-	resetSongFx();
+void freeScratchSong(Song* song) {
+	void* memory = dynamic_cast<void*>(song);
+	song->~Song();
+	delugeDealloc(memory);
+}
+
+// Reads `path`'s song-level part into `song` (a scratch song: it yields on card reads, and the live song mustn't play
+// half of it). `bpm` gets the file's tempo, or stays as it was when the file has none.
+bool readSongFxInto(Song* song, const std::string& path, float* bpm, std::string* error) {
 	FilePointer fp;
 	if (!StorageManager::fileExists(path.c_str(), &fp)) {
 		*error = "song not found on card image: " + path;
 		return false;
 	}
 	if (StorageManager::openXMLFile(&fp, smDeserializer, "song") != Error::NONE) {
-		*error = "not a song file (no <song>): " + path;
+		*error = "couldn't open as a song file: " + path;
 		return false;
 	}
-	Song* song = currentSong;
 	XMLDeserializer& reader = smDeserializer;
 	uint64_t timePerTimerTick = uint64_t{1} << 32; // Song::readFromFile's starting value
 	bool hasTempo = false;                         // no tempo tag: the tempo stays the blank song's
@@ -299,7 +332,6 @@ bool readFxSong(const std::string& path, std::string* error) {
 	}
 	reader.closeWriter();
 	if (err != Error::NONE) {
-		resetSongFx();
 		*error = "reading the song failed (firmware error " + std::to_string(static_cast<int>(err)) + "): " + path;
 		return false;
 	}
@@ -308,13 +340,100 @@ bool readFxSong(const std::string& path, std::string* error) {
 		song->globalEffectable.compensateVolumeForResonance(&song->paramManager);
 	}
 	if (hasTempo) {
-		const float bpm = bpmOf(timePerTimerTick, magnitude);
-		if (bpm > 0.0f && bpm < 100000.0f) {
-			song->setBPM(bpm, false);
+		const float fileBpm = bpmOf(timePerTimerTick, magnitude);
+		if (fileBpm > 0.0f && fileBpm < 100000.0f) {
+			*bpm = fileBpm;
 		}
 	}
-	pushReverb(song);
 	return true;
+}
+
+// Every Song FX setting and param of `from` onto `to`, and the tempo, in one go (nothing here yields, so the live
+// song never plays half of a change). Settings only: the delay keeps its buffer and the compressor its envelope, so
+// what rings on goes through the new FX. Not taken: learned MIDI knobs and the gold knobs' UI state.
+void copySongFx(Song* from, Song* to, float bpm) {
+	to->model = from->model;
+	to->reverbRoomSize = from->reverbRoomSize;
+	to->reverbDamp = from->reverbDamp;
+	to->reverbWidth = from->reverbWidth;
+	to->reverbHPF = from->reverbHPF;
+	to->reverbLPF = from->reverbLPF;
+	to->reverbPan = from->reverbPan;
+	to->reverbSidechainVolume = from->reverbSidechainVolume;
+	to->reverbSidechainShape = from->reverbSidechainShape;
+	to->reverbSidechainAttack = from->reverbSidechainAttack;
+	to->reverbSidechainRelease = from->reverbSidechainRelease;
+	to->reverbSidechainSync = from->reverbSidechainSync;
+
+	GlobalEffectableForSong& f = from->globalEffectable;
+	GlobalEffectableForSong& t = to->globalEffectable;
+	t.lpfMode = f.lpfMode;
+	t.hpfMode = f.hpfMode;
+	t.filterRoute = f.filterRoute;
+	t.clippingAmount = f.clippingAmount;
+	t.setModFXType(f.getModFXType());
+	t.delay.pingPong = f.delay.pingPong;
+	t.delay.analog = f.delay.analog;
+	t.delay.syncLevel = f.delay.syncLevel;
+	t.delay.syncType = f.delay.syncType;
+	t.sidechain.cloneFrom(&f.sidechain);
+	t.stutterConfig = f.stutterConfig;
+	t.compressor.setAttack(f.compressor.getAttack());
+	t.compressor.setRelease(f.compressor.getRelease());
+	t.compressor.setThreshold(f.compressor.getThreshold());
+	t.compressor.setRatio(f.compressor.getRatio());
+	t.compressor.setSidechain(f.compressor.getSidechain());
+	t.compressor.setBlend(f.compressor.getBlend());
+
+	UnpatchedParamSet* in = from->paramManager.getUnpatchedParamSet();
+	UnpatchedParamSet* out = to->paramManager.getUnpatchedParamSet();
+	for (int32_t p = 0; p < out->getNumParams() && p < in->getNumParams(); ++p) {
+		if (p != params::UNPATCHED_TEMPO) { // setBPM() sets it with the ticks
+			out->params[p].setCurrentValueBasicForSetup(in->getValue(p));
+		}
+	}
+	to->setBPM(bpm, false);
+	pushReverb(to);
+}
+
+// The blank song's Song FX, or `path`'s on top of them, onto the current song. A song that doesn't read leaves the
+// blank song's (false, with why).
+bool applySongFx(const std::string& path, std::string* error) {
+	Song* live = currentSong;
+	Song* scratch = makeScratchSong(*live);
+	if (scratch == nullptr) {
+		*error = "out of memory for the song's FX";
+		return false;
+	}
+	float bpm = blankTempo();
+	bool ok = true;
+	if (!path.empty()) {
+		ok = readSongFxInto(scratch, path, &bpm, error);
+		if (!ok) { // the defaults, not a half-read song
+			freeScratchSong(scratch);
+			scratch = makeScratchSong(*live);
+			bpm = blankTempo();
+			if (scratch == nullptr) {
+				return false;
+			}
+		}
+	}
+	copySongFx(scratch, live, bpm);
+	freeScratchSong(scratch); // yields (~Song runs the audio routine): the live song has its new FX by then
+	return ok;
+}
+
+} // namespace
+
+namespace detail {
+
+void resetSongFx() {
+	std::string unused;
+	applySongFx({}, &unused);
+}
+
+bool readFxSong(const std::string& path, std::string* error) {
+	return applySongFx(path, error);
 }
 
 std::string songFxSummary() {
@@ -324,11 +443,11 @@ std::string songFxSummary() {
 	}
 	// Not through printf: in firmware-side code that is the firmware's own, whose %d negates INT_MIN (UB).
 	std::string out;
-	auto add = [&](const std::string& key, const char* format, auto value) {
+	auto add = [&](const std::string& key, auto value, int decimals = 3) {
 		out += key + "=";
 		using T = decltype(value);
 		if constexpr (std::is_floating_point_v<T>) {
-			out += fixed(static_cast<double>(value), format[2] - '0'); // "%.2f", "%.3f"
+			out += fixed(static_cast<double>(value), decimals);
 		}
 		else if constexpr (std::is_integral_v<T>) {
 			out += std::to_string(static_cast<long long>(value));
@@ -339,66 +458,63 @@ std::string songFxSummary() {
 		out += '\n';
 	};
 	GlobalEffectableForSong& g = song->globalEffectable;
-	add("bpm", "%.2f", static_cast<double>(song->calculateBPM()));
-	add("reverb_model", "%d", static_cast<int>(song->model));
-	add("reverb_room_size", "%.3f", static_cast<double>(song->reverbRoomSize));
-	add("reverb_damping", "%.3f", static_cast<double>(song->reverbDamp));
-	add("reverb_width", "%.3f", static_cast<double>(song->reverbWidth));
-	add("reverb_hpf", "%.3f", static_cast<double>(song->reverbHPF));
-	add("reverb_lpf", "%.3f", static_cast<double>(song->reverbLPF));
-	add("reverb_pan", "%d", static_cast<int>(song->reverbPan));
-	add("audio_engine_reverb_model", "%d", static_cast<int>(AudioEngine::reverb.getModel()));
-	add("audio_engine_reverb_room_size", "%.3f", static_cast<double>(AudioEngine::reverb.getRoomSize()));
-	add("audio_engine_reverb_damping", "%.3f", static_cast<double>(AudioEngine::reverb.getDamping()));
-	add("audio_engine_reverb_width", "%.3f", static_cast<double>(AudioEngine::reverb.getWidth()));
-	add("audio_engine_reverb_hpf", "%.3f", static_cast<double>(AudioEngine::reverb.getHPF()));
-	add("audio_engine_reverb_lpf", "%.3f", static_cast<double>(AudioEngine::reverb.getLPF()));
-	add("audio_engine_reverb_pan", "%d", static_cast<int>(AudioEngine::reverbPan));
-	add("reverb_sidechain_volume", "%d", static_cast<int>(AudioEngine::reverbSidechainVolume));
-	add("reverb_sidechain_shape", "%d", static_cast<int>(AudioEngine::reverbSidechainShape));
-	add("reverb_sidechain_attack", "%d", static_cast<int>(AudioEngine::reverbSidechain.attack));
-	add("reverb_sidechain_release", "%d", static_cast<int>(AudioEngine::reverbSidechain.release));
-	add("reverb_sidechain_sync_file", "%d",
-	    static_cast<int>(song->convertSyncLevelFromInternalValueToFileValue(AudioEngine::reverbSidechain.syncLevel)));
-	add("delay_sync_file", "%d",
-	    static_cast<int>(song->convertSyncLevelFromInternalValueToFileValue(g.delay.syncLevel)));
-	add("delay_sync_type", "%d", static_cast<int>(g.delay.syncType));
-	add("delay_ping_pong", "%d", g.delay.pingPong ? 1 : 0);
-	add("delay_analog", "%d", g.delay.analog ? 1 : 0);
-	add("sidechain_sync_file", "%d",
-	    static_cast<int>(song->convertSyncLevelFromInternalValueToFileValue(g.sidechain.syncLevel)));
-	add("sidechain_attack", "%d", static_cast<int>(g.sidechain.attack));
-	add("sidechain_release", "%d", static_cast<int>(g.sidechain.release));
-	add("lpf_mode", "%s", lpfTypeToString(g.lpfMode));
-	add("hpf_mode", "%s", lpfTypeToString(g.hpfMode));
-	add("filter_route", "%s", filterRouteToString(g.filterRoute));
-	add("mod_fx_type", "%d", static_cast<int>(g.getModFXType()));
-	add("clipping_amount", "%d", static_cast<int>(g.clippingAmount));
-	add("compressor_threshold", "%d", static_cast<int>(g.compressor.getThreshold()));
-	add("compressor_ratio", "%d", static_cast<int>(g.compressor.getRatio()));
-	add("compressor_attack", "%d", static_cast<int>(g.compressor.getAttack()));
-	add("compressor_release", "%d", static_cast<int>(g.compressor.getRelease()));
-	add("compressor_sidechain", "%d", static_cast<int>(g.compressor.getSidechain()));
-	add("compressor_blend", "%d", static_cast<int>(g.compressor.getBlend()));
-	add("stutter_quantized", "%d", g.stutterConfig.quantized ? 1 : 0);
-	add("stutter_reversed", "%d", g.stutterConfig.reversed ? 1 : 0);
-	add("stutter_ping_pong", "%d", g.stutterConfig.pingPong ? 1 : 0);
+	add("bpm", static_cast<double>(song->calculateBPM()), 2);
+	add("reverb_model", static_cast<int>(song->model));
+	add("reverb_room_size", static_cast<double>(song->reverbRoomSize));
+	add("reverb_damping", static_cast<double>(song->reverbDamp));
+	add("reverb_width", static_cast<double>(song->reverbWidth));
+	add("reverb_hpf", static_cast<double>(song->reverbHPF));
+	add("reverb_lpf", static_cast<double>(song->reverbLPF));
+	add("reverb_pan", static_cast<int>(song->reverbPan));
+	add("audio_engine_reverb_model", static_cast<int>(AudioEngine::reverb.getModel()));
+	add("audio_engine_reverb_room_size", static_cast<double>(AudioEngine::reverb.getRoomSize()));
+	add("audio_engine_reverb_damping", static_cast<double>(AudioEngine::reverb.getDamping()));
+	add("audio_engine_reverb_width", static_cast<double>(AudioEngine::reverb.getWidth()));
+	add("audio_engine_reverb_hpf", static_cast<double>(AudioEngine::reverb.getHPF()));
+	add("audio_engine_reverb_lpf", static_cast<double>(AudioEngine::reverb.getLPF()));
+	add("audio_engine_reverb_pan", static_cast<int>(AudioEngine::reverbPan));
+	add("reverb_sidechain_volume", static_cast<int>(AudioEngine::reverbSidechainVolume));
+	add("reverb_sidechain_shape", static_cast<int>(AudioEngine::reverbSidechainShape));
+	add("reverb_sidechain_attack", static_cast<int>(AudioEngine::reverbSidechain.attack));
+	add("reverb_sidechain_release", static_cast<int>(AudioEngine::reverbSidechain.release));
+	add("reverb_sidechain_sync_file", static_cast<int>(song->convertSyncLevelFromInternalValueToFileValue(AudioEngine::reverbSidechain.syncLevel)));
+	add("delay_sync_file", static_cast<int>(song->convertSyncLevelFromInternalValueToFileValue(g.delay.syncLevel)));
+	add("delay_sync_type", static_cast<int>(g.delay.syncType));
+	add("delay_ping_pong", g.delay.pingPong ? 1 : 0);
+	add("delay_analog", g.delay.analog ? 1 : 0);
+	add("sidechain_sync_file", static_cast<int>(song->convertSyncLevelFromInternalValueToFileValue(g.sidechain.syncLevel)));
+	add("sidechain_attack", static_cast<int>(g.sidechain.attack));
+	add("sidechain_release", static_cast<int>(g.sidechain.release));
+	add("lpf_mode", lpfTypeToString(g.lpfMode));
+	add("hpf_mode", lpfTypeToString(g.hpfMode));
+	add("filter_route", filterRouteToString(g.filterRoute));
+	add("mod_fx_type", static_cast<int>(g.getModFXType()));
+	add("clipping_amount", static_cast<int>(g.clippingAmount));
+	add("compressor_threshold", static_cast<int>(g.compressor.getThreshold()));
+	add("compressor_ratio", static_cast<int>(g.compressor.getRatio()));
+	add("compressor_attack", static_cast<int>(g.compressor.getAttack()));
+	add("compressor_release", static_cast<int>(g.compressor.getRelease()));
+	add("compressor_sidechain", static_cast<int>(g.compressor.getSidechain()));
+	add("compressor_blend", static_cast<int>(g.compressor.getBlend()));
+	add("stutter_quantized", g.stutterConfig.quantized ? 1 : 0);
+	add("stutter_reversed", g.stutterConfig.reversed ? 1 : 0);
+	add("stutter_ping_pong", g.stutterConfig.pingPong ? 1 : 0);
 	UnpatchedParamSet* set = song->paramManager.getUnpatchedParamSet();
-	add("param_reverb_send", "%d", static_cast<int>(set->getValue(params::UNPATCHED_REVERB_SEND_AMOUNT)));
-	add("param_delay_amount", "%d", static_cast<int>(set->getValue(params::UNPATCHED_DELAY_AMOUNT)));
-	add("param_lpf_freq", "%d", static_cast<int>(set->getValue(params::UNPATCHED_LPF_FREQ)));
-	add("param_lpf_res", "%d", static_cast<int>(set->getValue(params::UNPATCHED_LPF_RES)));
-	add("param_hpf_freq", "%d", static_cast<int>(set->getValue(params::UNPATCHED_HPF_FREQ)));
-	add("param_volume", "%d", static_cast<int>(set->getValue(params::UNPATCHED_VOLUME)));
+	add("param_reverb_send", static_cast<int>(set->getValue(params::UNPATCHED_REVERB_SEND_AMOUNT)));
+	add("param_delay_amount", static_cast<int>(set->getValue(params::UNPATCHED_DELAY_AMOUNT)));
+	add("param_lpf_freq", static_cast<int>(set->getValue(params::UNPATCHED_LPF_FREQ)));
+	add("param_lpf_res", static_cast<int>(set->getValue(params::UNPATCHED_LPF_RES)));
+	add("param_hpf_freq", static_cast<int>(set->getValue(params::UNPATCHED_HPF_FREQ)));
+	add("param_volume", static_cast<int>(set->getValue(params::UNPATCHED_VOLUME)));
 	for (int32_t p = 0; p < set->getNumParams(); ++p) {
-		add("param_" + std::to_string(p), "%d", static_cast<int>(set->getValue(p)));
+		add("param_" + std::to_string(p), static_cast<int>(set->getValue(p)));
 	}
 	// What an FX song leaves alone.
-	add("root_note", "%d", static_cast<int>(song->key.rootNote));
-	add("swing_amount", "%d", static_cast<int>(song->swingAmount));
-	add("swing_interval", "%d", static_cast<int>(song->swingInterval));
-	add("mod_knob_mode", "%d", static_cast<int>(g.modKnobMode));
-	add("current_filter_type", "%d", static_cast<int>(g.currentFilterType));
+	add("root_note", static_cast<int>(song->key.rootNote));
+	add("swing_amount", static_cast<int>(song->swingAmount));
+	add("swing_interval", static_cast<int>(song->swingInterval));
+	add("mod_knob_mode", static_cast<int>(g.modKnobMode));
+	add("current_filter_type", static_cast<int>(g.currentFilterType));
 	return out;
 }
 

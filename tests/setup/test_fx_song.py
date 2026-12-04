@@ -21,8 +21,10 @@ from tests.setup.test_setup import (_acf_peak, build_dir, db, engine_binary, env
 ROOT = Path(__file__).resolve().parents[2]
 FIXTURE = ROOT / "tests/fixtures/fx-song"
 FX_SONG = "SONGS/FX SONG.XML"
+FX_SONG_2 = "SONGS/FX SONG 2.XML"  # the fixture with a smaller room (0.7): the same reverb model and delay
 SINE = "SYNTHS/GENERATIVE/GEN Sine Sub.XML"
 SHORT = "SYNTHS/GENERATIVE/GEN Short Sharp Dry.XML"  # a dry, short pluck: what follows it is the Song FX
+KIT = "KITS/TEST CC0 KIT.XML"  # tests/core's CC0 Kit: its first row (note 36) is a short sample hit
 SR = 44100
 RENDER_TIMEOUT_S = 180
 TEST_TIMEOUT_S = 300
@@ -61,11 +63,16 @@ OLD_SONG_XML = """<?xml version="1.0" encoding="UTF-8"?>
 
 
 def make_fx_song_card(dst: Path):
-    """pack/ with the CC0 Kit (tests/core), the fixture FX song, and the empty and old songs."""
+    """pack/ with the CC0 Kit (tests/core), the fixture FX song and its twin with a smaller room, and the empty and
+    old songs."""
     make_cc0_card_with_kit(dst)
     songs = dst / "SONGS"
     songs.mkdir(exist_ok=True)
     shutil.copy(FIXTURE / FX_SONG, songs / "FX SONG.XML")
+    fixture = (FIXTURE / FX_SONG).read_text(encoding="utf-8")
+    assert 'roomSize="1932735283"' in fixture
+    (songs / "FX SONG 2.XML").write_text(fixture.replace('roomSize="1932735283"', 'roomSize="1503238553"'),
+                                         encoding="utf-8")
     (songs / "EMPTY.XML").write_text(EMPTY_SONG_XML, encoding="utf-8")
     (songs / "OLD.XML").write_text(OLD_SONG_XML, encoding="utf-8")
 
@@ -116,7 +123,7 @@ class RenderFxSongTests(unittest.TestCase):
         return self.run_engine(name, "--preset", SHORT, "--notes", "C4@0.0:0.1", "--lead-in", "0.1", "--tail", "3",
                                *extra)
 
-    def test_a_preset_under_the_fx_song_has_its_reverb_and_delay_and_repeats(self):
+    def test_a_preset_under_the_fx_song_rings_on_and_repeats(self):
         dry, err = self.preset("dry")
         self.assertNotIn("fx song", err)
         wet, err = self.preset("wet", "--fx-song", FX_SONG)
@@ -128,11 +135,20 @@ class RenderFxSongTests(unittest.TestCase):
         dry_tail, wet_tail = db(rms(seg(dry_a, 1.0, 2.5))), db(rms(seg(wet_a, 1.0, 2.5)))
         self.assertLess(dry_tail, -90, "the dry pluck has a tail of its own")
         self.assertGreater(wet_tail, -50, f"no Song FX tail: {wet_tail:.1f} dB")
-        # The song delay repeats every 8th note at the song's 100 BPM (0.3 s), not the blank song's 16th at 120
-        # (0.125 s) and not a 16th at 100 (0.15 s, the file's sync level read at the file's tick magnitude).
-        env = envelope(wet_a, 0.1, 1.9)
-        mean = sum(env) / len(env)
-        lag = _acf_peak([e - mean for e in env], 10, 50) * 0.01
+
+    def test_the_song_delay_repeats_on_the_fx_songs_8th_note(self):
+        """The song delay repeats every 8th note at the song's 100 BPM (0.3 s), not the blank song's 16th at 120
+        (0.125 s) and not a 16th at 100 (0.15 s, the file's sync level read at the file's tick magnitude). Measured
+        on the CC0 Kit's first row, a sample: no detuned unison or free-running LFO whose beating the envelope would
+        pick up (GEN Short Sharp Dry's moved with the render's history)."""
+        out, err = self.run_engine("echoes", "--setup", f"1={KIT}", "--notes", "C2@0.0:0.05", "--lead-in", "0.1",
+                                   "--tail", "3", "--fx-song", FX_SONG)
+        self.assertRegex(err, r"setup: fx song applied")
+        # The level in dB, each 10 ms less its 0.21 s neighbourhood's mean: the echoes without the tail's decay, whose
+        # trend would otherwise win every short lag.
+        env = [db(e) for e in envelope(read_wav24(out), 0.1, 2.5)]
+        hp = [env[i] - sum(env[max(0, i - 10):i + 11]) / len(env[max(0, i - 10):i + 11]) for i in range(len(env))]
+        lag = _acf_peak(hp, 10, 50) * 0.01
         self.assertAlmostEqual(lag, 0.3, delta=0.02, msg=f"echoes every {lag:.3f} s")
 
     def setup_render(self, name, *extra):
@@ -183,3 +199,33 @@ class RenderFxSongTests(unittest.TestCase):
             audio = read_wav24(out)
             tail = db(rms(seg(audio, len(audio) / 2 / SR - 1.0, len(audio) / 2 / SR - 0.5)))
             self.assertGreater(tail, -60, f"{mode}: no Song FX tail ({tail:.1f} dB)")
+
+    def test_a_ringing_tail_goes_on_through_a_new_fx_song_with_the_same_reverb_model(self):
+        """Spec §5.1: tails already ringing go on through the new FX. The pluck at 0.2 s rings in the FX song's reverb
+        and delay; at 0.6 s the Setup changes to a song with the same reverb model and delay and a smaller room. Its
+        tail goes on (the reverb and delay keep their buffers), as loud as under the first song give or take the room."""
+        mid = self.tmp / "tail.mid"
+        write_midi(mid, [(1, 60, 0.2, 0.1)])
+        common = ["--setup", f"1={SHORT}", "--midi", str(mid), "--lead-in", "0", "--duration", "2",
+                  "--start-sample", str(START_SAMPLE), "--fx-song", FX_SONG]
+        stay, _ = self.run_engine("tail-stay", *common)
+        moved, err = self.run_engine("tail-moved", *common, "--fx-song-at", f"0.6:{FX_SONG_2}")
+        self.assertRegex(err, r"setup-at: fx song applied SONGS/FX SONG 2\.XML")
+        stay_a, moved_a = read_wav24(stay), read_wav24(moved)
+        before, after = db(rms(seg(stay_a, 0.62, 0.9))), db(rms(seg(moved_a, 0.62, 0.9)))
+        self.assertGreater(before, -50, f"no tail under the first song ({before:.1f} dB)")
+        self.assertGreater(after, before - 6.0, f"the tail stopped at the change: {after:.1f} dB, {before:.1f} without")
+        # Nothing played under the blank song's defaults while the new song was read: just before the change both
+        # renders are the same.
+        worst, where = env_delta(stay_a, moved_a, 0.2, 0.6, win=0.02)
+        self.assertLess(worst, 0.5, f"{worst:.2f} dB at {where} s")
+
+    def test_a_freeze_after_an_fx_song_names_the_preset(self):
+        """A single preset under an FX song: a freeze (the watchdog's HANG) names the preset as loaded, not the song."""
+        r = subprocess.run([str(engine_binary()), "play", *self.card_args, "--preset", SINE, "--fx-song", FX_SONG,
+                            "--seconds", "10", "--test-stall-at", "1", "--audio", "null"], capture_output=True,
+                           text=True, timeout=RENDER_TIMEOUT_S)
+        self.assertEqual(r.returncode, 70, r.stderr[-3000:])
+        self.assertIn("play: fx song applied", r.stderr)
+        self.assertIn("FREEZE_WITH_ERROR HANG", r.stderr)
+        self.assertIn(f"loaded: {SINE}", r.stderr)

@@ -24,12 +24,12 @@ int32_t auditionChannel();
 // an audition's note when its time is up, and free released presets once they are silent.
 void serviceSetup();
 
-// fx_song.cpp (E36): the Song FX of the current song.
-// Puts the blank song's defaults back (setupBlankSong's params, the Song constructor's reverb, sidechain, compressor and
-// FX settings, the default tempo) and pushes the reverb to the AudioEngine.
+// fx_song.cpp (E36): the Song FX of the current song. Both build the new Song FX in a scratch blank song (a Song as
+// setupBlankSong makes one) and copy them onto the current song in one go, tempo and AudioEngine reverb included.
+// Puts the blank song's Song FX back, tempo included.
 void resetSongFx();
-// resetSongFx(), then reads `path`'s song-level part into the current song and pushes its reverb. On failure (false,
-// with why) the defaults apply. Yields to the scheduler (card reads).
+// The blank song's Song FX with `path`'s song-level part read on top. On failure (false, with why) the blank song's
+// apply. Yields to the scheduler (card reads, and freeing the scratch song), never with the Song FX half applied.
 bool readFxSong(const std::string& path, std::string* error);
 // What the song's Song FX are now, as key=value lines (Engine::songFxSummary).
 std::string songFxSummary();

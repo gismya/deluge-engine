@@ -364,8 +364,11 @@ FxSongResult applyFxSong(std::string_view requested) {
 		r.status = FxSongStatus::Applied;
 	}
 	else {
+		// A freeze while it reads names the song; after it, what was loaded before (the Setup sets its own after).
+		const std::string loaded = plat::freezeLoadedContext();
 		plat::setFreezeLoadedContext(("fx song " + r.path).c_str());
 		r.status = detail::readFxSong(r.path, &r.error) ? FxSongStatus::Applied : FxSongStatus::Failed;
+		plat::setFreezeLoadedContext(loaded.c_str());
 	}
 	g.fxSong = r.status == FxSongStatus::Applied ? r.path : std::string{};
 	r.loadVirtualSeconds = plat::virtualSeconds() - t0;

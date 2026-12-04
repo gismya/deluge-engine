@@ -412,7 +412,8 @@ class LiveFxSongTests(unittest.TestCase):
             live.set_card(self.tmp / "card")
             catalog = next(m.catalog for m in live.seen if kind(m) == "catalog")
             self.assertEqual([(e.path, e.name) for e in catalog.songs],
-                             [("SONGS/EMPTY.XML", "EMPTY"), ("SONGS/FX SONG.XML", "FX SONG"), ("SONGS/OLD.XML", "OLD")])
+                             [("SONGS/EMPTY.XML", "EMPTY"), ("SONGS/FX SONG 2.XML", "FX SONG 2"),
+                              ("SONGS/FX SONG.XML", "FX SONG"), ("SONGS/OLD.XML", "OLD")])
             results, fx = live.apply_fx((1, SINE), fx_song=FX_SONG)
             self.assertEqual((results, fx), ([(1, True, "")], (True, "")), live.stderr()[-3000:])
             live.send(note(1, 45, True))
@@ -499,6 +500,16 @@ class LivePieceTests(unittest.TestCase):
             time.sleep(1.0)
             live.send(note(1, 60, False))
             live.heartbeats_until(lambda h: h.voices == 0, timeout=30)
+            # The same note under None (E36): the FX song's reverb model and delay go, so it starts from silence; it
+            # differs in level from the note before only if the FX song was back after the Piece.
+            time.sleep(2.0)
+            self.assertEqual(live.apply_fx((1, SINE), fx_song=""), ([(1, True, "")], (True, "")))
+            time.sleep(1.0)
+            live.send(note(1, 60, True))
+            live.heartbeats_until(lambda h: h.voices > 0, timeout=10)
+            time.sleep(1.0)
+            live.send(note(1, 60, False))
+            live.heartbeats_until(lambda h: h.voices == 0, timeout=30)
             errors = [m for m in live.seen if kind(m) in ("error", "freeze")]
             beats = [(t, m.heartbeat) for t, m in zip(live.times, live.seen) if kind(m) == "heartbeat"]
             span = [t for t, m in zip(live.times[first_beat:stopped_at], live.seen[first_beat:stopped_at])
@@ -523,11 +534,20 @@ class LivePieceTests(unittest.TestCase):
         # starts in a tenth's last few ms leaves that tenth between -60 and -40 dB (its attack), so the first tenth
         # above -40 may follow the quiet one or that partial one (E27: 1 in 18 note alignments missed otherwise).
         tenths = windows_db(left, 4410)
-        onset = max(i for i in range(1, len(tenths)) if tenths[i] > -40.0
-                    and (tenths[i - 1] < -60.0 or (i >= 2 and tenths[i - 1] <= -40.0 and tenths[i - 2] < -60.0)))
-        self.assertGreater(onset * 4410, loud[0] + 20 * 44100, "no quiet stretch and note after the Piece")
-        held = tenths[onset:onset + 8]
-        self.assertTrue(all(db > -40.0 for db in held), f"the Setup's note didn't sound: {[round(d, 1) for d in held]}")
+        onsets = [i for i in range(1, len(tenths)) if tenths[i] > -40.0
+                  and (tenths[i - 1] < -60.0 or (i >= 2 and tenths[i - 1] <= -40.0 and tenths[i - 2] < -60.0))
+                  and i * 4410 > loud[0] + 20 * 44100]
+        self.assertGreaterEqual(len(onsets), 2, "no quiet stretch and two notes after the Piece")
+        fx_note, none_note = onsets[-2], onsets[-1]
+        for onset in (fx_note, none_note):
+            held = tenths[onset:onset + 8]
+            self.assertTrue(all(db > -40.0 for db in held),
+                            f"the Setup's note didn't sound: {[round(d, 1) for d in held]}")
+        # The FX song came back with the Setup: its note isn't the level of the same note under the blank song's FX.
+        under_fx = sorted(tenths[fx_note + 2:fx_note + 8])[3]
+        under_none = sorted(tenths[none_note + 2:none_note + 8])[3]
+        self.assertGreater(abs(under_fx - under_none), 3.0,
+                           f"the same note at {under_fx:.1f} dB after the Piece and {under_none:.1f} dB under None")
         underruns = beats[-1][1].underruns
         print(f"live Piece: {len(span)} Heartbeats, longest gap {max(gaps):.2f} s, peak voices "
               f"{max(h.voices for _, h in beats)}, underruns {underruns}; " + (stats[0] if stats else "no stats line"))
