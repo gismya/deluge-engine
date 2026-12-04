@@ -15,13 +15,14 @@ import unittest
 from pathlib import Path
 
 from tests.core.test_engine import make_cc0_card_with_kit
-from tests.setup.test_setup import build_dir, engine_binary, read_wav24, write_midi
+from tests.setup.test_setup import (_acf_peak, build_dir, db, engine_binary, env_delta, read_wav24, rms, seg,
+                                    write_midi)
 
 ROOT = Path(__file__).resolve().parents[2]
 FIXTURE = ROOT / "tests/fixtures/fx-song"
 FX_SONG = "SONGS/FX SONG.XML"
 SINE = "SYNTHS/GENERATIVE/GEN Sine Sub.XML"
-DUB = "SYNTHS/GENERATIVE/GEN Dub Sub.XML"
+SHORT = "SYNTHS/GENERATIVE/GEN Short Sharp Dry.XML"  # a dry, short pluck: what follows it is the Song FX
 SR = 44100
 RENDER_TIMEOUT_S = 180
 TEST_TIMEOUT_S = 300
@@ -79,3 +80,92 @@ class EngineApiFxSongTests(unittest.TestCase):
             r = subprocess.run([str(build_dir() / "test_setup"), "--fx-song", str(card), tmp], capture_output=True,
                                text=True, timeout=TEST_TIMEOUT_S)
             self.assertEqual(r.returncode, 0, r.stderr[-4000:])
+
+
+def envelope(audio, t0, t1, win=0.01):
+    """Left-channel RMS in win-long windows over [t0, t1)."""
+    out, t = [], t0
+    while t < t1 - 1e-9:
+        out.append(rms(seg(audio, t, t + win)[0::2]))
+        t += win
+    return out
+
+
+class RenderFxSongTests(unittest.TestCase):
+    """`deluge-engine render --fx-song` for a preset and for a Setup (offline, deterministic)."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.tmp = Path(tempfile.mkdtemp(prefix="deluge-fx-song-"))
+        make_fx_song_card(cls.tmp / "card")
+        cls.card_args = ["--card", str(cls.tmp / "card"), "--card-cache", str(cls.tmp / "cache")]
+
+    @classmethod
+    def tearDownClass(cls):
+        shutil.rmtree(cls.tmp, ignore_errors=True)
+
+    def run_engine(self, name, *args):
+        out = self.tmp / f"{name}.wav"
+        r = subprocess.run([str(engine_binary()), "render", *self.card_args, *args, "--out", str(out), "--audio",
+                            "null"], capture_output=True, text=True, timeout=RENDER_TIMEOUT_S)
+        self.assertEqual(r.returncode, 0, f"{name}: {r.stderr[-3000:]}")
+        return out, r.stderr
+
+    def preset(self, name, *extra):
+        """One short C4 at 0 s, then 3 s of tail."""
+        return self.run_engine(name, "--preset", SHORT, "--notes", "C4@0.0:0.1", "--lead-in", "0.1", "--tail", "3",
+                               *extra)
+
+    def test_a_preset_under_the_fx_song_has_its_reverb_and_delay_and_repeats(self):
+        dry, err = self.preset("dry")
+        self.assertNotIn("fx song", err)
+        wet, err = self.preset("wet", "--fx-song", FX_SONG)
+        self.assertRegex(err, r"render: fx song applied SONGS/FX SONG\.XML")
+        again, _ = self.preset("wet-again", "--fx-song", FX_SONG)
+        self.assertEqual(wet.read_bytes(), again.read_bytes(), "the same render under the FX song doesn't repeat")
+        dry_a, wet_a = read_wav24(dry), read_wav24(wet)
+        # The pluck is gone by 1 s alone; under the FX song its echoes and the reverb ring on.
+        dry_tail, wet_tail = db(rms(seg(dry_a, 1.0, 2.5))), db(rms(seg(wet_a, 1.0, 2.5)))
+        self.assertLess(dry_tail, -90, "the dry pluck has a tail of its own")
+        self.assertGreater(wet_tail, -50, f"no Song FX tail: {wet_tail:.1f} dB")
+        # The song delay repeats every 8th note at the song's 100 BPM (0.3 s), not the blank song's 16th at 120
+        # (0.125 s) and not a 16th at 100 (0.15 s, the file's sync level read at the file's tick magnitude).
+        env = envelope(wet_a, 0.1, 1.9)
+        mean = sum(env) / len(env)
+        lag = _acf_peak([e - mean for e in env], 10, 50) * 0.01
+        self.assertAlmostEqual(lag, 0.3, delta=0.02, msg=f"echoes every {lag:.3f} s")
+
+    def setup_render(self, name, *extra):
+        """GEN Sine Sub on channel 1: a note at 0.2 s and two from 5 s on, the WAV from the same sample timer as every
+        other (a plain sine: a detuned unison or a free-running LFO would make renders with other histories differ)."""
+        mid = self.tmp / "setup.mid"
+        write_midi(mid, [(1, 60, 0.2, 0.1), (1, 64, 5.0, 0.3), (1, 67, 5.6, 0.3)])
+        out, err = self.run_engine(name, "--setup", f"1={SINE}", "--midi", str(mid), "--lead-in", "0", "--duration",
+                                   "7", "--start-sample", str(START_SAMPLE), *extra)
+        return read_wav24(out), err
+
+    def test_a_missing_fx_song_is_reported_and_the_setup_plays_under_the_blank_song(self):
+        never, _ = self.setup_render("never-missing")
+        missing, err = self.setup_render("missing", "--fx-song", "SONGS/NO SUCH SONG.XML")
+        self.assertRegex(err, r"setup: fx song failed SONGS/NO SUCH SONG\.XML .*not found")
+        self.assertRegex(err, r"setup: ch 1 loaded synth")
+        worst, where = env_delta(never, missing, 0.0, 7.0)
+        self.assertLess(worst, 0.5, f"{worst:.2f} dB at {where} s")
+
+    def test_a_setup_keeps_its_bindings_when_only_the_fx_song_changes_and_none_is_the_blank_song(self):
+        """The note at 0.2 s under the FX song; at 1 s the FX song goes (None); the notes from 5 s on play as they do
+        in a render that never had one. The binding stays loaded through both changes, and a --setup-at keeps the FX
+        song."""
+        never, _ = self.setup_render("never")
+        cleared, err = self.setup_render("cleared", "--fx-song", FX_SONG, "--setup-at", f"0.5:1={SINE}",
+                                         "--fx-song-at", "1.0:")
+        self.assertRegex(err, r"setup: fx song applied SONGS/FX SONG\.XML")
+        self.assertRegex(err, r"setup-at: ch 1 unchanged")
+        self.assertRegex(err, r"setup-at: fx song unchanged SONGS/FX SONG\.XML")
+        self.assertRegex(err, r"setup-at: fx song none \(applied\)")
+        self.assertNotRegex(err, r"setup-at: ch 1 loaded")
+        # Under the FX song the note plays through its filters, compressor, reverb and echoes.
+        under, without = db(rms(seg(cleared, 0.2, 1.0))), db(rms(seg(never, 0.2, 1.0)))
+        self.assertGreater(abs(under - without), 3.0, f"{under:.1f} dB under the FX song, {without:.1f} dB without")
+        worst, where = env_delta(never, cleared, 4.0, 7.0)
+        self.assertLess(worst, 0.5, f"after None: {worst:.2f} dB at {where} s")

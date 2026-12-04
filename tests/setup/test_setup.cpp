@@ -1,8 +1,9 @@
 // Setups through the Engine API (E11, spec §5): the command queue runs Setup changes one after another, nothing
-// re-enters a running change, the audition's channel, and memory after a Setup is emptied.
+// re-enters a running change, the audition's channel, and memory after a Setup is emptied; the FX song's Song FX.
 //
 //   test_setup --unit-pure
 //   test_setup --engine CARD TMP     CARD: a copy of firmware/pack/ with tests/core's CC0 Kit (KITS/TEST CC0 KIT.XML)
+//   test_setup --fx-song CARD TMP    the FX song (E36): CARD as tests/setup/test_fx_song.py makes it
 #include "core/engine.h"
 #include "pump/pump.h"
 
@@ -307,7 +308,7 @@ int runFxSongTests(const std::string& card, const std::string& tmp) {
 	CHECK_FX(fx, "lpf_mode", "12dB");
 	CHECK_FX(fx, "compressor_threshold", "1610612736"); // the compressor's own field, not the param
 	CHECK_FX(fx, "param_reverb_send", "1073741824");
-	CHECK_FX(fx, "param_delay_amount", "268435456");
+	CHECK_FX(fx, "param_delay_amount", "-1073741824");
 	CHECK_FX(fx, "param_lpf_freq", "1073741824");
 	// Nothing else from the file: not its key or swing, and not its gold-knob UI state.
 	CHECK_FX(fx, "root_note", keyAtBoot);

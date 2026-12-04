@@ -10,7 +10,7 @@ Its Song FX are clearly not the blank song's:
 |---|---|---|
 | Tempo | 100 BPM, written at `inputTickMagnitude` 1 (`timePerTimerTick` 551 + 1/4) | 120 BPM, magnitude 2 |
 | Reverb | model 2 (digital), room size 0.9, damping 0.3, HPF 0.1, LPF 0.8; song send `reverbAmount` 0x40000000 | model 1 (mutable), room size 0.6, damping 0.72, no send |
-| Song delay | an 8th note (file sync level 6), not ping-pong, analog, amount (`feedback`) 0x10000000 | 16th, ping-pong, digital, off |
+| Song delay | an 8th note (file sync level 6), not ping-pong, analog, amount (`feedback`) 0xC0000000 | 16th, ping-pong, digital, off |
 | Filters | LPF 12 dB at 0x40000000, HPF at 0xA0000000 | LPF 24 dB fully open, HPF closed |
 | EQ | bass 0x10000000, treble 0xF0000000 | flat |
 | Master compressor | threshold 0x60000000 (engaged), ratio 0x40000000 | threshold 0 (off) |

@@ -10,11 +10,14 @@
 
 namespace deluge::engine::cli {
 
-// A change at a time in the render: `--setup-at S:SPEC` or `--audition-at S:NOTE:VELOCITY:MS:PATH`.
+// A change at a time in the render: `--setup-at S:SPEC`, `--audition-at S:NOTE:VELOCITY:MS:PATH` or
+// `--fx-song-at S:PATH`.
 struct TimedSetupCommand {
 	double atSeconds = 0.0; // from the start of the render (lead-in included, as MIDI events are placed after it)
 	bool audition = false;
+	bool fxSongChange = false; // --fx-song-at: the Setup stays, its FX song changes (the others keep the FX song)
 	std::vector<core::SetupBinding> bindings; // setup
+	std::string fxSong;                       // --fx-song-at: the card path, or empty for None
 	std::string path;                         // audition
 	uint8_t note = 60;
 	uint8_t velocity = 100;
@@ -23,13 +26,18 @@ struct TimedSetupCommand {
 
 bool parseSetupAt(const std::string& text, TimedSetupCommand* out, std::string* error);
 bool parseAuditionAt(const std::string& text, TimedSetupCommand* out, std::string* error);
+bool parseFxSongAt(const std::string& text, TimedSetupCommand* out, std::string* error);
 
-// Prints one line per binding to stderr ("setup: ch 1 loaded PATH (5.9 ms)"). Returns the number that failed.
+// Prints one line per binding to stderr ("setup: ch 1 loaded PATH (5.9 ms)"), and the FX song's ("setup: fx song
+// applied PATH (3.1 ms)"). Returns the number of bindings that failed (a failed FX song isn't counted).
 int printSetupResult(const core::SetupResult& result, const char* prefix);
+// "PREFIX: fx song applied PATH (3.1 ms)", "... unchanged ...", "... failed PATH: why", or "... none" for None.
+void printFxSongResult(const core::FxSongResult& result, const char* prefix);
 
 struct SetupRenderOptions {
 	core::Config config;
 	std::vector<core::SetupBinding> bindings;
+	std::string fxSong; // --fx-song: the Setup's FX song from the start; empty: None
 	std::vector<TimedSetupCommand> commands;
 	core::MidiSequence midi;
 	double leadInSeconds = 0.1;
