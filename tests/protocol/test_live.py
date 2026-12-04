@@ -406,7 +406,8 @@ class LiveFxSongTests(unittest.TestCase):
     def test_the_fx_song_changes_without_disturbing_a_held_note(self):
         """Catalog lists the card's songs. A note held on channel 1 through three SetSetups that change only the FX
         song (the fixture, None, a missing song) plays on: the binding is never loaded again, which would release it.
-        None and the missing song both leave the blank song's defaults, so the note's level is the same under both."""
+        None and the missing song both leave the blank song's defaults, so the note's level is the same under both, once
+        the FX song's reverb tail (which rings on through a change, spec §5.1) has died away under None."""
         capture = self.tmp / "live.wav"
         with Live(self.tmp, "--capture", str(capture), "--fifo", "2048") as live:
             live.set_card(self.tmp / "card")
@@ -421,7 +422,7 @@ class LiveFxSongTests(unittest.TestCase):
             live.heartbeats_until(lambda h: h.voices > 0, timeout=10)
             time.sleep(1.0)
             self.assertEqual(live.apply_fx((1, SINE), fx_song=""), ([(1, True, "")], (True, "")))
-            time.sleep(1.0)
+            time.sleep(3.0)  # the FX song's reverb tail rings on through the change; let it die away under None
             results, (ok, error) = live.apply_fx((1, SINE), fx_song="SONGS/NO SUCH SONG.XML")
             self.assertEqual(results, [(1, True, "")])
             self.assertFalse(ok)
@@ -434,11 +435,11 @@ class LiveFxSongTests(unittest.TestCase):
         self.assertEqual(errors, [])
         tenths = windows_db(read_wav24_left(capture), 4410)
         onset = next(i for i, db in enumerate(tenths) if db > -40.0)
-        held = tenths[onset + 1:onset + 29]  # the 3 s the note is held, its attack left out
+        held = tenths[onset + 1:onset + 49]  # the 5 s the note is held, its attack left out
         self.assertTrue(all(db > -40.0 for db in held), f"the held note stopped: {[round(d, 1) for d in held]}")
-        # The second and third seconds (None, then the missing song), with 0.3 s of margin for wall-clock timing at each
-        # end: the same level.
-        none, missing = held[13:17], held[23:27]
+        # The last 0.4 s of None (after the FX song's tail has died away) and the missing song's second, each with 0.3 s
+        # of margin for wall-clock timing: the same level.
+        none, missing = held[33:37], held[43:47]
         spread = max(none + missing) - min(none + missing)
         self.assertLess(spread, 1.0, f"None {[round(d, 1) for d in none]}, missing {[round(d, 1) for d in missing]}")
 
