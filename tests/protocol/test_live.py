@@ -448,14 +448,19 @@ class LiveFxSongTests(unittest.TestCase):
         refusal; the FX song None is always ok, and a named FX song answers the refusal too, since it wasn't read."""
         with Live(self.tmp) as live:
             live.set_card(self.tmp / "card")
+            # Refused by the Engine for the channel given twice, not by a serve that failed to boot.
             results, fx = live.apply_fx((1, SINE), (1, SINE), fx_song="")
-            self.assertTrue(results and all(not ok for _, ok, _ in results), results)
+            self.assertEqual(len(results), 2)
+            self.assertTrue(all(not ok and "twice" in why for _, ok, why in results), results)
             self.assertEqual(fx, (True, ""))
             results, (ok, error) = live.apply_fx((1, SINE), (1, SINE), fx_song=FX_SONG)
-            self.assertTrue(results and all(not ok for _, ok, _ in results), results)
+            self.assertEqual(len(results), 2)
+            self.assertTrue(all(not ok and "twice" in why for _, ok, why in results), results)
             self.assertFalse(ok)
             self.assertEqual(error, results[0][2])
+            errors = [m for m in live.seen if kind(m) in ("error", "freeze")]
             self.assertEqual(live.client.shutdown(timeout=20.0), 0)
+        self.assertEqual(errors, [])
 
 
 def windows_db(samples, size):
