@@ -381,8 +381,8 @@ int cmdRender(int argc, char** argv) {
 	core::TestScript script;
 	if (!scriptPath.empty()) {
 		if (!presetPath.empty() || !setupSpec.empty() || !midiPath.empty() || !notesSpec.empty() || !fxSong.empty()) {
-			std::fprintf(stderr, "render: --script takes no --preset, --setup, --fx-song, --midi or --notes (the script "
-			                     "loads and plays)\n");
+			std::fprintf(stderr, "render: --script takes no --preset, --setup, --fx-song, --midi or --notes "
+			                     "(the script loads and plays)\n");
 			return 2;
 		}
 		std::string text;

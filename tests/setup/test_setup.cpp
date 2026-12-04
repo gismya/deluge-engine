@@ -231,7 +231,8 @@ std::string fxValue(const std::string& summary, const std::string& key) {
 	while ((at = summary.find(needle, at)) != std::string::npos) {
 		if (at == 0 || summary[at - 1] == '\n') {
 			const size_t end = summary.find('\n', at);
-			return summary.substr(at + needle.size(), end == std::string::npos ? std::string::npos : end - at - needle.size());
+			const size_t from = at + needle.size();
+			return summary.substr(from, end == std::string::npos ? std::string::npos : end - from);
 		}
 		at += needle.size();
 	}
@@ -332,7 +333,8 @@ int runFxSongTests(const std::string& card, const std::string& tmp) {
 	// 4. A song that fails leaves the blank defaults, and the bindings load as usual.
 	CHECK(engine.setSetup({{1, kSine}}, kFxSong).fxSong.status == core::FxSongStatus::Applied);
 	r = engine.setSetup({{1, kSine}, {2, kDub}}, "SONGS/NO SUCH SONG.XML");
-	CHECK_MSG(r.ok && r.fxSong.status == core::FxSongStatus::Failed && r.fxSong.error.find("not found") != std::string::npos,
+	CHECK_MSG(r.ok && r.fxSong.status == core::FxSongStatus::Failed
+	              && r.fxSong.error.find("not found") != std::string::npos,
 	          r.fxSong.error);
 	CHECK(r.bindings.size() == 2 && r.bindings[1].status == core::BindingStatus::Loaded);
 	CHECK_MSG(engine.songFxSummary() == blank, fxDiff(engine.songFxSummary(), blank));
@@ -350,7 +352,8 @@ int runFxSongTests(const std::string& card, const std::string& tmp) {
 	CHECK_FX(fx, "bpm", "120.00");
 	CHECK_FX(fx, "delay_sync_file", "7");
 
-	// 6. A song from before 1.2: its LPF's 50 % resonance with the LPF open is put back to 0, as Song::readFromFile does.
+	// 6. A song from before 1.2: its LPF's 50 % resonance with the LPF open is put back to 0, as Song::readFromFile
+	// does.
 	r = engine.setSetup({{1, kSine}}, "SONGS/OLD.XML");
 	CHECK_MSG(r.fxSong.status == core::FxSongStatus::Applied, r.fxSong.error);
 	fx = engine.songFxSummary();

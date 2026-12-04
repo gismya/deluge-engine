@@ -796,9 +796,10 @@ void testFxSong() {
 	CHECK(rig.sender.waitFor(epb::FromEngine::kSetupApplied, &msg, &at));
 	CHECK(msg.setup_applied().fx_song_result().ok());
 	CHECK(rig.firmware.waitRan(6));
-	CHECK((rig.firmware.ran() == std::vector<std::string>{"setup 1 fx SONGS/S.XML", "setup 2 fx SONGS/BAD.XML",
-	                                                       "setup 1 fx SONGS/S.XML", "play techno-dub 7 picks 1", "leave",
-	                                                       "setup 1 fx SONGS/S.XML"}));
+	const std::vector<std::string> expected = {"setup 1 fx SONGS/S.XML", "setup 2 fx SONGS/BAD.XML",
+	                                           "setup 1 fx SONGS/S.XML", "play techno-dub 7 picks 1",
+	                                           "leave",                  "setup 1 fx SONGS/S.XML"};
+	CHECK(rig.firmware.ran() == expected);
 }
 
 } // namespace

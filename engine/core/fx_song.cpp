@@ -2,9 +2,9 @@
 //
 // Host code built from the firmware's own readers, as Song::readFromFile uses them for a song's song-level part:
 // GlobalEffectable::readTagFromFile for the globalEffectable tags (delay, audioCompressor, sidechain, stutter, the
-// filter modes, the mod FX type), GlobalEffectable::readParamsFromFile for songParams. The `reverb` block and the legacy
-// `songCompressor` are read inline in Song::readFromFile, with no function of their own to call, so they are read here
-// tag by tag as it reads them. It stops at the first clip or instrument tag: nothing of those is read, nothing loads.
+// filter modes, the mod FX type), GlobalEffectable::readParamsFromFile for songParams. The `reverb` block and the
+// legacy `songCompressor` are read inline in Song::readFromFile, with no function of their own to call, so they are
+// read here tag by tag as it reads them. It stops at the first clip or instrument tag: nothing of those is read, nothing loads.
 //
 // Traps (docs/implementation-notes.md, E36):
 // - The live reverb is AudioEngine's, not the Song's: the Song's fields are pushed with getReverbParamsFromSong().
@@ -43,7 +43,8 @@ namespace params = deluge::modulation::params;
 
 // From here on a song file holds its clips and instruments: the reader stops.
 bool endOfSongLevel(const char* tag) {
-	for (const char* name : {"instruments", "sessionClips", "tracks", "arrangementOnlyClips", "arrangementOnlyTracks"}) {
+	for (const char* name :
+	     {"instruments", "sessionClips", "tracks", "arrangementOnlyClips", "arrangementOnlyTracks"}) {
 		if (std::strcmp(tag, name) == 0) {
 			return true;
 		}
@@ -270,7 +271,8 @@ bool readFxSong(const std::string& path, std::string* error) {
 			reader.exitTag(tag);
 		}
 		else {
-			const Error result = song->globalEffectable.readTagFromFile(reader, tag, &song->paramManager, 0, nullptr, song);
+			const Error result =
+			    song->globalEffectable.readTagFromFile(reader, tag, &song->paramManager, 0, nullptr, song);
 			if (result == Error::RESULT_TAG_UNUSED) {
 				reader.exitTag(tag);
 			}
@@ -335,7 +337,8 @@ std::string songFxSummary() {
 	add("reverb_sidechain_release", "%d", static_cast<int>(AudioEngine::reverbSidechain.release));
 	add("reverb_sidechain_sync_file", "%d",
 	    static_cast<int>(song->convertSyncLevelFromInternalValueToFileValue(AudioEngine::reverbSidechain.syncLevel)));
-	add("delay_sync_file", "%d", static_cast<int>(song->convertSyncLevelFromInternalValueToFileValue(g.delay.syncLevel)));
+	add("delay_sync_file", "%d",
+	    static_cast<int>(song->convertSyncLevelFromInternalValueToFileValue(g.delay.syncLevel)));
 	add("delay_sync_type", "%d", static_cast<int>(g.delay.syncType));
 	add("delay_ping_pong", "%d", g.delay.pingPong ? 1 : 0);
 	add("delay_analog", "%d", g.delay.analog ? 1 : 0);
