@@ -4,13 +4,6 @@ import 'package:deluge_engine_gui/model/app_model.dart';
 import 'package:deluge_engine_gui/ui/ui.dart';
 import 'package:material_ui/material_ui.dart';
 
-/// What the Song FX control and its list call [path], a song on the card:
-/// its path under `SONGS/` without `.XML`, so songs of the same name in two
-/// folders stay apart.
-String songLabel(String path) => path
-    .replaceFirst(RegExp(r'^SONGS/', caseSensitive: false), '')
-    .replaceFirst(RegExp(r'\.xml$', caseSensitive: false), '');
-
 /// The Setup's FX song (spec §5.1, §8): the song's name or "None", and a tap
 /// opens the card's songs (`Catalog.songs`) with "None (blank song)" first. It
 /// is not the picker: the picker changes sounds, this the Song FX they play

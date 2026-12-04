@@ -685,7 +685,7 @@ class AppModel extends ChangeNotifier {
     _fxSongError = null;
     _statusMessage = song.isEmpty
         ? 'Song FX: None'
-        : 'Song FX ← ${shortSoundName(song)}';
+        : 'Song FX ← ${songLabel(song)}';
     notifyListeners();
     await saveDocumentState();
     await _sendCurrentSetup();

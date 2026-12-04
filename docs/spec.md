@@ -309,8 +309,8 @@ The Engine's first message is `Hello{protocol_version, engine_version, firmware_
 
 ### 7.3 State
 
-- **The GUI owns the documents:** the card folder, the Setup's bindings, each Piece's genre, Seed and Sound picks, the device choices, the settings, and the Renders with their files (§6.5). It saves them in `~/Library/Application Support/deluge-engine/state.json`.
-- **Commands state the whole result,** not an edit. `SetSetup` carries every binding each time.
+- **The GUI owns the documents:** the card folder, the Setup (its bindings and FX song), each Piece's genre, Seed and Sound picks, the device choices, the settings, and the Renders with their files (§6.5). It saves them in `~/Library/Application Support/deluge-engine/state.json`.
+- **Commands state the whole result,** not an edit. `SetSetup` carries every binding and the FX song each time.
 - **The Engine keeps nothing across a restart.** It replies with what it applied, with an error per item that failed.
 - **The Backend supplies the lists:** the presets on the card, and the genres with their Parts, lanes and Palettes.
 
@@ -336,7 +336,7 @@ Engine to GUI:
 | `CardStatus` | one of `progress{done, total}`, `ready`, `error{text}` |
 | `Catalog` | `synths[]`, `kits[]`, `songs[]` (every `SONGS/*.XML`, for the FX song), each `{path, name}` |
 | `Genres` | §6.3 |
-| `SetupApplied` | `results[]{channel, ok, error}`, `fx_song_result{ok, error}` (None is always ok) |
+| `SetupApplied` | `results[]{channel, ok, error}`, `fx_song_result{ok, error}` (None is always ok). A Setup refused as a whole (a channel outside 1-16 or given twice, an empty path, busy) changes nothing: every binding, and a named FX song, answers the refusal's error |
 | `MidiActivity` | `channel`, at most 10 a second per channel |
 | `Devices` | `audio_outputs[]`, `midi_inputs[]`, sent at start and when they change |
 | `Freeze` | `code, message, loaded`, sent just before the Engine exits |
