@@ -366,7 +366,8 @@ int runFxSongTests(const std::string& card, const std::string& tmp) {
 	// 5c. A song for a newer firmware: refused, as the firmware refuses it, and the blank defaults stay.
 	CHECK(engine.setSetup({{1, kSine}}, kFxSong).fxSong.status == core::FxSongStatus::Applied);
 	r = engine.setSetup({{1, kSine}}, "SONGS/TOO NEW.XML");
-	CHECK_MSG(r.fxSong.status == core::FxSongStatus::Failed && r.fxSong.error.find("newer firmware") != std::string::npos,
+	CHECK_MSG(r.fxSong.status == core::FxSongStatus::Failed
+	              && r.fxSong.error.find("newer firmware") != std::string::npos,
 	          r.fxSong.error);
 	CHECK_MSG(engine.songFxSummary() == blank, fxDiff(engine.songFxSummary(), blank));
 
