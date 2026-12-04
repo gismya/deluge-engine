@@ -22,8 +22,9 @@ struct WorkerSetup {
 enum class PieceNames { Recipe, Flags };
 
 // The firmware's ranges for a Piece, shared by serve and `render --piece` (E34): a genre, macros all 4 of 0 to 50 or
-// none, tempo 10 to 999 BPM, key 0 to 11, scale 0 to kPieceScales - 1, swing -49 to 49, picks' Parts 0 to 6 and lanes 0 to 14, and a
-// length of at most 1200 s that the renderer rounds to at least one sample. False with why, named as `names` asks.
+// none, tempo 10 to 999 BPM, key 0 to 11, scale 0 to kPieceScales - 1, swing -49 to 49, picks' Parts 0 to 6 and lanes
+// 0 to 14, and a length of at most 1200 s that the renderer rounds to at least one sample. False with why, named as
+// `names` asks.
 bool validatePieceRequest(const core::PieceRequest& request, PieceNames names, std::string* error);
 
 // `recipe` (spec §7.5) as the Piece it asks for, or false with why (validatePieceRequest's, or a pick with no Part or

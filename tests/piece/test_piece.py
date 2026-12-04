@@ -8,7 +8,6 @@ Every run of the Engine has a timeout. Nothing here reads the factory card.
 
 import json
 import os
-import re
 import struct
 import subprocess
 import sys
@@ -18,7 +17,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT))
-from tools.parity import tempo_grid  # noqa: E402
+from tools.parity import piece, tempo_grid  # noqa: E402
 FIRMWARE = Path(os.environ.get("DELUGE_FIRMWARE_DIR", ROOT / "firmware"))  # tools/check.py --firmware-dir
 PACK = FIRMWARE / "pack"
 RENDER_TIMEOUT_S = 300  # ASan renders a 30 s Piece in well under a minute
@@ -44,15 +43,6 @@ PICKS = {
     ("lane", 12): "SYNTHS/GENERATIVE/FX/GEN Fall.XML",
     ("lane", 13): "SYNTHS/GENERATIVE/FX/GEN Impact Boom.XML",
 }
-
-
-def firmware_scale_names():
-    """The firmware's Scale enum in order, kebab case (as gen_emu.py's scale_names()): the pin and generative's tip
-    may differ in count (#123), so the tests take it from the firmware the Engine was built against."""
-    types_h = (FIRMWARE / "src/deluge/generative/core/types.h").read_text()
-    body = re.search(r"enum class Scale : uint8_t \{(.*?)\};", types_h, re.DOTALL).group(1)
-    names = [n.strip() for n in body.split(",") if n.strip()]
-    return [re.sub(r"(?<!^)(?=[A-Z])", "-", n).lower() for n in names]
 
 
 def build_dir():
@@ -162,8 +152,6 @@ class PieceRenderTest(unittest.TestCase):
 
     def test_writes_the_recipe_as_it_played_as_a_recipe_file(self):
         # Piece Parity's check 1 (E17) holds this against the Recipe delugemu's quick save writes.
-        from tools.parity import piece
-
         res = self.result()
         texts = [js.with_suffix(".recipe.xml").read_text() for _r, _wav, js in self.runs]
         self.assertEqual(texts[0], texts[1], "the Recipe file differs between two renders")
@@ -291,7 +279,7 @@ class PieceFailureTest(unittest.TestCase):
 
     def test_the_firmware_s_last_scale_is_played_and_named(self):
         # Whatever the firmware's count (#123): its last scale renders under its own name.
-        names = firmware_scale_names()
+        names = piece.scale_names(FIRMWARE)
         out = self.dir / "last-scale.wav"
         r = render_piece(self.cache, out, "--scale", str(len(names) - 1), length=2, picks={})
         self.assertEqual(r.returncode, 0, r.stderr[-2000:])
@@ -321,7 +309,7 @@ class PieceFailureTest(unittest.TestCase):
             (["--macros", "1,2,3,51"], "--macros"),
             (["--tempo", "9.99"], "--tempo"),
             (["--key", "12"], "--key"),
-            (["--scale", str(len(firmware_scale_names()))], "--scale"),
+            (["--scale", str(len(piece.scale_names(FIRMWARE)))], "--scale"),
             (["--swing", "50"], "--swing"),
             (["--length", "0"], "--length"),
             (["--length", "1201"], "--length"),
