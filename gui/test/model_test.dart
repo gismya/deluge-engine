@@ -522,6 +522,17 @@ void main() {
         .where((m) => m.whichKind() == pb.ToEngine_Kind.setSetup)
         .map((m) => m.setSetup);
 
+    test('the status line names a song in a folder as the control does', () async {
+      final model = AppModel(
+        backend: FakeBackend(stepDelay: Duration.zero),
+        store: MemoryStateStore(),
+      );
+      addTearDown(model.disposeAsync);
+      await model.init();
+      await model.setFxSong('SONGS/SKETCHES/Slow Bloom.XML');
+      expect(model.statusMessage, 'Song FX ← SKETCHES/Slow Bloom');
+    });
+
     test('survives an app restart: saved in state.json, sent with the next card even with no binding', () async {
       final dir = Directory.systemTemp.createTempSync('de_gui_fx_');
       addTearDown(() => dir.deleteSync(recursive: true));

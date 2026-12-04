@@ -141,11 +141,12 @@ void ServeLive::setSetup(const server::LiveSetup& setup, std::function<void(serv
 		const core::SetupResult r = engine_.setSetup(request, setup.fxSong);
 		server::LiveSetupResult results;
 		if (!r.ok) {
-			// Refused as a whole (a channel outside 1-16 or given twice, an empty path): nothing changed.
+			// Refused as a whole (a channel outside 1-16 or given twice, an empty path): nothing changed. None is always
+			// ok (spec §7.4); a named FX song answers the refusal, since it wasn't read.
 			for (const server::LiveBinding& b : setup.bindings) {
 				results.bindings.push_back({b.channel, false, r.error});
 			}
-			results.fxSong = {false, r.error};
+			results.fxSong = {setup.fxSong.empty(), setup.fxSong.empty() ? "" : r.error};
 		}
 		else {
 			for (const core::BindingResult& b : r.bindings) {

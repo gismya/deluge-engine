@@ -5,6 +5,13 @@ library;
 String shortSoundName(String path) =>
     path.split('/').last.replaceAll(RegExp(r'\.(XML|xml|wav|WAV)$'), '');
 
+/// What the app calls [path], a song on the card (the Setup's FX song, spec
+/// §5.1): its path under `SONGS/` without `.XML`, so songs of the same name in
+/// two folders stay apart.
+String songLabel(String path) => path
+    .replaceFirst(RegExp(r'^SONGS/', caseSensitive: false), '')
+    .replaceFirst(RegExp(r'\.xml$', caseSensitive: false), '');
+
 /// Splits a preset path into its optional 3-digit number and display title.
 (String?, String) splitSoundName(String path) {
   final name = shortSoundName(path);

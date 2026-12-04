@@ -443,6 +443,20 @@ class LiveFxSongTests(unittest.TestCase):
         spread = max(none + missing) - min(none + missing)
         self.assertLess(spread, 1.0, f"None {[round(d, 1) for d in none]}, missing {[round(d, 1) for d in missing]}")
 
+    def test_a_refused_setup_answers_none_as_ok_and_a_named_song_with_the_refusal(self):
+        """Spec §7.4: a Setup refused as a whole (here a channel given twice) changes nothing. Every binding answers the
+        refusal; the FX song None is always ok, and a named FX song answers the refusal too, since it wasn't read."""
+        with Live(self.tmp) as live:
+            live.set_card(self.tmp / "card")
+            results, fx = live.apply_fx((1, SINE), (1, SINE), fx_song="")
+            self.assertTrue(results and all(not ok for _, ok, _ in results), results)
+            self.assertEqual(fx, (True, ""))
+            results, (ok, error) = live.apply_fx((1, SINE), (1, SINE), fx_song=FX_SONG)
+            self.assertTrue(results and all(not ok for _, ok, _ in results), results)
+            self.assertFalse(ok)
+            self.assertEqual(error, results[0][2])
+            self.assertEqual(live.client.shutdown(timeout=20.0), 0)
+
 
 def windows_db(samples, size):
     """Each `size`-sample window's peak in dBFS (24-bit), -inf for digital silence."""
