@@ -64,8 +64,7 @@ def note(channel, number, on, velocity=100):
 
 
 def setup(*bindings, fx_song=""):
-    return pb.ToEngine(set_setup=pb.SetSetup(bindings=[pb.SetupBinding(channel=c, path=p) for c, p in bindings],
-                                             fx_song=fx_song))
+    return engine_client.setup_message(bindings, fx_song)
 
 
 def read_wav24_left(path):
