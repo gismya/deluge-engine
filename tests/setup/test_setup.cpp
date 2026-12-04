@@ -340,7 +340,8 @@ int runFxSongTests(const std::string& card, const std::string& tmp) {
 	CHECK_MSG(engine.songFxSummary() == blank, fxDiff(engine.songFxSummary(), blank));
 	CHECK(engine.setupState().fxSong.empty());
 	r = engine.setSetup({{1, kSine}, {2, kDub}}, kSine); // a preset, not a song
-	CHECK_MSG(r.fxSong.status == core::FxSongStatus::Failed && r.fxSong.error.find("as a song file") != std::string::npos,
+	CHECK_MSG(r.fxSong.status == core::FxSongStatus::Failed
+	              && r.fxSong.error.find("as a song file") != std::string::npos,
 	          r.fxSong.error);
 	CHECK_MSG(engine.songFxSummary() == blank, fxDiff(engine.songFxSummary(), blank));
 

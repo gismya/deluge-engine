@@ -203,7 +203,8 @@ class RenderFxSongTests(unittest.TestCase):
     def test_a_ringing_tail_goes_on_through_a_new_fx_song_with_the_same_reverb_model(self):
         """Spec §5.1: tails already ringing go on through the new FX. The pluck at 0.2 s rings in the FX song's reverb
         and delay; at 0.6 s the Setup changes to a song with the same reverb model and delay and a smaller room. Its
-        tail goes on (the reverb and delay keep their buffers), as loud as under the first song give or take the room."""
+        tail goes on (the reverb and delay keep their buffers), as loud as under the first song give or take the
+        room."""
         mid = self.tmp / "tail.mid"
         write_midi(mid, [(1, 60, 0.2, 0.1)])
         common = ["--setup", f"1={SHORT}", "--midi", str(mid), "--lead-in", "0", "--duration", "2",

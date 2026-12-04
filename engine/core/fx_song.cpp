@@ -477,12 +477,14 @@ std::string songFxSummary() {
 	add("reverb_sidechain_shape", static_cast<int>(AudioEngine::reverbSidechainShape));
 	add("reverb_sidechain_attack", static_cast<int>(AudioEngine::reverbSidechain.attack));
 	add("reverb_sidechain_release", static_cast<int>(AudioEngine::reverbSidechain.release));
-	add("reverb_sidechain_sync_file", static_cast<int>(song->convertSyncLevelFromInternalValueToFileValue(AudioEngine::reverbSidechain.syncLevel)));
+	add("reverb_sidechain_sync_file",
+	    static_cast<int>(song->convertSyncLevelFromInternalValueToFileValue(AudioEngine::reverbSidechain.syncLevel)));
 	add("delay_sync_file", static_cast<int>(song->convertSyncLevelFromInternalValueToFileValue(g.delay.syncLevel)));
 	add("delay_sync_type", static_cast<int>(g.delay.syncType));
 	add("delay_ping_pong", g.delay.pingPong ? 1 : 0);
 	add("delay_analog", g.delay.analog ? 1 : 0);
-	add("sidechain_sync_file", static_cast<int>(song->convertSyncLevelFromInternalValueToFileValue(g.sidechain.syncLevel)));
+	add("sidechain_sync_file",
+	    static_cast<int>(song->convertSyncLevelFromInternalValueToFileValue(g.sidechain.syncLevel)));
 	add("sidechain_attack", static_cast<int>(g.sidechain.attack));
 	add("sidechain_release", static_cast<int>(g.sidechain.release));
 	add("lpf_mode", lpfTypeToString(g.lpfMode));
