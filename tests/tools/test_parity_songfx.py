@@ -93,32 +93,53 @@ class SendTest(unittest.TestCase):
         self.assertIn("GEN Impact Wash", names)
         self.assertNotIn("GEN Sine Sub", names, "no send")
 
+    def test_the_fx_pack_set_pairs_the_pack_send_synths_with_the_fixture_song(self):
+        plain = songfx.pack_presets()
+        fx = songfx.fx_pack_presets()
+        self.assertEqual([p.card_path for p in fx], [p.card_path for p in plain])
+        for p, q in zip(plain, fx):
+            self.assertEqual(q.tail_ms, script.SONGFX_TAIL_MS)
+            self.assertEqual(q.fx_song, songfx.FX_SONG)
+            self.assertEqual(q.lines[0], f"load song {tier.FX_SONG_CARD_PATH}")
+            self.assertNotEqual(q.preset_hash, p.preset_hash)
+            self.assertNotEqual(q.script_hash, p.script_hash)
+
     def test_ci_gates_the_pack_set_beside_pack_and_dx7(self):
         from tools.parity import __main__ as cli
 
         sets = {name: (presets, folder, known) for name, presets, folder, known, _ in cli.stored_sets()}
-        self.assertEqual(set(sets), {"pack", "dx7", "songfx"})
+        self.assertEqual(set(sets), {"pack", "dx7", "songfx", "songfx-fx"})
         presets, folder, known = sets["songfx"]
         self.assertEqual((folder, known), (tier.SONGFX_REFS, tier.SONGFX_KNOWN))
         self.assertEqual([p.card_path for p in presets], [p.card_path for p in songfx.pack_presets()])
+        fx_presets, fx_folder, fx_known = sets["songfx-fx"]
+        self.assertEqual((fx_folder, fx_known), (tier.SONGFX_FX_REFS, tier.SONGFX_FX_KNOWN))
+        self.assertEqual([p.card_path for p in fx_presets], [p.card_path for p in songfx.fx_pack_presets()])
 
 
 class CommittedSongFxTest(unittest.TestCase):
     """The committed song FX References: pack/ only, and the known-failures list agrees with them."""
 
     def test_known_failures_match_the_stored_references(self):
-        stored = {d["preset"]: d for d in (json.loads(p.read_text()) for p in sorted(tier.SONGFX_REFS.glob("*.json")))}
-        self.assertTrue(stored, "python3 -m tools.parity songfx --store writes them")
-        pack = (songfx.firmware.firmware_dir() / "pack").resolve()
-        tailed = {p.card_path: p for p in songfx.pack_presets()}
-        for preset, data in stored.items():
-            self.assertTrue((pack / preset).exists(), f"{preset}: not on pack/")
-            self.assertEqual(data["script_hash"], tailed[preset].script_hash, f"{preset}: stored with the 4 s tail")
-        known = tier.load_known(tier.SONGFX_KNOWN)
-        self.assertEqual(sorted(p for p, d in stored.items() if d["status"] == "fail"), sorted(known))
-        for preset, entry in known.items():
-            engine = tier._unfinite(stored[preset]["engine"])
-            self.assertEqual(entry["over"], {m: tier.rounded(engine[m]) for m in songfx.metrics.over(engine)})
+        for folder, known_path, presets in ((tier.SONGFX_REFS, tier.SONGFX_KNOWN, songfx.pack_presets()),
+                                            (tier.SONGFX_FX_REFS, tier.SONGFX_FX_KNOWN, songfx.fx_pack_presets())):
+            with self.subTest(folder.name):
+                stored = {d["preset"]: d for d in (json.loads(p.read_text()) for p in sorted(folder.glob("*.json")))}
+                self.assertTrue(stored, "python3 -m tools.parity songfx --store writes them")
+                pack = (songfx.firmware.firmware_dir() / "pack").resolve()
+                by_path = {p.card_path: p for p in presets}
+                for preset, data in stored.items():
+                    self.assertTrue((pack / preset).exists(), f"{preset}: not on pack/")
+                    self.assertEqual(data["preset_hash"], by_path[preset].preset_hash, f"{preset}: preset_hash")
+                    self.assertEqual(data["script_hash"], by_path[preset].script_hash, f"{preset}: script_hash")
+                    if folder == tier.SONGFX_FX_REFS:
+                        self.assertEqual(data.get("fx_song"), tier.FX_SONG_CARD_PATH, preset)
+                        self.assertIsNotNone(data.get("fx_song_sample"), preset)
+                known = tier.load_known(known_path)
+                self.assertEqual(sorted(p for p, d in stored.items() if d["status"] == "fail"), sorted(known))
+                for preset, entry in known.items():
+                    engine = tier._unfinite(stored[preset]["engine"])
+                    self.assertEqual(entry["over"], {m: tier.rounded(engine[m]) for m in songfx.metrics.over(engine)})
 
 
 class RepoSectionTest(unittest.TestCase):
@@ -212,6 +233,32 @@ class RepoSectionTest(unittest.TestCase):
         pieces.write_text(json.dumps({"meta": {}, "pieces": []}))
         self.assertIn("Seeds 7 and 12345 for techno-dub and dub, Seed 5 for psytrance-classic,",
                       songfx._pieces_line(pieces))
+
+    def test_fx_section_appends_under_songfx_report(self):
+        report = self.dir / "songfx-report.md"
+        report.write_text("# Parity report: song FX\n\nblank body\n")
+        pack = songfx.fx_pack_presets()[:1]
+        res = [tier.Result(pack[0].card_path, "synth", str(pack[0].card_root), status="pass",
+                           engine={m: 0.0 for m in songfx.metrics.METRICS},
+                           calibration={m: 0.0 for m in songfx.metrics.METRICS},
+                           window={m: 0.0 for m in songfx.metrics.METRICS})]
+        songfx.write_fx_section(report, res, pack, meta={"firmware": "abc", "written": "2026-01-01"}, known={})
+        text = report.read_text()
+        self.assertIn("blank body", text)
+        self.assertIn("## Under the fixture FX song (SONGS/FX SONG.XML)", text)
+        self.assertIn(songfx.FX_SECTION_BEGIN, text)
+        self.assertIn(f"| {pack[0].card_path} | pass |", text)
+        self.assertIn("### Known failures (parity/songfx-fx-known-failures.json", text)
+
+    def test_summary_lines_include_fx_song_set(self):
+        presets, pieces = self.local()
+        stored = [{"preset": "SYNTHS/GENERATIVE/GEN Melodica.XML", "status": "pass"}]
+        fx_stored = [{"preset": "SYNTHS/GENERATIVE/GEN Melodica.XML", "status": "pass"},
+                     {"preset": "SYNTHS/GENERATIVE/GEN House Stab.XML", "status": "listen"}]
+        lines = songfx.summary_lines(stored=stored, fx_stored=fx_stored, presets_path=presets, pieces_path=pieces)
+        text = "\n".join(lines)
+        self.assertIn("parity/references/songfx-fx", text)
+        self.assertIn("GEN House Stab: listen", text)
 
     def test_the_not_judged_lines_are_written_by_default(self):
         # E26 lost them once when a caller left `excluded` out: the default is the pack/ synths that lack samples.

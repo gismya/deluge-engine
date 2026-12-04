@@ -249,13 +249,15 @@ def stepped_start(deluge_probe, gen_emu, emu, line, exchanges):
 LOAD_MS = re.compile(r"\bms=(\d+)\b")
 
 
-def load(mods, emu, kind, path, exchanges, limit_s=30):
-    """Sends "load KIND PATH", waits for its preset_loaded or preset_load_failed event (None after `limit_s` of
-    virtual time), and returns it without its time stamp. The VM then stands at a virtual time fixed by the load's own
-    length (the event's ms=, firmware time): LOAD_MARGIN_MS after it ended, on the LOAD_STEP_MS grid from the load
-    line. The event is read on the wall clock and may be read a step or two late; that no longer moves the play
-    lines. One read later than the margin is recorded in `exchanges` as late."""
+def load(mods, emu, kind, path, exchanges, limit_s=30, done=None):
+    """Sends "load KIND PATH" (song, synth or kit), waits for its song_loaded / preset_loaded (or *_load_failed) event
+    (None after `limit_s` of virtual time), and returns it without its time stamp. The VM then stands at a virtual time
+    fixed by the load's own length (the event's ms=, firmware time): LOAD_MARGIN_MS after it ended, on the LOAD_STEP_MS
+    grid from the load line. The event is read on the wall clock and may be read a step or two late; that no longer
+    moves the play lines. One read later than the margin is recorded in `exchanges` as late. When `done` is a list,
+    appends the virtual time (ns) the load finished (`sent + LINK_STEP_MS + ms`)."""
     deluge_probe, _, gen_emu, _ = mods
+    prefix, ok_prefix = ("song_load", "song_loaded ") if kind == "song" else ("preset_load", "preset_loaded ")
     seen = len(emu.port.events)  # a short load sends its event before the inject's reply is read
     sent = emu.t
     stepped_inject(deluge_probe, gen_emu, emu, f"load {kind} {path}", exchanges)
@@ -263,17 +265,19 @@ def load(mods, emu, kind, path, exchanges, limit_s=30):
     while True:
         emu.port.pump(0.01)
         event = next((line.partition(": ")[2] for line in emu.port.events[seen:]
-                      if line.partition(": ")[2].startswith("preset_load")), None)
+                      if line.partition(": ")[2].startswith(prefix)), None)
         if event is not None:
             break
         seen = len(emu.port.events)
         if emu.t >= end:
-            gen_emu.log(f"no preset_load event in {limit_s} s of virtual time")
+            gen_emu.log(f"no {prefix} event in {limit_s} s of virtual time")
             return None
         emu.wait(LOAD_STEP_MS)
     took = LOAD_MS.search(event)
-    if not event.startswith("preset_loaded ") or took is None:
+    if not event.startswith(ok_prefix) or took is None:
         return event
+    if done is not None:
+        done.append(sent + (gen_emu.LINK_STEP_MS + int(took.group(1))) * gen_emu.MS)
     after = gen_emu.LINK_STEP_MS + int(took.group(1)) + 1 + LOAD_MARGIN_MS  # taken in the inject's step; ms rounds down
     ready = sent + -(-after // LOAD_STEP_MS) * LOAD_STEP_MS * gen_emu.MS
     if emu.t > ready:
@@ -391,16 +395,25 @@ def capture(mods, emu, lines, exchanges=None, timing=None):
     (None without `timing`, the address of TestPort::renderTiming)}."""
     deluge_probe, _, gen_emu, _ = mods
     exchanges = exchanges if exchanges is not None else Exchanges()
-    load_line, play = lines[0], scripts.play_lines(lines)
-    kind, path = load_line.split(" ", 2)[1:]
+    loads, play = scripts.load_lines(lines), scripts.play_lines(lines)
     settled = settle(gen_emu, emu)  # before the load: nothing of it runs on into the capture
-    event = load(mods, emu, kind, path, exchanges)
-    if event is None or not event.startswith("preset_loaded "):
-        return {"event": event, "pcm": b"", "direness": None, "voices": None, "gap_ms": None, "settle_ms": settled,
-                "start_sample": None, "stamp": None, "late": [], "exchanges": exchanges.summary()}
+    event = None
+    song_done_ns = None
+    for load_line in loads:
+        kind, path = load_line.split(" ", 2)[1:]
+        ok_prefix = "song_loaded " if kind == "song" else "preset_loaded "
+        done = []
+        event = load(mods, emu, kind, path, exchanges, done=done)
+        if event is None or not event.startswith(ok_prefix):
+            return {"event": event, "pcm": b"", "direness": None, "voices": None, "gap_ms": None, "settle_ms": settled,
+                    "start_sample": None, "fx_song_sample": None, "stamp": None, "late": [],
+                    "exchanges": exchanges.summary()}
+        if kind == "song" and done:
+            song_done_ns = done[0]
     sampler = StateSampler(deluge_probe, gen_emu, emu, exchanges)
     windows = read_windows(emu, timing)
     seen = len(emu.port.events)
+    play_start_ns = emu.t
     start = emu.dump_size()  # the first play line reaches the firmware at this virtual time
     queued = start_play(sampler, play[0])
     for at in range(1, len(play), PLAY_BATCH):
@@ -420,15 +433,19 @@ def capture(mods, emu, lines, exchanges=None, timing=None):
     windows = window_mean(windows, read_windows(emu, timing))
     events = emu.port.events[seen:]
     stamp = scripts.stamp(events)
+    start_sample = None if stamp is None else stamp - scripts.lead_in_samples(lines)
+    fx_song_sample = (None if song_done_ns is None or start_sample is None else
+                      max(0, start_sample - round((play_start_ns - song_done_ns) * scripts.SAMPLE_RATE / gen_emu.SEC)))
     return {"event": event, "pcm": emu.audio(start, ms / 1000), "direness": sampler.direness,
             "voices": sampler.voices, "gap_ms": sampler.gap_ms, "settle_ms": settled, "stamp": stamp,
-            "start_sample": None if stamp is None else stamp - scripts.lead_in_samples(lines),
+            "start_sample": start_sample, "fx_song_sample": fx_song_sample,
             "queued_sample": queued, "queued_by": queued_by, "late": scripts.late_lines(events),
             "exchanges": exchanges.summary(), "render_window": windows}
 
 
 def reference_meta(preset, event, frames, direness, voices, wall, boot_s, before, error=None, gap_ms=None,
-                   settle_ms=0, start_sample=None, exchanges=None, render_window=None, clock=None):
+                   settle_ms=0, start_sample=None, fx_song_sample=None, exchanges=None, render_window=None,
+                   clock=None):
     """The metadata saved with a Reference. ok only when the preset loaded, audio came out and cpu_direness stayed 0
     for the whole capture (spec §9.5: a Reference rendered above 0 is refused), sampled often enough to know it
     (`gap_ms`, the longest span from one state request to the next reply, at most DIRENESS_HOLD_MS), every
@@ -473,6 +490,8 @@ def reference_meta(preset, event, frames, direness, voices, wall, boot_s, before
         "render_window": render_window,
         "ok": bool(frames) and direness == 0 and not gap_bad and not loud and not late and not clock_bad,
     }
+    if fx_song_sample is not None:
+        meta["fx_song_sample"] = fx_song_sample
     if error:
         meta["error"] = error
     elif not frames:
@@ -529,6 +548,7 @@ def run_boot(mods, job, card, tag, presets, log):
             meta = reference_meta(preset, got["event"], len(got["pcm"]) // gen_emu.FRAME, got["direness"],
                                   got["voices"], wall, boot_s if n == 0 else None, n, gap_ms=got["gap_ms"],
                                   settle_ms=got["settle_ms"], start_sample=got["start_sample"],
+                                  fx_song_sample=got.get("fx_song_sample"),
                                   exchanges=got.get("exchanges"), render_window=got.get("render_window"),
                                   clock={k: got.get(k) for k in ("stamp", "late", "queued_sample", "queued_by")})
             tmp_wav = None

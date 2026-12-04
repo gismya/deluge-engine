@@ -45,10 +45,15 @@ PIECE_SEEDS = {"psytrance-classic": (5,)}  # a genre not named here plays piece.
 PIECE_GENRES = tuple(PIECE_SECONDS)
 
 REPORT_ROOT = tier.REPORT_ROOT / "songfx"  # the local preset report (factory names: never in the repo)
+FX_SONG = (tier.FX_SONG_CARD_PATH, tier.FX_SONG_FILE)
+FX_REPORT_ROOT = tier.REPORT_ROOT / "songfx-fx"  # local FX-song renders, results.json, report.md
 PIECES_NAME = "songfx-pieces"  # the local Piece report's folder under ~/.cache/deluge-engine/parity/
 PIECES_ROOT = tier.REPORT_ROOT / PIECES_NAME
 REPORT_BEGIN = "<!-- songfx: written by python3 -m tools.parity songfx -->"
 REPORT_END = "<!-- /songfx -->"
+FX_SECTION_BEGIN = "<!-- songfx-fx: written by python3 -m tools.parity songfx -->"
+FX_SECTION_END = "<!-- /songfx-fx -->"
+FX_SECTION_HEADING = f"Under the fixture FX song ({tier.FX_SONG_CARD_PATH})"
 FACTORY_LINE = "Factory synths with a send"
 PIECES_LINE = "Pieces with tail windows"
 
@@ -76,6 +81,13 @@ def pack_presets(fw=None):
     """The pack/ set: every pack/ synth with a clear send, its script with the song FX tail."""
     pack = (firmware.firmware_dir() if fw is None else Path(fw)) / "pack"
     return [driver.make_preset(p, pack, tail_ms=scripts.SONGFX_TAIL_MS)
+            for p in driver.card_presets(pack, ("SYNTHS",)) if clear_send(p.read_bytes())]
+
+
+def fx_pack_presets(fw=None, fx_song=FX_SONG):
+    """The pack/ FX-song set (E37, #132): every pack/ synth with a clear send, 4 s tail, under the fixture FX song."""
+    pack = (firmware.firmware_dir() if fw is None else Path(fw)) / "pack"
+    return [driver.make_preset(p, pack, tail_ms=scripts.SONGFX_TAIL_MS, fx_song=fx_song)
             for p in driver.card_presets(pack, ("SYNTHS",)) if clear_send(p.read_bytes())]
 
 
@@ -122,6 +134,30 @@ def _pack_lines(stored, excluded=()):
     lines += [f"  - {Path(d['preset']).stem}: {d.get('status')}" for d in sorted(stored, key=lambda d: d["preset"])]
     lines += [f"  - {Path(name).stem}: not judged here ({why})" for name, why in excluded]
     return lines
+
+
+def _fx_pack_lines(stored):
+    if not stored:
+        return [f"pack/ synths with a clear send under the fixture FX song ({tier.FX_SONG_CARD_PATH}): "
+                "none stored yet (`python3 -m tools.parity songfx --store`)."]
+    lines = [f"pack/ synths with a clear send under the fixture FX song "
+             f"({tier.FX_SONG_FILE.relative_to(driver.ROOT).as_posix()}), {scripts.SONGFX_TAIL_MS / 1000:g} s tail: "
+             f"{len(stored)} stored in {tier.SONGFX_FX_REFS.relative_to(driver.ROOT).as_posix()} and gated in CI with "
+             f"the smoke tier ({_counts([d.get('status') for d in stored])}; metrics in "
+             f"{tier.SONGFX_REPORT.relative_to(driver.ROOT).as_posix()}):"]
+    lines += [f"  - {Path(d['preset']).stem}: {d.get('status')}" for d in sorted(stored, key=lambda d: d["preset"])]
+    return lines
+
+
+def write_fx_section(path, results, presets, *, meta=None, notes=(), known=None, known_path=tier.SONGFX_FX_KNOWN):
+    """Writes or updates the FX-song section in a song FX report (parity/songfx-report.md or the local report)."""
+    path = Path(path)
+    tier.guard_repo_paths([path], presets)
+    lines = tier.report_lines(results, title=FX_SECTION_HEADING, presets=presets, meta=meta, notes=notes,
+                              known=known, known_path=known_path, level=2)
+    # tier.update_section supplies "## {FX_SECTION_HEADING}" and blank lines around the block: drop the leading heading.
+    body = lines[2:] if len(lines) >= 2 and lines[0].startswith("## ") and lines[1] == "" else lines
+    return tier.update_section(path, FX_SECTION_BEGIN, FX_SECTION_END, FX_SECTION_HEADING, body)
 
 
 def _factory_line(path):
@@ -190,13 +226,15 @@ def _previous(text, prefix):
     return next((line[2:] for line in block.splitlines() if line.startswith(f"- {prefix}")), None)
 
 
-def summary_lines(*, stored=None, excluded=(), presets_path=REPORT_ROOT / "results.json",
+def summary_lines(*, stored=None, fx_stored=None, excluded=(), presets_path=REPORT_ROOT / "results.json",
                   pieces_path=PIECES_ROOT / "results.json", previous=None):
-    """The Song FX section's lines: pack/ presets by name with their verdicts (CC0), the factory presets and the
-    Pieces as counts only (decision #11). A local set that hasn't run keeps its line from `previous` (the report's
-    text before it was rewritten), if it had one."""
+    """The Song FX section's lines: pack/ presets by name with their verdicts (CC0, blank song and fixture FX song),
+    the factory presets and the Pieces as counts only (decision #11). A local set that hasn't run keeps its line from
+    `previous` (the report's text before it was rewritten), if it had one."""
     stored = stored_entries() if stored is None else stored
+    fx_stored = stored_entries(tier.SONGFX_FX_REFS) if fx_stored is None else fx_stored
     lines = _pack_lines(stored, excluded)
+    lines += _fx_pack_lines(fx_stored)
     for prefix, line in ((FACTORY_LINE, _factory_line(presets_path)), (PIECES_LINE, _pieces_line(pieces_path))):
         line = line or _previous(previous, prefix)
         if line:

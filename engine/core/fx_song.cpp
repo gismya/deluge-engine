@@ -34,6 +34,7 @@
 #include "storage/flash_storage.h"
 #include "storage/storage_manager.h"
 
+#include <algorithm>
 #include <cmath>
 #include <cstring>
 #include <string>
@@ -186,7 +187,7 @@ void readLegacyCompressor(Deserializer& reader, Song* song) {
 // caller's range check), not a shift of undefined width.
 float bpmOf(uint64_t timePerTimerTickBig, int32_t magnitude) {
 	const float timePerTimerTick = static_cast<float>(timePerTimerTickBig) / 4294967296.0f;
-	return std::ldexp(110250.0f / timePerTimerTick, -magnitude);
+	return std::ldexp(110250.0f / timePerTimerTick, -std::clamp(magnitude, -64, 64));
 }
 
 // The blank song's tempo (Song::setupDefault: the default tempo menu's range, 120 to 120 unless the settings say

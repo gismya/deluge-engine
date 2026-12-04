@@ -7,7 +7,7 @@
     python3 -m tools.parity smoke [--local]
     python3 -m tools.parity store [--dx7] [--accept-worse PRESET ...]
     python3 -m tools.parity pieces [--genre NAME ...] [--seed N ...] [--seconds S] [--jobs N]
-    python3 -m tools.parity songfx [--presets-only | --pieces-only] [--store [--accept-worse PRESET ...]]
+    python3 -m tools.parity songfx [--presets-only | --pieces-only | --fx-only] [--store [--accept-worse PRESET ...]]
 
 render   renders each preset's script (spec §9.1) in delugemu (the Reference, cached by firmware commit, preset hash
          and script hash in ~/.cache/deluge-engine/references/) and in the Engine (`deluge-engine render --script`),
@@ -42,16 +42,18 @@ pieces   Piece Parity (spec §9.3, tools/parity/piece.py): every genre the firmw
          pack in ~/.cache/deluge-engine/listening/pieces/, and the verdict counts (only) in parity/report.md's Pieces
          section (--no-repo-report leaves it). Exits 1 if any Piece failed or wasn't run.
 
-songfx   song FX Parity (E18, tools/parity/songfx.py). Presets with a reverb or delay send, the preset script with a
-         4 s tail after the last note, under the blank song's defaults on both sides: every pack/ synth with a clear
-         send and the factory card's 3 largest reverb and 3 largest delay sends, as `check` (report and results.json
-         in ~/.cache/deluge-engine/parity/songfx/, listening pack in ~/.cache/deluge-engine/listening/songfx/). Then
-         Pieces of Dub techno and Dub, Seeds 7 and 12345, long enough to reach a Break (and Dub a Drop), as `pieces`
-         plus the tail windows (report in ~/.cache/deluge-engine/parity/songfx-pieces/). Writes parity/report.md's
-         Song FX section: pack/ names with their verdicts, counts only for the rest. Exits 1 if any failed or wasn't
-         run. --store: the pack/ synths with a send only, stored as numbers in parity/references/songfx/ with
-         parity/songfx-known-failures.json and parity/songfx-report.md, as `store` does for pack/ (the smoke tier
-         gates them in CI).
+songfx   song FX Parity (E18, E37, tools/parity/songfx.py). Presets with a reverb or delay send, the preset script with
+         a 4 s tail after the last note, under the blank song's defaults (E18: every pack/ synth with a clear send and
+         the factory card's 3 largest reverb and 3 largest delay sends, report in ~/.cache/deluge-engine/parity/songfx/,
+         listening pack in ~/.cache/deluge-engine/listening/songfx/) and under the CC0 fixture FX song
+         (E37: tests/fixtures/fx-song/SONGS/FX SONG.XML, pack/ synths with a clear send, report section appended to
+         songfx/report.md and full report in songfx-fx/, listening pack in listening/songfx-fx/). Then Pieces of
+         techno-dub, dub and psytrance-classic, long enough to reach a Break (and dub a Drop), as `pieces` plus the
+         tail windows (report in ~/.cache/deluge-engine/parity/songfx-pieces/). Writes parity/report.md's Song FX
+         section: pack/ names with their verdicts, counts only for the rest. Exits 1 if any failed or wasn't run.
+         --store: the pack/ synths with a send only (blank song in parity/references/songfx/ and fixture FX song in
+         parity/references/songfx-fx/, with parity/songfx-known-failures.json, parity/songfx-fx-known-failures.json
+         and parity/songfx-report.md; the smoke tier gates both in CI). --fx-only runs or stores only the FX-song set.
 
 Local only: delugemu and the factory card never run in CI. Never commit or upload what this writes from the factory
 card (spec §2). The Engine always runs with --audio null.
@@ -135,48 +137,84 @@ def parser():
     q.add_argument("--stored", action="store_true",
                    help="no delugemu: the Engine's pack Piece against the stored one, as CI checks it")
 
-    f = sub.add_parser("songfx", help="song FX Parity (E18): presets with a send (4 s tail) and Pieces' tail windows")
+    f = sub.add_parser("songfx", help="song FX Parity (E18, E37): presets with a send (4 s tail, blank and FX song) "
+                                      "and Pieces' tail windows")
     common(f)
     f.add_argument("--factory-card", default=str(FACTORY_CARD))
     f.add_argument("--render", default=str(piece.RENDER), help="generator_render for the Pieces' check 2")
     f.add_argument("--presets-only", action="store_true")
     f.add_argument("--pieces-only", action="store_true")
+    f.add_argument("--fx-only", action="store_true", help="only the pack/ synths under the fixture FX song (E37)")
     f.add_argument("--no-listen", action="store_true", help="skip the listening packs")
-    f.add_argument("--store", action="store_true", help="store the pack/ synths with a send for CI (no factory, no "
-                                                        "Pieces)")
+    f.add_argument("--store", action="store_true", help="store the pack/ synths (blank and FX song) for CI (no factory, "
+                                                        "no Pieces)")
     f.add_argument("--accept-worse", action="append", default=[], metavar="PRESET",
                    help="with --store: store this preset even though it is worse than stored (repeatable)")
     return p
 
 
 def run_songfx(args):
-    """`songfx`: the local song FX tier, or (--store) the pack/ set stored for CI. See the module docstring."""
+    """`songfx`: the local song FX tier, or (--store) the pack/ sets (blank song and fixture FX song) stored for CI."""
     pack = songfx.pack_presets()
+    fx_pack = songfx.fx_pack_presets()
     excluded = songfx.pack_excluded(pack)
     if args.store:
-        stored = store_set(args, pack, tier.SONGFX_REFS, tier.SONGFX_KNOWN, tier.SONGFX_REPORT, "songfx-pack")
-        if stored is None:
+        code = 0
+        if not args.fx_only:
+            stored = store_set(args, pack, tier.SONGFX_REFS, tier.SONGFX_KNOWN, tier.SONGFX_REPORT, "songfx-pack")
+            if stored is None:
+                return 1
+            results, meta, written = stored
+            before_report = tier.SONGFX_REPORT.read_text() if tier.SONGFX_REPORT.exists() else ""
+            tier.report(results, title="song FX, pack/ synths with a send (4 s tail)", path=tier.SONGFX_REPORT,
+                        presets=pack, meta={"firmware": meta["firmware_commit"]},
+                        known=tier.load_known(tier.SONGFX_KNOWN), known_path=tier.SONGFX_KNOWN,
+                        notes=[tier.SONGFX_NOTE, tier.REPEATABILITY_NOTE])
+            if songfx.FX_SECTION_BEGIN in before_report and songfx.FX_SECTION_END in before_report:
+                # Preserve the existing FX-song section until fx_stored below succeeds and replaces it.
+                body = before_report.split(songfx.FX_SECTION_BEGIN, 1)[1].split(songfx.FX_SECTION_END, 1)[0].strip()
+                tier.update_section(tier.SONGFX_REPORT, songfx.FX_SECTION_BEGIN, songfx.FX_SECTION_END,
+                                    songfx.FX_SECTION_HEADING, body.splitlines())
+            judged = [r for r in results if not r.excluded]
+            print(f"stored {len(written)} of {len(judged)} References in {tier.SONGFX_REFS}, "
+                  f"{len(tier.load_known(tier.SONGFX_KNOWN))} known failures in {tier.SONGFX_KNOWN}; report: "
+                  f"{tier.SONGFX_REPORT}")
+            code |= 1 if len(written) < len(judged) else 0
+        fx_stored = store_set(args, fx_pack, tier.SONGFX_FX_REFS, tier.SONGFX_FX_KNOWN,
+                              songfx.FX_REPORT_ROOT / "report.md", "songfx-fx")
+        if fx_stored is None:
             return 1
-        results, meta, written = stored
-        tier.report(results, title="song FX, pack/ synths with a send (4 s tail)", path=tier.SONGFX_REPORT,
-                    presets=pack, meta={"firmware": meta["firmware_commit"]}, known=tier.load_known(tier.SONGFX_KNOWN),
-                    known_path=tier.SONGFX_KNOWN, notes=[tier.SONGFX_NOTE, tier.REPEATABILITY_NOTE])
+        fx_results, fx_meta, fx_written = fx_stored
+        songfx.write_fx_section(tier.SONGFX_REPORT, fx_results, fx_pack,
+                                meta={"firmware": fx_meta["firmware_commit"]},
+                                known=tier.load_known(tier.SONGFX_FX_KNOWN), known_path=tier.SONGFX_FX_KNOWN,
+                                notes=[tier.SONGFX_FX_NOTE, tier.REPEATABILITY_NOTE])
         songfx.update_repo_report(tier.PACK_REPORT, excluded=excluded)
-        judged = [r for r in results if not r.excluded]
-        print(f"stored {len(written)} of {len(judged)} References in {tier.SONGFX_REFS}, "
-              f"{len(tier.load_known(tier.SONGFX_KNOWN))} known failures in {tier.SONGFX_KNOWN}; report: "
+        fx_judged = [r for r in fx_results if not r.excluded]
+        print(f"stored {len(fx_written)} of {len(fx_judged)} FX-song References in {tier.SONGFX_FX_REFS}, "
+              f"{len(tier.load_known(tier.SONGFX_FX_KNOWN))} known failures in {tier.SONGFX_FX_KNOWN}; section in "
               f"{tier.SONGFX_REPORT}; Song FX section in {tier.PACK_REPORT}")
-        return 1 if len(written) < len(judged) else 0
+        return code | (1 if len(fx_written) < len(fx_judged) else 0)
     code = 0
     if not args.pieces_only:
-        factory = songfx.factory_presets(args.factory_card) if Path(args.factory_card).is_dir() else []
-        labels = {p.card_path: "pack" for p in pack}
-        labels.update({p.card_path: "factory" for p in factory})
-        results, _ = run_check(pack + factory, args, "songfx", labels=labels, listen=not args.no_listen,
-                               notes=[tier.SONGFX_NOTE, tier.REPEATABILITY_NOTE],
-                               known=tier.load_known(tier.SONGFX_KNOWN), known_path=tier.SONGFX_KNOWN)
-        code |= verdict(results)
-    if not args.presets_only:
+        if not args.fx_only:
+            factory = songfx.factory_presets(args.factory_card) if Path(args.factory_card).is_dir() else []
+            labels = {p.card_path: "pack" for p in pack}
+            labels.update({p.card_path: "factory" for p in factory})
+            results, _ = run_check(pack + factory, args, "songfx", labels=labels, listen=not args.no_listen,
+                                   notes=[tier.SONGFX_NOTE, tier.REPEATABILITY_NOTE],
+                                   known=tier.load_known(tier.SONGFX_KNOWN), known_path=tier.SONGFX_KNOWN)
+            code |= verdict(results)
+        fx_results, fx_meta = run_check(fx_pack, args, "songfx-fx", listen=not args.no_listen,
+                                        notes=[tier.SONGFX_FX_NOTE, tier.REPEATABILITY_NOTE],
+                                        known=tier.load_known(tier.SONGFX_FX_KNOWN), known_path=tier.SONGFX_FX_KNOWN)
+        if (songfx.REPORT_ROOT / "report.md").exists():
+            songfx.write_fx_section(songfx.REPORT_ROOT / "report.md", fx_results, fx_pack,
+                                    meta={"firmware": fx_meta["firmware_commit"]},
+                                    known=tier.load_known(tier.SONGFX_FX_KNOWN), known_path=tier.SONGFX_FX_KNOWN,
+                                    notes=[tier.SONGFX_FX_NOTE, tier.REPEATABILITY_NOTE])
+        code |= verdict(fx_results)
+    if not args.presets_only and not args.fx_only:
         results = piece.run(songfx.pieces(), engine=args.engine, jobs=args.jobs, sd_image=args.sd_image,
                             delugemu=args.delugemu, qemu=args.qemu, cache_root=Path(args.cache),
                             card=args.factory_card, render=args.render, card_cache=args.card_cache,
@@ -278,7 +316,9 @@ def stored_sets():
     return [("pack", pack_synths(), tier.PACK_REFS, tier.KNOWN_FAILURES, "pack/ synths"),
             ("dx7", dx7_synths(), tier.DX7_REFS, tier.DX7_KNOWN, "DX7 test card synths"),
             ("songfx", songfx.pack_presets(), tier.SONGFX_REFS, tier.SONGFX_KNOWN,
-             "pack/ synths with a send, 4 s tail (song FX)")]
+             "pack/ synths with a send, 4 s tail (song FX)"),
+            ("songfx-fx", songfx.fx_pack_presets(), tier.SONGFX_FX_REFS, tier.SONGFX_FX_KNOWN,
+             "pack/ synths with a send under the fixture FX song, 4 s tail (E37)")]
 
 
 def smoke_stored(args):

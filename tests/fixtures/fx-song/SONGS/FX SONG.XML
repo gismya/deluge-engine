@@ -98,13 +98,24 @@
 	</songParams>
 	<instruments>
 		<sound
-			name="NOT PLAYED"
-			presetSlot="0"
-			presetSubSlot="-1">
+			presetName="NOT PLAYED">
 			<osc1 type="square" />
 			<osc2 type="square" />
 		</sound>
 	</instruments>
 	<sessionClips>
+		<instrumentClip
+			inKeyMode="0"
+			yScroll="60"
+			instrumentPresetName="NOT PLAYED"
+			isPlaying="1"
+			isSoloing="0"
+			isArmedForRecording="0"
+			length="192"
+			colourOffset="0"
+			beingEdited="1">
+			<soundParams />
+			<noteRows />
+		</instrumentClip>
 	</sessionClips>
 </song>
