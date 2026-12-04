@@ -88,13 +88,14 @@ void printPlayUsage() {
 	             "                     [--midi-in all|NAME ... | --midi-file FILE.mid | --notes LIST] [--lead-in S]\n"
 	             "                     [--tail S] [--seconds S] [--card-image FILE] [--card-cache DIR] [--fifo FRAMES]\n"
 	             "                     [--period FRAMES] [--midi-virtual-name NAME] [--test-stall-at S]\n"
-	             "                     [--test-log-midi]\n"
+	             "                     [--test-log-midi] [--fx-song PATH]\n"
 	             "      real time; without --midi-file, --notes or --seconds it plays until interrupted.\n"
 	             "      --midi-in: every MIDI input (all) or the named ones (repeat it; names from `midi-inputs`),\n"
 	             "      plus a virtual input other apps send to, \"Deluge Engine\" (or --midi-virtual-name).\n"
 	             "      --capture and --period: the null backend's file and buffer size. --test-stall-at: the\n"
 	             "      watchdog's test, stalls the engine thread S seconds in (expect a HANG freeze, exit 70).\n"
-	             "      --test-log-midi: prints the backend frame each --midi-file/--notes event went in at.\n");
+	             "      --test-log-midi: prints the backend frame each --midi-file/--notes event went in at.\n"
+	             "      --fx-song PATH: play under the card song PATH's Song FX and tempo (spec 5, the FX song).\n");
 }
 
 int cmdPlay(int argc, char** argv) {
@@ -103,6 +104,7 @@ int cmdPlay(int argc, char** argv) {
 	std::string cardCacheDir;
 	std::string presetPath;
 	std::string setupSpec;
+	std::string fxSong;
 	std::string midiPath;
 	std::string notesSpec;
 	std::string audioArg = "null";
@@ -168,6 +170,9 @@ int cmdPlay(int argc, char** argv) {
 		}
 		else if (std::strcmp(arg, "--setup") == 0) {
 			ok = text(arg, &setupSpec);
+		}
+		else if (std::strcmp(arg, "--fx-song") == 0) {
+			ok = text(arg, &fxSong);
 		}
 		else if (std::strcmp(arg, "--midi-file") == 0) {
 			ok = text(arg, &midiPath);
@@ -319,7 +324,7 @@ int cmdPlay(int argc, char** argv) {
 		}
 		if (!setupBindings.empty()) {
 			// A binding that fails is reported; the others play.
-			const core::SetupResult made = e.setSetup(setupBindings);
+			const core::SetupResult made = e.setSetup(setupBindings, fxSong);
 			printSetupResult(made, "setup");
 			if (!made.ok) {
 				*bootErr = made.error;
@@ -330,6 +335,10 @@ int cmdPlay(int argc, char** argv) {
 		if (!loaded.ok) {
 			*bootErr = loaded.error;
 			return false;
+		}
+		// The FX song (E36): one that doesn't read is reported, and the preset plays under the blank song's defaults.
+		if (!fxSong.empty()) {
+			printFxSongResult(e.setFxSong(fxSong), "play");
 		}
 		return true;
 	});

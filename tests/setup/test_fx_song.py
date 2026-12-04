@@ -169,3 +169,17 @@ class RenderFxSongTests(unittest.TestCase):
         self.assertGreater(abs(under - without), 3.0, f"{under:.1f} dB under the FX song, {without:.1f} dB without")
         worst, where = env_delta(never, cleared, 4.0, 7.0)
         self.assertLess(worst, 0.5, f"after None: {worst:.2f} dB at {where} s")
+
+    def test_play_takes_the_fx_song_for_a_preset_and_for_a_setup(self):
+        """`play` (real time, the null backend): the pluck's echoes ring on after it under the FX song."""
+        for mode, args, prefix in (("preset", ["--preset", SHORT], "play"), ("setup", ["--setup", f"1={SHORT}"],
+                                                                             "setup")):
+            out = self.tmp / f"play-{mode}.wav"
+            r = subprocess.run([str(engine_binary()), "play", *self.card_args, *args, "--fx-song", FX_SONG, "--notes",
+                                "C4@0.0:0.1", "--lead-in", "0.2", "--tail", "1.5", "--capture", str(out), "--fifo",
+                                "2048", "--audio", "null"], capture_output=True, text=True, timeout=RENDER_TIMEOUT_S)
+            self.assertEqual(r.returncode, 0, r.stderr[-3000:])
+            self.assertRegex(r.stderr, prefix + r": fx song applied SONGS/FX SONG\.XML")
+            audio = read_wav24(out)
+            tail = db(rms(seg(audio, len(audio) / 2 / SR - 1.0, len(audio) / 2 / SR - 0.5)))
+            self.assertGreater(tail, -60, f"{mode}: no Song FX tail ({tail:.1f} dB)")
