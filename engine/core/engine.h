@@ -173,11 +173,27 @@ struct BindingResult {
 	double loadVirtualSeconds = 0.0;         // how long its load took on the firmware's clock
 };
 
+// The FX song (E36, spec §5): the song file whose Song FX and tempo a Setup plays under. "None" (an empty path) is the
+// blank song's defaults.
+enum class FxSongStatus {
+	Unchanged, // the same FX song (or None) was already applied: nothing read, nothing reset
+	Applied,   // its Song FX and tempo were read and apply now (None: the blank song's defaults were put back)
+	Failed,    // not read (error says why): the blank song's defaults apply
+};
+
+struct FxSongResult {
+	std::string path; // as asked for, without a leading '/'; empty: None
+	FxSongStatus status = FxSongStatus::Unchanged;
+	std::string error;
+	double loadVirtualSeconds = 0.0;
+};
+
 struct SetupResult {
 	bool ok = false;   // false: the whole request was refused (error says why) and nothing changed
 	std::string error;
 	std::vector<BindingResult> bindings; // one per requested binding, by channel
 	std::vector<int32_t> removed;        // channels that were bound before and aren't now (released, freed later)
+	FxSongResult fxSong;                 // the Setup's FX song (E36)
 };
 
 struct AuditionResult {
@@ -195,6 +211,7 @@ struct SetupState {
 	int32_t auditionChannel = 0;         // 0: no audition instrument
 	std::string auditionPath;
 	int32_t retiring = 0;                // released presets not freed yet
+	std::string fxSong;                  // the FX song whose Song FX apply now; empty: the blank song's defaults
 };
 
 // "1=SYNTHS/A.XML,10=KITS/B.XML": CHANNEL=PATH items separated by commas. A comma starts a new item only when a
@@ -246,7 +263,20 @@ public:
 	// no longer applies. A binding that fails leaves its channel silent; the others still load. Refused as a whole
 	// (ok false, nothing changed) for a channel outside 1-16, a channel given twice, an empty path, or while another
 	// Setup change or audition is running (a load yields to the scheduler, which may call back into the Engine).
-	SetupResult setSetup(const std::vector<SetupBinding>& bindings);
+	//
+	// `fxSong` (E36, spec §5) is the Setup's FX song, a card path ("SONGS/MY SONG.XML"); empty is None. Only when it
+	// differs from what is applied: the Song FX go back to the blank song's defaults (tempo included), then the file's
+	// song-level part (its reverb, delay, mod FX, EQ, filters, lo-fi, stutter, pan, master compressor, volume, reverb
+	// send, and its tempo) is read into the song: nothing else (no clip, instrument, swing or key). Tails ringing go on
+	// through the new FX; bindings and held notes are untouched. A song that doesn't read leaves the defaults
+	// (fxSong.status Failed) and the bindings load as usual.
+	SetupResult setSetup(const std::vector<SetupBinding>& bindings, std::string_view fxSong = {});
+	// The FX song outside a Setup (a single preset: render --preset, play --preset), as setSetup takes it. Doesn't
+	// start Setup mode. Refused (Failed) while a Setup change or audition runs, or in the card routine.
+	FxSongResult setFxSong(std::string_view fxSong);
+	// The song's Song FX as `key=value` lines (the song's fields and params, the AudioEngine's live reverb, the tempo,
+	// and the key and swing that an FX song leaves alone), for tests. Engine thread.
+	std::string songFxSummary() const;
 
 	// Plays `note` on the audition instrument for `milliseconds`: `path` loaded (unless it already is) on the highest
 	// channel the Setup doesn't bind, beside the Setup, which it doesn't disturb. Then its note is released and, once
@@ -260,7 +290,8 @@ public:
 	// retiring stop at once (no release tails) and are freed, and the Setup is forgotten, so Perform's entry can swap
 	// the song. MIDI follow stays off; the next setSetup() or audition() enters Setup mode again. `loaded` is what a
 	// freeze report names as loaded from now on. Refused (false, nothing changed) while a Setup change or audition
-	// runs, or in the card routine. Yields to the scheduler (a Kit's free does).
+	// runs, or in the card routine. Yields to the scheduler (a Kit's free does). The FX song goes too: the blank
+	// song's defaults apply (a Piece never plays under it), and the next setSetup() reads it again.
 	bool unloadSetup(std::string_view loaded, std::string* error = nullptr);
 	// True while a Setup change, an audition load or a free runs. The host task (setHostTask) isn't started then.
 	bool setupBusy() const;
