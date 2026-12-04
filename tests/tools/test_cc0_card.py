@@ -64,6 +64,36 @@ class Cc0CardTest(unittest.TestCase):
             with self.assertRaises(SystemExit):
                 cc0_card.make_card(pack, Path(tmp) / "card")
 
+    def test_an_extra_fixture_folder_is_copied_in_without_its_licence(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            pack = self.fake_pack(tmp)
+            extra = Path(tmp) / "fixture"
+            (extra / "SONGS").mkdir(parents=True)
+            (extra / "SONGS/MY SONG.XML").write_text("song")
+            (extra / "LICENSES.md").write_text("CC0")
+            out = Path(tmp) / "card"
+            paths = cc0_card.make_card(pack, out, extras=[extra])
+            self.assertIn("SONGS/MY SONG.XML", paths)
+            self.assertEqual((out / "SONGS/MY SONG.XML").read_text(), "song")
+            self.assertFalse((out / "LICENSES.md").exists())
+
+    def test_an_extra_without_a_licence_fails(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            pack = self.fake_pack(tmp)
+            extra = Path(tmp) / "fixture"
+            (extra / "SONGS").mkdir(parents=True)
+            (extra / "SONGS/MY SONG.XML").write_text("song")
+            with self.assertRaises(SystemExit) as e:
+                cc0_card.make_card(pack, Path(tmp) / "card", extras=[extra])
+            self.assertIn("LICENSES.md", str(e.exception))
+
+    def test_the_fx_song_fixture_is_a_cc0_extra(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            pack = self.fake_pack(tmp)
+            out = Path(tmp) / "card"
+            cc0_card.make_card(pack, out, extras=[cc0_card.FX_SONG_FIXTURE])
+            self.assertTrue((out / "SONGS/FX SONG.XML").is_file())
+
     def test_the_firmware_pack_makes_a_card(self):
         pack = Path(os.environ.get("DELUGE_FIRMWARE_DIR", ROOT / "firmware")) / "pack"
         if not (pack / "LICENSES.md").is_file():

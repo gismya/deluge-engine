@@ -5,6 +5,7 @@ import 'package:deluge_engine_gui/model/app_model.dart';
 import 'package:deluge_engine_gui/picker/picker.dart';
 import 'package:deluge_engine_gui/setup/audition_keyboard.dart';
 import 'package:deluge_engine_gui/setup/device_menus.dart';
+import 'package:deluge_engine_gui/setup/song_fx_menu.dart';
 import 'package:deluge_engine_gui/ui/ui.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -61,6 +62,11 @@ const double _menuMaxWidth = 240;
 /// their labels.
 const double _menuLabelWidth = 860;
 
+/// The header width (less its padding) from which the Song FX control shows
+/// its label. It names a song, which says less than a device does what the
+/// control is for, so it keeps its label longer.
+const double _fxLabelWidth = 700;
+
 /// The header, the 4 × 4 grid of channel pads and the audition keyboard.
 class SetupPads extends StatelessWidget {
   const SetupPads({super.key, required this.model});
@@ -88,29 +94,51 @@ class SetupPads extends StatelessWidget {
           height: t.bar,
           color: t.bg1,
           padding: const EdgeInsets.symmetric(horizontal: 16),
-          // Below [_menuLabelWidth] the menus drop their labels (their icons
-          // stay), so the summary has room.
+          // The Song FX control sits by the title: it is part of the Setup.
+          // The devices the Setup plays on keep to the right. Below
+          // [_menuLabelWidth] the device menus drop their labels (their icons
+          // stay) and the summary goes (the pads say it), so the song's name
+          // has room.
           child: LayoutBuilder(
             builder: (context, box) {
               final labels = box.maxWidth >= _menuLabelWidth;
-              // In a narrow window the menus share what the title leaves.
-              final menuMax = ((box.maxWidth - 140) / 2).clamp(
+              // In a narrow window the device menus share what the title
+              // and the Song FX control leave.
+              final menuMax = ((box.maxWidth - 140) / 3).clamp(
                 48.0,
                 _menuMaxWidth,
+              );
+              final songFx = ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: _menuMaxWidth),
+                child: SongFxMenu(
+                  key: const ValueKey('setup-fx-song'),
+                  model: model,
+                  showLabel: box.maxWidth >= _fxLabelWidth,
+                ),
               );
               return Row(
                 children: [
                   Text('Setup', style: t.title),
                   const SizedBox(width: 12),
-                  Expanded(
-                    child: Text(
-                      '${model.setupBindings.length} of 16 MIDI channels play a preset',
-                      key: const ValueKey('setup-summary'),
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: t.small,
+                  if (labels) ...[
+                    songFx,
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: Text(
+                        '${model.setupBindings.length} of 16 MIDI channels play a preset',
+                        key: const ValueKey('setup-summary'),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: t.small,
+                      ),
                     ),
-                  ),
+                  ] else
+                    Expanded(
+                      child: Align(
+                        alignment: Alignment.centerLeft,
+                        child: songFx,
+                      ),
+                    ),
                   const SizedBox(width: 12),
                   ConstrainedBox(
                     constraints: BoxConstraints(maxWidth: menuMax),

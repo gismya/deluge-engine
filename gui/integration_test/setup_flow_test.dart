@@ -7,7 +7,8 @@
 //
 //   flutter test integration_test/setup_flow_test.dart -d macos --dart-define=DELUGE_E2E_CARD=$PWD/../build/e2e/card
 //
-// It binds two pack presets on the Setup screen, plays a note from the audition keyboard (MIDI activity on the pad
+// It binds two pack presets on the Setup screen, sets the CC0 FX song fixture as the Setup's FX song (G15, spec §5.1;
+// check.py adds tests/fixtures/fx-song to the card), plays a note from the audition keyboard (MIDI activity on the pad
 // and a voice count), auditions a preset from the picker, changes the card folder (serve exits 75 and the app
 // restarts it with no error shown, decision #13), then kills the Engine and sees the app restart it and restore the
 // Setup. Nothing reaches a real output: `--audio null` (AGENTS.md).
@@ -34,6 +35,9 @@ const _card = String.fromEnvironment('DELUGE_E2E_CARD');
 /// Two CC0 synths of pack/ (firmware/pack/LICENSES.md "Generated files").
 const _sine = 'SYNTHS/GENERATIVE/GEN Sine Sub.XML';
 const _drone = 'SYNTHS/GENERATIVE/GEN Ambient Drone 1.XML';
+
+/// The CC0 FX song fixture (tests/fixtures/fx-song, E36), which tools/check.py puts on the card.
+const _fxSong = 'SONGS/FX SONG.XML';
 
 /// The folder picker hands out [folder]; the test changes it to change the card.
 class _CardPicker implements FolderPicker {
@@ -63,7 +67,7 @@ void main() {
   binding.framePolicy = LiveTestWidgetsFlutterBindingFramePolicy.fullyLive;
 
   testWidgets(
-    'bind two presets, play a note, audition, change the card (exit 75), survive an Engine kill',
+    'bind two presets, set an FX song, play a note, audition, change the card (exit 75), survive an Engine kill',
     (tester) async {
       expect(
         _card,
@@ -136,10 +140,15 @@ void main() {
 
       Finder byKey(String k) => find.byKey(ValueKey(k));
 
-      /// A SetupApplied after [from] with channels 1 and 2 loaded and no channel failed.
+      /// A SetupApplied after [from] with channels 1 and 2 loaded, no channel failed and the FX song applied (None is
+      /// always ok).
       bool setupLoaded(int from) => applied.skip(from).any((a) {
             final ok = {for (final r in a.results) r.channel: r.ok};
-            return ok[1] == true && ok[2] == true && !ok.values.contains(false);
+            return ok[1] == true &&
+                ok[2] == true &&
+                !ok.values.contains(false) &&
+                a.hasFxSongResult() &&
+                a.fxSongResult.ok;
           });
 
       /// Holds the keyboard's lowest key (how many keys it shows depends on its width) until the selected channel's
@@ -239,6 +248,18 @@ void main() {
       expect(model.channelErrors, isEmpty);
       await searchFor('');
 
+      // The Song FX control: choose the fixture song from the card's songs. The Engine reads it (a missing or
+      // unreadable song fails) and the bindings stay loaded.
+      expect(model.catalog.songs.map((e) => e.path), contains(_fxSong));
+      appliedFrom = applied.length;
+      await tap(byKey('setup-fx-song'));
+      await waitFor('the Song FX list', () => byKey('fx-song-item-$_fxSong').evaluate().isNotEmpty, seconds: 5);
+      await tap(byKey('fx-song-item-$_fxSong'));
+      expect(model.fxSong, _fxSong);
+      await waitFor('the FX song applied', () => setupLoaded(appliedFrom), seconds: 30);
+      expect(model.fxSongError, isNull);
+      expect(find.descendant(of: byKey('setup-fx-song'), matching: find.text('FX SONG')), findsOneWidget);
+
       // Play channel 1 from the audition keyboard: the pad lights and the Heartbeat counts a voice.
       await tap(byKey('setup-pad-1'));
       await playKeyboardNote('from the keyboard');
@@ -277,6 +298,7 @@ void main() {
       expect(model.cardFolder, card2.path);
       await waitFor('the Setup on the new card', () => setupLoaded(appliedFrom), seconds: 60);
       expect(model.setupBindings, {1: _sine, 2: _drone});
+      expect(model.fxSong, _fxSong);
       expectNoErrorShown('after the card change');
       await playKeyboardNote('on the new card');
 
@@ -300,6 +322,8 @@ void main() {
       expect(model.cardFolder, card2.path);
       await waitFor('the Setup restored', () => setupLoaded(appliedFrom), seconds: 60);
       expect(model.setupBindings, {1: _sine, 2: _drone});
+      expect(model.fxSong, _fxSong);
+      expect(model.fxSongError, isNull);
       expect(model.channelErrors, isEmpty);
       await playKeyboardNote('after the restart');
 
