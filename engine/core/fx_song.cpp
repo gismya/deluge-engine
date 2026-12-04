@@ -29,9 +29,10 @@
 #include "storage/flash_storage.h"
 #include "storage/storage_manager.h"
 
-#include <cstdio>
+#include <cmath>
 #include <cstring>
 #include <string>
+#include <type_traits>
 
 extern deluge::gui::menu_item::IntegerRange defaultTempoMenu;
 
@@ -192,6 +193,21 @@ float blankTempo() {
 	return static_cast<float>(defaultTempoMenu.lower);
 }
 
+// `value` with `decimals` digits after the point, rounded half away from zero ("0.900", "-1.50").
+std::string fixed(double value, int decimals) {
+	long long scale = 1;
+	for (int i = 0; i < decimals; ++i) {
+		scale *= 10;
+	}
+	const long long n = std::llround(value * static_cast<double>(scale));
+	const long long whole = (n < 0 ? -n : n) / scale;
+	std::string frac = std::to_string((n < 0 ? -n : n) % scale);
+	if (frac.size() < static_cast<size_t>(decimals)) {
+		frac.insert(0, static_cast<size_t>(decimals) - frac.size(), '0');
+	}
+	return (n < 0 ? "-" : "") + std::to_string(whole) + (decimals > 0 ? "." + frac : "");
+}
+
 void pushReverb(Song* song) {
 	AudioEngine::getReverbParamsFromSong(song);
 	AudioEngine::reverbSidechain.syncType = SYNC_TYPE_EVEN; // as resetSongSettings(); song files don't hold it
@@ -306,13 +322,20 @@ std::string songFxSummary() {
 	if (song == nullptr) {
 		return {};
 	}
+	// Not through printf: in firmware-side code that is the firmware's own, whose %d negates INT_MIN (UB).
 	std::string out;
-	char line[160];
-	auto add = [&](const char* key, const char* format, auto value) {
-		snprintf(line, sizeof(line), "%s=", key);
-		out += line;
-		snprintf(line, sizeof(line), format, value);
-		out += line;
+	auto add = [&](const std::string& key, const char* format, auto value) {
+		out += key + "=";
+		using T = decltype(value);
+		if constexpr (std::is_floating_point_v<T>) {
+			out += fixed(static_cast<double>(value), format[2] - '0'); // "%.2f", "%.3f"
+		}
+		else if constexpr (std::is_integral_v<T>) {
+			out += std::to_string(static_cast<long long>(value));
+		}
+		else {
+			out += value;
+		}
 		out += '\n';
 	};
 	GlobalEffectableForSong& g = song->globalEffectable;
@@ -368,9 +391,7 @@ std::string songFxSummary() {
 	add("param_hpf_freq", "%d", static_cast<int>(set->getValue(params::UNPATCHED_HPF_FREQ)));
 	add("param_volume", "%d", static_cast<int>(set->getValue(params::UNPATCHED_VOLUME)));
 	for (int32_t p = 0; p < set->getNumParams(); ++p) {
-		char key[24];
-		snprintf(key, sizeof(key), "param_%d", static_cast<int>(p));
-		add(key, "%d", static_cast<int>(set->getValue(p)));
+		add("param_" + std::to_string(p), "%d", static_cast<int>(set->getValue(p)));
 	}
 	// What an FX song leaves alone.
 	add("root_note", "%d", static_cast<int>(song->key.rootNote));
