@@ -34,6 +34,7 @@ toolchain (firmware/toolchain/current, or ~/source/deluge-generative/toolchain/c
 """
 
 import argparse
+import hashlib
 import os
 import re
 import shutil
@@ -117,6 +118,16 @@ def run(cmd, log, timeout, cwd=ROOT, env=None):
     print(f"  ok  {log} ({time.monotonic() - t0:.0f} s)")
     for skipped in skipped_tests(path.read_text(errors="replace")):
         print(f"      skipped {skipped}")
+
+
+def firmware_tests_dir(firmware_dir):
+    """Where the firmware's own tests build (pointer-keys, piece-parity): build/firmware-tests for the submodule, which
+    tools/parity's generator_render default points into, and a folder per other checkout (--firmware-dir), since a
+    CMake build folder belongs to one source folder (#123: the canary's tip beside the pin)."""
+    firmware_dir = Path(firmware_dir).resolve()
+    if firmware_dir == (ROOT / "firmware").resolve():
+        return ROOT / "build/firmware-tests"
+    return ROOT / "build" / f"firmware-tests-{hashlib.sha1(str(firmware_dir).encode()).hexdigest()[:10]}"
 
 
 class Checker:
@@ -265,7 +276,7 @@ class Checker:
         print(f"  ok  include check ({build_dir.name})")
 
     def pointer_keys(self):
-        build_dir = ROOT / "build/firmware-tests"
+        build_dir = firmware_tests_dir(self.firmware_dir)
         run([self.require_cmake(), "-S", self.firmware_dir / "tests", "-B", build_dir, *self.generator(),
              "-DCMAKE_BUILD_TYPE=Debug"], "pointer-keys-configure.log", CONFIGURE_TIMEOUT_S, env=self.env)
         run(self.build_command(build_dir, "PointerKeyTests"), "pointer-keys-build.log", BUILD_TIMEOUT_S, env=self.env)
@@ -280,7 +291,7 @@ class Checker:
                        if (ROOT / "build" / b / "deluge-engine").exists()), None)
         if engine is None:
             raise StepFailed("piece-parity: no Engine build (run the asan or release step first)")
-        build_dir = ROOT / "build/firmware-tests"
+        build_dir = firmware_tests_dir(self.firmware_dir)
         run([self.require_cmake(), "-S", self.firmware_dir / "tests", "-B", build_dir, *self.generator(),
              "-DCMAKE_BUILD_TYPE=Debug"], "piece-parity-configure.log", CONFIGURE_TIMEOUT_S, env=self.env)
         run(self.build_command(build_dir, "generator_render_cli"), "piece-parity-build.log", BUILD_TIMEOUT_S,
