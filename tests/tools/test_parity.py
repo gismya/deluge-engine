@@ -123,6 +123,16 @@ class ScriptTest(unittest.TestCase):
         self.assertEqual(script.preset_kind("/kits/x.xml"), "kit")
         self.assertEqual(script.preset_kind("SYNTHS/KITS.XML"), "synth")
 
+    def test_fx_song_prepends_load_song_and_keeps_play_lines(self):
+        plain = script.build("synth", "SYNTHS/X.XML", tail_ms=script.SONGFX_TAIL_MS)
+        fx = script.build("synth", "SYNTHS/X.XML", tail_ms=script.SONGFX_TAIL_MS, fx_song="SONGS/FX SONG.XML")
+        self.assertEqual(fx[0], "load song SONGS/FX SONG.XML")
+        self.assertEqual(fx[1:], plain)
+        self.assertEqual(script.load_lines(fx), ["load song SONGS/FX SONG.XML", "load synth SYNTHS/X.XML"])
+        self.assertEqual(script.play_lines(fx), script.play_lines(plain))
+        self.assertEqual(script.engine_lines(fx), plain)
+        self.assertNotEqual(script.script_hash(fx), script.script_hash(plain))
+
     def test_script_hash_follows_the_text(self):
         a = script.build("synth", "SYNTHS/A.XML")
         self.assertEqual(script.script_hash(a), script.script_hash(list(a)))
@@ -287,6 +297,60 @@ class DriverTest(unittest.TestCase):
         self.assertEqual(driver.engine_problem(p, 2, "a\nboom\n", 1000), "Engine exit 2: boom")
         self.assertTrue(driver.engine_problem(p, 0, "", 1000, ticks_per_read=33).startswith(
             "Engine render at --ticks-per-read 33: "))
+
+    def test_fx_song_hashes_into_cache_key_and_stages_card_for_engine(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp = Path(tmp)
+            card = tmp / "card"
+            (card / "SYNTHS").mkdir(parents=True)
+            preset_path = card / "SYNTHS" / "A.XML"
+            preset_path.write_text("<sound />")
+            song = tmp / "FX SONG.XML"
+            song.write_text("<song />")
+
+            plain = driver.make_preset(preset_path, card, tail_ms=4000)
+            fx = driver.make_preset(preset_path, card, tail_ms=4000, fx_song=("SONGS/FX SONG.XML", song))
+            self.assertEqual(fx.fx_song, ("SONGS/FX SONG.XML", song.resolve()))
+            self.assertIn(("SONGS/FX SONG.XML", song.resolve()), fx.files)
+            self.assertNotEqual(fx.preset_hash, plain.preset_hash)
+            self.assertNotEqual(fx.key("c", "id"), plain.key("c", "id"))
+            t = driver.twin(fx)
+            self.assertEqual(t.fx_song, fx.fx_song)
+            self.assertEqual(t.lines[0], "load song SONGS/FX SONG.XML")
+
+            song.write_text("<song timePerTimerTick=\"500\" />")
+            fx2 = driver.make_preset(preset_path, card, tail_ms=4000, fx_song=("SONGS/FX SONG.XML", song))
+            self.assertNotEqual(fx2.preset_hash, fx.preset_hash, "editing the FX song must move the cache key")
+
+            # run_engine stages the FX song onto a card copy, strips `load song`, and passes --fx-song.
+            seen = []
+
+            def fake_bounded(cmd, **kwargs):
+                seen.append(cmd)
+                return 0, "render: fx song applied SONGS/FX SONG.XML (1.0 ms)\nplay event: sample_timer sample=23050\n"
+
+            scratch = tmp / "scratch"
+            scratch.mkdir()
+            with mock.patch.object(driver.procs, "run_bounded", side_effect=fake_bounded):
+                code, err, _ = driver.run_engine(fx2, "engine", tmp / "out.wav", scratch,
+                                                 start_sample=250000, fx_song_sample=230000)
+            self.assertEqual(code, 0)
+            cmd = seen[0]
+            self.assertEqual(cmd[cmd.index("--fx-song") + 1], "SONGS/FX SONG.XML")
+            self.assertEqual(cmd[cmd.index("--fx-song-sample") + 1], "230000")
+            staged = Path(cmd[cmd.index("--card") + 1])
+            self.assertNotEqual(staged, card.resolve())
+            self.assertEqual((staged / "SONGS" / "FX SONG.XML").read_text(), song.read_text())
+            script_text = Path(cmd[cmd.index("--script") + 1]).read_text()
+            self.assertNotIn("load song", script_text)
+            self.assertIn("load synth SYNTHS/A.XML", script_text)
+            self.assertEqual(driver.engine_problem(fx2, 0, err, 1000), "")
+            self.assertIn("not applied", driver.engine_problem(fx2, 0, "play event: sample_timer sample=23050\n", 1000))
+
+            # If the card already holds the exact FX song, no staging copy is needed.
+            (card / "SONGS").mkdir()
+            (card / "SONGS" / "FX SONG.XML").write_text(song.read_text())
+            self.assertEqual(driver.stage_card(fx2, scratch), card.resolve())
 
     def test_concurrent_runs_get_their_own_scratch(self):
         p = driver.make_preset(SINE)
@@ -711,7 +775,12 @@ class LinkEmu(ClockEmu):
             self.pending_events.append([self.t, 0, f"{self.t / 1e9:.4f}: sample_timer sample={self.lead_in}"])
         out = self.t + self.reply_ms("inject") * ClockGenEmu.MS
         self.outbox.append((out, hdr + [FakeProbe.STATUS_REPLY, seq, FakeProbe.QUEUED, 0xF7]))
-        if line.startswith("load "):
+        if line.startswith("load song "):
+            at = self.t + (10 + self.load_ms) * ClockGenEmu.MS
+            ev = (f"song_load_failed path=x why=load" if getattr(self, "fail_song_load", False)
+                  else f"song_loaded path=x ms={self.load_ms} outputs=1 instances=0")
+            self.pending_events.append([at, self.event_lag, f"{at / 1e9:.4f}: {ev}"])
+        elif line.startswith("load "):
             at = self.t + (10 + self.load_ms) * ClockGenEmu.MS
             self.pending_events.append([at, self.event_lag, f"{at / 1e9:.4f}: preset_loaded type=synth "
                                                             f"ms={self.load_ms} path=x"])
@@ -867,6 +936,34 @@ class ExchangeTest(unittest.TestCase):
     def test_the_engine_render_window_is_read_from_its_stderr(self):
         self.assertEqual(driver.window_mean("x\nrender windows: 4800 renders, mean 8.5 samples\n"), 8.5)
         self.assertIsNone(driver.window_mean("no such line"))
+
+    def test_capture_loads_fx_song_before_preset_and_refuses_failed_song(self):
+        emu = LinkEmu()
+        lines = script.build("synth", "SYNTHS/A.XML", tail_ms=script.SONGFX_TAIL_MS, fx_song="SONGS/FX SONG.XML")
+        with mock.patch.object(reference, "settle", return_value=100):
+            got = reference.capture(self.MODS, emu, lines)
+        self.assertTrue(got["event"].startswith("preset_loaded "), got["event"])
+        self.assertEqual(got["exchanges"]["late"], [])
+        loads = [w for _, w in emu.sent if w.startswith("load ")]
+        self.assertEqual(loads, ["load song SONGS/FX SONG.XML", "load synth SYNTHS/A.XML"])
+        self.assertEqual(got["stamp"], emu.lead_in)
+        self.assertIsNotNone(got["fx_song_sample"])
+        self.assertLess(got["fx_song_sample"], got["start_sample"])
+        meta = reference.reference_meta(
+            {"card_path": "SYNTHS/A.XML", "kind": "synth", "key": "k", "script": lines},
+            got["event"], 100, 0, 1, 9.0, None, 0, gap_ms=60, start_sample=got["start_sample"],
+            fx_song_sample=got["fx_song_sample"], clock=got,
+        )
+        self.assertTrue(meta["ok"], meta.get("error"))
+        self.assertEqual(meta["fx_song_sample"], got["fx_song_sample"])
+
+        bad = LinkEmu()
+        bad.fail_song_load = True
+        with mock.patch.object(reference, "settle", return_value=100):
+            got_bad = reference.capture(self.MODS, bad, lines)
+        self.assertTrue(got_bad["event"].startswith("song_load_failed "), got_bad["event"])
+        self.assertEqual(got_bad["pcm"], b"")
+        self.assertEqual([w for _, w in bad.sent if w.startswith("load ")], ["load song SONGS/FX SONG.XML"])
 
     def test_a_late_reference_is_rendered_once_more(self):
         with tempfile.TemporaryDirectory() as tmp:

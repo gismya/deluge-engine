@@ -203,6 +203,26 @@ class ReportTest(unittest.TestCase):
         dx7 = driver.make_preset(tier.DX7_CARD / "SYNTHS" / "DX7" / "DX7 Drawbar.XML")
         tier.guard_repo_paths([tier.DX7_REPORT, tier.DX7_REFS], [dx7])  # CC0, made here (tools/dx7_card.py): fine
 
+    def test_fx_song_guard_allows_cc0_fixture_and_refuses_foreign_song(self):
+        ok = driver.make_preset(SINE, tail_ms=4000, fx_song=(tier.FX_SONG_CARD_PATH, tier.FX_SONG_FILE))
+        tier.guard_repo_paths([tier.SONGFX_REPORT, tier.SONGFX_FX_REFS], [ok])
+        with tempfile.TemporaryDirectory() as tmp:
+            foreign_song = Path(tmp) / "SECRET.XML"
+            foreign_song.write_text("<song />")
+            bad = driver.make_preset(SINE, tail_ms=4000, fx_song=("SONGS/SECRET.XML", foreign_song))
+            with self.assertRaisesRegex(RuntimeError, "inside the repo"):
+                tier.guard_repo_paths([tier.SONGFX_REPORT, tier.SONGFX_FX_REFS], [bad])
+
+    def test_report_lines_supports_section_level(self):
+        pack = driver.make_preset(SINE)
+        lines = tier.report_lines(self.results(), title="Under the fixture FX song", presets=[pack],
+                                  meta={"firmware": "abc", "written": "2026-01-01"}, known={},
+                                  known_path=tier.SONGFX_FX_KNOWN, level=2)
+        text = "\n".join(lines)
+        self.assertTrue(text.startswith("## Under the fixture FX song"))
+        self.assertIn("### Known failures (parity/songfx-fx-known-failures.json", text)
+        self.assertIn("### Not passed, worst first", text)
+
     def test_the_report_names_the_known_failures_list_it_was_given(self):
         dx7 = driver.make_preset(tier.DX7_CARD / "SYNTHS" / "DX7" / "DX7 Drawbar.XML")
         with tempfile.TemporaryDirectory() as tmp:
@@ -286,11 +306,13 @@ class KnownFailuresTest(unittest.TestCase):
         self.assertEqual(tier.known_beside(tier.PACK_REFS), tier.KNOWN_FAILURES)
         self.assertEqual(tier.known_beside(tier.DX7_REFS), tier.DX7_KNOWN)
         self.assertEqual(tier.known_beside(tier.SONGFX_REFS), tier.SONGFX_KNOWN)
+        self.assertEqual(tier.known_beside(tier.SONGFX_FX_REFS), tier.SONGFX_FX_KNOWN)
         self.assertEqual(tier.known_beside("/tmp/refs"), Path("/tmp/refs") / "known-failures.json")
 
     def test_each_list_says_which_set_it_is(self):
         for known, which in ((tier.KNOWN_FAILURES, "The pack/ synths"), (tier.DX7_KNOWN, "The DX7 test card's"),
-                             (tier.SONGFX_KNOWN, "The pack/ synths with a reverb or delay send")):
+                             (tier.SONGFX_KNOWN, "The pack/ synths with a reverb or delay send"),
+                             (tier.SONGFX_FX_KNOWN, "The pack/ synths with a reverb or delay send under the fixture")):
             self.assertTrue(tier.known_about(known).startswith(which), known)
         with tempfile.TemporaryDirectory() as tmp:
             path = Path(tmp) / "known-failures.json"

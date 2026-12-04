@@ -45,6 +45,12 @@ DX7_REPORT = ROOT / "parity" / "dx7-report.md"
 SONGFX_REFS = ROOT / "parity" / "references" / "songfx"
 SONGFX_KNOWN = ROOT / "parity" / "songfx-known-failures.json"
 SONGFX_REPORT = ROOT / "parity" / "songfx-report.md"
+# The song FX tier's FX-song set (E37, #132): the same pack/ synths with a send under the CC0 fixture FX song.
+FX_SONG_DIR = ROOT / "tests" / "fixtures" / "fx-song"
+FX_SONG_CARD_PATH = "SONGS/FX SONG.XML"
+FX_SONG_FILE = FX_SONG_DIR / FX_SONG_CARD_PATH
+SONGFX_FX_REFS = ROOT / "parity" / "references" / "songfx-fx"
+SONGFX_FX_KNOWN = ROOT / "parity" / "songfx-fx-known-failures.json"
 CACHE = Path.home() / ".cache" / "deluge-engine"
 LISTEN_ROOT = CACHE / "listening"
 REPORT_ROOT = CACHE / "parity"
@@ -88,6 +94,13 @@ SONGFX_NOTE = ("Song FX (E18): pack/ synths with a reverb or delay send (reverbA
                "script of spec §9.1 and a 4 s tail after the last note-off instead of 1.5 s. The last note's segment runs "
                "to the end of the capture, so its level, envelope and release take in the reverb and delay tail. "
                "Same tolerances as the preset tier, never loosened (spec §9.5).")
+# The FX-song section of parity/songfx-report.md (E37, #132).
+SONGFX_FX_NOTE = ("Song FX under an FX song (E37, #132): the same pack/ synths with a send and 4 s tail, played under "
+                  "the CC0 fixture song tests/fixtures/fx-song/SONGS/FX SONG.XML (100 BPM at magnitude 1, digital "
+                  "reverb room 0.9, synced 8th-note analog song delay, LPF 12 dB and HPF moved, EQ, master compressor "
+                  "engaged). Engine: `render --script --fx-song`; Reference: delugemu `load song` then `load synth` "
+                  "(an empty clip in the fixture song lands delugemu in clip view so `load synth` swaps the preset in). "
+                  "Same tolerances as the preset tier, never loosened (spec §9.5).")
 
 
 @dataclass
@@ -108,6 +121,7 @@ class Result:
     engine_error: str = ""  # why the first Engine render failed, if it did
     excluded: str = ""  # why the preset can't be judged in this tier at all (not run, and not a failure)
     start_sample: int = None  # the Reference's audio sample timer where the sample clock took its first play line
+    fx_song_sample: int = None  # the Reference's audio sample timer when `load song` finished (E37)
     stamps: dict = None  # "report sample" stamps: {"reference": n, "engine": [n per window size]} (seam S8)
     stored_status: str = None  # the verdict when its Reference was stored (the CI tier's baseline)
     known: dict = None  # its parity/known-failures.json entry, if it is a known failure
@@ -120,7 +134,8 @@ class Result:
     def summary(self):
         out = {k: getattr(self, k) for k in ("preset", "kind", "card", "status", "reasons", "engine", "calibration",
                                              "window", "notes", "wavs", "label", "excluded", "stored_status", "known",
-                                             "regression", "render_windows", "start_sample", "stamps")}
+                                             "regression", "render_windows", "start_sample", "fx_song_sample",
+                                             "stamps")}
         return json.loads(json.dumps(out, default=_json_default))
 
 
@@ -172,17 +187,19 @@ def finish(result, reference, engine_wavs, calibration_features=None, log=print)
     return result
 
 
-def engine_renders(preset, *, engine, out, scratch, card_cache, start_sample=None, windows=None, stamps=None):
-    """The Engine at both window sizes, from the Reference's `start_sample`: ([wav or None, wav or None], first
-    error or ""). Each render's mean window in samples goes in `windows` (a list), and its "report sample" stamp in
-    `stamps` (a list), when given. A render driver.engine_problem() finds a problem with is refused (None): DMA
-    overruns, a line late on the sample clock, or a stamp missing or not within a render window after the
-    Reference's."""
+def engine_renders(preset, *, engine, out, scratch, card_cache, start_sample=None, fx_song_sample=None, windows=None,
+                   stamps=None):
+    """The Engine at both window sizes, from the Reference's `start_sample` (and `fx_song_sample` for an FX song):
+    ([wav or None, wav or None], first error or ""). Each render's mean window in samples goes in `windows` (a list),
+    and its "report sample" stamp in `stamps` (a list), when given. A render driver.engine_problem() finds a problem
+    with is refused (None): DMA overruns, a line late on the sample clock, or a stamp missing or not within a render
+    window after the Reference's."""
     wavs, error = [], ""
     for ticks in driver.WINDOW_TICKS_PER_READ:
         dst = Path(out) / f"{driver.safe_name(preset)}.engine-t{ticks}.wav"
+        extra = {"fx_song_sample": fx_song_sample} if fx_song_sample is not None else {}
         code, err, _wall = driver.run_engine(preset, engine, dst, scratch, card_cache, ticks_per_read=ticks,
-                                             start_sample=start_sample)
+                                             start_sample=start_sample, **extra)
         if windows is not None:
             windows.append(driver.window_mean(err) if code == 0 else None)
         if stamps is not None:
@@ -252,10 +269,12 @@ def check(presets, *, out, jobs, sd_image, delugemu, qemu, engine, cache_root, c
             if "reference_wav" in cal:
                 twin_features = metrics.analyse(cal["reference_wav"], twin.lines, align_to=reference)
             result.start_sample = ref.get("start_sample")
+            result.fx_song_sample = ref.get("fx_song_sample")
             result.render_windows = {"delugemu": ref.get("render_window"), "engine": []}
             result.stamps = {"reference": ref.get("stamp"), "engine": []}
             wavs, result.engine_error = engine_renders(preset, engine=engine, out=out, scratch=scratch,
                                                        card_cache=card_cache, start_sample=result.start_sample,
+                                                       fx_song_sample=result.fx_song_sample,
                                                        windows=result.render_windows["engine"],
                                                        stamps=result.stamps["engine"])
             if wavs[0]:
@@ -330,6 +349,8 @@ KNOWN_SETS = {
     DX7_REFS: (DX7_KNOWN, "DX7 test card's synths (tests/fixtures/dx7-card)", "E20"),
     SONGFX_REFS: (SONGFX_KNOWN, "pack/ synths with a reverb or delay send (song FX, E18: rendered with a 4 s tail)",
                   "E18"),
+    SONGFX_FX_REFS: (SONGFX_FX_KNOWN,
+                     "pack/ synths with a reverb or delay send under the fixture FX song (E37: 4 s tail)", "E37"),
 }
 
 
@@ -468,6 +489,10 @@ def store(results, presets, commit, folder=PACK_REFS, known_path=None, accept=()
             "status": result.status,
             "features": result.features,
         }
+        if preset.fx_song is not None:
+            data["fx_song"] = preset.fx_song[0]
+            if result.fx_song_sample is not None:
+                data["fx_song_sample"] = result.fx_song_sample
         path = stored_path(preset, folder)
         path.write_text(readable_json(data))
         written.append(path)
@@ -518,9 +543,11 @@ def stored_check(presets, *, engine, out, folder=PACK_REFS, known_path=None, car
             result.stored_status = data.get("status")
             result.known = known.get(preset.card_path)
             result.start_sample = data.get("start_sample")
+            result.fx_song_sample = data.get("fx_song_sample")
             result.stamps = {"reference": data.get("stamp"), "engine": []}
             wavs, result.engine_error = engine_renders(preset, engine=engine, out=out, scratch=scratch,
                                                        card_cache=card_cache, start_sample=result.start_sample,
+                                                       fx_song_sample=result.fx_song_sample,
                                                        stamps=result.stamps["engine"])
             if wavs[0]:
                 result.wavs["engine"] = wavs[0]
@@ -552,17 +579,20 @@ def regressions(results):
 # ---- the report
 
 def guard_repo_paths(paths, presets):
-    """Refuses to write inside the repo for a preset that isn't on the firmware's pack/ card or the DX7 test card
-    (CC0 both): factory content and renders of it never go in the repo (spec §2), and a report of local presets stays
-    outside it too."""
+    """Refuses to write inside the repo for a preset that isn't on the firmware's pack/ card or the DX7 test card, or
+    an FX song outside those CC0 fixtures (spec §2): factory content and renders of it never go in the repo, and a
+    report of local presets stays outside it too."""
     cc0 = [(firmware.firmware_dir() / "pack").resolve(), DX7_CARD.resolve()]
+    cc0_songs = cc0 + [FX_SONG_DIR.resolve()]
     inside = [p for p in paths if Path(p).resolve().is_relative_to(ROOT.resolve())]
     if not inside:
         return
     foreign = [p.card_path for p in presets
                if not any(Path(p.card_root).resolve().is_relative_to(card) for card in cc0)]
+    foreign += [p.fx_song[0] for p in presets if p.fx_song is not None
+                and not any(Path(p.fx_song[1]).resolve().is_relative_to(card) for card in cc0_songs)]
     if foreign:
-        raise RuntimeError(f"refusing to write {inside[0]} inside the repo for presets not on pack/ or the DX7 card: "
+        raise RuntimeError(f"refusing to write {inside[0]} inside the repo for presets or FX songs not on CC0 cards: "
                            f"{', '.join(foreign[:3])} (spec §2); write it under {REPORT_ROOT}")
 
 
@@ -634,14 +664,11 @@ def factory_summary(path=FACTORY_RESULTS, kits_path=None):
     return lines
 
 
-def report(results, *, title, path, presets, meta=None, notes=(), known=None, known_path=None):
-    """Writes the Markdown report: per preset its status and worst metrics, the gate's regressions, the known
-    failures (`known`: the presets of `known_path`, parity/known-failures.json by default, or None to leave the
-    section out), then the reasons, worst first. No audio."""
-    path = Path(path)
-    guard_repo_paths([path], presets)
+def report_lines(results, *, title, presets, meta=None, notes=(), known=None, known_path=None, level=1):
+    """The Markdown lines of a report (heading `#` at `level=1`, `##` when embedded as a section at `level=2`)."""
+    h1, h2 = "#" * level, "#" * (level + 1)
     counts = {s: sum(1 for r in results if r.status == s) for s in ("pass", "fail", "listen", "not run")}
-    lines = [f"# Parity report: {title}", ""]
+    lines = [f"{h1} {title}", ""]
     if any(r.excluded for r in results):
         counts["not run"] -= sum(1 for r in results if r.excluded)
         counts["not judged here"] = sum(1 for r in results if r.excluded)
@@ -672,11 +699,11 @@ def report(results, *, title, path, presets, meta=None, notes=(), known=None, kn
                      + f" | {noisy} | {window} |")
     regressed = [r for r in results if r.regression]
     if regressed:
-        lines += ["", "## Regressions (the gate fails on these)", ""]
+        lines += ["", f"{h2} Regressions (the gate fails on these)", ""]
         lines += [f"- **{r.preset}**: " + "; ".join(r.regression) for r in regressed]
     if known is not None:
         listed = Path(known_path or KNOWN_FAILURES).resolve()
-        lines += ["", f"## Known failures ({listed.relative_to(ROOT.resolve())}: failures that stay failed; the gate fails only if one gets worse)", ""]
+        lines += ["", f"{h2} Known failures ({listed.relative_to(ROOT.resolve())}: failures that stay failed; the gate fails only if one gets worse)", ""]
         lines += [f"- **{name}**: " + ", ".join(f"{metrics.LABELS[m]} {metrics.fmt(_value(v))}"
                                               for m, v in entry["over"].items())
                   + (f"; self-varies: {', '.join(metrics.LABELS[m] for m in entry['self_varies'])}"
@@ -685,12 +712,12 @@ def report(results, *, title, path, presets, meta=None, notes=(), known=None, kn
     flagged = sorted((r for r in results if r.status != "pass" and not r.excluded),
                      key=lambda r: (r.status == "not run", -r.badness()))
     if flagged:
-        lines += ["", "## Not passed, worst first", ""]
+        lines += ["", f"{h2} Not passed, worst first", ""]
         for r in flagged:
             lines.append(f"- **{r.preset}** ({r.status}): " + ("; ".join(r.reasons) or "-"))
     windowed = [r for r in results if metrics.window_matters(r.window, r.calibration)]
     if windowed:
-        lines += ["", "## Render window", "",
+        lines += ["", f"{h2} Render window", "",
                   "The Engine at its two host window sizes (spec §9.1) differs beyond a tolerance on these presets, "
                   "on metrics that don't vary by themselves: for them window size matters. The verdict above is the "
                   "default window's, the one compared with the Reference.", ""]
@@ -700,14 +727,25 @@ def report(results, *, title, path, presets, meta=None, notes=(), known=None, kn
                                                                                                r.calibration)))
     excluded = [r for r in results if r.excluded]
     if excluded:
-        lines += ["", "## Not judged in this tier", ""]
+        lines += ["", f"{h2} Not judged in this tier", ""]
         lines += [f"- **{r.preset}**: {r.excluded}" for r in excluded]
     questions = tolerance_questions(results) + window_questions(results)
     notes = list(notes) + stamp_note(results)
     if questions or notes:
-        lines += ["", "## Notes and questions for the user", ""]
+        lines += ["", f"{h2} Notes and questions for the user", ""]
         lines += [f"- {n}" for n in notes]
         lines += [f"- {q}" for q in questions]
+    return lines
+
+
+def report(results, *, title, path, presets, meta=None, notes=(), known=None, known_path=None):
+    """Writes the Markdown report: per preset its status and worst metrics, the gate's regressions, the known
+    failures (`known`: the presets of `known_path`, parity/known-failures.json by default, or None to leave the
+    section out), then the reasons, worst first. No audio."""
+    path = Path(path)
+    guard_repo_paths([path], presets)
+    lines = report_lines(results, title=f"Parity report: {title}", presets=presets, meta=meta, notes=notes,
+                         known=known, known_path=known_path, level=1)
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text("\n".join(lines) + "\n")
     return path
