@@ -124,7 +124,7 @@ message Recipe {
   repeated int32 macros = 4;     // empty (rolled/default) or 4 values (0..50): Energy, Density, Complexity, Motion
   optional double tempo = 5;     // BPM (e.g. 128.0); converted to hundredths of a BPM for firmware
   optional uint32 key = 6;       // pitch class 0..11 (0 = C)
-  optional uint32 scale = 7;     // firmware Scale index 0..11
+  optional uint32 scale = 7;     // firmware Scale index, 0 to its kNumScales - 1
   optional int32 swing = 8;      // -49..49
   repeated SoundPick picks = 9;  // Part and lane sound picks; unset ones roll from Palette
   optional string scale_name = 10; // display name filled in RenderDone.recipe (optional on requests)

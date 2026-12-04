@@ -4,6 +4,7 @@
 #pragma once
 
 #include "core/engine.h"
+#include "firmware_ranges.h" // generated at configure time from the firmware (CMakeLists.txt)
 
 #include <cstdint>
 #include <functional>
@@ -26,7 +27,9 @@ constexpr int32_t kPieceLanes = 15;
 constexpr int32_t kPieceMacroPoints = 50;
 constexpr int32_t kPieceMinTempo = 10 * 100; // hundredths of a BPM
 constexpr int32_t kPieceMaxTempo = 999 * 100;
-constexpr int32_t kPieceScales = 12;
+// The firmware's kNumScales, read from its types.h at configure time, so serve and `render --piece` follow the
+// firmware they were built against (#123: the pin and generative's tip may differ).
+constexpr int32_t kPieceScales = DELUGE_FIRMWARE_NUM_SCALES;
 constexpr int32_t kPieceMaxSwing = 49;
 
 // A Sound pick: `next recipe part P PATH` (roster index) or `next recipe lane L PATH` (the firmware's Lane order).
@@ -45,7 +48,7 @@ struct PieceRequest {
 	std::optional<int32_t> macros[kNumMacros]; // OLED points 0 to 50: Energy, Density, Complexity, Motion
 	std::optional<int32_t> tempoHundredths;    // kPieceMinTempo to kPieceMaxTempo
 	std::optional<int32_t> key;                // pitch class 0 to 11
-	std::optional<int32_t> scale;              // the firmware's Scale enum, 0 to 11
+	std::optional<int32_t> scale;              // the firmware's Scale enum, 0 to kPieceScales - 1
 	std::optional<int32_t> swing;              // -49 to 49
 	double seconds = kDefaultPieceSeconds; // audio from gen_start
 	// The test-port lines that enter Perform from boot (engine/cli/piece_entry.txt): '#' comments and blank lines

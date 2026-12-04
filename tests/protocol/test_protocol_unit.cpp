@@ -368,7 +368,8 @@ void testWorkerArgs() {
 	CHECK(refused([](epb::RenderPiece& b) { b.mutable_recipe()->set_macros(0, 51); }));
 	CHECK(refused([](epb::RenderPiece& b) { b.mutable_recipe()->set_tempo(9.99); }));
 	CHECK(refused([](epb::RenderPiece& b) { b.mutable_recipe()->set_key(12); }));
-	CHECK(refused([](epb::RenderPiece& b) { b.mutable_recipe()->set_scale(12); }));
+	// The firmware's count, whatever it is (#123: the pin and generative's tip may differ).
+	CHECK(refused([](epb::RenderPiece& b) { b.mutable_recipe()->set_scale(deluge::engine::core::kPieceScales); }));
 	CHECK(refused([](epb::RenderPiece& b) { b.mutable_recipe()->set_swing(50); }));
 	CHECK(refused([](epb::RenderPiece& b) { b.mutable_recipe()->mutable_picks(0)->set_part(7); }));
 	CHECK(refused([](epb::RenderPiece& b) { b.mutable_recipe()->mutable_picks(1)->set_lane(15); }));
@@ -443,7 +444,7 @@ void testPieceArgsRoundTrip() {
 	}
 	r->set_tempo(124.57);
 	r->set_key(0);
-	r->set_scale(11);
+	r->set_scale(core::kPieceScales - 1); // the firmware's last scale, whatever its count (#123)
 	r->set_swing(-49);
 	auto pick = [&](bool lane, uint32_t index, const char* path) {
 		epb::SoundPick* p = r->add_picks();
@@ -461,7 +462,7 @@ void testPieceArgsRoundTrip() {
 	want.seconds = 1.0 / 3.0;
 	CHECK(samePiece(got.request, want));
 	CHECK(got.request.entropy == 0u && got.request.tempoHundredths == 12457 && got.request.key == 0
-	      && got.request.scale == 11 && got.request.swing == -49 && got.request.macros[3] == 25
+	      && got.request.scale == core::kPieceScales - 1 && got.request.swing == -49 && got.request.macros[3] == 25
 	      && got.request.picks.size() == 4 && got.request.picks[3].lane && got.request.picks[3].index == 0);
 	CHECK(got.cardCacheDir.empty() && rest.empty());
 
@@ -507,6 +508,10 @@ void testParsePieceArgsRefuses() {
 	CHECK(refused({"--tempo", "9.99"}, "--tempo"));
 	CHECK(refused({"--key", "12"}, "--key"));
 	CHECK(refused({"--scale", "-1"}, "--scale"));
+	// The firmware's count bounds --scale, and the refusal names its last scale (#123: pin and tip may differ).
+	constexpr int32_t kScales = deluge::engine::core::kPieceScales;
+	CHECK(refused({"--scale", std::to_string(kScales)},
+	              "--scale takes the firmware's Scale, 0 to " + std::to_string(kScales - 1)));
 	CHECK(refused({"--swing", "50"}, "--swing"));
 	CHECK(refused({"--pick", "part:7=Y"}, "--pick takes"));
 	CHECK(refused({"--pick", "lane:15=Y"}, "--pick takes"));

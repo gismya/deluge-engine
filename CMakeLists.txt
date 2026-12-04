@@ -101,6 +101,27 @@ file(WRITE "${GEN}/engine_version.h.tmp"
   "#define DELUGE_ENGINE_VERSION \"${BUILD_VERSION_STRING}\"\n"
   "#define DELUGE_FIRMWARE_COMMIT \"${GIT_COMMIT_FULL}\"\n")
 file(COPY_FILE "${GEN}/engine_version.h.tmp" "${GEN}/engine_version.h" ONLY_IF_DIFFERENT)
+# The firmware's Scale count (kNumScales), for the Engine's code that links no firmware (engine_server): read from
+# types.h here, so the Engine builds against the pin and against generative's tip when they differ (#123).
+# perform_state.cpp static_asserts it against the firmware's own constant.
+set(FW_TYPES_H "${FW}/src/deluge/generative/core/types.h")
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${FW_TYPES_H}")
+file(STRINGS "${FW_TYPES_H}" fw_num_scales REGEX "^constexpr int32_t kNumScales = [0-9]+;$")
+list(LENGTH fw_num_scales fw_num_scales_count)
+if(NOT fw_num_scales_count EQUAL 1)
+  message(FATAL_ERROR "No single `constexpr int32_t kNumScales = N;` line in ${FW_TYPES_H}: "
+                      "update the parse in CMakeLists.txt")
+endif()
+# file(STRINGS) keeps the line's `;` escaped, so the match stops before it.
+string(REGEX MATCH "= ([0-9]+)" _ "${fw_num_scales}")
+set(FW_NUM_SCALES "${CMAKE_MATCH_1}")
+# In a folder of its own: engine_core and engine_server take it without the rest of gen/.
+file(WRITE "${GEN}/ranges/firmware_ranges.h.tmp"
+  "#pragma once\n"
+  "#define DELUGE_FIRMWARE_NUM_SCALES ${FW_NUM_SCALES}\n")
+file(COPY_FILE "${GEN}/ranges/firmware_ranges.h.tmp" "${GEN}/ranges/firmware_ranges.h" ONLY_IF_DIFFERENT)
+add_library(firmware_ranges INTERFACE)
+target_include_directories(firmware_ranges INTERFACE "${GEN}/ranges")
 # The Piece entry lines (E14, spec §6.2), built into the binary so a render worker needs no file beside it.
 set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/engine/cli/piece_entry.txt")
 file(READ "${CMAKE_CURRENT_SOURCE_DIR}/engine/cli/piece_entry.txt" PIECE_ENTRY_TEXT)
@@ -209,7 +230,7 @@ add_library(engine_core_obj OBJECT engine/core/engine.cpp engine/core/perform_st
   engine/core/piece_notes.cpp engine/core/setup.cpp)
 set_target_properties(engine_core_obj PROPERTIES CXX_STANDARD 23 CXX_EXTENSIONS ON)
 target_include_directories(engine_core_obj PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/engine")
-target_link_libraries(engine_core_obj PRIVATE engine_platform firmware)
+target_link_libraries(engine_core_obj PRIVATE engine_platform firmware firmware_ranges)
 target_compile_options(engine_core_obj PRIVATE ${ENGINE_WARNINGS})
 
 add_library(engine_core STATIC
@@ -222,6 +243,7 @@ add_library(engine_core STATIC
 set_target_properties(engine_core PROPERTIES CXX_STANDARD 23)
 target_include_directories(engine_core PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/engine")
 target_compile_options(engine_core PRIVATE ${ENGINE_WARNINGS} ${SAN_FLAGS})
+target_link_libraries(engine_core PUBLIC firmware_ranges)
 target_link_libraries(engine_core INTERFACE
   $<TARGET_OBJECTS:engine_core_obj>
   $<TARGET_OBJECTS:engine_platform>
@@ -295,7 +317,7 @@ add_library(engine_server STATIC
 set_target_properties(engine_server PROPERTIES CXX_STANDARD 23)
 target_include_directories(engine_server PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/engine" "${GEN}")
 target_compile_options(engine_server PRIVATE ${ENGINE_WARNINGS} ${SAN_FLAGS})
-target_link_libraries(engine_server PUBLIC engine_proto engine_pump)
+target_link_libraries(engine_server PUBLIC engine_proto engine_pump firmware_ranges)
 
 # ---- Audio output (E21, spec §3.8): the mixer, the FIFO, the null and CoreAudio backends; MIDI input (E9). Portable
 # C++ except coreaudio_output.cpp and coremidi_input.cpp, the files with Apple code (spec §3.5). No firmware flags: it never calls the firmware.

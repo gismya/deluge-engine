@@ -8,6 +8,7 @@ Every run of the Engine has a timeout. Nothing here reads the factory card.
 
 import json
 import os
+import re
 import struct
 import subprocess
 import sys
@@ -43,6 +44,15 @@ PICKS = {
     ("lane", 12): "SYNTHS/GENERATIVE/FX/GEN Fall.XML",
     ("lane", 13): "SYNTHS/GENERATIVE/FX/GEN Impact Boom.XML",
 }
+
+
+def firmware_scale_names():
+    """The firmware's Scale enum in order, kebab case (as gen_emu.py's scale_names()): the pin and generative's tip
+    may differ in count (#123), so the tests take it from the firmware the Engine was built against."""
+    types_h = (FIRMWARE / "src/deluge/generative/core/types.h").read_text()
+    body = re.search(r"enum class Scale : uint8_t \{(.*?)\};", types_h, re.DOTALL).group(1)
+    names = [n.strip() for n in body.split(",") if n.strip()]
+    return [re.sub(r"(?<!^)(?=[A-Z])", "-", n).lower() for n in names]
 
 
 def build_dir():
@@ -279,6 +289,15 @@ class PieceFailureTest(unittest.TestCase):
         self.assertEqual(recipe["macros"], {"energy": 10, "density": 20, "complexity": 30, "motion": 40})
         self.assertEqual((recipe["tempo"], recipe["key"], recipe["scale"], recipe["swing"]), (123.5, 4, 1, -5))
 
+    def test_the_firmware_s_last_scale_is_played_and_named(self):
+        # Whatever the firmware's count (#123): its last scale renders under its own name.
+        names = firmware_scale_names()
+        out = self.dir / "last-scale.wav"
+        r = render_piece(self.cache, out, "--scale", str(len(names) - 1), length=2, picks={})
+        self.assertEqual(r.returncode, 0, r.stderr[-2000:])
+        recipe = json.loads(out.with_suffix(".json").read_text())["recipe"]
+        self.assertEqual((recipe["scale"], recipe["scale_name"]), (len(names) - 1, names[-1]))
+
     def test_rolled_picks_on_a_card_without_them_warn(self):
         out = self.dir / "rolled.wav"
         r = render_piece(self.cache, out, length=2, picks={}, seed=7)
@@ -302,7 +321,7 @@ class PieceFailureTest(unittest.TestCase):
             (["--macros", "1,2,3,51"], "--macros"),
             (["--tempo", "9.99"], "--tempo"),
             (["--key", "12"], "--key"),
-            (["--scale", "12"], "--scale"),
+            (["--scale", str(len(firmware_scale_names()))], "--scale"),
             (["--swing", "50"], "--swing"),
             (["--length", "0"], "--length"),
             (["--length", "1201"], "--length"),

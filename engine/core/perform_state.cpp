@@ -43,11 +43,14 @@ const char* roleName(gen::Role role) {
 	return "?";
 }
 
-// The Scale enum's values in order, kebab case, as gen_emu.py's scale_names() derives them from types.h.
-constexpr const char* kScaleNames[] = {"major",      "minor",          "dorian",          "phrygian",
-                                       "lydian",     "mixolydian",     "locrian",         "melodic-minor",
-                                       "harmonic-minor", "hungarian-minor", "marva",      "arabian"};
-static_assert(sizeof(kScaleNames) / sizeof(kScaleNames[0]) == gen::kNumScales,
+// The Scale enum's values in order, kebab case, as gen_emu.py's scale_names() derives them from types.h. It may name
+// more scales than the firmware it is built against has (the pin can trail generative's tip, #123): lookups stop at
+// gen::kNumScales, and a scale the firmware adds past this table still fails the build until it is named here.
+constexpr const char* kScaleNames[] = {"major",          "minor",           "dorian",  "phrygian",
+                                       "lydian",         "mixolydian",      "locrian", "melodic-minor",
+                                       "harmonic-minor", "hungarian-minor", "marva",   "arabian",
+                                       "phrygian-dominant"};
+static_assert(sizeof(kScaleNames) / sizeof(kScaleNames[0]) >= gen::kNumScales,
               "a scale was added to the firmware's Scale enum: name it here");
 static_assert(kPieceParts == gen::kMaxParts && kPieceLanes == gen::kNumLanes,
               "the firmware's roster or lane count changed: update piece_render.h");
