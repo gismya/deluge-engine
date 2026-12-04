@@ -19,7 +19,7 @@ The user answered the review on [#20](https://github.com/gismya/deluge-engine/is
 v1 does three things, all through one GUI app:
 
 1. **Presets.** Load a Synth or Kit preset from a card folder and play it from MIDI, or render notes to a WAV.
-2. **Setups.** Play several presets at once, each on its own MIDI channel, live from MIDI.
+2. **Setups.** Play several presets at once, each on its own MIDI channel, live from MIDI, under the blank song's Song FX or those of a song file on the card (§5, the FX song).
 3. **Pieces.** Render a Piece from a genre, a Seed and Sound picks, then play two Renders against each other (A/B).
 
 The bar is **not audibly different from the Deluge**. Bit-exact output is out of scope: the firmware builds with `-ffast-math`, so it can't be bit-exact anyway. Don't chase it.
@@ -29,7 +29,6 @@ Out of scope for v1:
 - the GUI as a screen for a real Deluge (v2 stretch). The protocol leaves room for it (§7.8).
 - steering a Piece live from the GUI
 - CPU-load voice culling (§10)
-- song-level FX set from the host or from a song file. Presets play under the blank song's defaults, and Perform sets its own song FX. A later release adds it: [#41](https://github.com/gismya/deluge-engine/issues/41).
 - plugins (AU, VST)
 - Engines for Linux, Windows and Android. The GUI is written so it can run there later.
 - a signed, notarised or sandboxed app (§12)
@@ -151,7 +150,7 @@ The firmware's probe times its expects by the wall clock, so script runs need `-
 
 Three layers:
 
-1. **Engine** (`engine/core`): single-threaded and deterministic. `boot(config)`, `setSetup(bindings)`, `audition(path, note)`, `midi(bytes)`, `testLine(text)`, `render(buffer, frames)`, and a callback for freezes, errors, test events and voice count.
+1. **Engine** (`engine/core`): single-threaded and deterministic. `boot(config)`, `setSetup(bindings, fxSong)`, `audition(path, note)`, `midi(bytes)`, `testLine(text)`, `render(buffer, frames)`, and a callback for freezes, errors, test events and voice count.
 2. **Pump** (`engine/pump`): the engine thread, FIFO, command queue, player and watchdog from §3.8.
 3. **Front ends:**
    - `deluge-engine render`: offline to a WAV, for a preset with notes or for a Piece (§6.2). The render worker is this command.
@@ -202,6 +201,18 @@ The spike in [#42](https://github.com/gismya/deluge-engine/issues/42) proved thi
 - **A single preset** in the CLI (`--preset PATH`) is routed by MIDI follow from any channel, set up as the test port's `hold midi_setup` does. It exists before Setups do (E4).
 - **Audition** uses one more instrument, built like a binding, on the highest channel that has no binding. The Engine sends it the note itself. `Audition{path, note}` loads the preset there if it isn't the one loaded, and plays the note for the given time. Adding and removing it doesn't disturb the Setup. Release its notes and wait out the tail before removing it, or the tail is cut. With all 16 channels bound, `Audition` of a preset answers with an error. For a `.wav` path (a lane's sample), the player plays the file from the card folder.
 - **Comparing renders:** compare levels, not samples. Note timing shifts by up to about a millisecond after a long command, and free-running oscillators differ from run to run.
+
+### 5.1 The FX song
+
+A Setup can name an **FX song** (E36, [#131](https://github.com/gismya/deluge-engine/issues/131)): a song file on the card, such as `SONGS/MY SONG.XML`, whose Song FX and tempo the Setup plays under. Without one ("None"), a Setup plays under the blank song's defaults: 120 BPM, the stock reverb, no song delay, a flat master chain. Generative mode's Perform plays under those defaults too: it builds a private song with them, and its Throws and sidechain pump act on each Part's own params, not on the song's.
+
+- **What it takes:** all of the song's Song FX as one set, plus its tempo, so synced delays, LFOs and arps follow it. The Song FX are the reverb (model, room size, damping, width, HPF, LPF, pan, and its sidechain or ducking), the delay, mod FX, EQ, LPF and HPF with their modes, lo-fi, stutter, pan, the master compressor, the volume and the song's reverb send. Nothing else from the file: not its clips, instruments, swing, key or scale. A param's value is what the file saved; its automation is left out, since the Setup's song never plays its timeline.
+- **What it doesn't:** a song file without a tempo leaves the tempo at the blank song's. A song file without a reverb model is from before the models and plays Freeverb, as the firmware reads it.
+- **Reading:** host code reads the file's song-level part with the firmware's own readers, as `Song::readFromFile` does, and stops at the first instrument or clip: no instrument or sample loads. Each sync level converts through the song the Setup plays in, and the tempo is set as BPM, so a synced delay keeps its note length whatever tick magnitude the file was saved at. The reverb's values go to the AudioEngine, where the live reverb is.
+- **Whole state:** it is part of the Setup, so `SetSetup` carries it each time (§7.3) and the Engine acts only when it changed. "None" puts every Song FX back to the blank song's defaults, tempo included. A new FX song takes effect at once. Bindings and held notes are not disturbed. A sound that rings on plays through the new FX; the song delay's and reverb's own tails go when their settings change (a delay turned off, another reverb model), as on the Deluge.
+- **Failure:** a missing, unreadable or non-song file leaves the blank song's defaults, and `SetupApplied.fx_song_result` says why. The bindings load as usual. A failed path is read again the next time a `SetSetup` names it.
+- **Interplay:** after a restart the GUI sends it again with the Setup (§7.7). A live Piece unloads it with the Setup and plays under the blank song's defaults; after `StopPiece` it applies again (§6.6). Piece renders never take it.
+- **CLI:** `play` and `render` take `--fx-song PATH` with a preset or a Setup. `render --setup` also takes `--fx-song-at S:PATH` (`S:` alone for None).
 
 ## 6. Pieces
 
@@ -272,7 +283,7 @@ If a table can't be read from host code without a firmware change, add a getter 
 
 ### 6.6 Pieces live
 
-`PlayPiece{recipe}` makes the live Engine enter Perform and play the Piece in real time, with the same lines as §6.2. `StopPiece` leaves Perform. While a Piece plays live, the Setup is unloaded, and the Engine loads it again after `StopPiece`. The capability `play_live` is absent until this works, and the GUI hides the "Play live" button without it. This is the last v1 ticket and a stretch goal: nothing depends on it.
+`PlayPiece{recipe}` makes the live Engine enter Perform and play the Piece in real time, with the same lines as §6.2. `StopPiece` leaves Perform. While a Piece plays live, the Setup is unloaded (its FX song too: the Piece plays under the blank song's defaults), and the Engine loads it again after `StopPiece`, FX song and all. The capability `play_live` is absent until this works, and the GUI hides the "Play live" button without it. This is the last v1 ticket and a stretch goal: nothing depends on it.
 
 How it works (E19):
 
@@ -310,7 +321,7 @@ GUI to Engine:
 | Message | Fields | Effect |
 |---|---|---|
 | `SetCard` | `folder` | build or refresh the card image, send `CardStatus`, then `Catalog` and `Genres` |
-| `SetSetup` | `bindings[]{channel, path}` | apply the Setup (§5), answer `SetupApplied` |
+| `SetSetup` | `bindings[]{channel, path}, fx_song` | apply the Setup (§5) and its FX song (§5.1, empty: None), answer `SetupApplied` |
 | `Audition` | `path, note, velocity, ms` | play a sound briefly (§5). `ms` 0: a sample plays to its end, a preset for 1 s |
 | `Note` | `channel, note, velocity, on` | as MIDI from the on-screen keyboard |
 | `SetDevices` | `audio_output, midi_inputs[]` | pick the output and the inputs. Empty means the system default output and every input. |
@@ -323,9 +334,9 @@ Engine to GUI:
 | `Hello` | §7.2 |
 | `Heartbeat` | `voices, cpu_load, underruns`, 4 times a second |
 | `CardStatus` | one of `progress{done, total}`, `ready`, `error{text}` |
-| `Catalog` | `synths[]`, `kits[]`, each `{path, name}` |
+| `Catalog` | `synths[]`, `kits[]`, `songs[]` (every `SONGS/*.XML`, for the FX song), each `{path, name}` |
 | `Genres` | §6.3 |
-| `SetupApplied` | `results[]{channel, ok, error}` |
+| `SetupApplied` | `results[]{channel, ok, error}`, `fx_song_result{ok, error}` (None is always ok) |
 | `MidiActivity` | `channel`, at most 10 a second per channel |
 | `Devices` | `audio_outputs[]`, `midi_inputs[]`, sent at start and when they change |
 | `Freeze` | `code, message, loaded`, sent just before the Engine exits |
@@ -565,8 +576,9 @@ F tickets are PRs to gismya/deluge-generative. E tickets (Engine) and G tickets 
 | G5 | #39 | App bundle, end-to-end test of the Piece flow, README | §12, §11 | G3, E16 |
 | G6 | #50 | GUI: peak voice count and its threshold setting | §8, §10 | G3 |
 | G7 | #51 | End-to-end test of Setups and a restart | §11 | G2, G5, E12 |
+| E36 | #131 | FX song: a Setup plays under a song file's Song FX (Engine, protocol, CLI) | §5.1, §7.4 | E12 |
 
-The first spec's E8 (song-level FX set from the host, #13) is closed. E18 replaces it, and [#41](https://github.com/gismya/deluge-engine/issues/41) holds host-set song FX for a later release.
+The first spec's E8 (song-level FX set from the host, #13) is closed. E18 replaces it. [#41](https://github.com/gismya/deluge-engine/issues/41) brought song FX from a song file to Setups: E36 (#131) the Engine, E37 (#132) their Parity, G15 (#133) the GUI's control. Setting single song FX params from the host stays with v2's sound editing.
 
 ## 14. Running unattended
 
