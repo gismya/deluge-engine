@@ -15,6 +15,10 @@ const _tr909 = 'KITS/003 TR-909.XML';
 const _syncBass = 'SYNTHS/001 Sync Bass.XML';
 const _cr78 = 'KITS/014 CR-78.XML';
 
+/// Made-up songs on the FakeBackend's card (no factory content).
+const _tapeRoom = 'SONGS/Tape Room.XML';
+const _glassHall = 'SONGS/Glass Hall.XML';
+
 class _Env {
   _Env(this.backend, this.model);
   final FakeBackend backend;
@@ -36,6 +40,7 @@ Future<_Env> _pumpSetup(
   Map<int, String> bindings = const {1: _acid, 2: _warmPad, 10: _tr909},
   List<String>? capabilities,
   Map<int, String> setupErrors = const {},
+  String? fxSong,
 }) async {
   tester.view.physicalSize = size;
   tester.view.devicePixelRatio = 1;
@@ -52,6 +57,7 @@ Future<_Env> _pumpSetup(
       initial: AppDocumentState(
         cardFolder: '~/Music/Deluge card',
         setupBindings: bindings,
+        fxSong: fxSong,
       ),
     ),
   )..setMode(AppMode.setup);
@@ -69,6 +75,10 @@ Finder _pad(int channel) => find.byKey(ValueKey('setup-pad-$channel'));
 Finder _inPad(int channel, String text) =>
     find.descendant(of: _pad(channel), matching: find.text(text));
 Finder _row(String path) => find.byKey(ValueKey('preset-row-$path'));
+Finder get _fxControl => find.byKey(const ValueKey('setup-fx-song'));
+Finder _inFx(String text) =>
+    find.descendant(of: _fxControl, matching: find.text(text));
+Finder _fxItem(String path) => find.byKey(ValueKey('fx-song-item-$path'));
 Finder _rowPlay(String path) => find.byKey(ValueKey('preset-audition-$path'));
 
 void main() {
@@ -477,5 +487,97 @@ void main() {
     await _pumpSetup(tester, capabilities: const ['pieces', 'render']);
     expect(_pad(1), findsNothing);
     expect(find.text("This Backend doesn't offer Setups."), findsOneWidget);
+  });
+
+  group('Song FX', () {
+    testWidgets('choosing a song sends it in SetSetup with the bindings unchanged, and the list closes', (
+      tester,
+    ) async {
+      final env = await _pumpSetup(tester);
+      env.backend.sentMessages.clear();
+
+      await tester.tap(_fxControl);
+      await tester.pumpAndSettle();
+      expect(_fxItem(''), findsOneWidget);
+      await tester.tap(_fxItem(_tapeRoom));
+      await tester.pumpAndSettle();
+
+      final sent = env.sent(pb.ToEngine_Kind.setSetup).last.setSetup;
+      expect(sent.fxSong, _tapeRoom);
+      expect(env.lastSetup(), {1: _acid, 2: _warmPad, 10: _tr909});
+      expect(_fxItem(_tapeRoom), findsNothing);
+      expect(_inFx('Tape Room'), findsOneWidget);
+      expect(env.model.fxSong, _tapeRoom);
+    });
+
+    testWidgets('choosing None sends an empty fx_song', (tester) async {
+      final env = await _pumpSetup(tester, fxSong: _glassHall);
+      expect(_inFx('Glass Hall'), findsOneWidget);
+      env.backend.sentMessages.clear();
+
+      await tester.tap(_fxControl);
+      await tester.pumpAndSettle();
+      await tester.tap(_fxItem(''));
+      await tester.pumpAndSettle();
+
+      final sent = env.sent(pb.ToEngine_Kind.setSetup).last.setSetup;
+      expect(sent.fxSong, isEmpty);
+      expect(env.lastSetup(), {1: _acid, 2: _warmPad, 10: _tr909});
+      expect(_inFx('None'), findsOneWidget);
+      expect(env.model.fxSong, isNull);
+    });
+
+    testWidgets('an fx_song_result error shows on the control; the bindings are unaffected', (tester) async {
+      final env = await _pumpSetup(tester);
+      const why = "couldn't open as a song file: $_tapeRoom";
+      env.backend.fxSongErrors[_tapeRoom] = why;
+
+      await tester.tap(_fxControl);
+      await tester.pumpAndSettle();
+      await tester.tap(_fxItem(_tapeRoom));
+      await tester.pumpAndSettle();
+
+      expect(env.model.fxSongError, why);
+      expect(env.model.channelErrors, isEmpty);
+      expect(_inFx('Tape Room'), findsOneWidget);
+      expect(
+        find.descendant(of: _fxControl, matching: find.byIcon(Icons.error_outline)),
+        findsOneWidget,
+      );
+      expect(find.byTooltip(why), findsOneWidget);
+      expect(_inPad(1, 'Acid Arp'), findsOneWidget);
+
+      // Another song clears it once the Engine reads it.
+      await tester.tap(_fxControl);
+      await tester.pumpAndSettle();
+      await tester.tap(_fxItem(_glassHall));
+      await tester.pumpAndSettle();
+      expect(env.model.fxSongError, isNull);
+      expect(
+        find.descendant(of: _fxControl, matching: find.byIcon(Icons.error_outline)),
+        findsNothing,
+      );
+    });
+
+    testWidgets('a saved song no longer on the card keeps its name, with the Engine\'s error', (tester) async {
+      const gone = 'SONGS/OLD/Gone Song.XML';
+      final env = await _pumpSetup(tester, fxSong: gone);
+
+      expect(env.sent(pb.ToEngine_Kind.setSetup).last.setSetup.fxSong, gone);
+      expect(env.model.fxSong, gone);
+      expect(env.model.fxSongError, 'song not found on card image: $gone');
+      expect(_inFx('OLD/Gone Song'), findsOneWidget);
+      expect(find.byTooltip('song not found on card image: $gone'), findsOneWidget);
+
+      // The list names it too, chosen, after the card's songs.
+      await tester.tap(_fxControl);
+      await tester.pumpAndSettle();
+      expect(
+        find.descendant(of: _fxItem(gone), matching: find.text('OLD/Gone Song (not on the card)')),
+        findsOneWidget,
+      );
+      expect(find.descendant(of: _fxItem(gone), matching: find.byIcon(Icons.check)), findsOneWidget);
+      expect(_fxItem(_tapeRoom), findsOneWidget);
+    });
   });
 }

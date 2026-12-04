@@ -390,7 +390,7 @@ A Flutter app in `gui/`, for macOS in v1. It is written with nothing that stops 
 
 - **Shell.** A top bar with **Piece | Setup**, the card folder, the Engine's state, the voice count and a `{}` control that shows the state for debugging. A status line at the bottom.
 - **First launch.** With no card folder, the app shows one screen that asks for it. While the card image builds, it shows the progress.
-- **Setup screen.** The 16 MIDI channels as a 4×4 grid of pads, the picker beside it, and an audition keyboard below. A pad shows its preset, Synth or Kit, MIDI activity and a clear button.
+- **Setup screen.** The 16 MIDI channels as a 4×4 grid of pads, the picker beside it, and an audition keyboard below. A pad shows its preset, Synth or Kit, MIDI activity and a clear button. A **Song FX** control in the header, by the title, shows the FX song (§5.1) or "None", and opens its own list of the card's songs with "None (blank song)" first; it shows the Engine's error for the song as a pad shows a binding's.
 - **Piece screen.** One bar with **Compare | Timeline** tabs, then Genre, Seed, the tempo and key as played, Auto-render, Play live and Render B. Play live is hidden until the Backend offers `play_live`.
   - **Compare:** the A and B waveforms on one time axis with the Sections between them, then a table with A's Sound pick beside the working pick for every Part and lane, differing rows tinted, a copy-back arrow per row, "Revert to A" and "Keep B as A".
   - **Timeline:** a row per Part and lane showing its notes across the Sections, with the two Renders as rows on the same time axis and one playhead through everything.

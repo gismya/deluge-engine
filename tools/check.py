@@ -196,7 +196,8 @@ class Checker:
         if not (build_dir / "deluge-engine").exists():
             raise StepFailed(f"gui-e2e: no Engine at {build_dir}/deluge-engine (run the release step first)")
         card = ROOT / "build/e2e/card"
-        cc0_card.make_card(self.firmware_dir / "pack", card)
+        # The CC0 FX song fixture too: the Setup flow sets it as the Setup's FX song (G15).
+        cc0_card.make_card(self.firmware_dir / "pack", card, extras=[cc0_card.FX_SONG_FIXTURE])
         print(f"  ok  CC0 card folder ({card})")
         gui_dir = ROOT / "gui"
         # gui/macos/embed_engine.sh copies the Engine from DELUGE_ENGINE_BUILD into the bundle.

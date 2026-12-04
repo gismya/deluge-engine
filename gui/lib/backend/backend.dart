@@ -130,7 +130,9 @@ extension BackendCommands on Backend {
   Future<void> setCard(String folder) =>
       send(pb.ToEngine(setCard: pb.SetCard(folder: folder)));
 
-  Future<void> setSetup(Map<int, String> bindings) {
+  /// Sends the whole Setup: every binding and the FX song ([fxSong] empty:
+  /// None, the blank song's Song FX) (spec §5, §5.1, §7.3).
+  Future<void> setSetup(Map<int, String> bindings, {String fxSong = ''}) {
     final entries = bindings.entries.toList()
       ..sort((a, b) => a.key.compareTo(b.key));
     return send(
@@ -140,6 +142,7 @@ extension BackendCommands on Backend {
             for (final e in entries)
               pb.SetupBinding(channel: e.key, path: e.value),
           ],
+          fxSong: fxSong,
         ),
       ),
     );

@@ -58,6 +58,16 @@ const List<String> fakeKitNames = [
   '014 CR-78',
 ];
 
+/// Songs on the fake card, for the Setup's FX song (spec §5.1). Made-up
+/// names: no factory song is named or read.
+const fakeSongNames = <String>[
+  'Dub Echoes',
+  'Glass Hall',
+  'Night Drive',
+  'Tape Room',
+  'SKETCHES/Slow Bloom',
+];
+
 pb.Catalog buildFakeCatalog() => pb.Catalog(
       synths: [
         for (final name in fakeSynthNames)
@@ -66,6 +76,13 @@ pb.Catalog buildFakeCatalog() => pb.Catalog(
       kits: [
         for (final name in fakeKitNames)
           pb.PresetEntry(path: 'KITS/$name.XML', name: name),
+      ],
+      songs: [
+        for (final name in fakeSongNames)
+          pb.PresetEntry(
+            path: 'SONGS/$name.XML',
+            name: name.split('/').last,
+          ),
       ],
     );
 

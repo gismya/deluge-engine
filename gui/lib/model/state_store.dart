@@ -87,6 +87,7 @@ class AppDocumentState {
   const AppDocumentState({
     this.cardFolder,
     this.setupBindings = const {},
+    this.fxSong,
     this.genreId,
     this.seed = 12345,
     this.lengthSeconds = 60,
@@ -104,6 +105,10 @@ class AppDocumentState {
 
   final String? cardFolder;
   final Map<int, String> setupBindings;
+
+  /// The Setup's FX song (spec §5.1), a card path; null for None.
+  final String? fxSong;
+
   final String? genreId;
   final int seed;
   final int lengthSeconds;
@@ -125,6 +130,7 @@ class AppDocumentState {
         'setupBindings': {
           for (final e in setupBindings.entries) '${e.key}': e.value,
         },
+        'setupFxSong': fxSong,
         'piece': {
           'genreId': genreId,
           'seed': seed,
@@ -159,6 +165,9 @@ class AppDocumentState {
         }
       }
     }
+
+    final rawFxSong = raw['setupFxSong'];
+    final fxSong = rawFxSong is String && rawFxSong.isNotEmpty ? rawFxSong : null;
 
     final piece = raw['piece'] is Map<String, dynamic>
         ? raw['piece'] as Map<String, dynamic>
@@ -209,6 +218,7 @@ class AppDocumentState {
     return AppDocumentState(
       cardFolder: cardFolder,
       setupBindings: bindings,
+      fxSong: fxSong,
       genreId: genreId,
       seed: seed,
       lengthSeconds: lengthSeconds,

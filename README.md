@@ -40,6 +40,7 @@ Without `--audio null` the Engine plays on the system's default output. The app'
 2. Tap a pad, then pick a preset in the picker beside the pads: the pad shows it, and the Engine loads it on that channel. The picker plays each preset you pick; a row's ▶ plays it without binding it. A pad whose preset didn't load turns red and says why. Its × clears it.
 3. Play the selected pad's channel on the audition keyboard under the pads, or from a MIDI keyboard or DAW on that channel. The pad lights when MIDI reaches it, and the top bar shows the voice count.
 4. The menus above the pads choose the audio output and the MIDI input (every input, or one). The Engine also offers a virtual MIDI input, "Deluge Engine", for a DAW on this Mac.
+5. **Song FX**, beside the Setup's title, chooses the Setup's FX song: one of the card's songs (`SONGS/`), whose Song FX (reverb, delay, EQ, master compressor and the rest) and tempo every channel plays under. Nothing else of the song plays. "None" is the blank song's. A song that can't be read turns the control red and says why; the channels play on under the blank song's Song FX.
 
 The app saves the Setup. If the Engine freezes or quits, the app restarts it and loads the card and the Setup again; after 3 freezes in a minute it stops and offers a Restart button. Choosing another card folder restarts the Engine too, because the firmware starts once per process: the app does that by itself and loads the new card and your Setup.
 

@@ -506,4 +506,76 @@ void main() {
       ]);
     });
   });
+
+  group('FX song (spec §5.1)', () {
+    const song = 'SONGS/Tape Room.XML';
+
+    Future<void> until(String what, bool Function() done) async {
+      final end = DateTime.now().add(const Duration(seconds: 10));
+      while (!done()) {
+        if (DateTime.now().isAfter(end)) fail('timed out waiting for $what');
+        await Future<void>.delayed(const Duration(milliseconds: 5));
+      }
+    }
+
+    Iterable<pb.SetSetup> setups(FakeBackend b) => b.sentMessages
+        .where((m) => m.whichKind() == pb.ToEngine_Kind.setSetup)
+        .map((m) => m.setSetup);
+
+    test('survives an app restart: saved in state.json, sent with the next card even with no binding', () async {
+      final dir = Directory.systemTemp.createTempSync('de_gui_fx_');
+      addTearDown(() => dir.deleteSync(recursive: true));
+      final path = p.join(dir.path, 'state.json');
+      await FileStateStore(path).save(const AppDocumentState(cardFolder: '/Volumes/DELUGE'));
+
+      final first = AppModel(
+        backend: FakeBackend(stepDelay: Duration.zero),
+        store: FileStateStore(path),
+      );
+      await first.init();
+      await until('the card', () => first.cardState == CardState.ready);
+      await first.setFxSong(song);
+      await first.disposeAsync();
+
+      final saved = jsonDecode(File(path).readAsStringSync()) as Map<String, dynamic>;
+      expect(saved['setupFxSong'], song);
+
+      final backend = FakeBackend(stepDelay: Duration.zero);
+      final second = AppModel(backend: backend, store: FileStateStore(path));
+      addTearDown(second.disposeAsync);
+      await second.init();
+      expect(second.fxSong, song);
+      await until('the Setup', () => setups(backend).isNotEmpty);
+      expect(setups(backend).last.fxSong, song);
+      expect(setups(backend).last.bindings, isEmpty);
+      expect(jsonDecode(second.toDebugJson())['fxSong'], song);
+    });
+
+    test('is sent again, with the bindings, after an Engine restart', () async {
+      final backend = FakeBackend(
+        stepDelay: Duration.zero,
+        restartDelay: const Duration(milliseconds: 20),
+      );
+      final model = AppModel(
+        backend: backend,
+        store: MemoryStateStore(
+          initial: const AppDocumentState(
+            cardFolder: '/Volumes/DELUGE',
+            setupBindings: {1: 'SYNTHS/165 Acid Arp.XML'},
+            fxSong: song,
+          ),
+        ),
+      );
+      addTearDown(model.disposeAsync);
+      await model.init();
+      await until('the Setup', () => setups(backend).isNotEmpty);
+
+      backend.sentMessages.clear();
+      await backend.simulateFreeze();
+      await until('the Setup again', () => setups(backend).isNotEmpty);
+      final again = setups(backend).last;
+      expect(again.fxSong, song);
+      expect({for (final b in again.bindings) b.channel: b.path}, {1: 'SYNTHS/165 Acid Arp.XML'});
+    });
+  });
 }

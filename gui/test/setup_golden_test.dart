@@ -8,18 +8,21 @@ import 'package:material_ui/material_ui.dart';
 import 'golden_helper.dart';
 
 /// The Setup screen at the prototype's sizes (spec §8), with the prototype's
-/// bindings: Acid Arp on 1 (selected), Warm 5th Pad on 2, TR-909 on 10.
+/// bindings: Acid Arp on 1 (selected), Warm 5th Pad on 2, TR-909 on 10, under
+/// the FX song Night Drive (a made-up song of the FakeBackend's card).
 Future<void> _pumpSetup(
   WidgetTester tester,
   Size size, {
   Map<int, String> setupErrors = const {},
+  Map<String, String> fxSongErrors = const {},
 }) async {
   tester.view.physicalSize = size;
   tester.view.devicePixelRatio = 1;
   addTearDown(tester.view.reset);
 
   final backend = FakeBackend(stepDelay: Duration.zero)
-    ..setupErrors.addAll(setupErrors);
+    ..setupErrors.addAll(setupErrors)
+    ..fxSongErrors.addAll(fxSongErrors);
   final model = AppModel(
     backend: backend,
     store: MemoryStateStore(
@@ -30,6 +33,7 @@ Future<void> _pumpSetup(
           2: 'SYNTHS/148 Warm 5th Pad.XML',
           10: 'KITS/003 TR-909.XML',
         },
+        fxSong: _nightDrive,
         midiInputs: ['KeyStep 37'],
       ),
     ),
@@ -40,6 +44,8 @@ Future<void> _pumpSetup(
     await tester.pump();
   }
 }
+
+const _nightDrive = 'SONGS/Night Drive.XML';
 
 void main() {
   setUpAll(() async {
@@ -63,12 +69,25 @@ void main() {
     });
   }
 
-  // The smallest pads, with a per-channel error on one of them.
+  // The Song FX list open over the screen.
+  testWidgets('setup-fx-songs-1440x900', (tester) async {
+    await _pumpSetup(tester, const Size(1440, 900));
+    await tester.tap(find.byKey(const ValueKey('setup-fx-song')));
+    await tester.pumpAndSettle();
+    await expectLater(
+      find.byType(MaterialApp),
+      matchesGoldenFile('goldens/setup-fx-songs-1440x900.png'),
+    );
+  });
+
+  // The smallest pads, with a per-channel error on one of them and an error
+  // on the FX song.
   testWidgets('setup-error-1100x720', (tester) async {
     await _pumpSetup(
       tester,
       const Size(1100, 720),
       setupErrors: {2: 'Missing sample SAMPLES/PADS/Warm 5th.wav'},
+      fxSongErrors: {_nightDrive: "couldn't open as a song file: $_nightDrive"},
     );
     await expectLater(
       find.byType(MaterialApp),

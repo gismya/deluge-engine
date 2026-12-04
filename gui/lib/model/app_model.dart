@@ -87,6 +87,12 @@ class AppModel extends ChangeNotifier {
   // ---- Setup document & view state ----
   final Map<int, String> _setupBindings = <int, String>{};
   final Map<int, String> _channelErrors = <int, String>{};
+
+  /// The Setup's FX song (spec §5.1): a card path, or '' for None.
+  String _fxSong = '';
+
+  /// Why the Engine couldn't apply [_fxSong], from the last `SetupApplied`.
+  String? _fxSongError;
   final Map<int, DateTime> _channelActivity = <int, DateTime>{};
   int _selectedChannel = 1;
 
@@ -154,6 +160,14 @@ class AppModel extends ChangeNotifier {
   Map<int, String> get setupBindings => Map.unmodifiable(_setupBindings);
   Map<int, String> get channelErrors => Map.unmodifiable(_channelErrors);
   Map<int, DateTime> get channelActivity => Map.unmodifiable(_channelActivity);
+
+  /// The Setup's FX song, a card path such as `SONGS/MY SONG.XML`, or null
+  /// for None: the blank song's Song FX (spec §5.1).
+  String? get fxSong => _fxSong.isEmpty ? null : _fxSong;
+
+  /// The Engine's error for [fxSong] from the last `SetupApplied`: the Setup
+  /// plays under the blank song's Song FX instead (spec §5.1).
+  String? get fxSongError => _fxSongError;
   int get selectedChannel => _selectedChannel;
 
   AppMode get mode => _mode;
@@ -341,6 +355,7 @@ class AppModel extends ChangeNotifier {
       _setupBindings
         ..clear()
         ..addAll(saved.setupBindings);
+      _fxSong = saved.fxSong ?? '';
       _genreId = saved.genreId;
       _seed = saved.seed;
       _lengthSeconds = saved.lengthSeconds;
@@ -482,7 +497,7 @@ class AppModel extends ChangeNotifier {
             _cardState = CardState.ready;
             _cardError = null;
             _statusMessage = 'Engine ready';
-            if (_setupBindings.isNotEmpty) {
+            if (_setupBindings.isNotEmpty || _fxSong.isNotEmpty) {
               unawaited(_sendCurrentSetup());
             }
           case pb.CardStatus_State.error:
@@ -509,6 +524,10 @@ class AppModel extends ChangeNotifier {
                 : 'The preset failed to load';
           }
         }
+        final fx = msg.setupApplied.fxSongResult;
+        _fxSongError = !msg.setupApplied.hasFxSongResult() || fx.ok
+            ? null
+            : (fx.error.isNotEmpty ? fx.error : "The song couldn't be read");
       case pb.FromEngine_Kind.midiActivity:
         _channelActivity[msg.midiActivity.channel] = DateTime.now();
       case pb.FromEngine_Kind.devices:
@@ -656,6 +675,22 @@ class AppModel extends ChangeNotifier {
     await _sendCurrentSetup();
   }
 
+  /// Makes [path] the Setup's FX song (null or empty: None), saves the
+  /// document and sends the whole Setup, bindings unchanged (spec §5.1).
+  Future<void> setFxSong(String? path) async {
+    final song = path ?? '';
+    if (song == _fxSong) return;
+    _fxSong = song;
+    // The old error was the old song's; SetupApplied reports anew.
+    _fxSongError = null;
+    _statusMessage = song.isEmpty
+        ? 'Song FX: None'
+        : 'Song FX ← ${shortSoundName(song)}';
+    notifyListeners();
+    await saveDocumentState();
+    await _sendCurrentSetup();
+  }
+
   /// Plays [path] briefly through the Backend's audition instrument (spec §5,
   /// §7.4). [auditioningPath] names it until [ms] have passed. Does nothing
   /// when the Backend doesn't offer `audition`.
@@ -728,7 +763,7 @@ class AppModel extends ChangeNotifier {
   Future<void> _sendCurrentSetup() async {
     if (_disposed || _backendStatus != BackendStatus.running) return;
     try {
-      await backend.setSetup(_setupBindings);
+      await backend.setSetup(_setupBindings, fxSong: _fxSong);
     } catch (e) {
       if (_disposed) return;
       _lastError = 'Failed to send Setup: $e';
@@ -1286,6 +1321,7 @@ class AppModel extends ChangeNotifier {
   AppDocumentState toDocumentState() => AppDocumentState(
         cardFolder: _cardFolder,
         setupBindings: Map<int, String>.of(_setupBindings),
+        fxSong: fxSong,
         genreId: _genreId,
         seed: _seed,
         lengthSeconds: _lengthSeconds,
@@ -1338,6 +1374,7 @@ class AppModel extends ChangeNotifier {
         'catalogCounts': {
           'synths': _catalog.synths.length,
           'kits': _catalog.kits.length,
+          'songs': _catalog.songs.length,
         },
         'genres': [for (final g in _genres) g.id],
         'mode': _mode.name,
@@ -1347,6 +1384,8 @@ class AppModel extends ChangeNotifier {
         'channelErrors': {
           for (final e in _channelErrors.entries) '${e.key}': e.value,
         },
+        'fxSong': fxSong,
+        'fxSongError': _fxSongError,
         'auditioningPath': _auditioningPath,
         'selectedSlotKey': _selectedSlotKey,
         'ab': _ab,
@@ -1388,7 +1427,6 @@ class AppModel extends ChangeNotifier {
   }
 }
 
-/// A render the GUI asked for and still waits on.
 /// What a Render slot shows besides its Render ([AppModel.slotStatus]).
 @immutable
 class SlotStatus {
@@ -1416,6 +1454,7 @@ class SlotStatus {
   }
 }
 
+/// A render the GUI asked for and still waits on.
 class _RenderRequest {
   const _RenderRequest({required this.auto, required this.genre});
   final bool auto;

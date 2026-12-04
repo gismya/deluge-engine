@@ -86,6 +86,10 @@ class FakeBackend extends Backend {
   /// Optional per-channel errors returned by `SetSetup`.
   final Map<int, String> setupErrors = <int, String>{};
 
+  /// Optional errors for FX songs, by path, returned in `SetupApplied`'s
+  /// `fx_song_result`. A song not in the catalog fails as serve's does.
+  final Map<String, String> fxSongErrors = <String, String>{};
+
   /// Log of every `ToEngine` frame sent to this fake, for test assertions.
   final List<pb.ToEngine> sentMessages = <pb.ToEngine>[];
 
@@ -508,7 +512,27 @@ class FakeBackend extends Backend {
         results.add(pb.BindingResult(channel: b.channel, ok: true));
       }
     }
-    _emit(pb.FromEngine(setupApplied: pb.SetupApplied(results: results)));
+    _emit(
+      pb.FromEngine(
+        setupApplied: pb.SetupApplied(
+          results: results,
+          fxSongResult: _fxSongResult(setup.fxSong),
+        ),
+      ),
+    );
+  }
+
+  /// serve's answer for the FX song [path] (spec §5.1): None is always ok.
+  pb.FxSongResult _fxSongResult(String path) {
+    if (path.isEmpty) return pb.FxSongResult(ok: true);
+    final error =
+        fxSongErrors[path] ??
+        (_catalog.songs.any((s) => s.path == path)
+            ? null
+            : 'song not found on card image: $path');
+    return error == null
+        ? pb.FxSongResult(ok: true)
+        : pb.FxSongResult(ok: false, error: error);
   }
 
   Future<void> _handleRenderPiece(pb.RenderPiece req) async {

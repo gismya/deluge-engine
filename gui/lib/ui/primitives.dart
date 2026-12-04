@@ -404,6 +404,9 @@ class AppMenu<T> extends StatelessWidget {
     required this.onChanged,
     this.label,
     this.icon,
+    this.text,
+    this.error,
+    this.itemKey,
   });
 
   final T value;
@@ -412,16 +415,28 @@ class AppMenu<T> extends StatelessWidget {
   final String? label;
   final IconData? icon;
 
+  /// What the button says, when not `items[value]`.
+  final String? text;
+
+  /// An error to show on the button, the way a pad shows its binding's: an
+  /// error border and icon, and the text in a tooltip.
+  final String? error;
+
+  /// The key of [value]'s item in the open menu, for tests.
+  final Key Function(T value)? itemKey;
+
   @override
   Widget build(BuildContext context) {
     final t = AppTokens.of(context);
-    return PopupMenuButton<T>(
+    final err = error;
+    final menu = PopupMenuButton<T>(
       tooltip: '',
       position: PopupMenuPosition.under,
       onSelected: onChanged,
       itemBuilder: (_) => [
         for (final e in items.entries)
           PopupMenuItem<T>(
+            key: itemKey?.call(e.key),
             value: e.key,
             height: 48,
             child: Row(
@@ -453,7 +468,11 @@ class AppMenu<T> extends StatelessWidget {
             decoration: BoxDecoration(
               color: t.bg2,
               borderRadius: BorderRadius.circular(8),
-              border: Border.all(color: t.lineStrong.withValues(alpha: 0.7)),
+              border: Border.all(
+                color: err != null
+                    ? t.err
+                    : t.lineStrong.withValues(alpha: 0.7),
+              ),
             ),
             child: Row(
               mainAxisSize: MainAxisSize.min,
@@ -468,12 +487,16 @@ class AppMenu<T> extends StatelessWidget {
                 ],
                 Flexible(
                   child: Text(
-                    items[value] ?? '$value',
+                    text ?? items[value] ?? '$value',
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                     style: t.bodyM,
                   ),
                 ),
+                if (err != null) ...[
+                  const SizedBox(width: 6),
+                  Icon(Icons.error_outline, size: 18, color: t.err),
+                ],
                 const SizedBox(width: 4),
                 Icon(Icons.unfold_more, size: 18, color: t.text3),
               ],
@@ -482,6 +505,7 @@ class AppMenu<T> extends StatelessWidget {
         ),
       ),
     );
+    return err == null ? menu : Tooltip(message: err, child: menu);
   }
 }
 
