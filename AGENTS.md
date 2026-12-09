@@ -1,6 +1,6 @@
 # AGENTS.md
 
-deluge-engine builds the Deluge community firmware's sound code for macOS (Apple Silicon). A GUI app talks to it, so the computer can play Deluge presets and Setups from MIDI and render Generative-mode Pieces. Read [docs/spec.md](docs/spec.md) and [GLOSSARY.md](GLOSSARY.md) before any work. The spec holds the decisions the user made, the architecture and the tickets.
+deluge-engine builds the Deluge community firmware's sound code for macOS (Apple Silicon). A GUI app talks to it, so the computer can play Deluge presets and Setups from MIDI and render Generative-mode Pieces. Read [docs/spec.md](docs/spec.md), [docs/spec-v2.md](docs/spec-v2.md) and [GLOSSARY.md](GLOSSARY.md) before any work. The specs hold the decisions the user made, the architecture and the tickets: v1's spec is the base, and v2's (sound editing) builds on it and lists what it changes.
 
 - The firmware is the submodule `firmware/`, from [gismya/deluge-generative](https://github.com/gismya/deluge-generative) (local checkout `~/source/deluge-generative`). Its `AGENTS.md` applies to any change you make there.
 - Never copy firmware code into this repo. Firmware changes go to gismya/deluge-generative as seam PRs (spec §4). A seam merges into `generative` under spec §2, and then the submodule pin moves to take it.
@@ -23,5 +23,5 @@ deluge-engine builds the Deluge community firmware's sound code for macOS (Apple
 
 - First time: `git submodule update --init firmware`. It needs cmake 3.25+ (and ninja, if you have it); without them on PATH it uses the firmware's dbt toolchain in `~/source/deluge-generative/toolchain/current`. The Engine links Homebrew's protobuf (`brew install protobuf`), and the GUI steps and `tools/gen_proto.py` need Flutter (its Dart) at the version in `gui/.flutter-version`.
 
-- Merge a PR only when its CI is green, never while it is red.
+- Merge a PR only when its CI is green, never while it is red. One exception, from the user (2026-12-09): a PR that only changes documentation (Markdown under `docs/`, `GLOSSARY.md`, `README.md`, `AGENTS.md`, skill text) may merge after its review pass without waiting for CI, once `python3 tools/check.py --only guards` passed locally (the factory-content guard covers Markdown). Never when the PR's own CI is already red.
 - Merge firmware seam PRs into `generative` only under the rules in spec §2: `sizediff` unchanged, **Run tests** green, one review pass.

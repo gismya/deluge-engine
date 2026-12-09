@@ -26,7 +26,7 @@ The bar is **not audibly different from the Deluge**. Bit-exact output is out of
 
 Out of scope for v1:
 - editing and saving sounds (v2)
-- the GUI as a screen for a real Deluge (v2 stretch). The protocol leaves room for it (§7.8).
+- the GUI as a screen for a real Deluge (after v2: [#142](https://github.com/gismya/deluge-engine/issues/142)). The protocol leaves room for it (§7.8).
 - steering a Piece live from the GUI
 - CPU-load voice culling (§10)
 - plugins (AU, VST)
@@ -578,7 +578,7 @@ F tickets are PRs to gismya/deluge-generative. E tickets (Engine) and G tickets 
 | G7 | #51 | End-to-end test of Setups and a restart | §11 | G2, G5, E12 |
 | E36 | #131 | FX song: a Setup plays under a song file's Song FX (Engine, protocol, CLI) | §5.1, §7.4 | E12 |
 
-The first spec's E8 (song-level FX set from the host, #13) is closed. E18 replaces it. [#41](https://github.com/gismya/deluge-engine/issues/41) brought song FX from a song file to Setups: E36 (#131) the Engine, E37 (#132) their Parity, G15 (#133) the GUI's control. Setting single song FX params from the host stays with v2's sound editing.
+The first spec's E8 (song-level FX set from the host, #13) is closed. E18 replaces it. [#41](https://github.com/gismya/deluge-engine/issues/41) brought song FX from a song file to Setups: E36 (#131) the Engine, E37 (#132) their Parity, G15 (#133) the GUI's control. Setting single song FX params from the host is out of scope for v2 too (spec-v2 §16): Song FX stay set by an FX song.
 
 ## 14. Running unattended
 

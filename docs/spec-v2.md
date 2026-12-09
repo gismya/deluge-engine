@@ -2,9 +2,9 @@
 
 v2 adds a sound editor to the app. It has its own preset, played live from MIDI beside the Setup, and it edits everything the Deluge's sound menu edits. It saves with the firmware's own writer to the card folder, sends the saved file to a Deluge, tries the sound in a Piece, and makes Starting sounds from built-in templates.
 
-This spec builds on the [v1 spec](spec.md). Everything in v1 still holds unless a section here changes it, and §3 lists every v1 section that changes. Section numbers in this file refer to this file; "v1 §N" refers to `spec.md`.
+This spec builds on the [v1 spec](spec.md). Everything in v1 still holds unless a section here changes it, and §3 lists every v1 section that changes. Section numbers in this file refer to this file; "v1 §N" refers to `spec.md`. §20 lists every default this spec took where the decisions were silent.
 
-Terms are in [GLOSSARY.md](../GLOSSARY.md). Generative-mode terms keep the firmware's meanings.
+Terms are in [GLOSSARY.md](../GLOSSARY.md). Generative-mode terms keep the firmware's meanings. In particular a Section is a part of a Piece; a Starting sound's parts are **areas** (§8.5).
 
 Background:
 - [edit-findings.md](edit-findings.md): the spike that edited a playing preset and saved it with the firmware's writer, spike code on branch `spike/edit-preset` (f85fce1).
@@ -35,9 +35,9 @@ Out of scope for v2: §16.
 
 v1 §2 holds, with these changes and additions:
 
-- **Merging in this repo** (changes v1 §2): the agent may merge its own PRs when CI is green and a review pass found nothing it must fix. **A PR that only changes documentation** (Markdown under `docs/`, `GLOSSARY.md`, `README.md`, `AGENTS.md`, skill text) may merge after its review pass without waiting for CI. Everything else needs green CI.
+- **Merging in this repo** (changes v1 §2): the agent may merge its own PRs when CI is green and a review pass found nothing it must fix. **A PR that only changes documentation** (Markdown under `docs/`, `GLOSSARY.md`, `README.md`, `AGENTS.md`, skill text) may merge after its review pass without waiting for CI, once `python3 tools/check.py --only guards` passed locally (the factory-content guard covers Markdown). Never while the PR's own CI is already red. The user gave this rule to the orchestrator on 2026-12-09: "You don't need to wait for green ci when it's only documentation changes." Everything else needs green CI.
 - **Firmware seams** follow v1 §2 and §4 unchanged. v2's seams are in §4.4. Never copy firmware code into this repo, not even to avoid a seam: the slicer (§13.6) is the known case.
-- **Writing to the card folder** (new): the Engine writes there only to save a sound (§6), to bring a sample in (§13.3), and for agents (§14). It writes a new file, or overwrites a file on the user's own list (§6.2). It never deletes a file in the card folder and never writes the card image.
+- **Writing to the card folder** (new): the Engine writes there only to save a sound (§6), to bring a sample in (§13.3), and for agents (§14). It writes a new file, or overwrites an own file (§6.2). It never deletes a file in the card folder, and it never writes into a card image: images change only by the v1 §3.6 refresh.
 - **Starting-sound templates are CC0 data written by hand in this repo.** Never derive one from a factory preset, a factory sample or any file on the factory card.
 - **Test content** stays v1's: CI uses `pack/` and fixtures the repo generates, including the templates and sounds rolled from them.
 - **No speakers, timeouts, no listening verdicts:** as v1 and `AGENTS.md`. **Agents never send to a real Deluge:** CI and agents use the fake Deluge (§7.3), and a real one is the user's (H3).
@@ -50,25 +50,27 @@ v1 §2 holds, with these changes and additions:
 | §2 Standing rules | docs-only PRs merge without CI; writes to the card folder | §2 |
 | §3.1 Processes | the live Engine also runs the Editor sound and a Deluge sender; render workers also roll Starting sounds | §5, §7, §8.3 |
 | §3.3 Repo layout | adds `catalogue/` (the catalogue), `templates/` (the Starting-sound templates), `engine/edit/` and `engine/roll/` (C++), `skills/` (the agent skill) | §4.1, §8.2, §14.3 |
-| §3.5 Platform layer | Apple-only code: the CoreMIDI backend gains an output | §7.1 |
+| §3.5 Platform layer | Apple-only code: the CoreMIDI backend gains an output and a Deluge source | §7.1 |
 | §3.6 Storage | **the write path:** saves reach the card folder; late files; the image refreshes after a save | §6 |
 | §3.8 Threads | the Deluge sender thread; edit commands and ramps on the engine thread | §5.6, §7.1 |
-| §3.9 CLI | `roll`, `send`, `templates`, `get`, `set`, `save-as`; `render --metrics` | §7.5, §8.3, §14 |
+| §3.9 CLI | `roll`, `send`, `templates`, `get`, `set`, `save-as`; `render --metrics` | §7.4, §8.3, §14 |
 | §5 Setups | the Editor sound plays beside the Setup on its own channel; Audition's channel moves | §5.2 |
 | §6.1, §7.5 Pieces | a Sound pick can carry preset XML, or name the Editor sound | §9 |
-| §6.6 Pieces live | the Editor sound leaves and comes back like the Setup | §5.8 |
+| §6.6 Pieces live | the Editor sound leaves and comes back like the Setup; `PlayPiece` takes XML picks | §5.8, §9 |
 | §7.2 Versions | `protocol_version` 2; new capabilities | §10.1 |
 | §7.3 State | **the one exception** (ADR 0001): the Engine owns the Editor sound | §10.2 |
 | §7.4 Messages | `SetSetup` gains the editor channel; `SetDevices` and `Devices` gain the Deluge port; the Catalog refreshes after a save | §10 |
 | §8 GUI | a third screen, Editor; reference design `prototype/editor` | §11 |
 | §9 Parity | saved files | §12 |
+| §10 Host behaviour | card writes are no longer all dropped: saves, imports and agents' files reach the card folder | §6 |
 | §11 CI | the catalogue check, the editor, roll, send and agent tests | §17 |
+| §12 Packaging | the templates are built into the `deluge-engine` binary, so the bundle still holds one file | §8.2 |
 | §13 Order and tickets | v2's | §18 |
 | §14 Running unattended | HITL tickets, docs-only merges, v2's risks | §19 |
 
 ## 4. The settings catalogue
 
-The catalogue is the list of every setting the Deluge's sound menu edits, generated from the firmware source. The Engine, the GUI, the templates and the agent skill all work from it.
+The catalogue is the list of every Setting the Deluge's sound menu edits, generated from the firmware source. The Engine, the GUI, the templates and the agent skill all work from it.
 
 ### 4.1 Where it lives
 
@@ -76,20 +78,29 @@ The catalogue is the list of every setting the Deluge's sound menu edits, genera
 - It writes three files, all committed:
   - `catalogue/sound-menu.json`: the catalogue.
   - `gui/lib/catalogue/catalogue.g.dart`: the GUI's table.
-  - `engine/edit/catalogue.g.inc`: the Engine's table (§5.4).
+  - `engine/edit/catalogue.g.inc`: the Engine's table (§5.4). A test translation unit includes it, so the build compiles it from E40 on, before any editor code uses it.
 - `python3 tools/sound_catalogue.py --check` fails when any firmware input or menu-item class source changed since the last run (each is hashed), or when regenerating changes any of the three files. `tools/check.py`'s `guards` step runs it. A pin move then fails until someone re-reads the classes it names, updates `CLASSES` and regenerates.
 
 ### 4.2 What it holds
 
-Per setting, as the research found (#145): its menu path and label, where it is stored (patched param, unpatched param, patch cable, field on `Sound`, `Source`, `ModControllableAudio` or `ArpeggiatorSettings`, DX7 patch, action, or not in the preset), its **name** (§5.3), the param ID for params, the cable name where it differs from the file name, the range and the Deluge's display scaling, the enum values with their stored strings, "shown when", and:
+**A Setting is one value the preset file stores.** A menu item is how the Deluge edits one. Most items edit one Setting; E40 settles the rest by these rules and records each odd item in the catalogue:
+
+- **An item that writes two stored values that mean something apart** gives two Settings that share the item. The five transposes (master, two oscillators, two modulators) are each `transpose` and `cents`.
+- **An item whose stored values only mean something together** is one Setting with a text value the catalogue defines. A sync (sync type and sync level) is the known case: its value is `<syncType>:<syncLevel>` with the file's stored values. Stutter direction follows the same rule if it stores more than one value.
+- **Not Settings:** the arp Preset item (a shortcut that sets `arpMode`, `noteMode` and `octaveMode`, which are Settings) and the 6 actions.
+- **Cables shown as rows:** Vibrato (`lfo1` → pitch) and Sidechain > Volume ducking are patch cables. Their module shows them as rows, and their value is the cable's amount.
+- **The value is the stored one** even where the menu shows another. The catalogue maps it to the display. Max Voices is the known case: the file stores what the menu shows as 0 as 127.
+
+Per Setting, as the research found (#145): its menu path and label, where it is stored (patched param, unpatched param, patch cable, field on `Sound`, `Source`, `ModControllableAudio` or `ArpeggiatorSettings`, DX7 patch, or not in the preset), its **name** (§5.3), the param ID for params, the `<patchCable>` destination name where it differs from the Setting name, the range and the Deluge's display scaling, the enum values with their stored strings, "shown when", and:
 
 - `menu_item`: the firmware's menu-item global and its C++ class, so the Engine can reach it (§5.4);
-- `section`: the Starting-sound section it belongs to (§8.5);
-- `cuts_voices`: true for the settings whose change kills the Sound's voices (synth mode; oscillator type to or from sample, wavetable, DX7 or input);
+- `route`: how the Engine sets it (§5.4), and `read_only` for a Setting no route can set yet;
+- `roll_area`: the Starting-sound area it belongs to (§8.5);
+- `cuts_voices`: true for the Settings whose change kills the Sound's voices (synth mode; oscillator type to or from sample, wavetable, DX7 or input);
 - `pad`: its place on the shortcut grid (`paramShortcutsForSounds`, `paramShortcutsForSoundsSecondLayer`, `modSourceShortcuts`), parsed from the firmware like the tree, for the pad grid view (§11.6);
 - `hidden_reason`: a short text made from "shown when", such as "FM doesn't use the oscillator type".
 
-The 12 items that are not in the preset (the Song's reverb but for reverb amount, the clip's two bend ranges and play direction) stay in the catalogue, marked `not_in_preset`. The editor leaves them out (§11.4) except in the stretch goal (§15).
+The **15 items that are not in the preset** stay in the catalogue, marked `not_in_preset`: the Song's reverb (9 items: all but reverb amount, which is the sound's), its reverb sidechain's attack, release and sync (3), the clip's two bend ranges and its play direction (3). The editor leaves them out (§11.4) except in the stretch goal (§15).
 
 ### 4.3 Known gaps to fix in E40
 
@@ -97,6 +108,8 @@ The 12 items that are not in the preset (the Song's reverb but for reverb amount
 - It lists the filter modes HPF-first.
 - It repeats Noise and the DX7 items.
 - It has no pad grid positions.
+- `reverbSidechainAttackMenu`, `reverbSidechainReleaseMenu` and `reverbSidechainSyncMenu` edit the Song's reverb sidechain (`forReverb`), but the research emits them as kind `mca` with `sidechain@…` names, which collide with the Sound's own sidechain. Classify them as kind `song`, `not_in_preset`, with names of their own.
+- The compound items need the rules of §4.2.
 - "Shown when" is a hand reading of each class's `isRelevant()`, not checked against the firmware. **E43 checks it:** the Engine walks the real menu items in each synth mode and oscillator type and calls `isRelevant()` (§5.5), and a test fails where the catalogue disagrees. The fix goes in `CLASSES`.
 
 The prototype's generator (`prototype/editor/tool/gen_catalogue.py`) patched the first three. Fix them in the generator, not by hand in the JSON.
@@ -108,9 +121,9 @@ v2 needs none for the Synth editor. The spike drove every edit and the writer wi
 | # | Seam | Why | When |
 |---|---|---|---|
 | S8 | `Slicer::sliceIntoKit`: the UI-free part of `doSlice` as a public function that `doSlice` calls | the slicer without copying `doSlice` (§13.6) | only if H1 keeps the slicer. Likely changes the Release build, so the user merges it (v1 §2). Ticket F9. |
-| S9 | a public read-only accessor for `Submenu::items` | to reach a menu item the Engine can't name through `extern` (§5.4) | only if E42 or E43 finds such an item. Release unchanged (an unused inline member). The implementer cuts it as an F ticket. |
+| S9 | a public read-only accessor for `Submenu::items` | to reach a menu item the Engine can't name through `extern` (§5.4) | only if E42 or E43 finds such an item. Release unchanged (an unused inline member). |
 
-A DX7 `.syx` bank loader tied to the UI may need a seam too (§13.4). E54 finds out and cuts one if so.
+**A seam found during a ticket** (S9, a `.syx` loader for §13.4, any other): the implementer reports it in the handoff and the PR. The orchestrator cuts the F ticket. The E ticket lands without the item that needs the seam, and a follow-up ticket, blocked by the F ticket, adds it. A ticket never waits on a seam it found.
 
 ## 5. The editor in the Engine
 
@@ -125,16 +138,17 @@ A DX7 `.syx` bank loader tied to the UI may need a seam too (§13.4). E54 finds 
 
 ### 5.2 Where it plays
 
-- `SetSetup` gains `editor_channel` (§10.3). 0 means **Auto**: the highest channel with no Binding. With an empty Setup, Auto plays from every channel. A number 1 to 16 is that channel.
+- `SetSetup` gains `editor_channel` (§10.3). 0 means **Auto**: the highest channel with no Binding. A number 1 to 16 is that channel.
 - The editor channel is part of the Setup's whole state. A `SetSetup` that gives the editor a channel a Binding uses is refused as a whole, as a channel given twice is (v1 §7.4). The GUI never sends one: binding the editor's channel in Setup moves the editor to Auto.
+- **With an empty Setup, Auto plays from every channel.** The firmware's `midiInput` matches one channel, so the host rewrites the channel of every incoming external channel message to the editor's channel before the DIN stand-in. Notes the Engine sends itself (Audition, `Note`) aren't rewritten. `SetupApplied` then reports the channel the sound listens on in `editor_channel` and sets `editor_all_channels`. Fallback, if the rewrite breaks something: route the Editor sound by MIDI follow, as the CLI's single preset is (v1 §5), and record it.
 - With all 16 channels bound, Auto has no channel. The Editor sound then plays only from the on-screen keyboard (`Note` on channel 0 means "the editor", §10.3), and `SetupApplied.editor_channel` is 0.
 - **Audition** (v1 §5) moves to the highest channel that has neither a Binding nor the editor.
 
 ### 5.3 Names and values
 
-- **A setting is named by its place in the preset file:** the path below the root element, dot-separated, with attributes and child tags alike (the reader treats them the same). For example `osc1.type`, `defaultParams.lpfFrequency`, `defaultParams.envelope1.attack`, `lpfMode`, `arpeggiator.arpMode`. The catalogue holds every name. This keeps them Deluge names (v1 §7.8) and avoids the firmware's two-names trap (#145: `volume` vs `volumePostFX`, 27 cable names).
-- **A patch cable is named by its source and its destination,** both as the file writes them in `<patchCable>` (`lfo1`, `oscAPhaseWidth`). A cable on another cable's amount also names the cable it controls. Its amount and polarity are its values. (#146's resolution lists polarity with the name; a cable is unique per source and destination in the firmware, so polarity is a value here.)
-- **A value is what the file stores:** a raw integer for a param or cable amount (exact, so it saves losslessly), and the file's string for an enum or text field (`saw`, `24dB`, a sample path). Never a menu index: option lists shift (#145).
+- **A Setting is named by its place in the preset file:** the path below the root element, dot-separated, with attributes and child tags alike (the reader treats them the same). For example `osc1.type`, `defaultParams.lpfFrequency`, `defaultParams.envelope1.attack`, `lpfMode`, `arpeggiator.arpMode`. The catalogue holds every name. These are Deluge names (v1 §7.8), and one name per Setting avoids the firmware's two-names trap (#145).
+- **A patch cable is named by its source and its destination.** The source is as the file writes it (`lfo1`, `envelope2`, `velocity`). The destination is the Setting it modulates, by its Setting name (`defaultParams.oscAPulseWidth`), as #146 decided. The Engine translates it to the firmware's `<patchCable>` destination name, which differs for 27 params. A cable on another cable's amount also names the cable it controls. Its amount and polarity are its values: the firmware keeps one cable per source and destination.
+- **A value is what the file stores:** a raw integer for a param or cable amount (exact, so it saves losslessly), and the file's string for an enum or text field (`saw`, `24dB`, a sample path). Never a menu index: option lists shift by mode (§5.5).
 - The GUI shows values as the Deluge does (0 to 50, ±25 pan, cents, option names) with the catalogue's scaling. Agents' CLI does the same (§14).
 
 ### 5.4 Applying an edit
@@ -148,28 +162,36 @@ Edits run on the engine thread, through the v1 command queue (v1 §3.8), one at 
 | everything else | **the menu route:** the firmware's menu item through `SoundEditor::setup`, `setValue`, `selectEncoderAction(0)`, so each leaf's own `writeCurrentValue` runs with its kill rules, patching redos and knob swaps |
 
 - **The Engine's table** (`engine/edit/catalogue.g.inc`) maps each name to its route: the param ID, or the menu-item global declared `extern` with its class. The compiler checks every ID and class, so a pin that renames one fails the build. Without RTTI, the class is how the Engine knows the item's value type.
-- If an item can't be declared `extern` (a `static` or an unnamed namespace), take seam S9 (§4.4).
-- **Order inside one edit:** settings that change what shows (synth mode, oscillator types, filter modes) first, then the other settings in the order given, then cables. So an undo that restores a synth mode and the values it reset works in one step.
-- **Ramps.** An edit marked `drag` applies at once: a drag is already many small steps. Any other change to a param (a typed value, an undo, a section roll) steps from the current value to the new one in 32 host steps 2 ms apart (about 64 ms of virtual time). A new edit to the same param replaces its ramp. Fields and enums don't ramp. Generative's `setLiveRamp` isn't used: it doesn't move with the transport stopped.
+- If an item can't be declared `extern` (a `static` or an unnamed namespace), seam S9 (§4.4).
+- **When the menu route doesn't work for an item** (it needs UI state, or its value type can't be set through `setValue`), in this order:
+  1. the public firmware setter the item itself calls (`Sound::setSynthMode`, `Source::setOscType`), as the spike did (edit-findings §2), with the same kill and patching calls around it. The handoff names the item and the setter.
+  2. else the Setting ships `read_only`: marked in the catalogue, shown greyed in the GUI, and listed for the user in the handoff and the state file.
+
+  Never copy an item's `writeCurrentValue` body into this repo. Never park E43 over an item: it lands with the rest.
+- **Order inside one edit:** Settings that change what shows (synth mode, oscillator types, filter modes) first, then the other Settings in the order given, then cables. So an undo that restores a synth mode and the values it reset works in one step.
+- **Ramps.** An edit marked `drag` applies at once: a drag is already many small steps. Any other change to a param (a typed value, an undo, an area roll) steps from the current value to the new one in 32 host steps 2 ms apart (about 64 ms of virtual time). A cable amount ramps the same way between two non-zero amounts. Making a cable and deleting one (amount 0) apply at once, since a ramp can't pass through 0 without deleting the cable. A new edit to the same param replaces its ramp. Fields and enums don't ramp. Generative's `setLiveRamp` isn't used: it doesn't move with the transport stopped.
 - **Settings that kill voices** (`cuts_voices`): the Engine calls `Sound::fastReleaseAllVoices`, waits 10 ms of virtual time, then applies. Held notes stay silent until their next note-on. They aren't retriggered.
 - Unison count and filter mode apply as they are. They step a sounding voice, as the Deluge's own knob does (edit-findings §2).
-- **Refusals,** per item: an unknown name, a value of the wrong type, a setting that is hidden after the first pass, or a cable the firmware refuses (`Sound::maySourcePatchToParam`). The rest of the edit still applies. Out-of-range values are clamped by the firmware's own code, and the reply gives the clamped value.
+- **Refusals,** per item: an unknown name, a value of the wrong type, a `read_only` Setting, a Setting that is hidden after the first pass and whose value differs from the one asked for (a hidden Setting already at that value is no change and no error), or a cable the firmware refuses (`Sound::maySourcePatchToParam`). The rest of the edit still applies. Out-of-range values are clamped by the firmware's own code, and the reply gives the clamped value.
 
 ### 5.5 What the Engine reports
 
-- After each edit, the Engine reads every setting in the catalogue and every cable, and compares with before. The reply (`SoundChanged`, §10.3) lists **every value that changed with its old and new value,** side effects included. The GUI builds its undo from these.
-- **Visibility comes from the firmware.** The Engine calls each menu item's `isRelevant()` on the Editor sound, as the Deluge's menu does, and sends the list of hidden settings, each with the catalogue's `hidden_reason`, whenever the list changes. The catalogue's "shown when" is only documentation and a test (§4.3).
-- A sample setting shows only with a sample loaded, as on the Deluge.
+- After each edit, the Engine reads every Setting in the catalogue and every cable, and compares with before. **A param that is ramping reads as its target.** The reply (`SoundChanged`, §10.3) lists **every value that changed with its old and new value,** side effects included: old is the value before the edit (before its ramp), new is the value it ends at (the ramp's target). The GUI builds its undo from these.
+- **Visibility comes from the firmware.** The Engine calls each menu item's `isRelevant()` on the Editor sound, as the Deluge's menu does, and sends the list of hidden Settings, each with the catalogue's `hidden_reason`, whenever the list changes. The catalogue's "shown when" is only documentation and a test (§4.3).
+- **Options come from the firmware too.** For each choice Setting the Engine sends the options its item's `getOptions()` offers now, as stored strings with their labels, whenever they change. Ring mod offers fewer oscillator types; the oscillator type list drops DX7 where DX7 isn't allowed. The GUI never keeps menu indices.
+- A sample Setting shows only with a sample loaded, as on the Deluge.
 
 ### 5.6 Threads and rates
 
 - The GUI sends drag edits as they come, at most 60 a second, combining the ones in between. The Engine applies each in turn.
-- Reading every setting after an edit is about 200 reads on the engine thread, well under a millisecond. If a profile shows otherwise, the ticket finds a cheaper diff and records it.
+- Reading every Setting after an edit is about 200 reads on the engine thread, well under a millisecond. If a profile shows otherwise, the ticket finds a cheaper diff and records it.
 - The rates (60 a second, 64 ms, 10 ms) are guidelines. A ticket may lower them if that makes it simpler, and says so.
 
 ### 5.7 The recovery copy
 
-- About 1 s after the last edit, the Engine writes the Editor sound with the firmware's writer (§6.1) into its overlay at `_ENGINE/EDITOR.XML`, reads it back through FatFS, and sends it as `SoundXml`. It also sends one in answer to `GetSoundXml`.
+- **The overlay writer** (E44) writes the Editor sound with the firmware's writer into the overlay at a path and reads it back through FatFS: the three calls of §6.1 step 2 and the read of step 3. The recovery copy, `GetSoundXml`, an `editor` pick (§9), `PlayPiece` (§5.8) and `SaveSound` all use it. **It finishes any running ramp first,** jumping each param to its target, so what it writes is what the GUI was told.
+- About 1 s after the last edit, the Engine writes the Editor sound to `_ENGINE/EDITOR.XML` and sends it as `SoundXml`. It also sends one in answer to `GetSoundXml`.
+- Overwriting one overlay file again and again must not grow the overlay without bound. E44 tests it: about 1000 recovery writes, and the overlay's size stays flat after the first few.
 - The GUI keeps it (§11.8). After an Engine restart, the GUI sends the card, the Setup and the devices again, then `OpenSound` with the recovery copy.
 - **A recovery copy that freezes the Engine** must not loop. If the Engine fails within 5 s of opening a recovery copy, the GUI opens nothing next time, keeps the file and says so in the status line.
 
@@ -185,11 +207,13 @@ Edits run on the engine thread, through the v1 command queue (v1 §3.8), one at 
 
 `SaveSound{path, overwrite}`:
 
-1. **Check the path.** It is under `SYNTHS/` for a Synth (`KITS/` for a Kit), ends in `.XML`, and has no `/ \ : * ? " < > |`, no control characters and at most 100 characters in its name. If the file exists in the card folder and `overwrite` is false, the reply is the error `exists` and nothing is written.
+1. **Check the path.** It is under `SYNTHS/` for a Synth (`KITS/` for a Kit), ends in `.XML`, has no `..` component, and its name has no `/ \ : * ? " < > |`, no control characters and at most 100 characters. If a file of that name exists in the card folder, compared without case as FAT does, and `overwrite` is false, the reply is the error `exists` and nothing is written.
 2. **Write it with the firmware's writer:** `StorageManager::createXMLFile(path, …, mayOverwrite)`, `Output::writeToFile(clip, currentSong)` through `Instrument*` (not `Sound::writeToFile`), `closeFileAfterWriting`. The file lands in the overlay. The writer takes the arp settings from the clip, so arp edits go to the clip.
-3. **Copy it out:** read the file back through FatFS (`f_open`, `f_read`), write it to the card folder as a temporary file in the same folder, and rename it into place.
+3. **Copy it out:** read the file back through FatFS (`f_open`, `f_read`), write it to the card folder as a temporary file in the same folder, named `._engine-save-<random>`, and rename it into place. The image builder and the Catalog skip names that start `._engine-`, so a temporary file left by a crash never reaches the card.
 4. **Name the sound:** the Editor sound's name and path become the file's, as `performSave` does.
 5. **Refresh:** reply `SoundSaved`, then refresh the card image as a same-folder `SetCard` does (the image is cloned, updated and renamed into place, and a process that opened the old image keeps it), and send `Catalog` with the new file.
+
+E44 builds steps 2 and 3's overlay part (§5.7). E45 adds the rest: the path checks, the card-folder copy, the refresh and late files.
 
 The first save of a file rewrites it in the writer's own form, as a Deluge does (edit-findings §4). That isn't an edit.
 
@@ -206,10 +230,10 @@ The first save of a file rewrites it in the writer's own form, as a Deluge does 
 
 v1 §3.6 builds the card image once, before the firmware boots, and a refresh renames a new image into place that the live Engine doesn't see until it restarts.
 
-- A **late file** is a file the card folder gained, or changed, after the live Engine's image was built: a sound saved by an agent (§14), a sample brought in (§13.3), a file the user copied in.
-- When a command names a card path the live Engine's image lacks, or has with another size or mtime than the folder, the Engine first copies the file from the folder into its overlay through FatFS. Its own saves are already there.
+- A **late file** is a file the card folder gained, or changed, after the image the live Engine booted on was built: a sound saved by an agent (§14), a sample brought in (§13.3), a file the user copied in.
+- When a command names a card path, the Engine compares the folder's file with the manifest of **the image it booted on** (not a later refresh's). If that image lacks it or has another size or mtime, the Engine first copies the file from the folder into its overlay through FatFS. Its own saves are already there.
 - A render worker or roll worker boots on the newest image: the one the last refresh made. The live Engine's own saves refresh it (§6.1), and so does the GUI's same-folder `SetCard` below.
-- The GUI sends `SetCard` with the same folder when the app window becomes active, at most once every 10 s, so the Catalog shows files agents and the Finder added.
+- The GUI sends `SetCard` with the same folder when the app window becomes active, at most once every 10 s, so the Catalog shows files agents and the Finder added (G24).
 
 ## 7. Sending to a Deluge
 
@@ -217,9 +241,10 @@ v1 §3.6 builds the card image once, before the firmware boots, and a refresh re
 
 - **The Engine sends**, since it owns MIDI (v1 §3.1). It gains a CoreMIDI output for this. The firmware's own MIDI output stays dropped.
 - The route is the smSysex JSON file API over MIDI sysex (#144). The Deluge needs community firmware 1.3.0 or later. Requests are `F0 00 21 7B 01 04 <msgId> <JSON> [00 <7-in-8 packed data>] F7`, replies use command `05` with the same `msgId`.
-- **A sender thread** runs it, never the engine thread: it calls no firmware code. Sysex from the Deluge's port goes to the sender, not to the firmware, while a send runs.
+- **A sender thread** runs it, never the engine thread: it calls no firmware code.
 - **The port.** The Engine uses the first MIDI destination whose name contains "Deluge" and ends in "Port 1", or the only one whose name contains "Deluge". `SetDevices.deluge_port` overrides it. `Devices.deluge_ports` lists the candidates. The GUI hides "Send to Deluge" when the list is empty and no port is set.
-- **A link interface** sits under the sender: CoreMIDI for the app, UDP for tests (`--deluge-udp LISTEN:SEND`, framed like v1's DIN-over-UDP route, v1 §3.7).
+- **Replies.** The sender subscribes to the matching CoreMIDI source itself, whatever `SetDevices.midi_inputs` says. While a send runs, sysex from that source goes to the sender, not to the firmware.
+- **A link interface** sits under the sender: CoreMIDI for the app, UDP for tests (`--deluge-udp LISTEN:SEND`, framed like v1's DIN-over-UDP route, v1 §3.7). **`--deluge-udp` turns the CoreMIDI link off,** and every test passes it, so a local `tools/check.py` can never reach a Deluge that happens to be plugged in.
 
 ### 7.2 A send
 
@@ -229,7 +254,7 @@ v1 §3.6 builds the card image once, before the firmware boots, and a refresh re
 2. **Check for a clash:** `open` the path for reading and `close` it. If it exists and `on_clash` is `ASK`, reply `SendClash{id, path}` and stop. The GUI asks **Replace** or **Keep both**, and sends again with that answer.
 3. **Keep both** sends to the first of `<name> 2.XML`, `<name> 3.XML`, … that the Deluge doesn't have. (#152 says "renamed, as the Deluge renames". If the implementer finds the firmware's own rule for a free name, use it instead and record it.)
 4. **Write it:** `open` with `write: 1` (it creates missing folders, and truncates an existing file), then `write` blocks of 512 data bytes, then `close`. One request at a time.
-5. **Check every reply:** a 2 s timeout on each request, and each `write` reply's `size` equal to the bytes sent. On a failure, retry that request once, then stop with the error (FatFs `FRESULT` codes named). No read-back of the whole file: add one only if uploads turn out to fail silently.
+5. **Check every reply:** a 2 s timeout on each request, and each `write` reply's `size` equal to the bytes sent. On a failure, retry that request once. If it fails again, `close` the file and `delete` the partial file on the Deluge, then stop with the error (FatFs `FRESULT` codes named), which says the partial file was removed (or that removing it failed too). No read-back of the whole file: add one only if uploads turn out to fail silently.
 6. Reply `SendProgress` as blocks go, then `SendDone{id, ok, error, deluge_path}`.
 
 A preset already loaded on the Deluge keeps its old version until it is loaded again. The GUI says so with "Sent".
@@ -238,9 +263,9 @@ A preset already loaded on the Deluge keeps its old version until it is loaded a
 
 ### 7.3 Testing it
 
-- **The fake Deluge in CI** is a second Engine, `deluge-engine play --card FOLDER --din-udp LISTEN:SEND --audio null`, answering through the firmware's own smSysex handler (`smsysex.cpp`, already compiled in). The sender talks to it over UDP. The file lands in the fake's overlay, and the test reads it back with the `read` verb.
+- **The fake Deluge in CI** is a second Engine, `deluge-engine probe --card FOLDER --din-udp LISTEN:SEND --pace 0 --audio null` (`--pace 1`, the probe's default, if running free breaks the replies), answering through the firmware's own smSysex handler (`smsysex.cpp`, already compiled in). The sender talks to it with `--deluge-udp`. The file lands in the fake's overlay, and the test reads it back with the `read` verb.
 - **Fallback:** if the firmware's handler doesn't answer in the host build, a small Python fake in `tools/` answers the verbs the sender uses. Record which.
-- Unit tests cover the 7-in-8 packing, a short `write`, a request with no reply, the retry, and Keep both's names.
+- Unit tests cover the 7-in-8 packing, a short `write`, a request with no reply, the retry, the partial file's removal, and Keep both's names.
 - **H3:** the user sends a preset to a real Deluge and loads it there. The feature counts as done only after that.
 
 ### 7.4 The CLI
@@ -266,13 +291,14 @@ v2 ships nine built-in templates (#148). No user templates.
 | `blank` | Blank | the Deluge's own new synth, lightly randomised |
 
 - They use subtractive, FM and ring mod, with the built-in waves (sine, triangle, square, saw and their analog versions). Wavetable, sample and DX7 Starting sounds come with Kits and samples (§13.7).
-- The synth mode column is a starting rule. A template may narrow it.
+- The synth mode column is a default (§20). A template may narrow it.
 
 ### 8.2 The form
 
 - Each template is data in `templates/`: a hand-written base preset `templates/<id>.xml` (CC0, never derived from a factory preset) and a ranges table `templates/<id>.ranges.json`. `templates/LICENSES.md` says they are CC0. Blank has no base file: its base is the firmware's `setupAsBlankSynth`.
+- **The build embeds them in the `deluge-engine` binary,** so the app bundle still carries one file (v1 §12) and a roll never depends on where the repo is.
 - Base files have no long comments (the reader freezes with E365 on one).
-- A ranges table is keyed by catalogue names, with values in the Deluge's display units so a person or an agent can read it:
+- A ranges table is keyed by Setting names, with values in the Deluge's display units so a person or an agent can read it:
 
 ```json
 {
@@ -284,53 +310,59 @@ v2 ships nine built-in templates (#148). No user templates.
     "defaultParams.lpfFrequency": {"display": [15, 35]}
   },
   "cables": {"count": [0, 3], "from": [
-    {"source": "lfo1", "destination": "pitch", "display": [-3, 3]},
-    {"source": "envelope2", "destination": "lpfFrequency", "display": [5, 25]}
+    {"source": "lfo1", "destination": "defaultParams.oscAPulseWidth", "display": [-10, 10]},
+    {"source": "envelope2", "destination": "defaultParams.lpfFrequency", "display": [5, 25]}
   ]},
   "targets": {"rms_db": -18, "release_s": 4.0, "caps": {"defaultParams.lpfResonance": 30}}
 }
 ```
 
 - **Fixed and random, as a starting rule** (#148): every template fixes volume, the synth mode family, voice mode and polyphony, and leaves the arp off. It sets the arp's stored fields (`arpMode`, `noteMode`, `octaveMode`), never the arp preset. It randomises the timbre within its ranges: oscillator types and levels, detune and unison, filter cutoff, resonance and mode, the envelopes, LFO shape and rate, 0 to 3 patch cables from its list, and the sound's own FX amounts. Its character stays: Pad keeps a slow attack, Pluck a zero sustain.
-- **The table is tried first on two templates.** E49 proves the format on Pad and Bell. What the table can't express (a cable that depends on the synth mode, a setting that only makes sense with another) goes into code in `engine/roll/`, per template, and the ticket records it. E50 writes the other seven in whichever form E49 settled.
-- A check in the `guards` step loads every table against the catalogue: every name exists, every range fits the setting's range, every base file parses.
+- **The table is tried first on two templates.** E49 proves the format on Pad and Bell. What the table can't express (a cable that depends on the synth mode, a Setting that only makes sense with another) goes into code in `engine/roll/`, per template, and the ticket records it. E50 writes the other seven in whichever form E49 settled.
+- A check in the `guards` step loads every table against the catalogue: every name exists, every range fits the Setting's range, every base file parses.
 
 ### 8.3 Rolling
 
-A **roll** makes a Starting sound from a template. It runs in a render worker (v1 §6.4) so a freeze can't take the live Engine down:
+A **roll** makes a Starting sound from a template. It runs in a render worker (v1 §6.4) so a freeze can't take the live Engine down. `deluge-engine roll` has two forms, and a call uses exactly one:
 
 ```
-deluge-engine roll --card FOLDER --template ID [--roll N] [--section S --base FILE] --out FILE.XML [--json]
+deluge-engine roll --card FOLDER --template ID [--roll N] [--area A --base FILE] --out FILE.XML [--json]
+deluge-engine roll --card FOLDER --template ID [--roll N] [--area A --from CARDPATH] --name NAME [--json]
 ```
 
-1. Boot on the card image. Load the base (the template's file, `setupAsBlankSynth` for Blank, or `--base` for a section roll).
-2. Draw each random setting from the ranges, through the same edit code as the editor (§5.4).
-3. Write the sound with the firmware's writer (§6.1, steps 2 and 3, into the overlay and out).
-4. Render the v1 §9.1 note script in the worker and check the playability rules (§8.4). If a rule fails, draw again. After 20 failed draws, fail with the rule that failed most.
-5. Write the XML to `--out`. With `--json`, print the template, the Roll number, the draws it took, the metrics and, for a section roll, the section's edit.
+- **The worker form** (`--base`, `--out`) is what the live Engine runs. `--out` is a host path outside the card folder: the command refuses any path inside `--card`.
+- **The agent form** (`--from`, `--name`) writes only a new file `SYNTHS/AGENT/<NAME>.XML` (§14). `--name` follows §6.1's name rules.
+
+Both:
+
+1. Boot on the card image. Load the base (the template's file, `setupAsBlankSynth` for Blank, or the current sound for an area roll).
+2. Draw each random Setting from the ranges, through the same edit code as the editor (§5.4).
+3. Write the sound with the overlay writer (§5.7).
+4. Render the playability script (§8.4) in the worker and check the rules. If a rule fails, draw again. After 20 failed draws, fail with the rule that failed most.
+5. Write the XML (to `--out`, or to the card folder as §6.1 steps 3 and 5 do). With `--json`, print the template, the Roll number, the draws it took, the metrics and, for an area roll, the area's edit.
 
 In the live Engine, `Roll` (§10.5) starts one roll worker. At most one roll runs at a time, outside v1's limit of two render workers.
 
 ### 8.4 The playability rules (drafts)
 
-On the §9.1 note script's render:
+**The playability script** is the v1 §9.1 note script with its final release tail extended to the longer of 1.5 s and the template's `release_s` plus 1 s, so a long release can end inside the render. On its render:
 
 - peak at or below −1 dBFS;
 - RMS over the held notes within ±3 dB of the template's `rms_db`;
 - sound during every held note: RMS above −40 dBFS;
-- silence after the last note-off: below −60 dBFS within the template's `release_s` plus 1 s;
+- silence after the last note-off: below −60 dBFS over the last 100 ms of a window that ends `release_s` plus 1 s after the last note-off;
 - resonance and FM feedback at or below the template's `caps` (checked on the values, not the render).
 
 **These are drafts** (#148). They are revised with the user once real sounds have been tried (H2), not by the run. An implementer never changes a rule's numbers. A template whose rolls keep failing gets narrower ranges, which are template data, and the change goes in the handoff for H2.
 
 The measurements are C++ in `engine/roll/`, shared with `render --metrics` (§14).
 
-### 8.5 Sections
+### 8.5 Areas
 
-A **section roll** draws one section again and keeps the rest of the sound. The sections are `oscillators`, `filter`, `envelopes`, `modulation` (LFOs and cables) and `fx`. The catalogue gives each setting its section, and a ranges entry may override it.
+An **area roll** draws one area of the sound again and keeps the rest. The areas are `oscillators`, `filter`, `envelopes`, `modulation` (LFOs and cables) and `fx`. The catalogue gives each Setting its `roll_area`, and a ranges entry may override it. ("Area" because a Section is a part of a Piece.)
 
-- The live Engine passes the Editor sound's current XML as the base, and the template is the one the sound was rolled from. For a sound that wasn't rolled, the GUI asks which template; the default is the last one used, else Blank.
-- The result is an edit (`RollDone.section_edit`): the section's settings, and the cable edits that turn the current cables into the rolled ones (deleted cables at amount 0). The GUI sends it as a non-drag `Edit`, so it ramps (§5.4) and undoes like any edit.
+- The live Engine passes the Editor sound's current XML as the base (through the overlay writer, §5.7), and the template is the one the sound was rolled from. For a sound that wasn't rolled, the GUI asks which template; the default is the last one used, else Blank.
+- The result is an edit (`RollDone.area_edit`): the area's Settings, and the cable edits that turn the current cables into the rolled ones (deleted cables at amount 0). The GUI sends it as a non-drag `Edit`, so it ramps (§5.4) and undoes like any edit.
 - The playability rules apply to the whole sound.
 
 ### 8.6 The Roll number
@@ -343,25 +375,26 @@ A **section roll** draws one section again and keeps the rest of the sound. The 
 
 ## 9. Try in a Piece
 
-- **A Sound pick can carry preset XML** instead of a path (`SoundPick.xml`), or name **the Editor sound** (`SoundPick.editor`). The live Engine replaces an `editor` pick with the Editor sound's XML as it is when the request comes, written as in §5.7.
-- The render worker writes an XML pick into its own overlay at `SYNTHS/_EDITOR/<name>.XML`, then sends the usual `next recipe part` line with that path. Nothing reaches the card folder, and the file goes when the worker exits.
-- `RenderDone.recipe` gives that pick with its XML, so the GUI can keep it as a working pick and render it again later without the editor.
-- **Only Parts that take a Synth:** the current genre's Parts with no lanes. The Drums and FX Parts take samples, and wait for §13.
+- **A Sound pick can carry preset XML** instead of a path (`SoundPick.xml{name, xml}`), or name **the Editor sound** (`SoundPick.editor`). The live Engine replaces an `editor` pick with the Editor sound's XML as it is when the request comes (the overlay writer, §5.7), named by the sound's name.
+- **The render worker** writes an XML pick into its own overlay at a fixed safe name, `SYNTHS/_EDITOR/PART_<index>.XML` (the Part's roster index), then sends the usual `next recipe part` line with that path. Nothing reaches the card folder, and the file goes when the worker exits. No user text ever reaches a card path; any name that does elsewhere follows §6.1's rules.
+- `RenderDone.recipe` maps that path back to the pick: the pick comes back as `xml{name, xml}`, so the GUI can keep it as a working pick and render it again later without the editor.
+- **`PlayPiece`** (v1 §6.6) takes `xml` picks too: the live Engine writes each into its own overlay at the same fixed name before the `next recipe` lines. An `editor` pick in `PlayPiece` gets `ErrorReply{play_piece}`, since the Editor sound leaves when the Piece plays (§5.8).
+- **Only Parts that take a Synth:** the current genre's Parts with no lanes. In v2 that's the whole of it: Try in a Piece never offers the Drums and FX Parts' lanes.
 - **What the user sees:** §11.10.
 
 ## 10. The protocol
 
 ### 10.1 Version and capabilities
 
-- `protocol_version` is **2** (E41). Later additions follow v1 §7.6: a new kind of message raises it again, and the implementer writes it into this section in the same PR.
-- New capabilities: `editor`, `save`, `send_to_deluge`, `roll`, `try_in_piece`, `try_unsaved` (§15), and `kits` (§13). The GUI hides what the Backend doesn't offer. E41 lands the schema and answers every new command with `ErrorReply` (unimplemented) until its ticket implements it.
-- A Deluge bridge (v1 §7.8) could take the edit messages too: they name Deluge things (preset-file names and values), never Engine internals.
+- `protocol_version` is **2** (E41). Later additions follow v1 §7.6: a new kind of message raises it again, and the implementer writes it into this section in the same PR. **The Kits-and-samples messages of §13** (`EditKit`, `KitChanged`, `ListFolder`, `FolderListing`, `GetWaveform`, `Waveform`, `ImportSample`, `SampleImported`, `ListDx7Bank`, `LoadDx7Patch`, `SliceSample`) aren't in E41: E52, E53, E54 and E58 add them, each raising `protocol_version`.
+- New capabilities: `editor`, `save`, `send_to_deluge`, `roll`, `try_in_piece`, `try_unsaved` (§15), and `kits` (§13). The GUI hides what the Backend doesn't offer. E41 lands the schema of §10.3 to §10.6 and answers every new command with `ErrorReply` (unimplemented) until its ticket implements it.
+- A Deluge bridge (v1 §7.8) could take the edit messages too: they name Deluge things (Setting names and stored values), never Engine internals.
 
 ### 10.2 State: the one exception
 
 v1 §7.3 has the GUI own every document and send it whole. **The Editor sound is the only exception** ([ADR 0001](adr/0001-engine-owns-the-sound-being-edited.md)). The Setup (with its editor channel), Pieces, devices and settings stay GUI-owned and are sent whole.
 
-- The Engine owns the Editor sound. An edit is a command that changes one or more settings or cables. The Engine answers with every value that changed and what now hides.
+- The Engine owns the Editor sound. An edit is a command that changes one or more Settings or cables. The Engine answers with every value that changed and what now hides.
 - The GUI shows what the Engine reports. It keeps what survives an Engine restart: the sound's source file and name, the undo stack built from the replies, and the recovery copy (§5.7).
 - Why: edits come at knob speed, too often to send the whole sound, and the firmware's side effects decide what an edit does.
 
@@ -378,15 +411,15 @@ GUI to Engine:
 | `GetSoundXml` | | answer `SoundXml` now |
 | `Note` | v1's | channel 0 plays the Editor sound |
 
-A `value` is `oneof {int64 number, string text}`. A `cable` is `{source, destination}`.
+A `value` is `oneof {int64 number, string text}`. A `cable` is `{source, destination}`: the source as the file writes it, the destination by its Setting name (§5.3).
 
 Engine to GUI:
 
 | Message | Fields |
 |---|---|
-| `SetupApplied` | v1's, plus `editor_channel` (the channel in use, 0 for none) |
-| `SoundOpened` | `ok, error, name, source_path, kind` (synth or kit), `values[]{name, value}` (every setting), `cables[]`, `hidden[]{name, reason}` |
-| `SoundChanged` | `seq, changes[]{name, old, new}, cable_changes[]{cable, depth_of?, old_amount, new_amount, old_polarity, new_polarity}, hidden[]` (whole list, only when it changed, with `hidden_changed`), `voices_released, errors[]{name, message}` |
+| `SetupApplied` | v1's, plus `editor_channel` (the channel the sound listens on, 0 for none) and `editor_all_channels` (§5.2) |
+| `SoundOpened` | `ok, error, name, source_path, kind` (synth or kit), `values[]{name, value}` (every Setting), `cables[]`, `hidden[]{name, reason}`, `options[]{name, choices[]{value, label}}` |
+| `SoundChanged` | `seq, changes[]{name, old, new}, cable_changes[]{cable, depth_of?, old_amount, new_amount, old_polarity, new_polarity}`, `hidden[]` (whole list, only when it changed, with `hidden_changed`), `options[]` (only the choice Settings whose options changed), `voices_released, errors[]{name, message}` |
 | `SoundXml` | `xml`, `seq` (the last edit it holds) |
 
 ### 10.4 Messages: saving and sending
@@ -416,16 +449,17 @@ Engine to GUI:
 
 | Direction | Message | Fields |
 |---|---|---|
-| GUI → Engine | `Roll` | `id, template, roll_number?, section?` (a section roll uses the Editor sound) |
-| Engine → GUI | `Templates` | `templates[]{id, name, sections[]}`, sent with `Catalog` and `Genres` |
-| Engine → GUI | `RollDone` | `id, template, roll_number, xml, section_edit?` (an `Edit`), `draws, metrics` |
+| GUI → Engine | `Roll` | `id, template, roll_number?, area?` (an area roll uses the Editor sound) |
+| Engine → GUI | `Templates` | `templates[]{id, name, areas[]}`, sent with `Catalog` and `Genres` |
+| Engine → GUI | `RollDone` | `id, template, roll_number, xml, area_edit?` (an `Edit`), `draws, metrics` |
 | Engine → GUI | `RollFailed` | `id, error, freeze_code` |
 
-A whole roll doesn't open itself: the GUI sends `OpenSound{xml}` (§11.9).
+- A whole roll doesn't open itself: the GUI sends `OpenSound{xml}` (§11.9).
+- **A second `Roll` while one runs** cancels the first, which answers `RollFailed{error: "cancelled"}`, and starts the new one. The newest request is the one the user wants, as with v1's auto-render.
 
 ### 10.6 Messages: Pieces
 
-`SoundPick` gains `xml` and `editor` beside `path`, as a `oneof` (§9). `RenderDone.recipe` returns an XML pick with its XML.
+`SoundPick` gains `xml{name, xml}` and `editor` beside `path`, as a `oneof` (§9). `RenderDone.recipe` returns an XML pick as `xml{name, xml}`. `PlayPiece` takes `xml` picks and refuses `editor` ones.
 
 ## 11. The GUI
 
@@ -444,9 +478,9 @@ The Editor screen follows the prototype on branch `prototype/editor` at 06117e0,
 
 ### 11.3 Modules and the detail pane
 
-- **The module list** (left) groups the sound as the prototype's C does: Sources, Filters, Modulation, Play, FX, Output. Each module has a one-line summary. The modules and their settings come from the catalogue.
-- **The detail pane** edits the selected module, one row per setting: name, control, cable button. Values show as on the Deluge.
-- **Controls:** B's knob arcs for continuous settings (tap to select; the bar with − and + sets it, a tap on the bar sets that point; dragging works but isn't needed), chips for choices.
+- **The module list** (left) groups the sound as the prototype's C does: Sources, Filters, Modulation, Play, FX, Output. Each module has a one-line summary. The modules and their Settings come from the catalogue.
+- **The detail pane** edits the selected module, one row per Setting: name, control, cable button. Values show as on the Deluge. Choices show the options the Engine sent (§5.5). A `read_only` Setting is greyed, with "Not editable in the app yet".
+- **Controls:** B's knob arcs for continuous Settings (tap to select; the bar with − and + sets it, a tap on the bar sets that point; dragging works but isn't needed), chips for choices.
 - **Drawn shapes:** an envelope module draws its envelope, an LFO module its wave shape and rate. The filter draws its response if that's cheap; otherwise it shows only values, and the ticket says so.
 - Under 900 dp wide the detail pane goes below the list, as in the prototype's 800×1280 golden.
 
@@ -454,25 +488,25 @@ The Editor screen follows the prototype on branch `prototype/editor` at 06117e0,
 
 - Settings the Engine reports hidden leave their module, and the module ends with what it hides and why (the reason from `SoundChanged.hidden`). A module with nothing to show leaves the list with a one-line reason.
 - **Show hidden** brings them back greyed and read-only.
-- **Not in the preset:** the Song's reverb (all but reverb amount), the clip's bend ranges and play direction are left out of the editor (#147). The stretch goal (§15) brings the first two back, marked not saved.
+- **Not in the preset:** the Song's reverb and its sidechain (all but reverb amount), the clip's bend ranges and play direction are left out of the editor (#147). The stretch goal (§15) brings the reverb and the bend ranges back, marked not saved.
 
 ### 11.5 Patch cables, both ways
 
-- **From a setting:** its row's cable button lists the sources that may patch to it. A pick makes the cable, and the row then sets its amount (−50.00 to +50.00) and polarity, as on the Deluge.
-- **New cable** in the **Patch cables** module: a source, then a destination from every setting that can take it.
-- The Patch cables module lists every cable, cables on a cable's amount included. Each row sets amount and polarity, and deletes. An envelope or LFO module lists what it patches to.
+- **From a Setting:** its row's cable button lists the sources that may patch to it. A pick makes the cable, and the row then sets its amount (−50.00 to +50.00) and polarity, as on the Deluge.
+- **New cable** in the **Patch cables** module: a source, then a destination from every Setting that can take it.
+- The Patch cables module lists every cable, cables on a cable's amount included. Each row sets amount and polarity, and deletes. An envelope or LFO module lists what it patches to. Vibrato and Sidechain ducking show as rows in their own modules too (§4.2).
 - The GUI offers only what `Sound::maySourcePatchToParam` allows, from the catalogue's rules. The Engine refuses the rest anyway (§5.4).
 
 ### 11.6 The pad grid view
 
 - A second view over the same detail pane: **Modules | Pads** in the module list's header.
-- The 16 × 8 shortcut grid at its firmware places, with the second layer on a second tap and the two mod-source columns, from the catalogue's `pad` data. Pads the sound doesn't use are greyed, and a tap says why. Making a cable: select a setting, then tap a source, as on the Deluge.
+- The 16 × 8 shortcut grid at its firmware places, with the second layer on a second tap and the two mod-source columns, from the catalogue's `pad` data. Pads the sound doesn't use are greyed, and a tap says why. Making a cable: select a Setting, then tap a source, as on the Deluge.
 - Settings with no pad are in the module view, so the pad view has no Full menu.
 - It exists so the user learns on the app how to set the same thing on the Deluge. It comes after the core screens (§18.1).
 
 ### 11.7 Undo
 
-- Each `SoundChanged` with changes is one undo step. A drag is one step: the GUI groups the replies from drag start to drag end and keeps the first `old` of each setting.
+- Each `SoundChanged` with changes is one undo step. A drag is one step: the GUI groups the replies from drag start to drag end and keeps the first `old` of each Setting.
 - **Undo** sends the step's old values as one non-drag `Edit`, so it ramps. **Redo** sends the new values. The Engine's reply to an undo isn't a new step.
 - 200 steps. Opening a sound clears the stack. A restart doesn't: the recovery copy has the same values.
 
@@ -485,10 +519,10 @@ The Editor screen follows the prototype on branch `prototype/editor` at 06117e0,
 
 ### 11.9 Starting sounds
 
-- **Starting sound** opens the template list (from `Templates`), a **Roll section** submenu (Oscillators, Filter, Envelopes, Modulation, FX), the roll history, and a Roll number field ("Roll number…") while Roll numbers exist (§8.6).
+- **Starting sound** opens the template list (from `Templates`), a **Roll an area** submenu (Oscillators, Filter, Envelopes, Modulation, FX), the roll history, and a Roll number field ("Roll number…") while Roll numbers exist (§8.6).
 - **A roll** shows "Rolling…", then opens the result with `OpenSound{xml}` (unsaved, named "<Template> <Roll number>"), and auditions it: C3 for 1 s on the editor.
 - **The roll history** keeps the last 10 rolls (template, Roll number, XML) for this session, plus the sound from before the first roll as "Before rolling". A tap opens one. It isn't kept across quits.
-- A section roll sends `RollDone.section_edit` as an `Edit` (§8.5). It's one undo step, not a history entry.
+- An area roll sends `RollDone.area_edit` as an `Edit` (§8.5). It's one undo step, not a history entry.
 
 ### 11.10 Try in a Piece
 
@@ -507,26 +541,34 @@ The Editor screen follows the prototype on branch `prototype/editor` at 06117e0,
 ### 11.12 Structure and tests
 
 - New modules: `editor` (the screen, module list, detail pane, pad grid), `catalogue` (generated). The Editor sound's GUI state lives in one `ChangeNotifier` model in `model`, as in v1.
-- `FakeBackend` gains the editor: it applies edits to an in-memory sound with the catalogue's rules (hidden settings, a synth mode change resetting a few values), rolls from a fixed list, and fakes saves and sends. The fake data may use factory preset names, never factory audio.
-- **Goldens** of the Editor at v1's four sizes, subtractive and FM, with a cable being made and with Show hidden, compared by the reviewer with the prototype's `c-module-list-*.png`. The pad grid view at 1440×900 and 1100×720, compared with `a-pad-grid-*.png`.
-- **The editor's end-to-end test** (`integration_test`, `gui-e2e`): open a `pack/` preset, edit a param, a choice and a cable, undo, Save as, close, open the saved file, and find the edits; roll a Starting sound; restart the Engine and find the recovery copy open.
+- `FakeBackend` gains the editor: it applies edits to an in-memory sound with the catalogue's rules (hidden Settings, options per mode, a synth mode change resetting a few values), rolls from a fixed list, and fakes saves and sends. The fake data may use factory preset names, never factory audio.
+- **Goldens** of the Editor at v1's four sizes, subtractive and FM, with a cable being made and with Show hidden. The prototype has three of those sizes (1440×900, 1100×720, 800×1280): the reviewer compares those with its `c-module-list-*.png`. The pad grid view at 1440×900 and 1100×720, compared with `a-pad-grid-*.png`.
+- **C with B's knobs has no prototype golden.** G21's knobs and drawn shapes are a human check: the handoff lists them for the user.
+- **The editor's end-to-end test** (`integration_test`, `gui-e2e`, G29): open a `pack/` preset, edit a param, a choice and a cable, undo, Save as, close, open the saved file, and find the edits; roll a Starting sound; restart the Engine and find the recovery copy open.
 
 ## 12. Parity for saved files
 
-- **A saved file reloads the same,** held to a byte-identical re-save: load, save, load the saved file, save again, compare bytes. CI does it for every `pack/` synth and a scripted edit session's result (E46), and for every template's rolls at Roll numbers 1 to 3 (E49, E50). Locally it runs on the factory card's synths (names and counts only in any report).
-- **The edited sound against its saved file:** render the live-edited Editor sound and the saved file reloaded under the §9.1 script, and compare with the §9.1 metrics within their self-variation. **Never sample by sample:** onsets move by up to 10 samples between loads (edit-findings, Traps). This is Engine against Engine.
+- **The gate: a saved file reloads the same,** held to a byte-identical re-save: load, save, load the saved file, save again, compare bytes. That is the only check here that fails CI. CI runs it for every `pack/` synth and a scripted edit session's result (E46), and for every template's rolls at Roll numbers 1 to 3 (E49, E50). Locally it runs on the factory card's synths (names and counts only in any report).
+- **The edited sound against its saved file,** Engine against Engine: render the live-edited Editor sound and the saved file reloaded under the v1 §9.1 script, on scripted `pack/` synths with `retrigPhase` on. Compare with the v1 §9.1 metrics. **Never sample by sample:** onsets move by up to 10 samples between loads (edit-findings, Traps).
+  - **Self-variation** is measured over at least 3 loads of the saved file at different moments, as `history.py` did (edit-findings §4). One 37 ms twin underestimates it.
+  - **A metric passes** when it is within its v1 §9.1 tolerance. The tolerances are v1's, unchanged and never loosened.
+  - **A metric over its tolerance but within the measured self-variation** goes to the report as "listen", as v1's calibration does.
+  - **A metric above the self-variation** goes to the report and the listening list. It is never a red check: the re-save is the gate.
 - **Against the Reference:** a saved file is a preset, so the v1 §9.1 preset tiers run on it unchanged in delugemu. E46 adds a saved, edited `pack/` synth to the smoke tier with a stored Reference, and E50 adds one roll per template (CC0, ours). Locally, the full tier also runs on saved files when the user asks.
 - One known loss is the reader's, not the writer's: a mod knob on a range cable reloads at its default (edit-findings §4). It changes the knob, not the sound.
 - v1 §9.5 holds: never claim "not audibly different", never loosen a tolerance.
 
 ## 13. Kits and samples (last)
 
-This work comes last, after the Synth editor, Starting sounds and sending. **It waits for H1,** a `ready-for-human` prototype session for the Kits-and-samples screens on branch `prototype/editor` (#157). H1 decides the screens and whether the slicer is in. The Engine rules below are decided (#154). The message and setting names here are the default: H1 may change them, and the ticket that builds them records what it used.
+This work comes last, after the Synth editor, Starting sounds and sending. **It waits for H1,** a `ready-for-human` prototype session for the Kits-and-samples screens on branch `prototype/editor` (#157). The Engine rules below are decided (#154). The message and Setting names here are the default.
+
+**H1 closes with a docs PR** that updates this section with what the session decided: the screens, the slicer's in or out, any change to the messages and names below, and the `prototype/editor` commit whose Kits goldens G31 to G35 follow. The Kits tickets stay blocked until that PR merges.
 
 ### 13.1 Kits
 
 - **A Kit opens as the Editor sound.** A drum list sits beside the editor. Each drum is a full Sound, edited with the same modules. A **Kit FX** module edits the kit-level effects (unpatched `GlobalEffectable` params).
-- **Names** follow §5.3: a drum's setting is `soundSources.<i>.<name>`, the i-th `<sound>` under `<soundSources>`, and Kit FX settings are the Kit file's own names. A drum's name is the setting `soundSources.<i>.name`.
+- **The catalogue grows:** E52 extends `tools/sound_catalogue.py` to the 5 Kit-row items and the Kit FX menu, which #145 only outlined.
+- **Names** follow §5.3: a drum's Setting is `soundSources.<i>.<name>`, the i-th `<sound>` under `<soundSources>`, and Kit FX Settings are the Kit file's own names. A drum's name is the Setting `soundSources.<i>.name`.
 - `EditKit{add_drum{after, xml?} | remove_drum{index} | move_drum{from, to}}` changes the drum list. Its reply `KitChanged` gives the new list and, for a removed drum, its XML, so undo can put it back.
 - MIDI on the editor channel plays the Kit as v1 §5 does: note 36 the first drum, 37 the second.
 - Saved Kits go under `KITS/`.
@@ -535,17 +577,18 @@ This work comes last, after the Synth editor, Starting sounds and sending. **It 
 
 - **The sample browser** lists the card folder's `SAMPLES` (`ListFolder{path}` → `FolderListing{path, folders[], files[]{name, size}}`, from the Backend, v1 §7.3) and auditions a file with v1's `Audition`.
 - **Assigning** a sample is an edit: `osc1.fileName` (or a drum's) set to the card path. The Engine loads it.
-- **Sample settings** are settings from the catalogue: start, end, reverse, repeat mode, pitch and speed. They show on a waveform: `GetWaveform{path}` → `Waveform{path, frames, sample_rate, peaks}` (about 2000 min/max pairs, as `RenderDone`).
+- **Sample settings** are Settings from the catalogue: start, end, reverse, repeat mode, pitch and speed. They show on a waveform: `GetWaveform{path}` → `Waveform{path, frames, sample_rate, peaks}` (about 2000 min/max pairs, as `RenderDone`).
+- **Start and end** are `LoopPoint` items: the Engine sets them directly on the oscillator's `SampleHolder`, not through `setValue`. This is a fourth route in §5.4's table, named in the catalogue's `route`.
 
 ### 13.3 Bringing a WAV in
 
-"Add sample…" picks a WAV elsewhere on the computer. `ImportSample{host_path}` copies it into the card folder under `SAMPLES/IMPORTED/` (with " 2" … on a taken name: never overwrite), copies it into the live Engine's overlay (§6.3), and answers `SampleImported{card_path, ok, error}`. The GUI then assigns it.
+"Add sample…" picks a WAV elsewhere on the computer. `ImportSample{host_path}` copies it into the card folder under `SAMPLES/IMPORTED/` (with " 2" … on a taken name, never overwriting), copies it into the live Engine's overlay (§6.3), refreshes the card image as a save does (§6.1 step 5), and answers `SampleImported{card_path, ok, error}`. The GUI then assigns it.
 
 ### 13.4 Wavetables and DX7
 
-- A wavetable oscillator takes a file from the card (`osc1.fileName`) and the wave index setting.
+- A wavetable oscillator takes a file from the card (`osc1.fileName`) and the wave index Setting.
 - A DX7 oscillator loads a patch from a `.syx` bank: `ListDx7Bank{path}` → the 32 voice names, `LoadDx7Patch{osc, path, index}` sets the oscillator's `dx7patch`. Then the editor edits what the Deluge's DX7 menu edits, named `osc<n>.dx7patch.<byte>` with the catalogue's DX7 names (E54 completes the catalogue's DX7 subtree, which #145 only summarised).
-- Use the firmware's own `.syx` reader. If it's tied to the UI, cut a seam (§4.4); never copy it.
+- Use the firmware's own `.syx` reader. If it's tied to the UI, that's a seam found during a ticket (§4.4); never copy it.
 
 ### 13.5 Sending with samples
 
@@ -562,7 +605,7 @@ This work comes last, after the Synth editor, Starting sounds and sending. **It 
 
 ### 13.7 Starting sounds for Kits, wavetables and DX7
 
-- **Kit templates** pick each drum's sample at random from the card's `SAMPLES` folders by name (folder names containing KICK, SNARE, HAT, CLAP, TOM, PERC, CYMBAL, RIDE or CRASH, any case), then randomise the drum's settings. A drum whose word finds no folder is left out. If none is found, the roll fails with "no drum samples under SAMPLES/".
+- **Kit templates** pick each drum's sample at random from the card's `SAMPLES` folders by name (folder names containing KICK, SNARE, HAT, CLAP, TOM, PERC, CYMBAL, RIDE or CRASH, any case), then randomise the drum's Settings. A drum whose word finds no folder is left out. If none is found, the roll fails with "no drum samples under SAMPLES/".
 - **Wavetable templates** pick from the card's wavetables: WAV files under a folder whose name contains WAVETABLE. CI generates a CC0 wavetable fixture if `pack/` has none.
 - **DX7 templates** randomise a small, safe set: algorithm, operator ratios, output levels and envelope rates within ranges, feedback under a cap. The base patch is written by hand (CC0).
 - CI uses only `pack/` samples and generated fixtures.
@@ -573,45 +616,45 @@ Saved Kits go through the v1 Kit tier (v1 §9.1) and the byte-identical re-save 
 
 ## 14. Agent access (last)
 
-The use: the user asks an agent to design sounds, then auditions them in the app (#155). The interface is `deluge-engine` CLI commands plus an agent skill in this repo. No MCP server, no chat panel.
+The use: the user asks an agent to design sounds, then auditions them in the app (#155). The interface is `deluge-engine` CLI commands plus an agent skill in this repo. No MCP server, no chat panel. It comes after everything else, Kits and samples included (§18.1).
 
 ### 14.1 The verbs
 
-Each is a standalone Engine process that boots on the card image, like a render worker. Each prints JSON with `--json`.
+Each is a standalone Engine process. It boots on the card image like a render worker, and like every Engine it refreshes the image from the folder first (v1 §3.6), so `get` after `set` sees the new file. Each prints JSON with `--json`. Each takes Synths and Kits.
 
 | Command | Does |
 |---|---|
-| `deluge-engine templates --card FOLDER` | list the templates, their sections and ranges |
-| `deluge-engine roll --card FOLDER --template ID [--roll N] [--section S --from CARDPATH] --name NAME` | roll a Starting sound into `SYNTHS/AGENT/NAME.XML` |
-| `deluge-engine get --card FOLDER --preset CARDPATH [NAME …]` | every setting (or the named ones) and every cable, with raw and display values |
-| `deluge-engine set --card FOLDER --preset CARDPATH --name NAME [SETTING=VALUE …] [--cable SOURCE:DEST=AMOUNT[:unipolar] …]` | apply the edits through the editor's code (§5.4) and save the result as `SYNTHS/AGENT/NAME.XML` |
-| `deluge-engine save-as --card FOLDER --preset CARDPATH --name NAME` | save a copy, written by the firmware's writer, as `SYNTHS/AGENT/NAME.XML` |
-| `deluge-engine render --card FOLDER --preset CARDPATH --metrics [--out WAV]` | render the §9.1 note script and print level, spectrum (third octaves) and envelope metrics. A WAV only with `--out` |
+| `deluge-engine templates --card FOLDER` | list the templates, their areas and ranges |
+| `deluge-engine roll --card FOLDER --template ID [--roll N] [--area A --from CARDPATH] --name NAME` | roll a Starting sound into `SYNTHS/AGENT/NAME.XML` (`KITS/AGENT/` for a Kit template): the agent form of §8.3 |
+| `deluge-engine get --card FOLDER --preset CARDPATH [NAME …]` | every Setting (or the named ones) and every cable, with raw and display values |
+| `deluge-engine set --card FOLDER --preset CARDPATH --name NAME [SETTING=VALUE …] [--cable SOURCE:DEST=AMOUNT[:unipolar] …]` | apply the edits through the editor's code (§5.4) and save the result as `SYNTHS/AGENT/NAME.XML` (or `KITS/AGENT/`) |
+| `deluge-engine save-as --card FOLDER --preset CARDPATH --name NAME` | save a copy, written by the firmware's writer, into the matching `AGENT/` folder |
+| `deluge-engine render --card FOLDER --preset CARDPATH --metrics [--out WAV]` | render the v1 §9.1 note script and print level, spectrum (third octaves) and envelope metrics. A WAV only with `--out` |
 
-- `set` takes display values by default (as the Deluge shows them), and raw ones as `raw:N`.
-- Kits use `KITS/AGENT/` once §13 has landed.
+- `set` takes display values by default (as the Deluge shows them), and raw ones as `raw:N`. `--cable`'s `DEST` is a Setting name.
+- `--name` follows §6.1's name rules.
 
 ### 14.2 Where they write
 
-- **Only new files** under `SYNTHS/AGENT/` and `KITS/AGENT/` in the card folder. A name that exists is an error: never overwrite.
-- Never anything else in the card folder, never the card image, never audio to a device (`--audio null` is forced). `render --out` writes only where it is told; the skill tells agents to use a temporary folder.
+- **Only new files** under `SYNTHS/AGENT/` and `KITS/AGENT/` in the card folder. A name that exists, compared without case, is an error: never overwrite.
+- Nothing else in the card folder. They never write into a card image; the image changes only by the refresh every Engine does at boot. No audio to a device (`--audio null` is forced). `render --out` writes only where it is told; the skill tells agents to use a temporary folder.
 - The app's picker shows these files through the Catalog refresh (§6.3), so the user auditions them like any preset.
 
 ### 14.3 The skill
 
-`skills/deluge-sound-design/SKILL.md` (and whatever link the agent harnesses need to find it) teaches an agent the verbs, with the catalogue (`catalogue/sound-menu.json`) and the templates as its reference: how to read a setting's range and display, how to make a cable, how to judge a render by its metrics (an agent can't listen), and the rules in §14.2. Write it with the `mattpocock-skills:writing-for-agents` skill.
+`skills/deluge-sound-design/SKILL.md` (and whatever link the agent harnesses need to find it) teaches an agent the verbs, with the catalogue (`catalogue/sound-menu.json`) and the templates as its reference: how to read a Setting's range and display, how to make a cable, how to judge a render by its metrics (an agent can't listen), and the rules in §14.2. It teaches only `roll --name`, never the worker form. Write it with the `mattpocock-skills:writing-for-agents` skill.
 
 ### 14.4 Tests
 
-A CI script drives every verb on `pack/` content with timeouts: list, roll, get, set with a param, a choice and a cable, save-as, render with metrics, and a second `set` to an existing name that must fail.
+A CI script drives every verb on `pack/` content with timeouts: list, roll, get, set with a param, a choice and a cable, save-as, render with metrics, a Kit through roll, set and save-as into `KITS/AGENT/`, a `--out` inside the card that must be refused, and a second `set` to an existing name that must fail.
 
 ## 15. The stretch goal: trying with song effects and bend range
 
-Nothing depends on it. It lets the user try the sound with the settings the preset doesn't save (#147):
+Nothing depends on it. It lets the user try the sound with the Settings the preset doesn't save (#147):
 
-- The Song's reverb settings (all but reverb amount, which the preset has) and the clip's two bend ranges, as settings named `song.reverb.<name>` and `clip.<name>`, through the same `Edit`.
+- The Song's reverb Settings (all but reverb amount, which the preset has, plus its sidechain) and the clip's two bend ranges, named `song.reverb.<name>` and `clip.<name>`, through the same `Edit`.
 - They are never written to the file, nor to the recovery copy, nor to undo.
-- The reverb is the Song's, so it changes for the Setup's Bindings too. It goes back to the FX song's (or the blank song's) at the next FX song change or Engine restart. Bend ranges go when the sound closes.
+- The reverb is the Song's, so it changes for the Setup's Bindings too. It goes back to the FX song's (or the blank song's) when the sound closes, at the next FX song change, and at an Engine restart. Bend ranges go when the sound closes.
 - The GUI shows them in a **Not saved** module group, collapsed, marked "For trying only: not saved". Capability `try_unsaved`.
 
 ## 16. Out of scope for v2
@@ -622,7 +665,7 @@ Nothing depends on it. It lets the user try the sound with the settings the pres
 - User-made Starting-sound templates.
 - Single Song FX params set from the host: Song FX stay as v1 sets them, by an FX song (except the stretch goal's reverb, §15).
 - Steering a live Piece (#121), and Play live from the editor.
-- Drums and FX lanes in Try in a Piece before §13.
+- Trying a sound on the Drums and FX Parts' lanes in a Piece.
 - A whole-file read-back after sending (§7.2).
 - Retriggering held notes after a voice-killing change (§5.4).
 - v1's other non-goals (v1 §1) stand: plugins, other platforms' Engines, signing, audio input.
@@ -634,10 +677,10 @@ v1 §11 holds. Every test has a timeout, and `tools/check.py` runs them all. v2 
 | Step | Adds |
 |---|---|
 | `guards` | `tools/sound_catalogue.py --check` (§4.1); the template tables against the catalogue (§8.2); the generated Dart and C++ tables current |
-| `asan`, `release` | the editor (edits on a playing `pack/` preset: no stuck voice, voices 0 at the end, the reported changes and hidden list, ramps, a voice-killing change); the catalogue's "shown when" against `isRelevant()` per synth mode and oscillator type; saving (byte-identical re-save, the card-folder write, `exists`, late files, the Catalog refresh); Try in a Piece (an XML pick renders the same bytes twice); sending (the fake Deluge, §7.3); rolls (each template at Roll numbers 1 to 5 passes the rules, and the same Roll number gives the same bytes twice); the agent verbs (§14.4); Kits and samples as they land |
+| `asan`, `release` | the catalogue's C++ table compiled in a test (E40); the editor (edits on a playing `pack/` preset: no stuck voice, voices 0 at the end, the reported changes, hidden list and options, ramps and what they report, a voice-killing change); the catalogue's "shown when" against `isRelevant()` per synth mode and oscillator type; the recovery copy's overlay growth (§5.7); saving (byte-identical re-save, the card-folder write, `exists`, `..`, late files, the Catalog refresh); Try in a Piece (an XML pick renders the same bytes twice; `PlayPiece` with an XML pick and with an `editor` pick); sending (the fake Deluge, §7.3, always with `--deluge-udp`); rolls (each template at Roll numbers 1 to 5 passes the rules, and the same Roll number gives the same bytes twice); the agent verbs (§14.4); Kits and samples as they land |
+| `asan`, `release`: the smoke tier | the saved files' stored References (§12) |
 | `gui` | the Editor's widget and golden tests |
 | `gui-e2e` | the editor flow (§11.12) |
-| `asan`, `release`: the smoke tier | the saved files' stored References (§12) |
 
 - **Local only:** delugemu Parity of saved files, the factory-card re-save, and sending to a real Deluge (H3).
 - CI never opens a CoreMIDI port to hardware. The CoreMIDI link is tested by H3 and by unit tests of its framing.
@@ -652,16 +695,16 @@ When several tickets are free, take the one earliest in this list. The dependenc
 2. **The Synth editor:** E42, E43, E44, E45 in the Engine; G20, G21, G22, G23, G24 in the GUI.
 3. **Saved files hold:** E46.
 4. **Try in a Piece:** E47, G26.
-5. **Sending to a Deluge:** E48, G27. Then H3 is the user's.
+5. **Sending to a Deluge:** E48, E61, G27. Then H3 is the user's.
 6. **Starting sounds:** E49, E50, G25. Then G29, the end-to-end test of the whole editor flow. Then H2 is the user's.
 7. **The pad grid view:** G28.
 8. **The stretch goal:** E51, G30.
-9. **Kits and samples,** once H1 is done: E52, G31, E53, G32, E54, G33, E55, G34, E56, E57. Then the slicer if H1 keeps it: F9, E58, G35.
-10. **Agent access:** E59, E60. After everything else.
+9. **Kits and samples,** once H1's docs PR has merged: E52, G31, E53, G32, E54, G33, E55, G34, E56, E57. Then the slicer if H1 keeps it: F9, E58, G35.
+10. **Agent access:** E59, E60. After everything else, as the user asked: E59 waits for the Kits templates and Kit Parity (E56, E57), so **agent access waits for H1 by design.**
 
 The GUI is a second track. It builds against `FakeBackend` from the day the v2 schema lands (E41), so it never waits for the Engine. Run one Engine ticket and one GUI ticket at a time when both are free.
 
-H tickets are the user's (§19). They are labelled `ready-for-human` from the start, and the orchestrator never works them. H1 can be done whenever the user likes; the Kits work waits for it.
+H tickets are the user's (§19). They are labelled `ready-for-human` from the start, and the orchestrator never works them. H1 can be done whenever the user likes; the Kits work and agent access wait for it.
 
 ### 18.2 Tickets
 
@@ -669,66 +712,118 @@ F tickets are PRs to gismya/deluge-generative. E and G tickets are PRs to this r
 
 | ID | Issue | Ticket | Spec | Blocked by |
 |---|---|---|---|---|
-| E40 | | The settings catalogue: the generator in `tools/`, its known gaps fixed, pad positions, generated Dart and C++ tables, `--check` in `guards` | §4 | |
-| E41 | | Protocol v2: every message in §10, `protocol_version` 2, capabilities, the Python client, `ErrorReply` for what isn't built yet | §10 | |
-| E42 | | The Editor sound in the Engine: open through XML, beside the Setup on the editor channel, params and cables through `AutoParam`, ramps, change reports (Engine API and test-script `edit` lines) | §5.1-§5.4, §5.6 | E40 |
-| E43 | | Settings that aren't params: the menu route for every field, fast release before voice-killing settings, hidden settings from `isRelevant()`, the catalogue's "shown when" checked | §4.3, §5.4, §5.5 | E42 |
-| E44 | | The editor in `serve`: `OpenSound`, `CloseSound`, `Edit`, the editor channel in `SetSetup`, Audition's channel, the recovery copy, `PlayPiece` and restarts | §5.2, §5.7, §5.8, §10.3 | E41, E43 |
-| E45 | | Saving: `SaveSound`, the writer and the card-folder write, `exists`, the image refresh and Catalog, late files | §6 | E44 |
-| E46 | | Parity for saved files: byte-identical re-saves, the edited sound against its saved file, a saved edited synth in the smoke tier | §12 | E45 |
-| E47 | | Try in a Piece: XML and `editor` Sound picks, the worker's overlay, `RenderDone` with the XML | §9, §10.6 | E45 |
-| E48 | | Send to a Deluge: the CoreMIDI output, the smSysex sender, `SendToDeluge`, the port, `deluge-engine send`, the fake Deluge in CI | §7, §10.4 | E41 |
-| E49 | | Starting sounds: the template format proved on Pad and Bell, `deluge-engine roll`, the playability rules, the Roll number, `Roll` and `Templates` | §8.1-§8.4, §8.6, §10.5 | E43, E45 |
-| E50 | | The other seven templates (Bass, Lead, Pluck, Keys, Texture/Drone, FX/Noise, Blank), section rolls, saved rolls in the smoke tier | §8.1, §8.2, §8.5, §12 | E46, E49 |
+| E40 | | The settings catalogue: the generator in `tools/`, the Settings rules, its known gaps fixed (the reverb sidechain items included), pad positions, generated Dart and C++ tables (the C++ compiled in a test), `--check` in `guards` | §4 | |
+| E41 | | Protocol v2: the messages of §10.3 to §10.6, `protocol_version` 2, capabilities, the Python client, `ErrorReply` for what isn't built yet | §10 | |
+| E42 | | The Editor sound in the Engine: open through XML, beside the Setup on the editor channel (the empty-Setup rewrite included), params and cables through `AutoParam`, ramps, change reports (Engine API and test-script `edit` lines) | §5.1-§5.6 | E40 |
+| E43 | | Settings that aren't params: the menu route for every field with its fallback order, fast release before voice-killing Settings, hidden Settings from `isRelevant()`, options from `getOptions()`, the catalogue's "shown when" checked | §4.3, §5.4, §5.5 | E42 |
+| E44 | | The editor in `serve`: `OpenSound`, `CloseSound`, `Edit`, the editor channel in `SetSetup`, Audition's channel; the overlay writer and the test-script `save` line; the recovery copy and `GetSoundXml`; `PlayPiece` and restarts | §5.2, §5.7, §5.8, §10.3 | E41, E43 |
+| E45 | | Saving: `SaveSound`, the path checks, the card-folder copy, `exists`, the image refresh and Catalog, late files | §6 | E44 |
+| E46 | | Parity for saved files: byte-identical re-saves, the edited sound against its saved file with measured self-variation, a saved edited synth in the smoke tier | §12 | E45 |
+| E47 | | Try in a Piece: XML and `editor` Sound picks, the worker's overlay, `RenderDone` with the XML, `PlayPiece` with XML picks | §9, §10.6 | E44 |
+| E48 | | Send to a Deluge, part 1: the smSysex client, the link interface with its UDP link, `deluge-engine send`, the fake Deluge in CI | §7.2-§7.4 | |
+| E61 | | Send to a Deluge, part 2: the CoreMIDI output and Deluge source, port discovery, the sender thread, `SendToDeluge` and `CancelSend` in `serve`, the Deluge port in `SetDevices` and `Devices` | §7.1, §10.4 | E41, E48 |
+| E49 | | Starting sounds: the template format proved on Pad and Bell, templates built into the binary, `deluge-engine roll` (both forms), the playability script and rules, the Roll number, `Roll` and `Templates` | §8.1-§8.4, §8.6, §10.5 | E45 |
+| E50 | | The other seven templates (Bass, Lead, Pluck, Keys, Texture/Drone, FX/Noise, Blank), area rolls, saved rolls in the smoke tier | §8.1, §8.2, §8.5, §12 | E46, E49 |
 | E51 | | Stretch: trying with the Song's reverb and the bend ranges (Engine) | §15 | E44 |
-| E52 | | Kits: a Kit as the Editor sound, drum names and the drum list, per-drum settings, Kit FX, saving Kits | §13.1 | H1, E45 |
-| E53 | | Samples: `ListFolder`, assigning a sample, sample settings, `GetWaveform`, `ImportSample` | §13.2, §13.3 | E52 |
-| E54 | | Wavetable and DX7 oscillators: file and wave index, `.syx` banks, the DX7 settings in the catalogue | §13.4 | E53 |
-| E55 | | Sending with samples: only the missing ones, the size clash, Cancel | §13.5 | E48, E53 |
-| E56 | | Kit, wavetable and DX7 templates | §13.7 | E50, E54 |
+| E52 | | Kits: the catalogue's Kit items, a Kit as the Editor sound, drum names and the drum list, per-drum Settings, Kit FX, saving Kits, `EditKit` | §13.1 | H1, E45 |
+| E53 | | Samples: `ListFolder`, assigning a sample, sample Settings and the `LoopPoint` route, `GetWaveform`, `ImportSample` | §13.2, §13.3 | E52 |
+| E54 | | Wavetable and DX7 oscillators: file and wave index, `.syx` banks, the DX7 Settings in the catalogue | §13.4 | E53 |
+| E55 | | Sending with samples: only the missing ones, the size clash, Cancel | §13.5 | E53, E61 |
+| E56 | | Kit, wavetable and DX7 templates | §13.7 | E50, E53, E54 |
 | E57 | | Kit Parity for saved Kits | §13.8 | E46, E52 |
 | F9 | | S8: `Slicer::sliceIntoKit`, UI-free (likely changes Release: the user merges it) | §4.4, §13.6 | H1 |
 | E58 | | The slicer: `SliceSample` on the Editor Kit | §13.6 | F9, E53 |
-| E59 | | Agent access: the CLI verbs and their CI script | §14.1, §14.2, §14.4 | E45, E50 |
-| E60 | | Agent access: the skill | §14.3 | E59 |
-| G20 | | GUI: the Editor screen, preset bar, play strip, module list and detail rows from the catalogue, hidden settings and Show hidden, the fake editor | §11.1-§11.4, §11.12 | E40, E41 |
-| G21 | | GUI: knobs and drawn shapes in the detail pane | §11.3 | G20 |
+| E59 | | Agent access: the CLI verbs for Synths and Kits, and their CI script | §14.1, §14.2, §14.4 | E45, E50, E56, E57 |
+| E60 | | Agent access: the skill, for Synths and Kits | §14.3 | E59 |
+| G20 | | GUI: the Editor screen, preset bar, play strip, module list and detail rows from the catalogue, options, hidden Settings and Show hidden, the fake editor | §11.1-§11.4, §11.12 | E40, E41 |
+| G21 | | GUI: knobs and drawn shapes in the detail pane (a human check: no prototype golden) | §11.3, §11.12 | G20 |
 | G22 | | GUI: patch cables both ways and the Patch cables module | §11.5 | G20 |
 | G23 | | GUI: undo, redo and the recovery copy | §11.7, §11.8 | G20 |
-| G24 | | GUI: Save, Save as, the own-files list, Edit on a Setup pad, pointing the Binding at the saved file | §6.2, §11.2, §11.8 | G20 |
-| G25 | | GUI: Starting sounds: templates, rolls, Roll number, section rolls, the roll history | §11.9 | G20 |
+| G24 | | GUI: Save, Save as, the own-files list, Edit on a Setup pad, pointing the Binding at the saved file, the same-folder `SetCard` when the window becomes active | §6.2, §6.3, §11.2, §11.8 | G20 |
+| G25 | | GUI: Starting sounds: templates, rolls, Roll number, area rolls, the roll history | §11.9 | G20 |
 | G26 | | GUI: Try in a Piece | §11.10 | G20 |
 | G27 | | GUI: Send to Deluge and the Deluge port setting | §11.11 | G20 |
-| G28 | | GUI: the pad grid view | §11.6 | G21 |
-| G29 | | End-to-end test of the editor flow | §11.12, §17 | G23, G24, G25, E45, E49 |
+| G28 | | GUI: the pad grid view | §11.6 | G21, G22 |
+| G29 | | End-to-end test of the editor flow | §11.12, §17 | G21, G22, G23, G24, G25, E45, E49 |
 | G30 | | Stretch: the Not saved module (GUI) | §15 | G20 |
-| G31 | | GUI: Kits: the drum list and the Kit FX module | §13.1 | H1, G20, E52 |
-| G32 | | GUI: the sample browser, sample settings on a waveform, Add sample | §13.2, §13.3 | G31, E53 |
+| G31 | | GUI: Kits: the drum list and the Kit FX module | §13.1 | H1, G20, G23, G24, E52 |
+| G32 | | GUI: the sample browser, sample Settings on a waveform, Add sample | §13.2, §13.3 | G31, E53 |
 | G33 | | GUI: the wavetable picker and DX7 bank loading | §13.4 | G32, E54 |
 | G34 | | GUI: sending with samples, progress and Cancel | §13.5 | G27, G32, E55 |
 | G35 | | GUI: the slice view | §13.6 | G32, E58 |
-| H1 | | HITL: the Kits-and-samples screens session (prototype on `prototype/editor`), which also decides the slicer | §13 | |
+| H1 | | HITL: the Kits-and-samples screens session (prototype on `prototype/editor`), which also decides the slicer. Closes with a docs PR updating §13 | §13 | |
 | H2 | | HITL: try the Starting sounds with the user, and revise the templates' ranges and the playability rules | §8.4 | G25, E50 |
-| H3 | | HITL: the hardware check: send a preset to a real Deluge and load it there | §7.3 | G27, E48 |
+| H3 | | HITL: the hardware check: send a preset to a real Deluge and load it there | §7.3 | G27, E61 |
 
-41 tickets: 21 E, 16 G, 1 F, 3 H. G29 waits for E49 so its roll step runs against the real Engine. If E49 is parked, the orchestrator removes that blocking link and G29 leaves the roll step out.
+42 tickets: 22 E, 16 G, 1 F, 3 H. G29 waits for E49 so its roll step runs against the real Engine. If E49 is parked, the orchestrator removes that blocking link and G29 leaves the roll step out.
 
 ## 19. Running unattended
 
 v1 §14 holds: the run never stops as a whole, no design question should need the user, the parking rules, and the Never list. The orchestrator follows [docs/agents/orchestration.md](agents/orchestration.md). v2 adds:
 
 - **H tickets** are the user's. The orchestrator labels them `ready-for-human`, never gives them to an implementer, and lists them in the state file's top section. A ticket blocked by an H ticket waits; that isn't parking.
-- **Docs-only PRs** merge after their review pass without waiting for CI (§2).
+- **Docs-only PRs** merge after their review pass without waiting for CI, under §2's conditions.
 - **The playability rules are drafts.** Narrow a template's ranges instead of changing a rule; note it for H2 (§8.4).
+- **A menu item the menu route can't set** takes §5.4's fallback order, and at worst ships `read_only`. It never parks E43.
+- **A seam found during a ticket** follows §4.4: the ticket lands without that item.
 - **A new message** follows v1 §7.6: add it, raise `protocol_version`, write it into §10 in the same PR, name it in the handoff.
 - **Park a ticket** also when the slicer's seam (F9) shows a `sizediff` change: it waits for the user with `ready-for-human`, and E58 and G35 wait behind it.
 
 **Highest risks,** in the order the tickets meet them:
-1. **Menu items driven without the UI.** `soundEditor` state left over from one item can leak into the next. Set each item up fresh, test every item in every synth mode under the sanitizers (E43).
+1. **Menu items driven without the UI.** `soundEditor` state left over from one item can leak into the next. Set each item up fresh, and test every item in every synth mode under the sanitizers (E43). §5.4's fallback order handles an item that won't take the menu route.
 2. **The current clip.** The Editor clip must stay current while Setups change and Auditions play. A Setup change that moves the current clip breaks the menu route silently. Test it.
 3. **A stale catalogue.** A pin move that changes a menu class. `--check` is the defence: never regenerate without re-reading the classes it names.
 4. **Writing to the card folder.** The only place v2 can lose the user's work. Temp file and rename, the `exists` check, the own-files list, and tests that try to overwrite a file that isn't the user's.
 5. **Freezes from an edit or a recovery copy.** The watchdog and the restart policy handle the Engine. The recovery copy must not loop (§5.7).
 6. **Sending without hardware.** CI has only the fake Deluge. H3 is the check that counts.
 
-**When the user is back** they read the state file's top section, as in v1, plus the H tickets waiting for them and any template ranges narrowed for H2.
+**When the user is back** they read the state file's top section, as in v1, plus the H tickets waiting for them, the `read_only` Settings, and any template ranges narrowed for H2.
+
+## 20. Defaults taken
+
+The decisions (#143 to #157) left these open. This spec took a default for each, so no ticket stops on them. The user may change any; the ticket that builds it records what it used.
+
+| Where | Default |
+|---|---|
+| §4.2 | compound menu items: two Settings for a transpose, one text Setting for a sync; the arp Preset item and the actions aren't Settings |
+| §4.2 | catalogue columns `menu_item`, `route`, `read_only`, `roll_area`, `cuts_voices`, `pad`, `hidden_reason`; pad places parsed from the firmware, not hand-kept |
+| §4.3 | the "shown when" column is checked against `isRelevant()` by a test (E43); the app's visibility comes from the firmware at run time |
+| §4.4 | a seam found during a ticket: the ticket lands without the item, a follow-up takes it |
+| §5.1 | opening always goes through XML at `_ENGINE/OPEN.XML` |
+| §5.2 | the editor channel is a field of `SetSetup`; a clash with a Binding refuses the Setup; with all 16 bound the sound plays only from `Note` channel 0; Audition moves below the editor |
+| §5.2 | an empty Setup: the host rewrites incoming channels to the editor's (fallback MIDI follow) |
+| §5.3 | a cable's polarity is a value, not part of its name; its destination is a Setting name the Engine translates |
+| §5.4 | the menu route's fallback order, ending in `read_only` |
+| §5.4 | Settings that change what shows apply first inside one edit; a hidden Setting already at the value isn't refused |
+| §5.4 | cable amounts ramp between non-zero values; making and deleting a cable don't ramp |
+| §5.4 | fast release only before Settings that kill voices; unison count and filter mode apply as they are; held notes aren't retriggered |
+| §5.5 | `SoundChanged` reports a ramp's target as new; options per choice Setting come from `getOptions()` |
+| §5.7 | the recovery copy about 1 s after the last edit, at `_ENGINE/EDITOR.XML`; the 5 s freeze-loop guard |
+| §5.8 | `PlayPiece` unloads and reloads the Editor sound; edits are refused while a Piece plays live |
+| §6.1 | `SaveSound.overwrite` as the Engine's second guard; the name rules (no `..`, no `/ \ : * ? " < > |`, at most 100 characters); `exists` compared without case; temporary files named `._engine-…` |
+| §6.1 | the card image refreshes after every save, as a same-folder `SetCard` |
+| §6.3 | late files copied into the overlay when first named, judged against the booted image's manifest |
+| §6.3 | the GUI's same-folder `SetCard` when the window becomes active, at most once every 10 s |
+| §7.1 | the Deluge port: contains "Deluge" and ends "Port 1", or the only "Deluge" port; the sender subscribes to its source itself |
+| §7.2 | the clash check by `open` for reading; Keep both names `<name> 2.XML`, …; 512-byte blocks; session tag `deluge-engine`; a failed write deletes the partial file |
+| §7.3 | the fake Deluge is `deluge-engine probe` over DIN-over-UDP; `--deluge-udp` turns CoreMIDI off |
+| §7.4 | `deluge-engine send`, `--on-clash fail` by default |
+| §8.1 | each template's synth modes |
+| §8.2 | templates in `templates/` as base XML plus a ranges JSON in display units; built into the binary; Blank has no base file |
+| §8.3 | the roll's two forms; one roll at a time, outside the two render workers |
+| §8.4 | the playability script's longer tail; silence means below −60 dBFS within `release_s` plus 1 s; measured in C++ |
+| §8.5 | an area roll's template: the one the sound was rolled from, else the GUI asks (last used, else Blank) |
+| §8.6 | SplitMix64 for the Roll number |
+| §9 | XML picks at `SYNTHS/_EDITOR/PART_<index>.XML`; Synth Parts are the Parts with no lanes; with no A, A renders first |
+| §10.5 | a second `Roll` cancels the first |
+| §11.2 | "Discard unsaved changes?" on opening another sound or closing one, not on a roll |
+| §11.7 | 200 undo steps; a drag is one step; opening a sound clears the stack |
+| §11.8 | the recovery copy across quits (judged simple) in Application Support; Save as names with " 2", " 3" … in `SYNTHS/` |
+| §11.9 | the roll history lasts the session, plus "Before rolling"; a roll is named "<Template> <Roll number>" and auditions C3 for 1 s |
+| §13 | Kit Setting names `soundSources.<i>.…`; `EditKit` and its undo; the §13 messages; DX7 names `osc<n>.dx7patch.<byte>` |
+| §13.3 | imports go to `SAMPLES/IMPORTED/` with " 2" … on a taken name |
+| §13.5 | a sample at the same path with another size stops the send |
+| §13.7 | the drum folder words; wavetables are WAVs under a folder whose name contains WAVETABLE |
+| §14 | the verb names; `set` takes display values, raw as `raw:N`; the skill at `skills/deluge-sound-design/` |
+| §15 | stretch Settings named `song.reverb.…` and `clip.…`; the reverb goes back when the sound closes |
+| §18 | IDs continue v1's; H1 to H3 for the human sessions; E48 split into E48 and E61 |

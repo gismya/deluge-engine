@@ -10,13 +10,13 @@ For the agent that runs a milestone's tickets with subagents while the user is a
 | Order | §18.1 | §13.1 |
 | Ticket table | §18.2 | §13.2 |
 | Parking rules, limits and risks | §19, and v1 §14 | §14 |
-| Epic | the v2 epic, created when the tickets are cut from §18.2 (write its number here then) | [#1](https://github.com/gismya/deluge-engine/issues/1) |
+| Epic | the v2 epic: its number is filled in here when the tickets are cut from §18.2 | [#1](https://github.com/gismya/deluge-engine/issues/1) |
 | Branch prefix `<m>` | `v2/` | `v1/` |
-| Reference design for G tickets | `prototype/editor/test/goldens/` on branch `prototype/editor` (06117e0) for the Editor screen; v1's for the Piece and Setup screens | `prototype/screens/test/goldens/` on branch `prototype/screens` (a83f1bf) |
-| Whole-run review starts at | the merge commit of the v2 spec's PR | fb02504 |
+| Reference design for G tickets | `prototype/editor/test/goldens/` on branch `prototype/editor` (06117e0) for the Editor screen; after H1, the Kits goldens H1 adds there, at the commit spec-v2 §13 names, for G31 to G35; v1's for the Piece and Setup screens | `prototype/screens/test/goldens/` on branch `prototype/screens` (a83f1bf) |
+| Whole-run review starts at | the merge commit of the v2 spec's PR: filled in here when the tickets are cut | fb02504 |
 
 - The tickets are the epic's sub-issues, wired with native blocking links.
-- **H tickets** (v2) are human-in-the-loop sessions with the user, labelled `ready-for-human` from the start. Never give one to an implementer. List them in the state file's top section. A ticket blocked by an H ticket waits; that isn't parking.
+- **H tickets** (v2) are human-in-the-loop sessions with the user, labelled `ready-for-human` from the start. Never give one to an implementer. List them in the state file's top section. A ticket blocked by an H ticket waits; that isn't parking. H1 (v2) closes with a docs PR that updates spec-v2 §13; the Kits tickets stay blocked until it merges.
 - **No integration branch.** `main` takes that role:
   - E and G PRs go straight into `main`, and F PRs into the firmware's `generative`.
   - You merge them yourself, with no merger subagent and no draft PR.
@@ -85,7 +85,7 @@ Include this in each implementer's prompt, with the ticket, its branch and its w
 
    Your last message is the report. A status line such as "waiting for …" ends the turn and gets read as the result.
 8. **Shared machine:** the firmware's own milestone run (M5 in v1) may use this Mac at the same time.
-   - Run at most 4 delugemu instances at once, per spec §9.2. These are icount runs (`gen_emu.py capture`), so they take no slot from the firmware's real-time emulator pool.
+   - Run at most 4 delugemu instances at once, per v1 spec §9.2. These are icount runs (`gen_emu.py capture`), so they take no slot from the firmware's real-time emulator pool.
    - Run one `check_all.py` at a time.
 9. **On review findings:** fix them on the same branch, push, and report what you changed and what you declined, with the reason. Before fixing a MUST, look for other cases of the same bug and fix those too. Add each round to your handoff, because a later round may start in a fresh session.
 10. **Keep your context small.** Send long output (builds, checks, render logs) to a file and read only its tail or its failures. Read files in the ranges you need.
@@ -107,7 +107,7 @@ Include this in each implementer's prompt, with the ticket, its branch and its w
 - **One review pass per PR**, from a fresh agent given the diff and the ticket, not your conclusions. Send the fixes to the implementer's thread; make small ones yourself. After a fix round, the same reviewer re-checks only `git diff <reviewed head>..HEAD` against its MUSTs. A big fix gets a full pass again: a design change, or about 150 lines or more.
 - **For G tickets,** the reviewer also compares the new golden images with the milestone's reference design (the table at the top) and lists the differences.
 - **Merge E and G PRs yourself** with `gh pr merge <n> --merge`, when the review is happy and CI is green. A run stuck in the queue may be ignored; a failing one gets fixed.
-- **A PR that only changes documentation** (Markdown under `docs/`, `GLOSSARY.md`, `README.md`, `AGENTS.md`, skill text) may merge after its review pass without waiting for CI. That is the user's standing rule. Everything else needs green CI.
+- **A PR that only changes documentation** (Markdown under `docs/`, `GLOSSARY.md`, `README.md`, `AGENTS.md`, skill text) may merge after its review pass without waiting for CI, once `python3 tools/check.py --only guards` passed locally (the factory-content guard covers Markdown). Never while its own CI is already red. The user gave this rule on 2026-12-09: "You don't need to wait for green ci when it's only documentation changes." Everything else needs green CI.
 - **Merge F PRs into `generative` yourself, whatever their size,** when:
   - `./dbt sizediff` shows no change;
   - **Run tests** is green;
@@ -135,6 +135,7 @@ Include this in each implementer's prompt, with the ticket, its branch and its w
 ## Tickets on GitHub
 
 - **Too large for one session:** split it. Create the second ticket as a sub-issue of the epic with its blocking links, and add it to the spec's ticket table in the same PR.
+- **A seam an implementer finds** (v2 §4.4): the implementer reports it; you cut the F ticket under the epic. The E ticket lands without the item that needs the seam, and you cut a follow-up, blocked by the F ticket, for that item.
 - **Links use the issue's numeric `id`, not its number.** Read it with `gh api repos/gismya/deluge-engine/issues/<n> --jq .id`. Pass it as an integer with `-F`:
   - sub-issue: `gh api -X POST repos/gismya/deluge-engine/issues/<epic n>/sub_issues -F sub_issue_id=<id>`
   - blocking: `gh api -X POST repos/gismya/deluge-engine/issues/<blocked n>/dependencies/blocked_by -F issue_id=<blocker id>`

@@ -66,10 +66,10 @@ _Avoid_: Template song, base song, song preset
 
 **Starting sound**:
 A Synth or Kit preset made to be a place to begin designing a sound from, not a finished sound.
-_Avoid_: Template, init patch, seed sound
+_Avoid_: Init patch, seed sound
 
 **Setting**:
-One thing a Synth or Kit preset stores that the Deluge's sound menu edits, such as an oscillator's type or the low-pass cutoff. It is named by its place in the preset file (`osc1.type`, `defaultParams.lpfFrequency`), and its value is what the file stores.
+One value a Synth or Kit preset stores that the Deluge's sound menu edits, such as an oscillator's type or the low-pass cutoff. It is named by its place in the preset file, and its value is what the file stores.
 _Avoid_: Param, parameter, control, knob
 
 **Patch cable**:
@@ -81,7 +81,7 @@ The list of every Setting and patch cable destination, with its name, range, dis
 _Avoid_: Param list, menu dump, schema
 
 **Editor sound**:
-The one sound open in the app's editor. It plays from MIDI beside the Setup, on its own channel, and the Engine holds it until it is saved. A Binding's preset opens in the editor as a copy.
+The one sound open in the app's editor. It plays from MIDI beside the Setup, on its own channel, and the Engine holds it while it is open. A Binding's preset opens in the editor as a copy.
 _Avoid_: Working copy, current preset, patch
 
 **Own file**:
@@ -97,8 +97,8 @@ A built-in starting point for Starting sounds: a base sound, the Settings it kee
 _Avoid_: Preset, archetype, init patch
 
 **Roll**:
-Making a Starting sound from a Template by drawing its Settings at random within the Template's ranges, or drawing one section of the Editor sound again (its oscillators, filter, envelopes, modulation or FX) and keeping the rest.
-_Avoid_: Randomise, generate, shuffle
+Making a Starting sound from a Template by drawing its Settings at random within the Template's ranges, or drawing one area of the Editor sound again (its oscillators, filter, envelopes, modulation or FX) and keeping the rest. Not the firmware's drum Roll, which is a kind of Fill, and an area is not a Piece's Section.
+_Avoid_: Randomise, generate, shuffle, section
 
 **Roll number**:
 The number a Roll was drawn from. The same Template and Roll number give the same Starting sound in the same version of the app.
