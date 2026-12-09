@@ -73,7 +73,7 @@ One value a Synth or Kit preset stores that the Deluge's sound menu edits, such 
 _Avoid_: Param, parameter, control, knob
 
 **Patch cable**:
-A modulation route in a sound, from a source (an LFO, an envelope, velocity, …) to a Setting or to another patch cable's amount, with an amount and a polarity. It is named by its source and its destination.
+A modulation route in a sound, from a source (an LFO, an envelope, velocity, …) to a destination, with an amount and a polarity. The destination is most often a Setting, sometimes a level or pitch the preset stores only as a cable's target, or another patch cable's amount. It is named by its source and its destination, and no two cables share a name.
 _Avoid_: Mod route, modulation slot, connection
 
 **Settings catalogue**:

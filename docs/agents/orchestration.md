@@ -16,7 +16,7 @@ For the agent that runs a milestone's tickets with subagents while the user is a
 | Whole-run review starts at | the merge commit of the v2 spec's PR: filled in here when the tickets are cut | fb02504 |
 
 - The tickets are the epic's sub-issues, wired with native blocking links.
-- **H tickets** (v2) are human-in-the-loop sessions with the user, labelled `ready-for-human` from the start. Never give one to an implementer. List them in the state file's top section. A ticket blocked by an H ticket waits; that isn't parking. H1 (v2) closes with a docs PR that updates spec-v2 §13; the Kits tickets stay blocked until it merges.
+- **H tickets** (v2) are human-in-the-loop sessions with the user, labelled `ready-for-human` from the start. Never give one to an implementer. List them in the state file's top section. A ticket blocked by an H ticket waits; that isn't parking. H1 (v2) closes with a docs PR that updates spec-v2 §13 and says `Closes #<H1>`. Merge it yourself after a review pass, under the docs-only rule; the Kits tickets stay blocked until it merges.
 - **No integration branch.** `main` takes that role:
   - E and G PRs go straight into `main`, and F PRs into the firmware's `generative`.
   - You merge them yourself, with no merger subagent and no draft PR.
@@ -107,7 +107,7 @@ Include this in each implementer's prompt, with the ticket, its branch and its w
 - **One review pass per PR**, from a fresh agent given the diff and the ticket, not your conclusions. Send the fixes to the implementer's thread; make small ones yourself. After a fix round, the same reviewer re-checks only `git diff <reviewed head>..HEAD` against its MUSTs. A big fix gets a full pass again: a design change, or about 150 lines or more.
 - **For G tickets,** the reviewer also compares the new golden images with the milestone's reference design (the table at the top) and lists the differences.
 - **Merge E and G PRs yourself** with `gh pr merge <n> --merge`, when the review is happy and CI is green. A run stuck in the queue may be ignored; a failing one gets fixed.
-- **A PR that only changes documentation** (Markdown under `docs/`, `GLOSSARY.md`, `README.md`, `AGENTS.md`, skill text) may merge after its review pass without waiting for CI, once `python3 tools/check.py --only guards` passed locally (the factory-content guard covers Markdown). Never while its own CI is already red. The user gave this rule on 2026-12-09: "You don't need to wait for green ci when it's only documentation changes." Everything else needs green CI.
+- **A PR that only changes documentation** (Markdown under `docs/`, `GLOSSARY.md`, `README.md`, `AGENTS.md`, skill text) may merge after its review pass without waiting for CI, once `python3 tools/check.py --only guards` passed locally (it confirms the PR holds no WAV, image or build output). Never while its own CI is already red. The user gave this rule on 2026-12-09: "You don't need to wait for green ci when it's only documentation changes." Everything else needs green CI.
 - **Merge F PRs into `generative` yourself, whatever their size,** when:
   - `./dbt sizediff` shows no change;
   - **Run tests** is green;
@@ -135,7 +135,7 @@ Include this in each implementer's prompt, with the ticket, its branch and its w
 ## Tickets on GitHub
 
 - **Too large for one session:** split it. Create the second ticket as a sub-issue of the epic with its blocking links, and add it to the spec's ticket table in the same PR.
-- **A seam an implementer finds** (v2 §4.4): the implementer reports it; you cut the F ticket under the epic. The E ticket lands without the item that needs the seam, and you cut a follow-up, blocked by the F ticket, for that item.
+- **A seam an implementer finds** (spec-v2 §4.4): the implementer reports it; you cut the F ticket under the epic. The E ticket lands without the item that needs the seam, and you cut a follow-up, blocked by the F ticket, for that item.
 - **Links use the issue's numeric `id`, not its number.** Read it with `gh api repos/gismya/deluge-engine/issues/<n> --jq .id`. Pass it as an integer with `-F`:
   - sub-issue: `gh api -X POST repos/gismya/deluge-engine/issues/<epic n>/sub_issues -F sub_issue_id=<id>`
   - blocking: `gh api -X POST repos/gismya/deluge-engine/issues/<blocked n>/dependencies/blocked_by -F issue_id=<blocker id>`
