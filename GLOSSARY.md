@@ -63,3 +63,7 @@ _Avoid_: Master FX, global FX, send FX
 **FX song**:
 The song file on the card that a Setup takes its Song FX and tempo from. Nothing else in the file plays: not its clips, its instruments, its swing or its key.
 _Avoid_: Template song, base song, song preset
+
+**Starting sound**:
+A Synth or Kit preset made to be a place to begin designing a sound from, not a finished sound.
+_Avoid_: Template, init patch, seed sound
