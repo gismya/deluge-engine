@@ -67,3 +67,39 @@ _Avoid_: Template song, base song, song preset
 **Starting sound**:
 A Synth or Kit preset made to be a place to begin designing a sound from, not a finished sound.
 _Avoid_: Template, init patch, seed sound
+
+**Setting**:
+One thing a Synth or Kit preset stores that the Deluge's sound menu edits, such as an oscillator's type or the low-pass cutoff. It is named by its place in the preset file (`osc1.type`, `defaultParams.lpfFrequency`), and its value is what the file stores.
+_Avoid_: Param, parameter, control, knob
+
+**Patch cable**:
+A modulation route in a sound, from a source (an LFO, an envelope, velocity, …) to a Setting or to another patch cable's amount, with an amount and a polarity. It is named by its source and its destination.
+_Avoid_: Mod route, modulation slot, connection
+
+**Settings catalogue**:
+The list of every Setting and patch cable destination, with its name, range, display and when the Deluge shows it, generated from the firmware's own source.
+_Avoid_: Param list, menu dump, schema
+
+**Editor sound**:
+The one sound open in the app's editor. It plays from MIDI beside the Setup, on its own channel, and the Engine holds it until it is saved. A Binding's preset opens in the editor as a copy.
+_Avoid_: Working copy, current preset, patch
+
+**Own file**:
+A preset file the app saved for the user. Only own files are ever overwritten; any other file is saved under a new name.
+_Avoid_: User preset, my preset
+
+**Recovery copy**:
+The Editor sound's preset file as the app last received it, kept so unsaved edits survive an Engine restart or quitting the app. It is not a save.
+_Avoid_: Autosave, backup, draft
+
+**Template**:
+A built-in starting point for Starting sounds: a base sound, the Settings it keeps fixed, and the ranges each roll draws the rest from. The user never opens or edits one.
+_Avoid_: Preset, archetype, init patch
+
+**Roll**:
+Making a Starting sound from a Template by drawing its Settings at random within the Template's ranges, or drawing one section of the Editor sound again (its oscillators, filter, envelopes, modulation or FX) and keeping the rest.
+_Avoid_: Randomise, generate, shuffle
+
+**Roll number**:
+The number a Roll was drawn from. The same Template and Roll number give the same Starting sound in the same version of the app.
+_Avoid_: Seed (a Piece has a Seed), ID

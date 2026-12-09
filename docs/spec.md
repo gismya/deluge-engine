@@ -1,6 +1,6 @@
 # deluge-engine v1 spec
 
-deluge-engine builds the Deluge community firmware's own sound code for macOS (Apple Silicon). A GUI app talks to it, so the computer can play Deluge presets from MIDI and render Generative-mode Pieces to compare sounds. The first use is trying sounds for Generative mode in [gismya/deluge-generative](https://github.com/gismya/deluge-generative) without the Deluge. v2 adds sound editing.
+deluge-engine builds the Deluge community firmware's own sound code for macOS (Apple Silicon). A GUI app talks to it, so the computer can play Deluge presets from MIDI and render Generative-mode Pieces to compare sounds. The first use is trying sounds for Generative mode in [gismya/deluge-generative](https://github.com/gismya/deluge-generative) without the Deluge. v2 adds sound editing: [spec-v2.md](spec-v2.md), which builds on this spec and lists the sections it changes.
 
 Terms are in [GLOSSARY.md](../GLOSSARY.md). Generative-mode terms (Piece, Recipe, Seed, Part, Lane, Palette, Sound pick, Section, Perform) keep the meanings the firmware's `GLOSSARY.md` gives them.
 
@@ -9,7 +9,7 @@ Background:
 - [perform-findings.md](perform-findings.md): Perform running in the Engine, spike code on branch `task/perform-in-engine`.
 - [setup-findings.md](setup-findings.md): Setups built in memory, spike code on branch `spike/setup-routing`.
 - `research/gui-toolkit.md` on branch `research/gui-toolkit`: the toolkit comparison.
-- `prototype/screens/` on branch `prototype/screens` (commit f0b02bf): the reference design for the GUI.
+- `prototype/screens/` on branch `prototype/screens` (commit a83f1bf): the reference design for the GUI.
 - The decisions: [the map](https://github.com/gismya/deluge-engine/issues/15) and its tickets #16 to #21.
 
 The user answered the review on [#20](https://github.com/gismya/deluge-engine/issues/20), and this spec has the answers.
@@ -386,7 +386,7 @@ Messages name Deluge things (card paths, MIDI channels, genres, Seeds), never En
 
 A Flutter app in `gui/`, for macOS in v1. It is written with nothing that stops it from building for Android, Windows and Linux later.
 
-**The reference design is round 3 of the prototype:** branch `prototype/screens` at f0b02bf, under `prototype/screens/`. Read `lib/main.dart`'s header and its `README.md`, and look at `test/goldens/*.png`. Build the screens to match those images. The prototype's code is throwaway: take its tokens, sizes and layout, and write the app's own code.
+**The reference design is round 3 of the prototype:** branch `prototype/screens` at a83f1bf, under `prototype/screens/`. Read `lib/main.dart`'s header and its `README.md`, and look at `test/goldens/*.png`. Build the screens to match those images. The prototype's code is throwaway: take its tokens, sizes and layout, and write the app's own code.
 
 - **Shell.** A top bar with **Piece | Setup**, the card folder, the Engine's state, the voice count and a `{}` control that shows the state for debugging. A status line at the bottom.
 - **First launch.** With no card folder, the app shows one screen that asks for it. While the card image builds, it shows the progress.

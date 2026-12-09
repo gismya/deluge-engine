@@ -496,3 +496,12 @@ Scanned all 502 compiled firmware TUs (`src/deluge`, `src/OSLikeStuff`, `src/fat
 - **The card-ready resend also covers an FX song with no binding.** `AppModel` used to send `SetSetup` on `CardStatus ready` only when a channel was bound, so a Setup that was only an FX song didn't come back after a restart. It now sends when either is set. A model test covers it.
 - **The Setup header has three menus now.** Below 860 dp of header (`_menuLabelWidth`) the summary goes and the Song FX control takes the room between the title and the device menus (an `Expanded` with the control left-aligned in it, capped at 240 dp), so the song's name isn't cut down to fit the summary. The control keeps its "Song FX" label down to 700 dp (`_fxLabelWidth`), because a song name alone doesn't say what it's for.
 - **The e2e card has the FX song fixture.** `tools/check.py` builds the gui-e2e card with `cc0_card.make_card(..., extras=[FX_SONG_FIXTURE])`. An extra folder must have a `LICENSES.md`, which stays off the card.
+
+## Spike #143: editing a playing preset and saving it (`spike/edit-preset`, [edit-findings.md](edit-findings.md))
+
+- **`volume` names two params.** A sound file's `<volume>` is `GLOBAL_VOLUME_POST_FX` (`sound.cpp:816`, `volumePostFX` to `fileStringToParam`); `volume` resolves to `LOCAL_VOLUME`, the cable destination. Address params by ID.
+- **A patch cable set to 0 deletes itself**, and the `AutoParam` the model stack points at, inside `setCurrentValueInResponseToUserInput` (`PatchCableSet::notifyParamModifiedInSomeWay`). Don't touch the stack afterwards.
+- **The preset writer is `Output::writeToFile(clip, song)`.** A `SoundInstrument` also has `Sound::writeToFile`; call it through `Instrument*`, as `performSave` does. Arp settings come from `clip->arpSettings`.
+- **The firmware XML reader freezes with E365 on a long comment** (4000 characters before `<sound>`). Pad test files with whitespace.
+- **Generative's `AutoParam::setLiveRamp` didn't move a value with the transport stopped.** Step from the host instead.
+- **Moving `lpfFrequency` off fully open, or patching a cable to it, starts the low-pass from a cold state mid-note** (`sound.cpp:2532` skips it at ≥ `0x7FFFFFD2`): a step in the signal whatever the size of the move.
