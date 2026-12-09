@@ -16,7 +16,7 @@ has nothing to compare. What it costs:
 | Patched param, unpatched param, patch cable (create, change depth, delete) through `AutoParam` | **Works, no seam.** No stuck voice in any scenario. A step in a level or pitch param, a cable created to the cutoff, or the cutoff moved off fully open makes a step in the signal, exactly as the same `setCurrentValueInResponseToUserInput` call from a knob does. Host-paced small steps (a dragged slider) don't. |
 | Non-param settings on a playing preset | **Works, no seam.** Oscillator type to or from sample, wavetable, DX7 or input, and every synth mode change, kill the Sound's voices (the firmware does it itself). Unison count and filter mode don't kill, but step the signal mid-note. LFO type, other oscillator types and filter mode on an idle filter are clean. Calling `Sound::fastReleaseAllVoices` 10 ms before a killing change replaces the cut with a few-ms release. |
 | Writing with `performSave`'s path without the UI, current Clip or display; getting the file out of the overlay | **Works, no seam.** `StorageManager::createXMLFile`, `Output::writeToFile(clip, song)`, `closeFileAfterWriting` (the three calls `performSave` makes) write into the write overlay, creating folders as needed. Host code reads the file back through FatFS (`f_open`/`f_read`), which sees the overlay, and writes it to the card folder. The next Engine start loads it from there. |
-| Round trip: load, save unchanged, diff, load the saved file, render both under §9.1 | **Works.** The first save rewrites the file in the writer's own form (every field, legacy tags renamed, MPE cables added: the same as the Deluge). Saving the saved file again gives **byte-identical** files for all 17 pack synths and all 170 factory synths (see §4). Rendered under §9.1, original and saved file differ by about as much as the same file loaded at a different moment. |
+| Round trip: load, save unchanged, diff, load the saved file, render both under §9.1 | **Works.** The first save rewrites the file in the writer's own form (every field, legacy tags renamed, MPE cables added: the same as the Deluge). Saving the saved file again gives **byte-identical** files for all 17 pack synths and all 171 factory synths (see §4). Rendered under §9.1, original and saved file differ by about as much as the same file loaded at a different moment. |
 
 The firmware's own menu items can also be driven from host code (`SoundEditor::setup` on the item, `setValue`,
 `selectEncoderAction(0)`), which runs each menu leaf's own `writeCurrentValue` (§2.1). That is the cheapest way to cover
@@ -153,8 +153,8 @@ GetSerializer().closeFileAfterWriting(path, "<?xml version=\"1.0\" encoding=\"UT
 - `createFile` makes missing folders (`SYNTHS/EDIT/` here). `closeFileAfterWriting` reads the file back and checks its
   size and both ends; it passed every time.
 - **Out of the overlay:** `f_open(path, FA_READ)` and `f_read` from host code on the engine thread see the overlay's
-  sectors, so the spike copies the file to the card folder (`export`). 170 + 17 + 37 files went out this way with no
-  failure. The next Engine start's incremental image refresh picks the file up (`roundtrip.py` loads every saved file
+  sectors, so the spike copies the file to the card folder (`export`). Every save in the spike went out this way, about 500 files (342 factory, 68 pack
+  round-trip, the live-edit scenarios), with no failure. The next Engine start's incremental image refresh picks the file up (`roundtrip.py` loads every saved file
   in a second process). In the live Engine the overlay already has it, so it can load the saved file at once; other
   processes (render workers) see it only after their image refresh.
 - `FileWriter` also has a memory-based mode (`setMemoryBased`, 32 KiB, used by `smsysex.cpp`), not needed here, but a
@@ -168,8 +168,8 @@ reader, cables keyed by source and destination); byte-compare save 1 with save 2
 the §9.1 script at the same start sample, each also 37 ms later for self-variation, and compare with `tools/parity`'s
 metrics.
 
-**Saving the saved file again is byte-identical** for all 17 pack synths in `SYNTHS/GENERATIVE/`, and for **170 of
-170** factory synths (run locally; only names and counts here). So whatever the writer writes, loading it gives the
+**Saving the saved file again is byte-identical** for all 17 pack synths in `SYNTHS/GENERATIVE/`, and for **171 of
+171** factory synths (run locally; only names and counts here). So whatever the writer writes, loading it gives the
 same state back.
 
 **Original against save 1:** nothing of the sound changes; the form does.
@@ -202,7 +202,23 @@ itself. With both oscillators' phase reset at note-on (`--retrig` variants), the
 and `GEN Ambient Drone 2` shows envelope 1.84 dB (1.37) instead. Together with the byte-identical re-save, the spike
 finds no sign that saving changes the sound; it doesn't claim the two sound the same.
 
-**Factory card (local):** 170 synths; byte-identical re-save 170/170. FACTORY_SUMMARY
+**Factory card (local, 171 synths; names and numbers only):**
+- Re-save byte-identical: **171 of 171**.
+- What the first save changes, beyond the pack's list above: 116 files get the new `firmwareVersion`; 54 FM presets
+  `lpfMode` → `Off`; 16 old files their `volume` (as `GEN Short Sharp Dry`); 15 arp presets `arpeggiator/mode up|both`
+  → `arp` plus a note mode (the new arp format); one LFO `syncLevel` 1 → 2 (`146 Atmospheric Squares Pad`: an old
+  file's sync level converted to the absolute form). Cables to another cable's depth, written in old files as
+  `destination range` plus `rangeAdjustable`, come out as a nested `depthControlledBy` cable: re-encoded, not lost.
+- **One real loss, in the reader:** `059 Distorted Lead Guitar`'s 15th mod knob controls `range` with
+  `patchAmountFromSource lfo2` (a gold knob on a range cable). After loading, that knob is back at its default
+  (`bitcrushAmount`), so the save writes that. Loading and saving on a Deluge goes through the same reader. It changes
+  the knob, not the sound.
+- §9.1 renders, original vs save 1: 169 rendered (the two sample presets `169 Double Bass` and `170 Sitar` load in
+  287 ms, past the fixed start sample the spike uses: a limit of the spike). 47 within every tolerance, 52 over a
+  tolerance but within their measured self-variation, 70 with at least one metric above it (spectrum 29, envelope 28,
+  release 18, level 16, f0 14, balance 1), mostly by a fraction of the self-variation itself (for example
+  `087 Define Leader` f0 39.64 cents against 39.55). As on the pack, one 37 ms twin underestimates the spread, and the
+  byte-identical re-save is the check that holds.
 
 ## 5. Firmware seams the editor would need
 
