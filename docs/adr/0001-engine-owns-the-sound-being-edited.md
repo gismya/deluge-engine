@@ -1,0 +1,5 @@
+# The Engine owns the sound being edited
+
+Spec §7.3 has the GUI own every document and send it whole. The v2 sound editor breaks that rule on purpose. The Engine owns the live sound. Edits are commands that it applies through the firmware's own code, and it answers each with every value that changed and which settings now show. Two reasons. Edits come at knob speed. And the firmware's side effects decide what an edit does: a synth mode change hides and resets settings, some changes cut voices. A GUI holding the whole sound would have to copy those rules and would drift from the firmware.
+
+The GUI keeps what survives an Engine restart: the file the sound came from, an undo stack of inverse edits built from the Engine's replies, and a recovery copy of the preset XML the Engine sends after edits settle. After a restart it loads that copy back. Decided in [Who owns the sound being edited, and what messages carry edits?](https://github.com/gismya/deluge-engine/issues/146), from the spike in `docs/edit-findings.md` (branch `spike/edit-preset`).
