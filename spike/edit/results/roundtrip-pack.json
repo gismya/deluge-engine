@@ -1,0 +1,1641 @@
+[
+ {
+  "preset": "SYNTHS/GENERATIVE/GEN Ambient Bass 2.XML",
+  "orig_keys": 37,
+  "saved_keys": 190,
+  "only_in_original": [
+   "/sound/transpose"
+  ],
+  "only_in_saved": 154,
+  "differ": {},
+  "save2_identical": true,
+  "metrics": {
+   "level_db": {
+    "orig_vs_saved": 0.0010000000000012221,
+    "self_variation": 0.0019999999999988916
+   },
+   "envelope_db": {
+    "orig_vs_saved": 0.9560000000000031,
+    "self_variation": 1.277000000000001
+   },
+   "f0_cents": {
+    "orig_vs_saved": 0.003308185570711982,
+    "self_variation": 0.0016547221776905228
+   },
+   "spectrum_db": {
+    "orig_vs_saved": 0.01899999999999835,
+    "self_variation": 0.021999999999998465
+   },
+   "balance_db": {
+    "orig_vs_saved": 0.0,
+    "self_variation": 0.0
+   },
+   "release_ratio": {
+    "orig_vs_saved": 0.0011403678826789534,
+    "self_variation": 0.007227701389388848
+   }
+  },
+  "aligned_max_abs_diff": {
+   "orig_vs_saved": 5732449,
+   "orig_vs_orig+37ms": 5717643
+  },
+  "over_tolerance": [],
+  "over_tolerance_and_self_variation": []
+ },
+ {
+  "preset": "SYNTHS/GENERATIVE/GEN Ambient Bass 3.XML",
+  "orig_keys": 35,
+  "saved_keys": 186,
+  "only_in_original": [
+   "/sound/transpose"
+  ],
+  "only_in_saved": 152,
+  "differ": {},
+  "save2_identical": true,
+  "metrics": {
+   "level_db": {
+    "orig_vs_saved": 0.0020000000000024443,
+    "self_variation": 0.0019999999999988916
+   },
+   "envelope_db": {
+    "orig_vs_saved": 1.1709999999999994,
+    "self_variation": 1.6400000000000006
+   },
+   "f0_cents": {
+    "orig_vs_saved": 0.0013234413913480617,
+    "self_variation": 0.006617222132541151
+   },
+   "spectrum_db": {
+    "orig_vs_saved": 0.027999999999998693,
+    "self_variation": 0.6430000000000007
+   },
+   "balance_db": {
+    "orig_vs_saved": 0.0,
+    "self_variation": 0.0
+   },
+   "release_ratio": {
+    "orig_vs_saved": 0.014179888063655431,
+    "self_variation": 0.014393621075466483
+   }
+  },
+  "aligned_max_abs_diff": {
+   "orig_vs_saved": 1517383,
+   "orig_vs_orig+37ms": 2633440
+  },
+  "over_tolerance": [],
+  "over_tolerance_and_self_variation": []
+ },
+ {
+  "preset": "SYNTHS/GENERATIVE/GEN Ambient Bass 4.XML",
+  "orig_keys": 43,
+  "saved_keys": 194,
+  "only_in_original": [
+   "/sound/transpose"
+  ],
+  "only_in_saved": 152,
+  "differ": {},
+  "save2_identical": true,
+  "metrics": {
+   "level_db": {
+    "orig_vs_saved": 0.0030000000000001137,
+    "self_variation": 0.005000000000002558
+   },
+   "envelope_db": {
+    "orig_vs_saved": 0.6389999999999993,
+    "self_variation": 0.782
+   },
+   "f0_cents": {
+    "orig_vs_saved": 0.005293324499505782,
+    "self_variation": 0.34674694712105564
+   },
+   "spectrum_db": {
+    "orig_vs_saved": 1.6769999999999996,
+    "self_variation": 1.7010000000000005
+   },
+   "balance_db": {
+    "orig_vs_saved": 0.0,
+    "self_variation": 0.0020000000000000018
+   },
+   "release_ratio": {
+    "orig_vs_saved": 0.0017110610223588455,
+    "self_variation": 0.005209366937884616
+   }
+  },
+  "aligned_max_abs_diff": {
+   "orig_vs_saved": 3882569,
+   "orig_vs_orig+37ms": 4331332
+  },
+  "over_tolerance": [
+   "spectrum_db"
+  ],
+  "over_tolerance_and_self_variation": []
+ },
+ {
+  "preset": "SYNTHS/GENERATIVE/GEN Ambient Drone 1.XML",
+  "orig_keys": 40,
+  "saved_keys": 186,
+  "only_in_original": [
+   "/sound/transpose"
+  ],
+  "only_in_saved": 147,
+  "differ": {},
+  "save2_identical": true,
+  "metrics": {
+   "level_db": {
+    "orig_vs_saved": 0.02400000000000091,
+    "self_variation": 0.09199999999999875
+   },
+   "envelope_db": {
+    "orig_vs_saved": 1.4200000000000017,
+    "self_variation": 2.276
+   },
+   "f0_cents": {
+    "orig_vs_saved": 0.03301602155450747,
+    "self_variation": 1.2587342678187456
+   },
+   "spectrum_db": {
+    "orig_vs_saved": 0.7100000000000009,
+    "self_variation": 3.165999999999997
+   },
+   "balance_db": {
+    "orig_vs_saved": 0.064,
+    "self_variation": 0.13399999999999998
+   },
+   "release_ratio": {
+    "orig_vs_saved": 0.0,
+    "self_variation": 0.0
+   }
+  },
+  "aligned_max_abs_diff": {
+   "orig_vs_saved": 2416605,
+   "orig_vs_orig+37ms": 3121282
+  },
+  "over_tolerance": [],
+  "over_tolerance_and_self_variation": []
+ },
+ {
+  "preset": "SYNTHS/GENERATIVE/GEN Ambient Drone 2.XML",
+  "orig_keys": 48,
+  "saved_keys": 194,
+  "only_in_original": [
+   "/sound/transpose"
+  ],
+  "only_in_saved": 147,
+  "differ": {},
+  "save2_identical": true,
+  "metrics": {
+   "level_db": {
+    "orig_vs_saved": 0.01600000000000179,
+    "self_variation": 0.036999999999999034
+   },
+   "envelope_db": {
+    "orig_vs_saved": 1.1610000000000014,
+    "self_variation": 1.8049999999999997
+   },
+   "f0_cents": {
+    "orig_vs_saved": 0.0026486939605610323,
+    "self_variation": 0.02318046092899221
+   },
+   "spectrum_db": {
+    "orig_vs_saved": 0.284000000000006,
+    "self_variation": 0.4549999999999983
+   },
+   "balance_db": {
+    "orig_vs_saved": 0.017000000000000015,
+    "self_variation": 0.04799999999999993
+   },
+   "release_ratio": {
+    "orig_vs_saved": 0.0,
+    "self_variation": 0.0
+   }
+  },
+  "aligned_max_abs_diff": {
+   "orig_vs_saved": 3682348,
+   "orig_vs_orig+37ms": 2586367
+  },
+  "over_tolerance": [],
+  "over_tolerance_and_self_variation": []
+ },
+ {
+  "preset": "SYNTHS/GENERATIVE/GEN Ambient Drone 3.XML",
+  "orig_keys": 40,
+  "saved_keys": 186,
+  "only_in_original": [
+   "/sound/transpose"
+  ],
+  "only_in_saved": 147,
+  "differ": {},
+  "save2_identical": true,
+  "metrics": {
+   "level_db": {
+    "orig_vs_saved": 0.0,
+    "self_variation": 0.0030000000000001137
+   },
+   "envelope_db": {
+    "orig_vs_saved": 0.0940000000000012,
+    "self_variation": 0.22799999999999798
+   },
+   "f0_cents": {
+    "orig_vs_saved": 0.0013189756724272933,
+    "self_variation": 0.0013237793869265325
+   },
+   "spectrum_db": {
+    "orig_vs_saved": 0.17900000000000205,
+    "self_variation": 0.3100000000000023
+   },
+   "balance_db": {
+    "orig_vs_saved": 0.0,
+    "self_variation": 0.0020000000000000018
+   },
+   "release_ratio": {
+    "orig_vs_saved": 0.0,
+    "self_variation": 0.0
+   }
+  },
+  "aligned_max_abs_diff": {
+   "orig_vs_saved": 468399,
+   "orig_vs_orig+37ms": 462371
+  },
+  "over_tolerance": [],
+  "over_tolerance_and_self_variation": []
+ },
+ {
+  "preset": "SYNTHS/GENERATIVE/GEN Dark FM Pad High.XML",
+  "orig_keys": 102,
+  "saved_keys": 207,
+  "only_in_original": [
+   "/sound/clippingAmount",
+   "/sound/midiKnobs",
+   "/sound/osc1/type",
+   "/sound/osc2/type",
+   "/sound/oscillatorReset"
+  ],
+  "only_in_saved": 110,
+  "differ": {
+   "/sound/lpfMode": [
+    "24dB",
+    "Off"
+   ],
+   "/sound/polyphonic": [
+    "1",
+    "poly"
+   ]
+  },
+  "save2_identical": true,
+  "metrics": {
+   "level_db": {
+    "orig_vs_saved": 0.14500000000000313,
+    "self_variation": 0.0870000000000033
+   },
+   "envelope_db": {
+    "orig_vs_saved": 1.9600000000000009,
+    "self_variation": 3.1469999999999985
+   },
+   "f0_cents": {
+    "orig_vs_saved": 4.832067269008248,
+    "self_variation": 1.1594984692341068
+   },
+   "spectrum_db": {
+    "orig_vs_saved": 0.9189999999999969,
+    "self_variation": 0.9579999999999984
+   },
+   "balance_db": {
+    "orig_vs_saved": 0.0,
+    "self_variation": 0.0
+   },
+   "release_ratio": {
+    "orig_vs_saved": 0.025930404406825234,
+    "self_variation": 0.04390071235786021
+   }
+  },
+  "aligned_max_abs_diff": {
+   "orig_vs_saved": 11321747,
+   "orig_vs_orig+37ms": 10424718
+  },
+  "over_tolerance": [
+   "envelope_db",
+   "f0_cents"
+  ],
+  "over_tolerance_and_self_variation": [
+   "f0_cents"
+  ]
+ },
+ {
+  "preset": "SYNTHS/GENERATIVE/GEN Dub Sub.XML",
+  "orig_keys": 31,
+  "saved_keys": 182,
+  "only_in_original": [
+   "/sound/transpose"
+  ],
+  "only_in_saved": 152,
+  "differ": {},
+  "save2_identical": true,
+  "metrics": {
+   "level_db": {
+    "orig_vs_saved": 0.0010000000000012221,
+    "self_variation": 0.0019999999999988916
+   },
+   "envelope_db": {
+    "orig_vs_saved": 0.08599999999999852,
+    "self_variation": 0.1750000000000007
+   },
+   "f0_cents": {
+    "orig_vs_saved": 0.0019851647427481284,
+    "self_variation": 0.004301187399236181
+   },
+   "spectrum_db": {
+    "orig_vs_saved": 0.0019999999999988916,
+    "self_variation": 0.0020000000000024443
+   },
+   "balance_db": {
+    "orig_vs_saved": 0.0,
+    "self_variation": 0.0
+   },
+   "release_ratio": {
+    "orig_vs_saved": 0.001361891791506735,
+    "self_variation": 0.0016590318187445932
+   }
+  },
+  "aligned_max_abs_diff": {
+   "orig_vs_saved": 1376448,
+   "orig_vs_orig+37ms": 1601227
+  },
+  "over_tolerance": [],
+  "over_tolerance_and_self_variation": []
+ },
+ {
+  "preset": "SYNTHS/GENERATIVE/GEN Echo Chord Dry.XML",
+  "orig_keys": 97,
+  "saved_keys": 194,
+  "only_in_original": [
+   "/sound/clippingAmount",
+   "/sound/compressor/attack",
+   "/sound/compressor/release",
+   "/sound/compressor/syncLevel",
+   "/sound/midiKnobs"
+  ],
+  "only_in_saved": 102,
+  "differ": {
+   "/earliestCompatibleFirmware": [
+    "2.0.0-beta",
+    "4.1.0-alpha"
+   ],
+   "/firmwareVersion": [
+    "2.0.0-beta",
+    "c1.3.0"
+   ]
+  },
+  "save2_identical": true,
+  "metrics": {
+   "level_db": {
+    "orig_vs_saved": 0.23199999999999932,
+    "self_variation": 0.2889999999999979
+   },
+   "envelope_db": {
+    "orig_vs_saved": 6.599,
+    "self_variation": 8.030999999999999
+   },
+   "f0_cents": {
+    "orig_vs_saved": 0.0033092934781356856,
+    "self_variation": 0.004633009098478272
+   },
+   "spectrum_db": {
+    "orig_vs_saved": 2.911999999999999,
+    "self_variation": 3.019999999999996
+   },
+   "balance_db": {
+    "orig_vs_saved": 0.0,
+    "self_variation": 0.0
+   },
+   "release_ratio": {
+    "orig_vs_saved": 0.030980868157909968,
+    "self_variation": 0.02953564283457936
+   }
+  },
+  "aligned_max_abs_diff": {
+   "orig_vs_saved": 2023779,
+   "orig_vs_orig+37ms": 3569785
+  },
+  "over_tolerance": [
+   "envelope_db",
+   "spectrum_db"
+  ],
+  "over_tolerance_and_self_variation": []
+ },
+ {
+  "preset": "SYNTHS/GENERATIVE/GEN FM Lead Soft.XML",
+  "orig_keys": 105,
+  "saved_keys": 211,
+  "only_in_original": [
+   "/sound/clippingAmount",
+   "/sound/midiKnobs",
+   "/sound/osc1/type",
+   "/sound/osc2/type",
+   "/sound/oscillatorReset"
+  ],
+  "only_in_saved": 111,
+  "differ": {
+   "/sound/lpfMode": [
+    "24dB",
+    "Off"
+   ],
+   "/sound/polyphonic": [
+    "1",
+    "poly"
+   ]
+  },
+  "save2_identical": true,
+  "metrics": {
+   "level_db": {
+    "orig_vs_saved": 0.0,
+    "self_variation": 0.009000000000000341
+   },
+   "envelope_db": {
+    "orig_vs_saved": 0.12300000000000111,
+    "self_variation": 0.6180000000000021
+   },
+   "f0_cents": {
+    "orig_vs_saved": 0.0026420102946899233,
+    "self_variation": 18.896721499400098
+   },
+   "spectrum_db": {
+    "orig_vs_saved": 0.00999999999999801,
+    "self_variation": 0.4819999999999993
+   },
+   "balance_db": {
+    "orig_vs_saved": 0.0,
+    "self_variation": 0.0
+   },
+   "release_ratio": {
+    "orig_vs_saved": 0.006207827260458867,
+    "self_variation": 0.04634464751958221
+   }
+  },
+  "aligned_max_abs_diff": {
+   "orig_vs_saved": 2775193,
+   "orig_vs_orig+37ms": 6178881
+  },
+  "over_tolerance": [],
+  "over_tolerance_and_self_variation": []
+ },
+ {
+  "preset": "SYNTHS/GENERATIVE/GEN House Stab.XML",
+  "orig_keys": 37,
+  "saved_keys": 190,
+  "only_in_original": [
+   "/sound/transpose"
+  ],
+  "only_in_saved": 154,
+  "differ": {},
+  "save2_identical": true,
+  "metrics": {
+   "level_db": {
+    "orig_vs_saved": 0.0020000000000024443,
+    "self_variation": 0.0040000000000048885
+   },
+   "envelope_db": {
+    "orig_vs_saved": 0.41899999999999693,
+    "self_variation": 0.33800000000000097
+   },
+   "f0_cents": {
+    "orig_vs_saved": 0.015224350593944601,
+    "self_variation": 0.019195942332180443
+   },
+   "spectrum_db": {
+    "orig_vs_saved": 0.1349999999999909,
+    "self_variation": 0.3569999999999993
+   },
+   "balance_db": {
+    "orig_vs_saved": 0.0020000000000000018,
+    "self_variation": 0.0010000000000000009
+   },
+   "release_ratio": {
+    "orig_vs_saved": 0.0,
+    "self_variation": 0.0
+   }
+  },
+  "aligned_max_abs_diff": {
+   "orig_vs_saved": 1895986,
+   "orig_vs_orig+37ms": 1994205
+  },
+  "over_tolerance": [],
+  "over_tolerance_and_self_variation": []
+ },
+ {
+  "preset": "SYNTHS/GENERATIVE/GEN Kyoto Phono Dry.XML",
+  "orig_keys": 111,
+  "saved_keys": 208,
+  "only_in_original": [
+   "/sound/clippingAmount",
+   "/sound/compressor/attack",
+   "/sound/compressor/release",
+   "/sound/compressor/syncLevel",
+   "/sound/midiKnobs",
+   "/sound/osc1/type",
+   "/sound/osc2/type"
+  ],
+  "only_in_saved": 104,
+  "differ": {
+   "/earliestCompatibleFirmware": [
+    "2.0.0-beta",
+    "4.1.0-alpha"
+   ],
+   "/firmwareVersion": [
+    "2.0.0-beta",
+    "c1.3.0"
+   ],
+   "/sound/lpfMode": [
+    "12dB",
+    "Off"
+   ]
+  },
+  "save2_identical": true,
+  "metrics": {
+   "level_db": {
+    "orig_vs_saved": 0.006000000000000227,
+    "self_variation": 0.006999999999997897
+   },
+   "envelope_db": {
+    "orig_vs_saved": 0.1599999999999966,
+    "self_variation": 0.1039999999999992
+   },
+   "f0_cents": {
+    "orig_vs_saved": 0.0026457774514350046,
+    "self_variation": 0.0026457774512333495
+   },
+   "spectrum_db": {
+    "orig_vs_saved": 0.019000000000005457,
+    "self_variation": 0.027999999999991587
+   },
+   "balance_db": {
+    "orig_vs_saved": 0.0,
+    "self_variation": 0.0
+   },
+   "release_ratio": {
+    "orig_vs_saved": 0.0010754583921015505,
+    "self_variation": 0.0005289139633287693
+   }
+  },
+  "aligned_max_abs_diff": {
+   "orig_vs_saved": 5205685,
+   "orig_vs_orig+37ms": 5973945
+  },
+  "over_tolerance": [],
+  "over_tolerance_and_self_variation": []
+ },
+ {
+  "preset": "SYNTHS/GENERATIVE/GEN Melodica.XML",
+  "orig_keys": 37,
+  "saved_keys": 190,
+  "only_in_original": [
+   "/sound/transpose"
+  ],
+  "only_in_saved": 154,
+  "differ": {},
+  "save2_identical": true,
+  "metrics": {
+   "level_db": {
+    "orig_vs_saved": 0.0010000000000012221,
+    "self_variation": 0.0019999999999988916
+   },
+   "envelope_db": {
+    "orig_vs_saved": 0.08200000000000074,
+    "self_variation": 0.1109999999999971
+   },
+   "f0_cents": {
+    "orig_vs_saved": 0.0013234808491980235,
+    "self_variation": 0.0026469606862586596
+   },
+   "spectrum_db": {
+    "orig_vs_saved": 0.04800000000000182,
+    "self_variation": 0.08200000000000074
+   },
+   "balance_db": {
+    "orig_vs_saved": 0.0010000000000000009,
+    "self_variation": 0.0010000000000000009
+   },
+   "release_ratio": {
+    "orig_vs_saved": 0.0017362905392835888,
+    "self_variation": 0.0030126075562800832
+   }
+  },
+  "aligned_max_abs_diff": {
+   "orig_vs_saved": 2094722,
+   "orig_vs_orig+37ms": 2223328
+  },
+  "over_tolerance": [],
+  "over_tolerance_and_self_variation": []
+ },
+ {
+  "preset": "SYNTHS/GENERATIVE/GEN Psy Bass.XML",
+  "orig_keys": 34,
+  "saved_keys": 186,
+  "only_in_original": [
+   "/sound/transpose"
+  ],
+  "only_in_saved": 153,
+  "differ": {},
+  "save2_identical": true,
+  "metrics": {
+   "level_db": {
+    "orig_vs_saved": 0.006999999999997897,
+    "self_variation": 0.022999999999999687
+   },
+   "envelope_db": {
+    "orig_vs_saved": 0.4989999999999952,
+    "self_variation": 0.490000000000002
+   },
+   "f0_cents": {
+    "orig_vs_saved": 0.0265752910696263,
+    "self_variation": 0.061124717651655495
+   },
+   "spectrum_db": {
+    "orig_vs_saved": 2.784000000000006,
+    "self_variation": 5.951000000000008
+   },
+   "balance_db": {
+    "orig_vs_saved": 0.0,
+    "self_variation": 0.0
+   },
+   "release_ratio": {
+    "orig_vs_saved": 0.004619907601848066,
+    "self_variation": 0.007979840403191902
+   }
+  },
+  "aligned_max_abs_diff": {
+   "orig_vs_saved": 3229689,
+   "orig_vs_orig+37ms": 3130719
+  },
+  "over_tolerance": [
+   "spectrum_db"
+  ],
+  "over_tolerance_and_self_variation": []
+ },
+ {
+  "preset": "SYNTHS/GENERATIVE/GEN Psy Roll Bass.XML",
+  "orig_keys": 41,
+  "saved_keys": 191,
+  "only_in_original": [
+   "/sound/compressor/attack",
+   "/sound/compressor/release",
+   "/sound/compressor/syncLevel",
+   "/sound/transpose"
+  ],
+  "only_in_saved": 154,
+  "differ": {},
+  "save2_identical": true,
+  "metrics": {
+   "level_db": {
+    "orig_vs_saved": 0.0009999999999976694,
+    "self_variation": 0.0009999999999976694
+   },
+   "envelope_db": {
+    "orig_vs_saved": 0.04299999999999926,
+    "self_variation": 0.08899999999999864
+   },
+   "f0_cents": {
+    "orig_vs_saved": 0.09993668962287013,
+    "self_variation": 0.10192212832353185
+   },
+   "spectrum_db": {
+    "orig_vs_saved": 0.021000000000000796,
+    "self_variation": 0.027000000000001023
+   },
+   "balance_db": {
+    "orig_vs_saved": 0.0,
+    "self_variation": 0.0
+   },
+   "release_ratio": {
+    "orig_vs_saved": 0.0013614703880190052,
+    "self_variation": 0.003635537377868676
+   }
+  },
+  "aligned_max_abs_diff": {
+   "orig_vs_saved": 4834278,
+   "orig_vs_orig+37ms": 4838375
+  },
+  "over_tolerance": [],
+  "over_tolerance_and_self_variation": []
+ },
+ {
+  "preset": "SYNTHS/GENERATIVE/GEN Short Sharp Dry.XML",
+  "orig_keys": 99,
+  "saved_keys": 203,
+  "only_in_original": [
+   "/sound/clippingAmount",
+   "/sound/midiKnobs"
+  ],
+  "only_in_saved": 106,
+  "differ": {
+   "/sound/defaultParams/volume": [
+    "0X2E147AC2",
+    "0X4E5FF080"
+   ],
+   "/sound/polyphonic": [
+    "1",
+    "poly"
+   ]
+  },
+  "save2_identical": true,
+  "metrics": {
+   "level_db": {
+    "orig_vs_saved": 5.3530000000000015,
+    "self_variation": 5.402999999999999
+   },
+   "envelope_db": {
+    "orig_vs_saved": 10.040999999999997,
+    "self_variation": 11.933000000000007
+   },
+   "f0_cents": {
+    "orig_vs_saved": 5.941529374630724,
+    "self_variation": 5.372085030260325
+   },
+   "spectrum_db": {
+    "orig_vs_saved": 12.587000000000003,
+    "self_variation": 13.006999999999998
+   },
+   "balance_db": {
+    "orig_vs_saved": 0.0,
+    "self_variation": 0.0
+   },
+   "release_ratio": {
+    "orig_vs_saved": null,
+    "self_variation": 0.08337981037367538
+   }
+  },
+  "aligned_max_abs_diff": {
+   "orig_vs_saved": 4499014,
+   "orig_vs_orig+37ms": 3588383
+  },
+  "over_tolerance": [
+   "level_db",
+   "envelope_db",
+   "f0_cents",
+   "spectrum_db"
+  ],
+  "over_tolerance_and_self_variation": [
+   "f0_cents"
+  ]
+ },
+ {
+  "preset": "SYNTHS/GENERATIVE/GEN Sine Sub.XML",
+  "orig_keys": 31,
+  "saved_keys": 182,
+  "only_in_original": [
+   "/sound/transpose"
+  ],
+  "only_in_saved": 152,
+  "differ": {},
+  "save2_identical": true,
+  "metrics": {
+   "level_db": {
+    "orig_vs_saved": 0.0010000000000012221,
+    "self_variation": 0.0010000000000012221
+   },
+   "envelope_db": {
+    "orig_vs_saved": 1.5929999999999964,
+    "self_variation": 0.8140000000000001
+   },
+   "f0_cents": {
+    "orig_vs_saved": 0.0,
+    "self_variation": 0.0
+   },
+   "spectrum_db": {
+    "orig_vs_saved": 0.0010000000000012221,
+    "self_variation": 0.0010000000000012221
+   },
+   "balance_db": {
+    "orig_vs_saved": 0.0,
+    "self_variation": 0.0
+   },
+   "release_ratio": {
+    "orig_vs_saved": 0.01479278362618873,
+    "self_variation": 0.013825151363233215
+   }
+  },
+  "aligned_max_abs_diff": {
+   "orig_vs_saved": 742101,
+   "orig_vs_orig+37ms": 135236
+  },
+  "over_tolerance": [
+   "envelope_db"
+  ],
+  "over_tolerance_and_self_variation": [
+   "envelope_db"
+  ]
+ },
+ {
+  "preset": "SYNTHS/RETRIG/GEN Ambient Bass 2.XML",
+  "orig_keys": 39,
+  "saved_keys": 190,
+  "only_in_original": [
+   "/sound/transpose"
+  ],
+  "only_in_saved": 152,
+  "differ": {},
+  "save2_identical": true,
+  "metrics": {
+   "level_db": {
+    "orig_vs_saved": 0.0010000000000012221,
+    "self_variation": 0.0010000000000012221
+   },
+   "envelope_db": {
+    "orig_vs_saved": 0.7619999999999969,
+    "self_variation": 1.1360000000000028
+   },
+   "f0_cents": {
+    "orig_vs_saved": 0.003968898183091741,
+    "self_variation": 0.0026475592801301715
+   },
+   "spectrum_db": {
+    "orig_vs_saved": 0.009000000000000341,
+    "self_variation": 0.021999999999998465
+   },
+   "balance_db": {
+    "orig_vs_saved": 0.0,
+    "self_variation": 0.0
+   },
+   "release_ratio": {
+    "orig_vs_saved": 0.0020588870491685873,
+    "self_variation": 0.007227701389388848
+   }
+  },
+  "aligned_max_abs_diff": {
+   "orig_vs_saved": 2798756,
+   "orig_vs_orig+37ms": 5717643
+  },
+  "over_tolerance": [],
+  "over_tolerance_and_self_variation": []
+ },
+ {
+  "preset": "SYNTHS/RETRIG/GEN Ambient Bass 3.XML",
+  "orig_keys": 37,
+  "saved_keys": 186,
+  "only_in_original": [
+   "/sound/transpose"
+  ],
+  "only_in_saved": 150,
+  "differ": {},
+  "save2_identical": true,
+  "metrics": {
+   "level_db": {
+    "orig_vs_saved": 0.0009999999999976694,
+    "self_variation": 0.0019999999999988916
+   },
+   "envelope_db": {
+    "orig_vs_saved": 0.9000000000000057,
+    "self_variation": 0.9060000000000059
+   },
+   "f0_cents": {
+    "orig_vs_saved": 0.0016543082205537855,
+    "self_variation": 0.006617222132541151
+   },
+   "spectrum_db": {
+    "orig_vs_saved": 0.6439999999999984,
+    "self_variation": 0.6469999999999985
+   },
+   "balance_db": {
+    "orig_vs_saved": 0.0,
+    "self_variation": 0.0
+   },
+   "release_ratio": {
+    "orig_vs_saved": 0.00016376229421341453,
+    "self_variation": 0.0005406267725467948
+   }
+  },
+  "aligned_max_abs_diff": {
+   "orig_vs_saved": 1519587,
+   "orig_vs_orig+37ms": 2633440
+  },
+  "over_tolerance": [],
+  "over_tolerance_and_self_variation": []
+ },
+ {
+  "preset": "SYNTHS/RETRIG/GEN Ambient Bass 4.XML",
+  "orig_keys": 45,
+  "saved_keys": 194,
+  "only_in_original": [
+   "/sound/transpose"
+  ],
+  "only_in_saved": 150,
+  "differ": {},
+  "save2_identical": true,
+  "metrics": {
+   "level_db": {
+    "orig_vs_saved": 0.014000000000002899,
+    "self_variation": 0.012000000000000455
+   },
+   "envelope_db": {
+    "orig_vs_saved": 1.689,
+    "self_variation": 2.1499999999999986
+   },
+   "f0_cents": {
+    "orig_vs_saved": 0.006616632864543933,
+    "self_variation": 0.3447602392160268
+   },
+   "spectrum_db": {
+    "orig_vs_saved": 0.9809999999999945,
+    "self_variation": 1.5659999999999954
+   },
+   "balance_db": {
+    "orig_vs_saved": 0.0,
+    "self_variation": 0.0020000000000000018
+   },
+   "release_ratio": {
+    "orig_vs_saved": 0.00481422653064557,
+    "self_variation": 0.004290229085133138
+   }
+  },
+  "aligned_max_abs_diff": {
+   "orig_vs_saved": 4198478,
+   "orig_vs_orig+37ms": 3787043
+  },
+  "over_tolerance": [
+   "envelope_db"
+  ],
+  "over_tolerance_and_self_variation": []
+ },
+ {
+  "preset": "SYNTHS/RETRIG/GEN Ambient Drone 1.XML",
+  "orig_keys": 42,
+  "saved_keys": 186,
+  "only_in_original": [
+   "/sound/transpose"
+  ],
+  "only_in_saved": 145,
+  "differ": {},
+  "save2_identical": true,
+  "metrics": {
+   "level_db": {
+    "orig_vs_saved": 0.00999999999999801,
+    "self_variation": 0.0920000000000023
+   },
+   "envelope_db": {
+    "orig_vs_saved": 1.7590000000000003,
+    "self_variation": 2.3150000000000013
+   },
+   "f0_cents": {
+    "orig_vs_saved": 0.019846523190440755,
+    "self_variation": 1.2587342678187456
+   },
+   "spectrum_db": {
+    "orig_vs_saved": 0.6679999999999993,
+    "self_variation": 3.26100000000001
+   },
+   "balance_db": {
+    "orig_vs_saved": 0.016000000000000014,
+    "self_variation": 0.127
+   },
+   "release_ratio": {
+    "orig_vs_saved": 0.0,
+    "self_variation": 0.0
+   }
+  },
+  "aligned_max_abs_diff": {
+   "orig_vs_saved": 2437805,
+   "orig_vs_orig+37ms": 3121282
+  },
+  "over_tolerance": [
+   "envelope_db"
+  ],
+  "over_tolerance_and_self_variation": []
+ },
+ {
+  "preset": "SYNTHS/RETRIG/GEN Ambient Drone 2.XML",
+  "orig_keys": 50,
+  "saved_keys": 194,
+  "only_in_original": [
+   "/sound/transpose"
+  ],
+  "only_in_saved": 145,
+  "differ": {},
+  "save2_identical": true,
+  "metrics": {
+   "level_db": {
+    "orig_vs_saved": 0.015000000000000568,
+    "self_variation": 0.01699999999999946
+   },
+   "envelope_db": {
+    "orig_vs_saved": 1.838000000000001,
+    "self_variation": 1.3710000000000022
+   },
+   "f0_cents": {
+    "orig_vs_saved": 0.007947618528629226,
+    "self_variation": 0.008941027233710066
+   },
+   "spectrum_db": {
+    "orig_vs_saved": 0.41199999999999193,
+    "self_variation": 0.532
+   },
+   "balance_db": {
+    "orig_vs_saved": 0.031000000000000028,
+    "self_variation": 0.019000000000000017
+   },
+   "release_ratio": {
+    "orig_vs_saved": 0.0,
+    "self_variation": 0.0
+   }
+  },
+  "aligned_max_abs_diff": {
+   "orig_vs_saved": 3432510,
+   "orig_vs_orig+37ms": 2586367
+  },
+  "over_tolerance": [
+   "envelope_db"
+  ],
+  "over_tolerance_and_self_variation": [
+   "envelope_db"
+  ]
+ },
+ {
+  "preset": "SYNTHS/RETRIG/GEN Ambient Drone 3.XML",
+  "orig_keys": 42,
+  "saved_keys": 186,
+  "only_in_original": [
+   "/sound/transpose"
+  ],
+  "only_in_saved": 145,
+  "differ": {},
+  "save2_identical": true,
+  "metrics": {
+   "level_db": {
+    "orig_vs_saved": 0.0009999999999976694,
+    "self_variation": 0.003999999999997783
+   },
+   "envelope_db": {
+    "orig_vs_saved": 0.357999999999997,
+    "self_variation": 0.4819999999999993
+   },
+   "f0_cents": {
+    "orig_vs_saved": 0.0026469829454048273,
+    "self_variation": 0.0033087280491955
+   },
+   "spectrum_db": {
+    "orig_vs_saved": 0.30799999999999983,
+    "self_variation": 0.41799999999999926
+   },
+   "balance_db": {
+    "orig_vs_saved": 0.0010000000000000009,
+    "self_variation": 0.0010000000000000009
+   },
+   "release_ratio": {
+    "orig_vs_saved": 0.0,
+    "self_variation": 0.0
+   }
+  },
+  "aligned_max_abs_diff": {
+   "orig_vs_saved": 1851433,
+   "orig_vs_orig+37ms": 462371
+  },
+  "over_tolerance": [],
+  "over_tolerance_and_self_variation": []
+ },
+ {
+  "preset": "SYNTHS/RETRIG/GEN Dark FM Pad High.XML",
+  "orig_keys": 104,
+  "saved_keys": 207,
+  "only_in_original": [
+   "/sound/clippingAmount",
+   "/sound/midiKnobs",
+   "/sound/osc1/type",
+   "/sound/osc2/type",
+   "/sound/oscillatorReset"
+  ],
+  "only_in_saved": 108,
+  "differ": {
+   "/sound/lpfMode": [
+    "24dB",
+    "Off"
+   ],
+   "/sound/polyphonic": [
+    "1",
+    "poly"
+   ]
+  },
+  "save2_identical": true,
+  "metrics": {
+   "level_db": {
+    "orig_vs_saved": 0.1460000000000008,
+    "self_variation": 0.03900000000000148
+   },
+   "envelope_db": {
+    "orig_vs_saved": 1.8339999999999996,
+    "self_variation": 2.700000000000001
+   },
+   "f0_cents": {
+    "orig_vs_saved": 2.4554302965637884,
+    "self_variation": 2.3766369724444134
+   },
+   "spectrum_db": {
+    "orig_vs_saved": 0.7089999999999961,
+    "self_variation": 0.955999999999996
+   },
+   "balance_db": {
+    "orig_vs_saved": 0.0,
+    "self_variation": 0.0
+   },
+   "release_ratio": {
+    "orig_vs_saved": 0.036797250002226375,
+    "self_variation": 0.042835085383555675
+   }
+  },
+  "aligned_max_abs_diff": {
+   "orig_vs_saved": 5787159,
+   "orig_vs_orig+37ms": 10424718
+  },
+  "over_tolerance": [
+   "envelope_db"
+  ],
+  "over_tolerance_and_self_variation": []
+ },
+ {
+  "preset": "SYNTHS/RETRIG/GEN Dub Sub.XML",
+  "orig_keys": 33,
+  "saved_keys": 182,
+  "only_in_original": [
+   "/sound/transpose"
+  ],
+  "only_in_saved": 150,
+  "differ": {},
+  "save2_identical": true,
+  "metrics": {
+   "level_db": {
+    "orig_vs_saved": 0.0020000000000024443,
+    "self_variation": 0.0020000000000024443
+   },
+   "envelope_db": {
+    "orig_vs_saved": 0.06700000000000017,
+    "self_variation": 0.07699999999999818
+   },
+   "f0_cents": {
+    "orig_vs_saved": 0.0023160253118295914,
+    "self_variation": 0.005293787823503133
+   },
+   "spectrum_db": {
+    "orig_vs_saved": 0.004999999999999005,
+    "self_variation": 0.004000000000001336
+   },
+   "balance_db": {
+    "orig_vs_saved": 0.0,
+    "self_variation": 0.0
+   },
+   "release_ratio": {
+    "orig_vs_saved": 0.0006195786864932539,
+    "self_variation": 0.00032248461996418806
+   }
+  },
+  "aligned_max_abs_diff": {
+   "orig_vs_saved": 228038,
+   "orig_vs_orig+37ms": 1377948
+  },
+  "over_tolerance": [],
+  "over_tolerance_and_self_variation": []
+ },
+ {
+  "preset": "SYNTHS/RETRIG/GEN Echo Chord Dry.XML",
+  "orig_keys": 97,
+  "saved_keys": 194,
+  "only_in_original": [
+   "/sound/clippingAmount",
+   "/sound/compressor/attack",
+   "/sound/compressor/release",
+   "/sound/compressor/syncLevel",
+   "/sound/midiKnobs"
+  ],
+  "only_in_saved": 102,
+  "differ": {
+   "/earliestCompatibleFirmware": [
+    "2.0.0-beta",
+    "4.1.0-alpha"
+   ],
+   "/firmwareVersion": [
+    "2.0.0-beta",
+    "c1.3.0"
+   ]
+  },
+  "save2_identical": true,
+  "metrics": {
+   "level_db": {
+    "orig_vs_saved": 0.0010000000000012221,
+    "self_variation": 0.0010000000000012221
+   },
+   "envelope_db": {
+    "orig_vs_saved": 0.2959999999999994,
+    "self_variation": 0.3689999999999998
+   },
+   "f0_cents": {
+    "orig_vs_saved": 0.0013237814116186717,
+    "self_variation": 0.003971149896786174
+   },
+   "spectrum_db": {
+    "orig_vs_saved": 0.02499999999999858,
+    "self_variation": 0.04399999999999693
+   },
+   "balance_db": {
+    "orig_vs_saved": 0.0,
+    "self_variation": 0.0
+   },
+   "release_ratio": {
+    "orig_vs_saved": 0.002831417407554224,
+    "self_variation": 0.0020529557298520898
+   }
+  },
+  "aligned_max_abs_diff": {
+   "orig_vs_saved": 1135937,
+   "orig_vs_orig+37ms": 550417
+  },
+  "over_tolerance": [],
+  "over_tolerance_and_self_variation": []
+ },
+ {
+  "preset": "SYNTHS/RETRIG/GEN FM Lead Soft.XML",
+  "orig_keys": 107,
+  "saved_keys": 211,
+  "only_in_original": [
+   "/sound/clippingAmount",
+   "/sound/midiKnobs",
+   "/sound/osc1/type",
+   "/sound/osc2/type",
+   "/sound/oscillatorReset"
+  ],
+  "only_in_saved": 109,
+  "differ": {
+   "/sound/lpfMode": [
+    "24dB",
+    "Off"
+   ],
+   "/sound/polyphonic": [
+    "1",
+    "poly"
+   ]
+  },
+  "save2_identical": true,
+  "metrics": {
+   "level_db": {
+    "orig_vs_saved": 0.0010000000000012221,
+    "self_variation": 0.007999999999999119
+   },
+   "envelope_db": {
+    "orig_vs_saved": 0.15000000000000568,
+    "self_variation": 0.5720000000000027
+   },
+   "f0_cents": {
+    "orig_vs_saved": 0.009247060728664198,
+    "self_variation": 18.90003766147127
+   },
+   "spectrum_db": {
+    "orig_vs_saved": 0.017000000000003013,
+    "self_variation": 0.48499999999999943
+   },
+   "balance_db": {
+    "orig_vs_saved": 0.0,
+    "self_variation": 0.0
+   },
+   "release_ratio": {
+    "orig_vs_saved": 0.01730794834243123,
+    "self_variation": 0.041748462243162046
+   }
+  },
+  "aligned_max_abs_diff": {
+   "orig_vs_saved": 2766632,
+   "orig_vs_orig+37ms": 6308547
+  },
+  "over_tolerance": [],
+  "over_tolerance_and_self_variation": []
+ },
+ {
+  "preset": "SYNTHS/RETRIG/GEN House Stab.XML",
+  "orig_keys": 39,
+  "saved_keys": 190,
+  "only_in_original": [
+   "/sound/transpose"
+  ],
+  "only_in_saved": 152,
+  "differ": {},
+  "save2_identical": true,
+  "metrics": {
+   "level_db": {
+    "orig_vs_saved": 0.0010000000000047748,
+    "self_variation": 0.0040000000000048885
+   },
+   "envelope_db": {
+    "orig_vs_saved": 0.242999999999995,
+    "self_variation": 0.35599999999999454
+   },
+   "f0_cents": {
+    "orig_vs_saved": 0.004637756399318016,
+    "self_variation": 0.019195942332180443
+   },
+   "spectrum_db": {
+    "orig_vs_saved": 0.2459999999999951,
+    "self_variation": 0.3569999999999993
+   },
+   "balance_db": {
+    "orig_vs_saved": 0.0020000000000000018,
+    "self_variation": 0.0010000000000000009
+   },
+   "release_ratio": {
+    "orig_vs_saved": 0.0,
+    "self_variation": 0.0
+   }
+  },
+  "aligned_max_abs_diff": {
+   "orig_vs_saved": 1385500,
+   "orig_vs_orig+37ms": 1994205
+  },
+  "over_tolerance": [],
+  "over_tolerance_and_self_variation": []
+ },
+ {
+  "preset": "SYNTHS/RETRIG/GEN Kyoto Phono Dry.XML",
+  "orig_keys": 109,
+  "saved_keys": 208,
+  "only_in_original": [
+   "/sound/clippingAmount",
+   "/sound/compressor/attack",
+   "/sound/compressor/release",
+   "/sound/compressor/syncLevel",
+   "/sound/midiKnobs",
+   "/sound/osc1/type",
+   "/sound/osc2/type"
+  ],
+  "only_in_saved": 106,
+  "differ": {
+   "/earliestCompatibleFirmware": [
+    "2.0.0-beta",
+    "4.1.0-alpha"
+   ],
+   "/firmwareVersion": [
+    "2.0.0-beta",
+    "c1.3.0"
+   ],
+   "/sound/lpfMode": [
+    "12dB",
+    "Off"
+   ]
+  },
+  "save2_identical": true,
+  "metrics": {
+   "level_db": {
+    "orig_vs_saved": 0.003999999999997783,
+    "self_variation": 0.004000000000001336
+   },
+   "envelope_db": {
+    "orig_vs_saved": 0.02599999999999625,
+    "self_variation": 0.05099999999999838
+   },
+   "f0_cents": {
+    "orig_vs_saved": 0.0006616608843221463,
+    "self_variation": 0.002646936403810339
+   },
+   "spectrum_db": {
+    "orig_vs_saved": 0.016000000000005343,
+    "self_variation": 0.033999999999991815
+   },
+   "balance_db": {
+    "orig_vs_saved": 0.0,
+    "self_variation": 0.0
+   },
+   "release_ratio": {
+    "orig_vs_saved": 0.00042313117066293716,
+    "self_variation": 0.0005289139633287693
+   }
+  },
+  "aligned_max_abs_diff": {
+   "orig_vs_saved": 4837836,
+   "orig_vs_orig+37ms": 5973945
+  },
+  "over_tolerance": [],
+  "over_tolerance_and_self_variation": []
+ },
+ {
+  "preset": "SYNTHS/RETRIG/GEN Melodica.XML",
+  "orig_keys": 39,
+  "saved_keys": 190,
+  "only_in_original": [
+   "/sound/transpose"
+  ],
+  "only_in_saved": 152,
+  "differ": {},
+  "save2_identical": true,
+  "metrics": {
+   "level_db": {
+    "orig_vs_saved": 0.0010000000000012221,
+    "self_variation": 0.0010000000000012221
+   },
+   "envelope_db": {
+    "orig_vs_saved": 0.10099999999999909,
+    "self_variation": 0.10199999999999676
+   },
+   "f0_cents": {
+    "orig_vs_saved": 0.0013234808491980235,
+    "self_variation": 0.001323410535149815
+   },
+   "spectrum_db": {
+    "orig_vs_saved": 0.04000000000000625,
+    "self_variation": 0.08200000000000074
+   },
+   "balance_db": {
+    "orig_vs_saved": 0.0,
+    "self_variation": 0.0010000000000000009
+   },
+   "release_ratio": {
+    "orig_vs_saved": 0.00047541288575623304,
+    "self_variation": 0.002419554967325677
+   }
+  },
+  "aligned_max_abs_diff": {
+   "orig_vs_saved": 2291391,
+   "orig_vs_orig+37ms": 2223328
+  },
+  "over_tolerance": [],
+  "over_tolerance_and_self_variation": []
+ },
+ {
+  "preset": "SYNTHS/RETRIG/GEN Psy Bass.XML",
+  "orig_keys": 36,
+  "saved_keys": 186,
+  "only_in_original": [
+   "/sound/transpose"
+  ],
+  "only_in_saved": 151,
+  "differ": {},
+  "save2_identical": true,
+  "metrics": {
+   "level_db": {
+    "orig_vs_saved": 0.00999999999999801,
+    "self_variation": 0.022999999999999687
+   },
+   "envelope_db": {
+    "orig_vs_saved": 0.3509999999999991,
+    "self_variation": 0.6649999999999991
+   },
+   "f0_cents": {
+    "orig_vs_saved": 0.02391778032028754,
+    "self_variation": 0.061124717651655495
+   },
+   "spectrum_db": {
+    "orig_vs_saved": 3.1340000000000003,
+    "self_variation": 5.951000000000008
+   },
+   "balance_db": {
+    "orig_vs_saved": 0.0,
+    "self_variation": 0.0
+   },
+   "release_ratio": {
+    "orig_vs_saved": 0.003149937001259919,
+    "self_variation": 0.008582792547624046
+   }
+  },
+  "aligned_max_abs_diff": {
+   "orig_vs_saved": 3183326,
+   "orig_vs_orig+37ms": 3130719
+  },
+  "over_tolerance": [
+   "spectrum_db"
+  ],
+  "over_tolerance_and_self_variation": []
+ },
+ {
+  "preset": "SYNTHS/RETRIG/GEN Psy Roll Bass.XML",
+  "orig_keys": 43,
+  "saved_keys": 191,
+  "only_in_original": [
+   "/sound/compressor/attack",
+   "/sound/compressor/release",
+   "/sound/compressor/syncLevel",
+   "/sound/transpose"
+  ],
+  "only_in_saved": 152,
+  "differ": {},
+  "save2_identical": true,
+  "metrics": {
+   "level_db": {
+    "orig_vs_saved": 0.0,
+    "self_variation": 0.0
+   },
+   "envelope_db": {
+    "orig_vs_saved": 0.047999999999994714,
+    "self_variation": 0.13100000000000023
+   },
+   "f0_cents": {
+    "orig_vs_saved": 0.002647407961627132,
+    "self_variation": 0.10589316081995631
+   },
+   "spectrum_db": {
+    "orig_vs_saved": 0.01899999999999835,
+    "self_variation": 0.030999999999998806
+   },
+   "balance_db": {
+    "orig_vs_saved": 0.0,
+    "self_variation": 0.0
+   },
+   "release_ratio": {
+    "orig_vs_saved": 0.0024960290447015882,
+    "self_variation": 0.007243096423721003
+   }
+  },
+  "aligned_max_abs_diff": {
+   "orig_vs_saved": 4856011,
+   "orig_vs_orig+37ms": 4838375
+  },
+  "over_tolerance": [],
+  "over_tolerance_and_self_variation": []
+ },
+ {
+  "preset": "SYNTHS/RETRIG/GEN Short Sharp Dry.XML",
+  "orig_keys": 99,
+  "saved_keys": 203,
+  "only_in_original": [
+   "/sound/clippingAmount",
+   "/sound/midiKnobs"
+  ],
+  "only_in_saved": 106,
+  "differ": {
+   "/sound/defaultParams/volume": [
+    "0X2E147AC2",
+    "0X4E5FF080"
+   ],
+   "/sound/polyphonic": [
+    "1",
+    "poly"
+   ]
+  },
+  "save2_identical": true,
+  "metrics": {
+   "level_db": {
+    "orig_vs_saved": 0.008000000000002672,
+    "self_variation": 0.012000000000000455
+   },
+   "envelope_db": {
+    "orig_vs_saved": 0.2259999999999991,
+    "self_variation": 0.2879999999999967
+   },
+   "f0_cents": {
+    "orig_vs_saved": 0.002658769324514781,
+    "self_variation": 0.03859847370982646
+   },
+   "spectrum_db": {
+    "orig_vs_saved": 0.10699999999999932,
+    "self_variation": 1.368000000000002
+   },
+   "balance_db": {
+    "orig_vs_saved": 0.0,
+    "self_variation": 0.0
+   },
+   "release_ratio": {
+    "orig_vs_saved": null,
+    "self_variation": null
+   }
+  },
+  "aligned_max_abs_diff": {
+   "orig_vs_saved": 7386532,
+   "orig_vs_orig+37ms": 6979299
+  },
+  "over_tolerance": [],
+  "over_tolerance_and_self_variation": []
+ },
+ {
+  "preset": "SYNTHS/RETRIG/GEN Sine Sub.XML",
+  "orig_keys": 33,
+  "saved_keys": 182,
+  "only_in_original": [
+   "/sound/transpose"
+  ],
+  "only_in_saved": 150,
+  "differ": {},
+  "save2_identical": true,
+  "metrics": {
+   "level_db": {
+    "orig_vs_saved": 0.0,
+    "self_variation": 0.0009999999999976694
+   },
+   "envelope_db": {
+    "orig_vs_saved": 1.416000000000004,
+    "self_variation": 0.36599999999999966
+   },
+   "f0_cents": {
+    "orig_vs_saved": 0.0,
+    "self_variation": 0.0
+   },
+   "spectrum_db": {
+    "orig_vs_saved": 0.0009999999999976694,
+    "self_variation": 0.0
+   },
+   "balance_db": {
+    "orig_vs_saved": 0.0,
+    "self_variation": 0.0
+   },
+   "release_ratio": {
+    "orig_vs_saved": 0.014174275156894522,
+    "self_variation": 0.000780148760184037
+   }
+  },
+  "aligned_max_abs_diff": {
+   "orig_vs_saved": 496464,
+   "orig_vs_orig+37ms": 313559
+  },
+  "over_tolerance": [],
+  "over_tolerance_and_self_variation": []
+ }
+]

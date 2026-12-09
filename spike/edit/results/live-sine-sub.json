@@ -1,0 +1,2441 @@
+{
+ "baseline": {
+  "exit": 0,
+  "edits": [],
+  "voices_at_end": 0,
+  "tail_dbfs": -142.8,
+  "second_note_dbfs": -28.3,
+  "peak_voices": 1,
+  "overruns": 0
+ },
+ "patched lpfFrequency open jump to low": {
+  "exit": 0,
+  "edits": [
+   {
+    "at_s": 1.5,
+    "voices": [
+     1,
+     1
+    ],
+    "result": "lpfFrequency (patched 24) 2147483647 -> -1073741824",
+    "click_db": 31.88,
+    "level_step_db": -1.38,
+    "level_before_dbfs": -28.3,
+    "baseline": {
+     "click_db": -0.06,
+     "level_step_db": 0.12,
+     "level_before_dbfs": -28.3
+    }
+   }
+  ],
+  "voices_at_end": 0,
+  "tail_dbfs": -142.7,
+  "second_note_dbfs": -68.5,
+  "peak_voices": 1,
+  "overruns": 0,
+  "file_vs_baseline_save": {
+   "removed": [],
+   "added": [],
+   "changed": {
+    "/sound/defaultParams/lpfFrequency": [
+     "0X7FFFFFFF",
+     "0XC0000000"
+    ]
+   }
+  }
+ },
+ "patched volumePostFX": {
+  "exit": 0,
+  "edits": [
+   {
+    "at_s": 1.5,
+    "voices": [
+     1,
+     1
+    ],
+    "result": "volumePostFX (patched 45) 944892772 -> 268435456",
+    "click_db": 16.62,
+    "level_step_db": -0.96,
+    "level_before_dbfs": -28.3,
+    "baseline": {
+     "click_db": -0.06,
+     "level_step_db": 0.12,
+     "level_before_dbfs": -28.3
+    }
+   }
+  ],
+  "voices_at_end": 0,
+  "tail_dbfs": -142.8,
+  "second_note_dbfs": -32.6,
+  "peak_voices": 1,
+  "overruns": 0,
+  "file_vs_baseline_save": {
+   "removed": [],
+   "added": [],
+   "changed": {
+    "/sound/defaultParams/volume": [
+     "0X3851EB64",
+     "0X10000000"
+    ]
+   }
+  }
+ },
+ "patched oscAVolume": {
+  "exit": 0,
+  "edits": [
+   {
+    "at_s": 1.5,
+    "voices": [
+     1,
+     1
+    ],
+    "result": "oscAVolume (patched 0) 2147483647 -> 536870912",
+    "click_db": 6.42,
+    "level_step_db": -1.61,
+    "level_before_dbfs": -28.3,
+    "baseline": {
+     "click_db": -0.06,
+     "level_step_db": 0.12,
+     "level_before_dbfs": -28.3
+    }
+   }
+  ],
+  "voices_at_end": 0,
+  "tail_dbfs": -142.8,
+  "second_note_dbfs": -36.5,
+  "peak_voices": 1,
+  "overruns": 0,
+  "file_vs_baseline_save": {
+   "removed": [],
+   "added": [],
+   "changed": {
+    "/sound/defaultParams/oscAVolume": [
+     "0X7FFFFFFF",
+     "0X20000000"
+    ]
+   }
+  }
+ },
+ "unpatched bass": {
+  "exit": 0,
+  "edits": [
+   {
+    "at_s": 1.5,
+    "voices": [
+     1,
+     1
+    ],
+    "result": "bass (unpatched 91) 0 -> 1610612736",
+    "click_db": -0.17,
+    "level_step_db": 5.12,
+    "level_before_dbfs": -28.3,
+    "baseline": {
+     "click_db": -0.06,
+     "level_step_db": 0.12,
+     "level_before_dbfs": -28.3
+    }
+   }
+  ],
+  "voices_at_end": 0,
+  "tail_dbfs": -142.8,
+  "second_note_dbfs": -22.2,
+  "peak_voices": 1,
+  "overruns": 0,
+  "file_vs_baseline_save": {
+   "removed": [],
+   "added": [],
+   "changed": {
+    "/sound/defaultParams/equalizer/bass": [
+     "0X00000000",
+     "0X60000000"
+    ]
+   }
+  }
+ },
+ "unpatched bitcrushAmount": {
+  "exit": 0,
+  "edits": [
+   {
+    "at_s": 1.5,
+    "voices": [
+     1,
+     1
+    ],
+    "result": "bitcrushAmount (unpatched 96) -2147483648 -> 1073741824",
+    "click_db": -0.0,
+    "level_step_db": 7.91,
+    "level_before_dbfs": -28.3,
+    "baseline": {
+     "click_db": -0.06,
+     "level_step_db": 0.12,
+     "level_before_dbfs": -28.3
+    }
+   }
+  ],
+  "voices_at_end": 0,
+  "tail_dbfs": -142.8,
+  "second_note_dbfs": -19.4,
+  "peak_voices": 1,
+  "overruns": 0,
+  "file_vs_baseline_save": {
+   "removed": [],
+   "added": [],
+   "changed": {
+    "/sound/defaultParams/bitCrush": [
+     "0X80000000",
+     "0X40000000"
+    ]
+   }
+  }
+ },
+ "unpatched portamento": {
+  "exit": 0,
+  "edits": [
+   {
+    "at_s": 1.5,
+    "voices": [
+     1,
+     1
+    ],
+    "result": "portamento (unpatched 116) -2147483648 -> 1073741824",
+    "click_db": -0.06,
+    "level_step_db": 0.12,
+    "level_before_dbfs": -28.3,
+    "baseline": {
+     "click_db": -0.06,
+     "level_step_db": 0.12,
+     "level_before_dbfs": -28.3
+    }
+   }
+  ],
+  "voices_at_end": 0,
+  "tail_dbfs": -142.8,
+  "second_note_dbfs": -28.3,
+  "peak_voices": 1,
+  "overruns": 0,
+  "file_vs_baseline_save": {
+   "removed": [],
+   "added": [],
+   "changed": {
+    "/sound/defaultParams/portamento": [
+     "0X80000000",
+     "0X40000000"
+    ]
+   }
+  }
+ },
+ "cable create+depth+delete": {
+  "exit": 0,
+  "edits": [
+   {
+    "at_s": 1.5,
+    "voices": [
+     1,
+     1
+    ],
+    "result": "cable lfo1 -> pitch 0 -> 134217728",
+    "click_db": 0.08,
+    "level_step_db": 0.13,
+    "level_before_dbfs": -28.3,
+    "baseline": {
+     "click_db": -0.06,
+     "level_step_db": 0.12,
+     "level_before_dbfs": -28.3
+    }
+   },
+   {
+    "at_s": 2.0,
+    "voices": [
+     1,
+     1
+    ],
+    "result": "cable lfo1 -> pitch 134217728 -> 536870912",
+    "click_db": 5.76,
+    "level_step_db": -0.27,
+    "level_before_dbfs": -28.1,
+    "baseline": {
+     "click_db": -0.01,
+     "level_step_db": 0.06,
+     "level_before_dbfs": -28.5
+    }
+   },
+   {
+    "at_s": 2.5,
+    "voices": [
+     1,
+     1
+    ],
+    "result": "cable lfo1 -> pitch 536870912 -> 0",
+    "click_db": 9.49,
+    "level_step_db": 0.15,
+    "level_before_dbfs": -28.4,
+    "baseline": {
+     "click_db": -0.01,
+     "level_step_db": -0.2,
+     "level_before_dbfs": -28.2
+    }
+   }
+  ],
+  "voices_at_end": 0,
+  "tail_dbfs": -142.8,
+  "second_note_dbfs": -28.3,
+  "peak_voices": 1,
+  "overruns": 0,
+  "file_vs_baseline_save": {
+   "removed": [],
+   "added": [],
+   "changed": {}
+  }
+ },
+ "cable create kept": {
+  "exit": 0,
+  "edits": [
+   {
+    "at_s": 1.5,
+    "voices": [
+     1,
+     1
+    ],
+    "result": "cable envelope2 -> lpfFrequency 0 -> 536870912",
+    "click_db": 27.71,
+    "level_step_db": -0.71,
+    "level_before_dbfs": -28.3,
+    "baseline": {
+     "click_db": -0.06,
+     "level_step_db": 0.12,
+     "level_before_dbfs": -28.3
+    }
+   }
+  ],
+  "voices_at_end": 0,
+  "tail_dbfs": -142.8,
+  "second_note_dbfs": -28.3,
+  "peak_voices": 1,
+  "overruns": 0,
+  "file_vs_baseline_save": {
+   "removed": [],
+   "added": [
+    "/sound/defaultParams/patchCables/patchCable[envelope2->lpfFrequency]/amount",
+    "/sound/defaultParams/patchCables/patchCable[envelope2->lpfFrequency]/destination",
+    "/sound/defaultParams/patchCables/patchCable[envelope2->lpfFrequency]/polarity",
+    "/sound/defaultParams/patchCables/patchCable[envelope2->lpfFrequency]/source"
+   ],
+   "changed": {}
+  }
+ },
+ "cable delete velocity->volume": {
+  "exit": 0,
+  "edits": [
+   {
+    "at_s": 1.5,
+    "voices": [
+     1,
+     1
+    ],
+    "result": "cable velocity -> volume 644245080 -> 0",
+    "click_db": 8.27,
+    "level_step_db": -2.69,
+    "level_before_dbfs": -28.3,
+    "baseline": {
+     "click_db": -0.06,
+     "level_step_db": 0.12,
+     "level_before_dbfs": -28.3
+    }
+   }
+  ],
+  "voices_at_end": 0,
+  "tail_dbfs": -142.8,
+  "second_note_dbfs": -33.4,
+  "peak_voices": 1,
+  "overruns": 0,
+  "file_vs_baseline_save": {
+   "removed": [
+    "/sound/defaultParams/patchCables/patchCable[velocity->volume]/amount",
+    "/sound/defaultParams/patchCables/patchCable[velocity->volume]/destination",
+    "/sound/defaultParams/patchCables/patchCable[velocity->volume]/polarity",
+    "/sound/defaultParams/patchCables/patchCable[velocity->volume]/source"
+   ],
+   "added": [],
+   "changed": {}
+  }
+ },
+ "osc0 sine->saw": {
+  "exit": 0,
+  "edits": [
+   {
+    "at_s": 1.5,
+    "voices": [
+     1,
+     1
+    ],
+    "result": "osc0 0 -> 4",
+    "click_db": -0.65,
+    "level_step_db": -1.36,
+    "level_before_dbfs": -28.3,
+    "baseline": {
+     "click_db": -0.06,
+     "level_step_db": 0.12,
+     "level_before_dbfs": -28.3
+    }
+   }
+  ],
+  "voices_at_end": 0,
+  "tail_dbfs": -142.8,
+  "second_note_dbfs": -30.2,
+  "peak_voices": 1,
+  "overruns": 0,
+  "file_vs_baseline_save": {
+   "removed": [],
+   "added": [],
+   "changed": {
+    "/sound/osc1/type": [
+     "sine",
+     "saw"
+    ]
+   }
+  }
+ },
+ "osc0 ->square": {
+  "exit": 0,
+  "edits": [
+   {
+    "at_s": 1.5,
+    "voices": [
+     1,
+     1
+    ],
+    "result": "osc0 0 -> 2",
+    "click_db": -0.66,
+    "level_step_db": 2.4,
+    "level_before_dbfs": -28.3,
+    "baseline": {
+     "click_db": -0.06,
+     "level_step_db": 0.12,
+     "level_before_dbfs": -28.3
+    }
+   }
+  ],
+  "voices_at_end": 0,
+  "tail_dbfs": -142.8,
+  "second_note_dbfs": -25.2,
+  "peak_voices": 1,
+  "overruns": 0,
+  "file_vs_baseline_save": {
+   "removed": [],
+   "added": [],
+   "changed": {
+    "/sound/osc1/type": [
+     "sine",
+     "square"
+    ]
+   }
+  }
+ },
+ "osc0 ->wavetable": {
+  "exit": 0,
+  "edits": [
+   {
+    "at_s": 1.5,
+    "voices": [
+     1,
+     0
+    ],
+    "result": "osc0 0 -> 6 (voices killed)",
+    "click_db": 33.79,
+    "level_step_db": -5.01,
+    "level_before_dbfs": -28.3,
+    "baseline": {
+     "click_db": -0.06,
+     "level_step_db": 0.12,
+     "level_before_dbfs": -28.3
+    }
+   }
+  ],
+  "voices_at_end": 0,
+  "tail_dbfs": -142.8,
+  "second_note_dbfs": -142.8,
+  "peak_voices": 1,
+  "overruns": 0,
+  "file_vs_baseline_save": {
+   "removed": [],
+   "added": [
+    "/sound/osc1/fileName"
+   ],
+   "changed": {
+    "/sound/osc1/type": [
+     "sine",
+     "wavetable"
+    ]
+   }
+  }
+ },
+ "osc0 ->sample": {
+  "exit": 0,
+  "edits": [
+   {
+    "at_s": 1.5,
+    "voices": [
+     1,
+     0
+    ],
+    "result": "osc0 0 -> 7 (voices killed)",
+    "click_db": 33.79,
+    "level_step_db": -5.01,
+    "level_before_dbfs": -28.3,
+    "baseline": {
+     "click_db": -0.06,
+     "level_step_db": 0.12,
+     "level_before_dbfs": -28.3
+    }
+   }
+  ],
+  "voices_at_end": 0,
+  "tail_dbfs": -142.8,
+  "second_note_dbfs": -142.8,
+  "peak_voices": 1,
+  "overruns": 0,
+  "file_vs_baseline_save": {
+   "removed": [
+    "/sound/osc1/cents",
+    "/sound/osc1/retrigPhase",
+    "/sound/osc1/transpose"
+   ],
+   "added": [
+    "/sound/osc1/loopMode",
+    "/sound/osc1/reversed",
+    "/sound/osc1/timeStretchAmount",
+    "/sound/osc1/timeStretchEnable"
+   ],
+   "changed": {
+    "/sound/osc1/type": [
+     "sine",
+     "sample"
+    ]
+   }
+  }
+ },
+ "osc1 ->dx7": {
+  "exit": 0,
+  "edits": [
+   {
+    "at_s": 1.5,
+    "voices": [
+     1,
+     0
+    ],
+    "result": "osc1 0 -> 8 (voices killed)",
+    "click_db": 33.79,
+    "level_step_db": -5.01,
+    "level_before_dbfs": -28.3,
+    "baseline": {
+     "click_db": -0.06,
+     "level_step_db": 0.12,
+     "level_before_dbfs": -28.3
+    }
+   }
+  ],
+  "voices_at_end": 0,
+  "tail_dbfs": -142.8,
+  "second_note_dbfs": -28.3,
+  "peak_voices": 1,
+  "overruns": 0,
+  "file_vs_baseline_save": {
+   "removed": [],
+   "added": [
+    "/sound/osc2/dx7patch"
+   ],
+   "changed": {
+    "/sound/osc2/type": [
+     "sine",
+     "dx7"
+    ]
+   }
+  }
+ },
+ "synthmode fm": {
+  "exit": 0,
+  "edits": [
+   {
+    "at_s": 1.5,
+    "voices": [
+     1,
+     0
+    ],
+    "result": "synthMode -> 1 (voices killed)",
+    "click_db": 33.79,
+    "level_step_db": -5.01,
+    "level_before_dbfs": -28.3,
+    "baseline": {
+     "click_db": -0.06,
+     "level_step_db": 0.12,
+     "level_before_dbfs": -28.3
+    }
+   }
+  ],
+  "voices_at_end": 0,
+  "tail_dbfs": -142.8,
+  "second_note_dbfs": -20.4,
+  "peak_voices": 1,
+  "overruns": 0,
+  "file_vs_baseline_save": {
+   "removed": [
+    "/sound/osc1/type",
+    "/sound/osc2/type"
+   ],
+   "added": [
+    "/sound/modulator1/cents",
+    "/sound/modulator1/retrigPhase",
+    "/sound/modulator1/transpose",
+    "/sound/modulator2/cents",
+    "/sound/modulator2/retrigPhase",
+    "/sound/modulator2/toModulator1",
+    "/sound/modulator2/transpose"
+   ],
+   "changed": {
+    "/sound/hpfMode": [
+     "HPLadder",
+     "Off"
+    ],
+    "/sound/lpfMode": [
+     "24dB",
+     "Off"
+    ],
+    "/sound/modKnobs/modKnob[2]/controlsParam": [
+     "lpfResonance",
+     "modulator2Volume"
+    ],
+    "/sound/modKnobs/modKnob[3]/controlsParam": [
+     "lpfFrequency",
+     "modulator1Volume"
+    ],
+    "/sound/mode": [
+     "subtractive",
+     "fm"
+    ]
+   }
+  }
+ },
+ "synthmode ringmod": {
+  "exit": 0,
+  "edits": [
+   {
+    "at_s": 1.5,
+    "voices": [
+     1,
+     0
+    ],
+    "result": "synthMode -> 2 (voices killed)",
+    "click_db": 33.79,
+    "level_step_db": -5.01,
+    "level_before_dbfs": -28.3,
+    "baseline": {
+     "click_db": -0.06,
+     "level_step_db": 0.12,
+     "level_before_dbfs": -28.3
+    }
+   }
+  ],
+  "voices_at_end": 0,
+  "tail_dbfs": -142.8,
+  "second_note_dbfs": -23.5,
+  "peak_voices": 1,
+  "overruns": 0,
+  "file_vs_baseline_save": {
+   "removed": [],
+   "added": [],
+   "changed": {
+    "/sound/mode": [
+     "subtractive",
+     "ringmod"
+    ]
+   }
+  }
+ },
+ "unison 4": {
+  "exit": 0,
+  "edits": [
+   {
+    "at_s": 1.5,
+    "voices": [
+     1,
+     1
+    ],
+    "result": "unison -> 4",
+    "click_db": 27.75,
+    "level_step_db": -3.07,
+    "level_before_dbfs": -28.3,
+    "baseline": {
+     "click_db": -0.06,
+     "level_step_db": 0.12,
+     "level_before_dbfs": -28.3
+    }
+   }
+  ],
+  "voices_at_end": 0,
+  "tail_dbfs": -142.8,
+  "second_note_dbfs": -28.3,
+  "peak_voices": 1,
+  "overruns": 0,
+  "file_vs_baseline_save": {
+   "removed": [],
+   "added": [],
+   "changed": {
+    "/sound/unison/num": [
+     "1",
+     "4"
+    ]
+   }
+  }
+ },
+ "unison 1": {
+  "exit": 0,
+  "edits": [
+   {
+    "at_s": 1.5,
+    "voices": [
+     1,
+     1
+    ],
+    "result": "unison -> 1",
+    "click_db": -0.06,
+    "level_step_db": 0.12,
+    "level_before_dbfs": -28.3,
+    "baseline": {
+     "click_db": -0.06,
+     "level_step_db": 0.12,
+     "level_before_dbfs": -28.3
+    }
+   }
+  ],
+  "voices_at_end": 0,
+  "tail_dbfs": -142.8,
+  "second_note_dbfs": -28.3,
+  "peak_voices": 1,
+  "overruns": 0,
+  "file_vs_baseline_save": {
+   "removed": [],
+   "added": [],
+   "changed": {}
+  }
+ },
+ "lpfmode 24dB": {
+  "exit": 0,
+  "edits": [
+   {
+    "at_s": 1.5,
+    "voices": [
+     1,
+     1
+    ],
+    "result": "lpfmode -> 1",
+    "click_db": -0.06,
+    "level_step_db": 0.12,
+    "level_before_dbfs": -28.3,
+    "baseline": {
+     "click_db": -0.06,
+     "level_step_db": 0.12,
+     "level_before_dbfs": -28.3
+    }
+   }
+  ],
+  "voices_at_end": 0,
+  "tail_dbfs": -142.8,
+  "second_note_dbfs": -28.3,
+  "peak_voices": 1,
+  "overruns": 0,
+  "file_vs_baseline_save": {
+   "removed": [],
+   "added": [],
+   "changed": {}
+  }
+ },
+ "lpfmode svf band": {
+  "exit": 0,
+  "edits": [
+   {
+    "at_s": 1.5,
+    "voices": [
+     1,
+     1
+    ],
+    "result": "lpfmode -> 3",
+    "click_db": -0.06,
+    "level_step_db": 0.12,
+    "level_before_dbfs": -28.3,
+    "baseline": {
+     "click_db": -0.06,
+     "level_step_db": 0.12,
+     "level_before_dbfs": -28.3
+    }
+   }
+  ],
+  "voices_at_end": 0,
+  "tail_dbfs": -142.8,
+  "second_note_dbfs": -28.3,
+  "peak_voices": 1,
+  "overruns": 0,
+  "file_vs_baseline_save": {
+   "removed": [],
+   "added": [],
+   "changed": {
+    "/sound/lpfMode": [
+     "24dB",
+     "SVF_Band"
+    ]
+   }
+  }
+ },
+ "lpfmode off": {
+  "exit": 0,
+  "edits": [
+   {
+    "at_s": 1.5,
+    "voices": [
+     1,
+     1
+    ],
+    "result": "lpfmode -> 6",
+    "click_db": -0.06,
+    "level_step_db": 0.12,
+    "level_before_dbfs": -28.3,
+    "baseline": {
+     "click_db": -0.06,
+     "level_step_db": 0.12,
+     "level_before_dbfs": -28.3
+    }
+   }
+  ],
+  "voices_at_end": 0,
+  "tail_dbfs": -142.8,
+  "second_note_dbfs": -28.3,
+  "peak_voices": 1,
+  "overruns": 0,
+  "file_vs_baseline_save": {
+   "removed": [],
+   "added": [],
+   "changed": {
+    "/sound/lpfMode": [
+     "24dB",
+     "Off"
+    ]
+   }
+  }
+ },
+ "hpfmode ladder": {
+  "exit": 0,
+  "edits": [
+   {
+    "at_s": 1.5,
+    "voices": [
+     1,
+     1
+    ],
+    "result": "hpfmode -> 5",
+    "click_db": -0.06,
+    "level_step_db": 0.12,
+    "level_before_dbfs": -28.3,
+    "baseline": {
+     "click_db": -0.06,
+     "level_step_db": 0.12,
+     "level_before_dbfs": -28.3
+    }
+   }
+  ],
+  "voices_at_end": 0,
+  "tail_dbfs": -142.8,
+  "second_note_dbfs": -28.3,
+  "peak_voices": 1,
+  "overruns": 0,
+  "file_vs_baseline_save": {
+   "removed": [],
+   "added": [],
+   "changed": {}
+  }
+ },
+ "lfo1 type square": {
+  "exit": 0,
+  "edits": [
+   {
+    "at_s": 1.5,
+    "voices": [
+     1,
+     1
+    ],
+    "result": "lfo1 type -> 2",
+    "click_db": -0.06,
+    "level_step_db": 0.12,
+    "level_before_dbfs": -28.3,
+    "baseline": {
+     "click_db": -0.06,
+     "level_step_db": 0.12,
+     "level_before_dbfs": -28.3
+    }
+   }
+  ],
+  "voices_at_end": 0,
+  "tail_dbfs": -142.8,
+  "second_note_dbfs": -28.3,
+  "peak_voices": 1,
+  "overruns": 0,
+  "file_vs_baseline_save": {
+   "removed": [],
+   "added": [],
+   "changed": {
+    "/sound/lfo1/type": [
+     "triangle",
+     "square"
+    ]
+   }
+  }
+ },
+ "lfo2 type saw": {
+  "exit": 0,
+  "edits": [
+   {
+    "at_s": 1.5,
+    "voices": [
+     1,
+     1
+    ],
+    "result": "lfo2 type -> 3",
+    "click_db": -0.06,
+    "level_step_db": 0.12,
+    "level_before_dbfs": -28.3,
+    "baseline": {
+     "click_db": -0.06,
+     "level_step_db": 0.12,
+     "level_before_dbfs": -28.3
+    }
+   }
+  ],
+  "voices_at_end": 0,
+  "tail_dbfs": -142.8,
+  "second_note_dbfs": -28.3,
+  "peak_voices": 1,
+  "overruns": 0,
+  "file_vs_baseline_save": {
+   "removed": [],
+   "added": [],
+   "changed": {
+    "/sound/lfo2/type": [
+     "triangle",
+     "saw"
+    ]
+   }
+  }
+ },
+ "release then edit": {
+  "exit": 0,
+  "edits": [
+   {
+    "at_s": 1.5,
+    "voices": [
+     1,
+     0
+    ],
+    "result": "voices killed",
+    "click_db": 33.79,
+    "level_step_db": -5.01,
+    "level_before_dbfs": -28.3,
+    "baseline": {
+     "click_db": -0.06,
+     "level_step_db": 0.12,
+     "level_before_dbfs": -28.3
+    }
+   }
+  ],
+  "voices_at_end": 0,
+  "tail_dbfs": -142.8,
+  "second_note_dbfs": -28.3,
+  "peak_voices": 1,
+  "overruns": 0,
+  "file_vs_baseline_save": {
+   "removed": [],
+   "added": [],
+   "changed": {}
+  }
+ },
+ "patched lpfFrequency 1 knob step from open": {
+  "exit": 0,
+  "edits": [
+   {
+    "at_s": 1.5,
+    "voices": [
+     1,
+     1
+    ],
+    "result": "lpfFrequency (patched 24) 2147483647 -> 2080374784",
+    "click_db": 31.88,
+    "level_step_db": -0.79,
+    "level_before_dbfs": -28.3,
+    "baseline": {
+     "click_db": -0.06,
+     "level_step_db": 0.12,
+     "level_before_dbfs": -28.3
+    }
+   }
+  ],
+  "voices_at_end": 0,
+  "tail_dbfs": -142.7,
+  "second_note_dbfs": -28.3,
+  "peak_voices": 1,
+  "overruns": 0,
+  "file_vs_baseline_save": {
+   "removed": [],
+   "added": [],
+   "changed": {
+    "/sound/defaultParams/lpfFrequency": [
+     "0X7FFFFFFF",
+     "0X7C000000"
+    ]
+   }
+  }
+ },
+ "patched lpfFrequency mid jump to low": {
+  "exit": 0,
+  "edits": [
+   {
+    "at_s": 1.0,
+    "voices": [
+     1,
+     1
+    ],
+    "result": "lpfFrequency (patched 24) 2147483647 -> 1073741824",
+    "click_db": 44.68,
+    "level_step_db": -1.19,
+    "level_before_dbfs": -28.2,
+    "baseline": {
+     "click_db": -0.17,
+     "level_step_db": -0.23,
+     "level_before_dbfs": -28.2
+    }
+   },
+   {
+    "at_s": 1.5,
+    "voices": [
+     1,
+     1
+    ],
+    "result": "lpfFrequency (patched 24) 1073741824 -> -1073741824",
+    "click_db": 8.68,
+    "level_step_db": -0.65,
+    "level_before_dbfs": -28.4,
+    "baseline": {
+     "click_db": -0.06,
+     "level_step_db": 0.12,
+     "level_before_dbfs": -28.3
+    }
+   }
+  ],
+  "voices_at_end": 0,
+  "tail_dbfs": -142.7,
+  "second_note_dbfs": -68.6,
+  "peak_voices": 1,
+  "overruns": 0,
+  "file_vs_baseline_save": {
+   "removed": [],
+   "added": [],
+   "changed": {
+    "/sound/defaultParams/lpfFrequency": [
+     "0X7FFFFFFF",
+     "0XC0000000"
+    ]
+   }
+  }
+ },
+ "patched lpfFrequency mid 32 steps over 64 ms to low": {
+  "exit": 0,
+  "edits": [
+   {
+    "at_s": 1.0,
+    "voices": [
+     1,
+     1
+    ],
+    "result": "lpfFrequency (patched 24) 2147483647 -> 1073741824",
+    "click_db": 44.68,
+    "level_step_db": -1.19,
+    "level_before_dbfs": -28.2,
+    "baseline": {
+     "click_db": -0.17,
+     "level_step_db": -0.23,
+     "level_before_dbfs": -28.2
+    }
+   },
+   {
+    "at_s": 1.5,
+    "voices": [
+     1,
+     1
+    ],
+    "result": "lpfFrequency (patched 24) 1073741824 -> 1006632960",
+    "click_db": -0.14,
+    "level_step_db": 0.18,
+    "level_before_dbfs": -28.4,
+    "baseline": {
+     "click_db": -0.06,
+     "level_step_db": 0.12,
+     "level_before_dbfs": -28.3
+    }
+   },
+   {
+    "at_s": 1.502,
+    "voices": [
+     1,
+     1
+    ],
+    "result": "lpfFrequency (patched 24) 1006632960 -> 939524096",
+    "click_db": -0.01,
+    "level_step_db": 0.12,
+    "level_before_dbfs": -28.4,
+    "baseline": {
+     "click_db": -0.14,
+     "level_step_db": 0.06,
+     "level_before_dbfs": -28.2
+    }
+   },
+   {
+    "at_s": 1.504,
+    "voices": [
+     1,
+     1
+    ],
+    "result": "lpfFrequency (patched 24) 939524096 -> 872415232",
+    "click_db": -0.01,
+    "level_step_db": 0.06,
+    "level_before_dbfs": -28.3,
+    "baseline": {
+     "click_db": -0.17,
+     "level_step_db": -0.0,
+     "level_before_dbfs": -28.2
+    }
+   },
+   {
+    "at_s": 1.506,
+    "voices": [
+     1,
+     1
+    ],
+    "result": "lpfFrequency (patched 24) 872415232 -> 805306368",
+    "click_db": -0.01,
+    "level_step_db": -0.03,
+    "level_before_dbfs": -28.3,
+    "baseline": {
+     "click_db": -0.01,
+     "level_step_db": -0.08,
+     "level_before_dbfs": -28.2
+    }
+   },
+   {
+    "at_s": 1.508,
+    "voices": [
+     1,
+     1
+    ],
+    "result": "lpfFrequency (patched 24) 805306368 -> 738197504",
+    "click_db": -0.28,
+    "level_step_db": -0.09,
+    "level_before_dbfs": -28.3,
+    "baseline": {
+     "click_db": -0.01,
+     "level_step_db": -0.14,
+     "level_before_dbfs": -28.1
+    }
+   },
+   {
+    "at_s": 1.51,
+    "voices": [
+     1,
+     1
+    ],
+    "result": "lpfFrequency (patched 24) 738197504 -> 671088640",
+    "click_db": -0.28,
+    "level_step_db": -0.16,
+    "level_before_dbfs": -28.2,
+    "baseline": {
+     "click_db": -0.01,
+     "level_step_db": -0.18,
+     "level_before_dbfs": -28.1
+    }
+   },
+   {
+    "at_s": 1.512,
+    "voices": [
+     1,
+     1
+    ],
+    "result": "lpfFrequency (patched 24) 671088640 -> 603979776",
+    "click_db": -0.28,
+    "level_step_db": -0.22,
+    "level_before_dbfs": -28.2,
+    "baseline": {
+     "click_db": -0.11,
+     "level_step_db": -0.22,
+     "level_before_dbfs": -28.2
+    }
+   },
+   {
+    "at_s": 1.514,
+    "voices": [
+     1,
+     1
+    ],
+    "result": "lpfFrequency (patched 24) 603979776 -> 536870912",
+    "click_db": -0.28,
+    "level_step_db": -0.28,
+    "level_before_dbfs": -28.3,
+    "baseline": {
+     "click_db": -0.11,
+     "level_step_db": -0.23,
+     "level_before_dbfs": -28.2
+    }
+   },
+   {
+    "at_s": 1.516,
+    "voices": [
+     1,
+     1
+    ],
+    "result": "lpfFrequency (patched 24) 536870912 -> 469762048",
+    "click_db": -0.44,
+    "level_step_db": -0.34,
+    "level_before_dbfs": -28.3,
+    "baseline": {
+     "click_db": -0.17,
+     "level_step_db": -0.23,
+     "level_before_dbfs": -28.2
+    }
+   },
+   {
+    "at_s": 1.518,
+    "voices": [
+     1,
+     1
+    ],
+    "result": "lpfFrequency (patched 24) 469762048 -> 402653184",
+    "click_db": -0.44,
+    "level_step_db": -0.4,
+    "level_before_dbfs": -28.3,
+    "baseline": {
+     "click_db": -0.17,
+     "level_step_db": -0.21,
+     "level_before_dbfs": -28.3
+    }
+   },
+   {
+    "at_s": 1.52,
+    "voices": [
+     1,
+     1
+    ],
+    "result": "lpfFrequency (patched 24) 402653184 -> 335544320",
+    "click_db": -0.44,
+    "level_step_db": -0.47,
+    "level_before_dbfs": -28.4,
+    "baseline": {
+     "click_db": -0.17,
+     "level_step_db": -0.17,
+     "level_before_dbfs": -28.3
+    }
+   },
+   {
+    "at_s": 1.522,
+    "voices": [
+     1,
+     1
+    ],
+    "result": "lpfFrequency (patched 24) 335544320 -> 268435456",
+    "click_db": -0.86,
+    "level_step_db": -0.55,
+    "level_before_dbfs": -28.5,
+    "baseline": {
+     "click_db": -0.21,
+     "level_step_db": -0.11,
+     "level_before_dbfs": -28.4
+    }
+   },
+   {
+    "at_s": 1.5239,
+    "voices": [
+     1,
+     1
+    ],
+    "result": "lpfFrequency (patched 24) 268435456 -> 201326592",
+    "click_db": -0.9,
+    "level_step_db": -0.65,
+    "level_before_dbfs": -28.5,
+    "baseline": {
+     "click_db": -0.23,
+     "level_step_db": -0.12,
+     "level_before_dbfs": -28.4
+    }
+   },
+   {
+    "at_s": 1.5259,
+    "voices": [
+     1,
+     1
+    ],
+    "result": "lpfFrequency (patched 24) 201326592 -> 134217728",
+    "click_db": -0.9,
+    "level_step_db": -0.78,
+    "level_before_dbfs": -28.6,
+    "baseline": {
+     "click_db": -0.11,
+     "level_step_db": -0.06,
+     "level_before_dbfs": -28.4
+    }
+   },
+   {
+    "at_s": 1.5279,
+    "voices": [
+     1,
+     1
+    ],
+    "result": "lpfFrequency (patched 24) 134217728 -> 67108864",
+    "click_db": -1.32,
+    "level_step_db": -0.93,
+    "level_before_dbfs": -28.7,
+    "baseline": {
+     "click_db": -0.11,
+     "level_step_db": 0.01,
+     "level_before_dbfs": -28.5
+    }
+   },
+   {
+    "at_s": 1.5299,
+    "voices": [
+     1,
+     1
+    ],
+    "result": "lpfFrequency (patched 24) 67108864 -> 0",
+    "click_db": -1.7,
+    "level_step_db": -1.13,
+    "level_before_dbfs": -28.8,
+    "baseline": {
+     "click_db": -0.11,
+     "level_step_db": 0.09,
+     "level_before_dbfs": -28.5
+    }
+   },
+   {
+    "at_s": 1.5319,
+    "voices": [
+     1,
+     1
+    ],
+    "result": "lpfFrequency (patched 24) 0 -> -67108864",
+    "click_db": -1.83,
+    "level_step_db": -1.39,
+    "level_before_dbfs": -29.0,
+    "baseline": {
+     "click_db": -0.03,
+     "level_step_db": 0.15,
+     "level_before_dbfs": -28.5
+    }
+   },
+   {
+    "at_s": 1.5339,
+    "voices": [
+     1,
+     1
+    ],
+    "result": "lpfFrequency (patched 24) -67108864 -> -134217728",
+    "click_db": -2.24,
+    "level_step_db": -1.69,
+    "level_before_dbfs": -29.2,
+    "baseline": {
+     "click_db": -0.03,
+     "level_step_db": 0.19,
+     "level_before_dbfs": -28.5
+    }
+   },
+   {
+    "at_s": 1.5359,
+    "voices": [
+     1,
+     1
+    ],
+    "result": "lpfFrequency (patched 24) -134217728 -> -201326592",
+    "click_db": -2.83,
+    "level_step_db": -2.06,
+    "level_before_dbfs": -29.4,
+    "baseline": {
+     "click_db": -0.03,
+     "level_step_db": 0.22,
+     "level_before_dbfs": -28.5
+    }
+   },
+   {
+    "at_s": 1.5379,
+    "voices": [
+     1,
+     1
+    ],
+    "result": "lpfFrequency (patched 24) -201326592 -> -268435456",
+    "click_db": -3.42,
+    "level_step_db": -2.49,
+    "level_before_dbfs": -29.6,
+    "baseline": {
+     "click_db": -0.11,
+     "level_step_db": 0.24,
+     "level_before_dbfs": -28.4
+    }
+   },
+   {
+    "at_s": 1.5399,
+    "voices": [
+     1,
+     1
+    ],
+    "result": "lpfFrequency (patched 24) -268435456 -> -335544320",
+    "click_db": -4.09,
+    "level_step_db": -3.01,
+    "level_before_dbfs": -30.0,
+    "baseline": {
+     "click_db": -0.11,
+     "level_step_db": 0.22,
+     "level_before_dbfs": -28.4
+    }
+   },
+   {
+    "at_s": 1.5419,
+    "voices": [
+     1,
+     1
+    ],
+    "result": "lpfFrequency (patched 24) -335544320 -> -402653184",
+    "click_db": -4.6,
+    "level_step_db": -3.59,
+    "level_before_dbfs": -30.4,
+    "baseline": {
+     "click_db": -0.11,
+     "level_step_db": 0.2,
+     "level_before_dbfs": -28.3
+    }
+   },
+   {
+    "at_s": 1.5439,
+    "voices": [
+     1,
+     1
+    ],
+    "result": "lpfFrequency (patched 24) -402653184 -> -469762048",
+    "click_db": -5.28,
+    "level_step_db": -4.27,
+    "level_before_dbfs": -30.9,
+    "baseline": {
+     "click_db": -0.14,
+     "level_step_db": 0.15,
+     "level_before_dbfs": -28.3
+    }
+   },
+   {
+    "at_s": 1.5459,
+    "voices": [
+     1,
+     1
+    ],
+    "result": "lpfFrequency (patched 24) -469762048 -> -536870912",
+    "click_db": -6.9,
+    "level_step_db": -5.07,
+    "level_before_dbfs": -31.4,
+    "baseline": {
+     "click_db": -0.14,
+     "level_step_db": 0.1,
+     "level_before_dbfs": -28.3
+    }
+   },
+   {
+    "at_s": 1.5479,
+    "voices": [
+     1,
+     1
+    ],
+    "result": "lpfFrequency (patched 24) -536870912 -> -603979776",
+    "click_db": -7.6,
+    "level_step_db": -5.91,
+    "level_before_dbfs": -32.1,
+    "baseline": {
+     "click_db": -0.15,
+     "level_step_db": 0.04,
+     "level_before_dbfs": -28.2
+    }
+   },
+   {
+    "at_s": 1.5499,
+    "voices": [
+     1,
+     1
+    ],
+    "result": "lpfFrequency (patched 24) -603979776 -> -671088640",
+    "click_db": -9.44,
+    "level_step_db": -6.79,
+    "level_before_dbfs": -33.0,
+    "baseline": {
+     "click_db": -0.27,
+     "level_step_db": -0.04,
+     "level_before_dbfs": -28.2
+    }
+   },
+   {
+    "at_s": 1.5519,
+    "voices": [
+     1,
+     1
+    ],
+    "result": "lpfFrequency (patched 24) -671088640 -> -738197504",
+    "click_db": -10.77,
+    "level_step_db": -7.7,
+    "level_before_dbfs": -34.0,
+    "baseline": {
+     "click_db": -0.23,
+     "level_step_db": -0.1,
+     "level_before_dbfs": -28.2
+    }
+   },
+   {
+    "at_s": 1.5539,
+    "voices": [
+     1,
+     1
+    ],
+    "result": "lpfFrequency (patched 24) -738197504 -> -805306368",
+    "click_db": -12.63,
+    "level_step_db": -8.66,
+    "level_before_dbfs": -35.1,
+    "baseline": {
+     "click_db": -0.23,
+     "level_step_db": -0.15,
+     "level_before_dbfs": -28.1
+    }
+   },
+   {
+    "at_s": 1.5559,
+    "voices": [
+     1,
+     1
+    ],
+    "result": "lpfFrequency (patched 24) -805306368 -> -872415232",
+    "click_db": -13.6,
+    "level_step_db": -9.67,
+    "level_before_dbfs": -36.5,
+    "baseline": {
+     "click_db": -0.09,
+     "level_step_db": -0.19,
+     "level_before_dbfs": -28.2
+    }
+   },
+   {
+    "at_s": 1.5579,
+    "voices": [
+     1,
+     1
+    ],
+    "result": "lpfFrequency (patched 24) -872415232 -> -939524096",
+    "click_db": -15.67,
+    "level_step_db": -10.72,
+    "level_before_dbfs": -38.0,
+    "baseline": {
+     "click_db": -0.09,
+     "level_step_db": -0.22,
+     "level_before_dbfs": -28.2
+    }
+   },
+   {
+    "at_s": 1.5599,
+    "voices": [
+     1,
+     1
+    ],
+    "result": "lpfFrequency (patched 24) -939524096 -> -1006632960",
+    "click_db": -17.94,
+    "level_step_db": -11.89,
+    "level_before_dbfs": -39.8,
+    "baseline": {
+     "click_db": -0.09,
+     "level_step_db": -0.24,
+     "level_before_dbfs": -28.2
+    }
+   },
+   {
+    "at_s": 1.5619,
+    "voices": [
+     1,
+     1
+    ],
+    "result": "lpfFrequency (patched 24) -1006632960 -> -1073741824",
+    "click_db": -20.37,
+    "level_step_db": -13.13,
+    "level_before_dbfs": -41.7,
+    "baseline": {
+     "click_db": -0.13,
+     "level_step_db": -0.22,
+     "level_before_dbfs": -28.3
+    }
+   }
+  ],
+  "voices_at_end": 0,
+  "tail_dbfs": -142.8,
+  "second_note_dbfs": -68.5,
+  "peak_voices": 1,
+  "overruns": 0,
+  "file_vs_baseline_save": {
+   "removed": [],
+   "added": [],
+   "changed": {
+    "/sound/defaultParams/lpfFrequency": [
+     "0X7FFFFFFF",
+     "0XC0000000"
+    ]
+   }
+  }
+ },
+ "patched lpfFrequency mid 1 knob step": {
+  "exit": 0,
+  "edits": [
+   {
+    "at_s": 1.0,
+    "voices": [
+     1,
+     1
+    ],
+    "result": "lpfFrequency (patched 24) 2147483647 -> 1073741824",
+    "click_db": 44.68,
+    "level_step_db": -1.19,
+    "level_before_dbfs": -28.2,
+    "baseline": {
+     "click_db": -0.17,
+     "level_step_db": -0.23,
+     "level_before_dbfs": -28.2
+    }
+   },
+   {
+    "at_s": 1.5,
+    "voices": [
+     1,
+     1
+    ],
+    "result": "lpfFrequency (patched 24) 1073741824 -> 1006632960",
+    "click_db": -0.11,
+    "level_step_db": 0.19,
+    "level_before_dbfs": -28.4,
+    "baseline": {
+     "click_db": -0.06,
+     "level_step_db": 0.12,
+     "level_before_dbfs": -28.3
+    }
+   }
+  ],
+  "voices_at_end": 0,
+  "tail_dbfs": -142.7,
+  "second_note_dbfs": -28.4,
+  "peak_voices": 1,
+  "overruns": 0,
+  "file_vs_baseline_save": {
+   "removed": [],
+   "added": [],
+   "changed": {
+    "/sound/defaultParams/lpfFrequency": [
+     "0X7FFFFFFF",
+     "0X3C000000"
+    ]
+   }
+  }
+ },
+ "patched lpfFrequency live ramp 384 ticks": {
+  "exit": 0,
+  "edits": [
+   {
+    "at_s": 1.5,
+    "voices": [
+     1,
+     1
+    ],
+    "result": "ramp lpfFrequency from 2147483647 to 0xC0000000 over 384 ticks",
+    "click_db": -0.06,
+    "level_step_db": 0.12,
+    "level_before_dbfs": -28.3,
+    "baseline": {
+     "click_db": -0.06,
+     "level_step_db": 0.12,
+     "level_before_dbfs": -28.3
+    }
+   },
+   {
+    "at_s": 2.5,
+    "voices": [
+     1,
+     1
+    ],
+    "result": "lpfFrequency = 2147483647",
+    "click_db": -0.01,
+    "level_step_db": -0.2,
+    "level_before_dbfs": -28.2,
+    "baseline": {
+     "click_db": -0.01,
+     "level_step_db": -0.2,
+     "level_before_dbfs": -28.2
+    }
+   }
+  ],
+  "voices_at_end": 0,
+  "tail_dbfs": -142.8,
+  "second_note_dbfs": -28.3,
+  "peak_voices": 1,
+  "overruns": 0,
+  "file_vs_baseline_save": {
+   "removed": [],
+   "added": [],
+   "changed": {}
+  }
+ },
+ "volumePostFX 32 steps over 64 ms": {
+  "exit": 0,
+  "edits": [
+   {
+    "at_s": 1.5,
+    "voices": [
+     1,
+     1
+    ],
+    "result": "volumePostFX (patched 45) 944892772 -> 923753480",
+    "click_db": -2.21,
+    "level_step_db": 0.06,
+    "level_before_dbfs": -28.3,
+    "baseline": {
+     "click_db": -0.06,
+     "level_step_db": 0.12,
+     "level_before_dbfs": -28.3
+    }
+   },
+   {
+    "at_s": 1.502,
+    "voices": [
+     1,
+     1
+    ],
+    "result": "volumePostFX (patched 45) 923753480 -> 902614189",
+    "click_db": -2.21,
+    "level_step_db": -0.05,
+    "level_before_dbfs": -28.2,
+    "baseline": {
+     "click_db": -0.14,
+     "level_step_db": 0.06,
+     "level_before_dbfs": -28.2
+    }
+   },
+   {
+    "at_s": 1.504,
+    "voices": [
+     1,
+     1
+    ],
+    "result": "volumePostFX (patched 45) 902614189 -> 881474898",
+    "click_db": -1.26,
+    "level_step_db": -0.19,
+    "level_before_dbfs": -28.2,
+    "baseline": {
+     "click_db": -0.17,
+     "level_step_db": -0.0,
+     "level_before_dbfs": -28.2
+    }
+   },
+   {
+    "at_s": 1.506,
+    "voices": [
+     1,
+     1
+    ],
+    "result": "volumePostFX (patched 45) 881474898 -> 860335607",
+    "click_db": 2.17,
+    "level_step_db": -0.35,
+    "level_before_dbfs": -28.2,
+    "baseline": {
+     "click_db": -0.01,
+     "level_step_db": -0.08,
+     "level_before_dbfs": -28.2
+    }
+   },
+   {
+    "at_s": 1.508,
+    "voices": [
+     1,
+     1
+    ],
+    "result": "volumePostFX (patched 45) 860335607 -> 839196316",
+    "click_db": 2.17,
+    "level_step_db": -0.48,
+    "level_before_dbfs": -28.2,
+    "baseline": {
+     "click_db": -0.01,
+     "level_step_db": -0.14,
+     "level_before_dbfs": -28.1
+    }
+   },
+   {
+    "at_s": 1.51,
+    "voices": [
+     1,
+     1
+    ],
+    "result": "volumePostFX (patched 45) 839196316 -> 818057025",
+    "click_db": 3.43,
+    "level_step_db": -0.6,
+    "level_before_dbfs": -28.2,
+    "baseline": {
+     "click_db": -0.01,
+     "level_step_db": -0.18,
+     "level_before_dbfs": -28.1
+    }
+   },
+   {
+    "at_s": 1.512,
+    "voices": [
+     1,
+     1
+    ],
+    "result": "volumePostFX (patched 45) 818057025 -> 796917734",
+    "click_db": -1.76,
+    "level_step_db": -0.69,
+    "level_before_dbfs": -28.3,
+    "baseline": {
+     "click_db": -0.11,
+     "level_step_db": -0.22,
+     "level_before_dbfs": -28.2
+    }
+   },
+   {
+    "at_s": 1.514,
+    "voices": [
+     1,
+     1
+    ],
+    "result": "volumePostFX (patched 45) 796917734 -> 775778443",
+    "click_db": -2.8,
+    "level_step_db": -0.75,
+    "level_before_dbfs": -28.4,
+    "baseline": {
+     "click_db": -0.11,
+     "level_step_db": -0.23,
+     "level_before_dbfs": -28.2
+    }
+   },
+   {
+    "at_s": 1.516,
+    "voices": [
+     1,
+     1
+    ],
+    "result": "volumePostFX (patched 45) 775778443 -> 754639151",
+    "click_db": -2.57,
+    "level_step_db": -0.77,
+    "level_before_dbfs": -28.5,
+    "baseline": {
+     "click_db": -0.17,
+     "level_step_db": -0.23,
+     "level_before_dbfs": -28.2
+    }
+   },
+   {
+    "at_s": 1.518,
+    "voices": [
+     1,
+     1
+    ],
+    "result": "volumePostFX (patched 45) 754639151 -> 733499860",
+    "click_db": -2.57,
+    "level_step_db": -0.77,
+    "level_before_dbfs": -28.7,
+    "baseline": {
+     "click_db": -0.17,
+     "level_step_db": -0.21,
+     "level_before_dbfs": -28.3
+    }
+   },
+   {
+    "at_s": 1.52,
+    "voices": [
+     1,
+     1
+    ],
+    "result": "volumePostFX (patched 45) 733499860 -> 712360569",
+    "click_db": -2.55,
+    "level_step_db": -0.75,
+    "level_before_dbfs": -28.8,
+    "baseline": {
+     "click_db": -0.17,
+     "level_step_db": -0.17,
+     "level_before_dbfs": -28.3
+    }
+   },
+   {
+    "at_s": 1.522,
+    "voices": [
+     1,
+     1
+    ],
+    "result": "volumePostFX (patched 45) 712360569 -> 691221278",
+    "click_db": -2.55,
+    "level_step_db": -0.7,
+    "level_before_dbfs": -29.0,
+    "baseline": {
+     "click_db": -0.21,
+     "level_step_db": -0.11,
+     "level_before_dbfs": -28.4
+    }
+   },
+   {
+    "at_s": 1.5239,
+    "voices": [
+     1,
+     1
+    ],
+    "result": "volumePostFX (patched 45) 691221278 -> 670081987",
+    "click_db": -2.55,
+    "level_step_db": -0.72,
+    "level_before_dbfs": -29.1,
+    "baseline": {
+     "click_db": -0.23,
+     "level_step_db": -0.12,
+     "level_before_dbfs": -28.4
+    }
+   },
+   {
+    "at_s": 1.5259,
+    "voices": [
+     1,
+     1
+    ],
+    "result": "volumePostFX (patched 45) 670081987 -> 648942696",
+    "click_db": -4.04,
+    "level_step_db": -0.66,
+    "level_before_dbfs": -29.2,
+    "baseline": {
+     "click_db": -0.11,
+     "level_step_db": -0.06,
+     "level_before_dbfs": -28.4
+    }
+   },
+   {
+    "at_s": 1.5279,
+    "voices": [
+     1,
+     1
+    ],
+    "result": "volumePostFX (patched 45) 648942696 -> 627803405",
+    "click_db": -2.75,
+    "level_step_db": -0.6,
+    "level_before_dbfs": -29.4,
+    "baseline": {
+     "click_db": -0.11,
+     "level_step_db": 0.01,
+     "level_before_dbfs": -28.5
+    }
+   },
+   {
+    "at_s": 1.5299,
+    "voices": [
+     1,
+     1
+    ],
+    "result": "volumePostFX (patched 45) 627803405 -> 606664114",
+    "click_db": -2.75,
+    "level_step_db": -0.53,
+    "level_before_dbfs": -29.5,
+    "baseline": {
+     "click_db": -0.11,
+     "level_step_db": 0.09,
+     "level_before_dbfs": -28.5
+    }
+   },
+   {
+    "at_s": 1.5319,
+    "voices": [
+     1,
+     1
+    ],
+    "result": "volumePostFX (patched 45) 606664114 -> 585524822",
+    "click_db": -2.75,
+    "level_step_db": -0.48,
+    "level_before_dbfs": -29.7,
+    "baseline": {
+     "click_db": -0.03,
+     "level_step_db": 0.15,
+     "level_before_dbfs": -28.5
+    }
+   },
+   {
+    "at_s": 1.5339,
+    "voices": [
+     1,
+     1
+    ],
+    "result": "volumePostFX (patched 45) 585524822 -> 564385531",
+    "click_db": -3.32,
+    "level_step_db": -0.45,
+    "level_before_dbfs": -29.8,
+    "baseline": {
+     "click_db": -0.03,
+     "level_step_db": 0.19,
+     "level_before_dbfs": -28.5
+    }
+   },
+   {
+    "at_s": 1.5359,
+    "voices": [
+     1,
+     1
+    ],
+    "result": "volumePostFX (patched 45) 564385531 -> 543246240",
+    "click_db": -3.32,
+    "level_step_db": -0.43,
+    "level_before_dbfs": -29.9,
+    "baseline": {
+     "click_db": -0.03,
+     "level_step_db": 0.22,
+     "level_before_dbfs": -28.5
+    }
+   },
+   {
+    "at_s": 1.5379,
+    "voices": [
+     1,
+     1
+    ],
+    "result": "volumePostFX (patched 45) 543246240 -> 522106949",
+    "click_db": -3.95,
+    "level_step_db": -0.43,
+    "level_before_dbfs": -30.0,
+    "baseline": {
+     "click_db": -0.11,
+     "level_step_db": 0.24,
+     "level_before_dbfs": -28.4
+    }
+   },
+   {
+    "at_s": 1.5399,
+    "voices": [
+     1,
+     1
+    ],
+    "result": "volumePostFX (patched 45) 522106949 -> 500967658",
+    "click_db": -4.25,
+    "level_step_db": -0.45,
+    "level_before_dbfs": -30.1,
+    "baseline": {
+     "click_db": -0.11,
+     "level_step_db": 0.22,
+     "level_before_dbfs": -28.4
+    }
+   },
+   {
+    "at_s": 1.5419,
+    "voices": [
+     1,
+     1
+    ],
+    "result": "volumePostFX (patched 45) 500967658 -> 479828367",
+    "click_db": -3.35,
+    "level_step_db": -0.49,
+    "level_before_dbfs": -30.2,
+    "baseline": {
+     "click_db": -0.11,
+     "level_step_db": 0.2,
+     "level_before_dbfs": -28.3
+    }
+   },
+   {
+    "at_s": 1.5439,
+    "voices": [
+     1,
+     1
+    ],
+    "result": "volumePostFX (patched 45) 479828367 -> 458689076",
+    "click_db": -3.1,
+    "level_step_db": -0.54,
+    "level_before_dbfs": -30.2,
+    "baseline": {
+     "click_db": -0.14,
+     "level_step_db": 0.15,
+     "level_before_dbfs": -28.3
+    }
+   },
+   {
+    "at_s": 1.5459,
+    "voices": [
+     1,
+     1
+    ],
+    "result": "volumePostFX (patched 45) 458689076 -> 437549785",
+    "click_db": -2.57,
+    "level_step_db": -0.6,
+    "level_before_dbfs": -30.3,
+    "baseline": {
+     "click_db": -0.14,
+     "level_step_db": 0.1,
+     "level_before_dbfs": -28.3
+    }
+   },
+   {
+    "at_s": 1.5479,
+    "voices": [
+     1,
+     1
+    ],
+    "result": "volumePostFX (patched 45) 437549785 -> 416410493",
+    "click_db": -2.57,
+    "level_step_db": -0.67,
+    "level_before_dbfs": -30.4,
+    "baseline": {
+     "click_db": -0.15,
+     "level_step_db": 0.04,
+     "level_before_dbfs": -28.2
+    }
+   },
+   {
+    "at_s": 1.5499,
+    "voices": [
+     1,
+     1
+    ],
+    "result": "volumePostFX (patched 45) 416410493 -> 395271202",
+    "click_db": -2.57,
+    "level_step_db": -0.75,
+    "level_before_dbfs": -30.5,
+    "baseline": {
+     "click_db": -0.27,
+     "level_step_db": -0.04,
+     "level_before_dbfs": -28.2
+    }
+   },
+   {
+    "at_s": 1.5519,
+    "voices": [
+     1,
+     1
+    ],
+    "result": "volumePostFX (patched 45) 395271202 -> 374131911",
+    "click_db": -3.68,
+    "level_step_db": -0.82,
+    "level_before_dbfs": -30.6,
+    "baseline": {
+     "click_db": -0.23,
+     "level_step_db": -0.1,
+     "level_before_dbfs": -28.2
+    }
+   },
+   {
+    "at_s": 1.5539,
+    "voices": [
+     1,
+     1
+    ],
+    "result": "volumePostFX (patched 45) 374131911 -> 352992620",
+    "click_db": -2.17,
+    "level_step_db": -0.87,
+    "level_before_dbfs": -30.8,
+    "baseline": {
+     "click_db": -0.23,
+     "level_step_db": -0.15,
+     "level_before_dbfs": -28.1
+    }
+   },
+   {
+    "at_s": 1.5559,
+    "voices": [
+     1,
+     1
+    ],
+    "result": "volumePostFX (patched 45) 352992620 -> 331853329",
+    "click_db": -2.17,
+    "level_step_db": -0.92,
+    "level_before_dbfs": -30.9,
+    "baseline": {
+     "click_db": -0.09,
+     "level_step_db": -0.19,
+     "level_before_dbfs": -28.2
+    }
+   },
+   {
+    "at_s": 1.5579,
+    "voices": [
+     1,
+     1
+    ],
+    "result": "volumePostFX (patched 45) 331853329 -> 310714038",
+    "click_db": -2.17,
+    "level_step_db": -0.95,
+    "level_before_dbfs": -31.1,
+    "baseline": {
+     "click_db": -0.09,
+     "level_step_db": -0.22,
+     "level_before_dbfs": -28.2
+    }
+   },
+   {
+    "at_s": 1.5599,
+    "voices": [
+     1,
+     1
+    ],
+    "result": "volumePostFX (patched 45) 310714038 -> 289574747",
+    "click_db": -3.46,
+    "level_step_db": -0.95,
+    "level_before_dbfs": -31.3,
+    "baseline": {
+     "click_db": -0.09,
+     "level_step_db": -0.24,
+     "level_before_dbfs": -28.2
+    }
+   },
+   {
+    "at_s": 1.5619,
+    "voices": [
+     1,
+     1
+    ],
+    "result": "volumePostFX (patched 45) 289574747 -> 268435456",
+    "click_db": -2.85,
+    "level_step_db": -0.92,
+    "level_before_dbfs": -31.5,
+    "baseline": {
+     "click_db": -0.13,
+     "level_step_db": -0.22,
+     "level_before_dbfs": -28.3
+    }
+   }
+  ],
+  "voices_at_end": 0,
+  "tail_dbfs": -142.8,
+  "second_note_dbfs": -32.6,
+  "peak_voices": 1,
+  "overruns": 0,
+  "file_vs_baseline_save": {
+   "removed": [],
+   "added": [],
+   "changed": {
+    "/sound/defaultParams/volume": [
+     "0X3851EB64",
+     "0X10000000"
+    ]
+   }
+  }
+ },
+ "fastrelease alone": {
+  "exit": 0,
+  "edits": [
+   {
+    "at_s": 1.5,
+    "voices": [
+     1,
+     1
+    ],
+    "result": "voices fast-released (SOFT_CULL)",
+    "click_db": 3.69,
+    "level_step_db": -3.84,
+    "level_before_dbfs": -28.3,
+    "baseline": {
+     "click_db": -0.06,
+     "level_step_db": 0.12,
+     "level_before_dbfs": -28.3
+    }
+   }
+  ],
+  "voices_at_end": 0,
+  "tail_dbfs": -142.8,
+  "second_note_dbfs": -28.3,
+  "peak_voices": 1,
+  "overruns": 0,
+  "file_vs_baseline_save": {
+   "removed": [],
+   "added": [],
+   "changed": {}
+  }
+ },
+ "synthmode fm 10 ms after fastrelease": {
+  "exit": 0,
+  "edits": [
+   {
+    "at_s": 1.5,
+    "voices": [
+     1,
+     1
+    ],
+    "result": "voices fast-released (SOFT_CULL)",
+    "click_db": 6.7,
+    "level_step_db": -3.65,
+    "level_before_dbfs": -28.3,
+    "baseline": {
+     "click_db": -0.06,
+     "level_step_db": 0.12,
+     "level_before_dbfs": -28.3
+    }
+   },
+   {
+    "at_s": 1.51,
+    "voices": [
+     0,
+     0
+    ],
+    "result": "synthMode -> 1 (voices killed)",
+    "click_db": -57.11,
+    "level_step_db": -110.74,
+    "level_before_dbfs": -31.9,
+    "baseline": {
+     "click_db": -0.01,
+     "level_step_db": -0.18,
+     "level_before_dbfs": -28.1
+    }
+   }
+  ],
+  "voices_at_end": 0,
+  "tail_dbfs": -142.8,
+  "second_note_dbfs": -20.4,
+  "peak_voices": 1,
+  "overruns": 0,
+  "file_vs_baseline_save": {
+   "removed": [
+    "/sound/osc1/type",
+    "/sound/osc2/type"
+   ],
+   "added": [
+    "/sound/modulator1/cents",
+    "/sound/modulator1/retrigPhase",
+    "/sound/modulator1/transpose",
+    "/sound/modulator2/cents",
+    "/sound/modulator2/retrigPhase",
+    "/sound/modulator2/toModulator1",
+    "/sound/modulator2/transpose"
+   ],
+   "changed": {
+    "/sound/hpfMode": [
+     "HPLadder",
+     "Off"
+    ],
+    "/sound/lpfMode": [
+     "24dB",
+     "Off"
+    ],
+    "/sound/modKnobs/modKnob[2]/controlsParam": [
+     "lpfResonance",
+     "modulator2Volume"
+    ],
+    "/sound/modKnobs/modKnob[3]/controlsParam": [
+     "lpfFrequency",
+     "modulator1Volume"
+    ],
+    "/sound/mode": [
+     "subtractive",
+     "fm"
+    ]
+   }
+  }
+ },
+ "osc0 ->wavetable 10 ms after fastrelease": {
+  "exit": 0,
+  "edits": [
+   {
+    "at_s": 1.5,
+    "voices": [
+     1,
+     1
+    ],
+    "result": "voices fast-released (SOFT_CULL)",
+    "click_db": 6.7,
+    "level_step_db": -3.65,
+    "level_before_dbfs": -28.3,
+    "baseline": {
+     "click_db": -0.06,
+     "level_step_db": 0.12,
+     "level_before_dbfs": -28.3
+    }
+   },
+   {
+    "at_s": 1.51,
+    "voices": [
+     0,
+     0
+    ],
+    "result": "osc0 0 -> 6 (voices killed)",
+    "click_db": -57.11,
+    "level_step_db": -110.74,
+    "level_before_dbfs": -31.9,
+    "baseline": {
+     "click_db": -0.01,
+     "level_step_db": -0.18,
+     "level_before_dbfs": -28.1
+    }
+   }
+  ],
+  "voices_at_end": 0,
+  "tail_dbfs": -142.8,
+  "second_note_dbfs": -142.8,
+  "peak_voices": 1,
+  "overruns": 0,
+  "file_vs_baseline_save": {
+   "removed": [],
+   "added": [
+    "/sound/osc1/fileName"
+   ],
+   "changed": {
+    "/sound/osc1/type": [
+     "sine",
+     "wavetable"
+    ]
+   }
+  }
+ },
+ "unison 4 10 ms after fastrelease": {
+  "exit": 0,
+  "edits": [
+   {
+    "at_s": 1.5,
+    "voices": [
+     1,
+     1
+    ],
+    "result": "voices fast-released (SOFT_CULL)",
+    "click_db": 6.7,
+    "level_step_db": -3.65,
+    "level_before_dbfs": -28.3,
+    "baseline": {
+     "click_db": -0.06,
+     "level_step_db": 0.12,
+     "level_before_dbfs": -28.3
+    }
+   },
+   {
+    "at_s": 1.51,
+    "voices": [
+     0,
+     0
+    ],
+    "result": "unison -> 4",
+    "click_db": -57.11,
+    "level_step_db": -110.74,
+    "level_before_dbfs": -31.9,
+    "baseline": {
+     "click_db": -0.01,
+     "level_step_db": -0.18,
+     "level_before_dbfs": -28.1
+    }
+   }
+  ],
+  "voices_at_end": 0,
+  "tail_dbfs": -142.8,
+  "second_note_dbfs": -28.3,
+  "peak_voices": 1,
+  "overruns": 0,
+  "file_vs_baseline_save": {
+   "removed": [],
+   "added": [],
+   "changed": {
+    "/sound/unison/num": [
+     "1",
+     "4"
+    ]
+   }
+  }
+ }
+}

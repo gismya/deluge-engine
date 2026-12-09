@@ -6,6 +6,7 @@
 #include "core/engine.h"
 #include "core/midi_input.h"
 #include "core/test_script.h"
+#include "core/edit_spike.h"
 #include "core/wav.h"
 
 #include <algorithm>
@@ -142,6 +143,15 @@ int renderScript(core::Engine& engine, const core::TestScript& script, const std
 			}
 			fxApplied = true;
 		}
+		if (line.rfind("edit ", 0) == 0) { // spike #143: a host edit, run now
+			std::string msg;
+			const bool ok = core::runEditLine(std::string_view(line).substr(5), &msg);
+			std::fprintf(stderr, "edit %s: %s\n", ok ? "ok" : "FAILED", msg.c_str());
+			if (!ok) {
+				return 1;
+			}
+			continue;
+		}
 		const size_t seen = events.size();
 		if (!injectLine(engine, line)) {
 			return 1;
@@ -190,12 +200,43 @@ int renderScript(core::Engine& engine, const core::TestScript& script, const std
 	engine.resetPeakVoiceCount();
 	const core::RenderWindows windowsBefore = engine.renderWindows();
 	const size_t playEvents = events.size();
+	// Spike #143: "edit ..." play lines run on the host at the sample their preceding waits add up to; the rest go in
+	// at once, timed by the firmware.
+	std::vector<std::pair<size_t, std::string>> edits;
+	size_t waitedFrames = 0;
 	for (const std::string& line : script.playLines) {
+		if (line.rfind("edit ", 0) == 0) {
+			edits.emplace_back(waitedFrames, line.substr(5));
+			continue;
+		}
+		if (line.rfind("wait ", 0) == 0) {
+			const long long ms = std::atoll(line.c_str() + 5);
+			waitedFrames += static_cast<size_t>((ms * 441 + 5) / 10);
+		}
 		if (!injectLine(engine, line)) {
 			return 1;
 		}
 	}
-	engine.render(audio.data(), frames);
+	size_t done = 0;
+	for (const auto& [at, edit] : edits) {
+		const size_t to = std::min(at, frames);
+		if (to > done) {
+			engine.render(audio.data() + done * core::kChannels, to - done);
+			done = to;
+		}
+		std::string msg;
+		const int32_t voicesBefore = engine.voiceCount();
+		const bool ok = core::runEditLine(edit, &msg);
+		std::fprintf(stderr, "edit at %.4f s (voices %d -> %d) %s: %s\n", static_cast<double>(done) / core::kSampleRate,
+		             voicesBefore, engine.voiceCount(), ok ? "ok" : "FAILED", msg.c_str());
+		if (!ok) {
+			return 1;
+		}
+	}
+	if (frames > done) {
+		engine.render(audio.data() + done * core::kChannels, frames - done);
+	}
+	std::fprintf(stderr, "voices at end: %d\n", engine.voiceCount());
 	writeWindowSummary(windowsBefore, engine.renderWindows());
 	// The play lines' own events (seam S8's "sample_timer sample=N" for "report sample", "sample_late ..."): Parity
 	// reads the Engine's stamps from these, as it reads delugemu's from its test port.

@@ -228,7 +228,7 @@ target_compile_options(engine_platform PRIVATE ${ENGINE_WARNINGS})
 # firmware compile flags or macros.
 add_library(engine_core_obj OBJECT engine/core/engine.cpp engine/core/perform_state.cpp
   engine/core/piece_notes.cpp engine/core/setup.cpp
-  engine/core/fx_song.cpp)
+  engine/core/fx_song.cpp engine/core/edit_spike.cpp)
 set_target_properties(engine_core_obj PROPERTIES CXX_STANDARD 23 CXX_EXTENSIONS ON)
 target_include_directories(engine_core_obj PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/engine")
 target_link_libraries(engine_core_obj PRIVATE engine_platform firmware firmware_ranges)
