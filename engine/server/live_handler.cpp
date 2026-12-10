@@ -3,6 +3,7 @@
 
 #include "server/editor_messages.h"
 #include "server/render_messages.h"
+#include "server/roll_messages.h"
 
 #include <algorithm>
 #include <cctype>
@@ -74,8 +75,6 @@ struct Outcome {
 constexpr const char* kEditorXml = "_ENGINE/EDITOR.XML"; // the recovery copy (spec-v2 §5.7, §5.8)
 constexpr const char* kSaveXml = "_ENGINE/SAVE.XML";     // a save's bytes, before they reach the card folder (E45)
 constexpr const char* kNotRunning = "the live Engine isn't running: send SetCard first";
-// The GUI's wording (G26): an editor pick's render with no Editor sound fails by its id.
-constexpr const char* kNoEditorSound = "no sound is open in the editor";
 
 bool hasEditorPick(const proto::ToEngine& msg) {
 	if (!msg.has_render_piece()) {
@@ -286,6 +285,26 @@ void LiveHandler::handle(const proto::ToEngine& msg, MessageSender& sender) {
 		if (queued) {
 			// Answered now, not when its turn comes (that can be a card boot away); its job then ends with no reply.
 			sender.send(renderFailedMessage(msg.cancel_render().id(), "cancelled", ""));
+			return;
+		}
+		break;
+	}
+	case proto::ToEngine::kRoll: {
+		// The newest Roll is the one the user wants (spec-v2 §10.5): an area roll still queued is cancelled now.
+		const proto::Roll& roll = msg.roll();
+		std::optional<QueuedRoll> cancelled;
+		{
+			std::lock_guard<std::mutex> lock(areaRollMutex_);
+			cancelled.swap(areaRoll_);
+			if (roll.has_area() && config_.roll && rollRequestProblem(roll).empty()) {
+				areaRoll_ = QueuedRoll{roll.id(), ++areaRollTickets_};
+				enqueue([this, roll, ticket = areaRoll_->ticket] { runAreaRoll(roll, ticket); });
+			}
+		}
+		if (cancelled) {
+			sender.send(rollFailedMessage(cancelled->id, "cancelled", ""));
+		}
+		if (roll.has_area() && config_.roll && rollRequestProblem(roll).empty()) {
 			return;
 		}
 		break;
@@ -860,6 +879,51 @@ void LiveHandler::runEditorRender(proto::RenderPiece request, uint64_t ticket) {
 	proto::ToEngine msg;
 	*msg.mutable_render_piece() = std::move(request);
 	next_.handle(msg, *sender);
+}
+
+void LiveHandler::runAreaRoll(proto::Roll request, uint64_t ticket) {
+	auto ours = [this, ticket] { return areaRoll_ && areaRoll_->ticket == ticket; };
+	{
+		std::lock_guard<std::mutex> lock(areaRollMutex_);
+		if (!ours()) {
+			return; // a newer Roll answered it
+		}
+	}
+	// The sound as it is now: while a Piece plays, the bytes it left with (spec-v2 §5.8). None: no sound is open.
+	std::string xml;
+	std::string error;
+	if (piece_) {
+		if (keptSound_) {
+			xml = keptSound_->xml;
+		}
+	}
+	else if (booted_.load(std::memory_order_acquire) && sound_.open) {
+		const std::optional<Written> w = writeEditorXml();
+		if (!w) {
+			return; // shutting down
+		}
+		if (w->ok) {
+			xml = w->xml;
+		}
+		else {
+			error = "the Editor sound couldn't be written: " + w->error;
+		}
+	}
+	MessageSender* sender = sender_.load();
+	std::lock_guard<std::mutex> lock(areaRollMutex_);
+	if (!ours()) {
+		return; // cancelled meanwhile: already answered
+	}
+	areaRoll_.reset();
+	if (sender == nullptr) {
+		return; // no client to roll for
+	}
+	if (!error.empty()) {
+		sender->send(rollFailedMessage(request.id(), error, ""));
+		return;
+	}
+	// Handed on with the lock held, so a newer Roll that no longer finds it here finds it in the PiecesHandler.
+	config_.roll(request, xml, *sender);
 }
 
 void LiveHandler::runRecoveryCopy() {

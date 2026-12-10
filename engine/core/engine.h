@@ -465,6 +465,9 @@ public:
 	// clip. An open sound is released (its tails play on) and freed once silent. Synths only. On failure the old one
 	// stays open.
 	SoundState openSound(const OpenSoundRequest& request);
+	// Opens the Deluge's own new synth as the Editor sound (E50, spec-v2 §8.2: Blank's base): the firmware's
+	// Sound::setupAsBlankSynth, made as its UI makes a new synth, never read from a file. Otherwise as openSound.
+	SoundState openBlankSynth(const std::string& name);
 	// Releases the Editor sound's notes and frees it once silent. False with why when nothing is open or it's busy.
 	bool closeSound(std::string* error = nullptr);
 	// Applies an edit (spec-v2 §5.4): first the Settings that change what shows (synth mode, oscillator types,

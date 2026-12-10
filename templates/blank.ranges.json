@@ -1,0 +1,16 @@
+{
+  "id": "blank",
+  "name": "Blank",
+  "fixed": ["defaultParams.volume", "mode", "polyphonic", "maxVoices", "voicePriority", "arpeggiator.arpMode", "arpeggiator.noteMode", "arpeggiator.octaveMode"],
+  "ranges": {
+    "osc1.type": {"choices": {"square": 2, "analogSquare": 1}},
+    "defaultParams.lpfFrequency": {"display": [32, 50]},
+    "defaultParams.lpfResonance": {"display": [0, 10]},
+    "defaultParams.envelope1.attack": {"display": [0, 4]},
+    "defaultParams.envelope1.decay": {"display": [15, 25]},
+    "defaultParams.envelope1.release": {"display": [0, 12]}
+  },
+  "cables": {"count": [0, 0], "from": [
+  ]},
+  "targets": {"rms_db": -19, "release_s": 1.0, "caps": {"defaultParams.lpfResonance": 10}}
+}

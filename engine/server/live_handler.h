@@ -59,6 +59,12 @@
 //   with no reply. A second one with the id of one still queued is ErrorReply{render_piece}. Other RenderPieces and
 //   CancelRenders go straight on. PlayPiece takes XML picks and refuses an editor pick
 //   (ErrorReply{play_piece}): the Editor sound leaves while a Piece plays.
+// - Area rolls (E50, spec-v2 §8.5): a Roll with an `area` is a live-thread job in the same queue, so it rolls the sound
+//   every Edit before it made. Its turn writes the Editor sound with the overlay writer (while a Piece plays, the bytes
+//   the sound left with) and hands the bytes to `roll` (the PiecesHandler), which runs the worker on them; with no
+//   sound open it hands on none, and the PiecesHandler answers RollFailed{"no sound is open in the editor"}. Any newer
+//   Roll answers one still queued RollFailed{cancelled} at once (the newest wins, as in the PiecesHandler), and its job
+//   then ends with no reply. A Roll whose template or area is wrong, and every whole roll, go straight on to `next`.
 // - Late files (E45, spec-v2 §6.3): before a command that names a card path reads it (OpenSound by path, SetSetup's
 //   bindings and FX song, a preset Audition, PlayPiece's picks), a file the card folder has that the image the
 //   firmware booted on lacks, or holds with another size or mtime, is copied into the overlay through FatFS. The
@@ -226,6 +232,9 @@ struct LiveConfig {
 	// booted, or a boot that failed after the firmware started. serve stops and exits 75, for a restart. Called from
 	// the protocol thread or the live thread.
 	std::function<void()> onRestart;
+	// Runs a Roll on the base given (spec-v2 §8.5: the Editor sound's XML for an area roll; empty: no sound open). serve:
+	// the PiecesHandler's roll(). Empty: area Rolls go on to `next` with no base.
+	std::function<void(const proto::Roll&, const std::string& baseXml, MessageSender&)> roll;
 };
 
 class LiveHandler : public RequestHandler {
@@ -276,6 +285,8 @@ private:
 	// Live thread (E47): a RenderPiece whose editor picks become the Editor sound's XML, passed on to `next`.
 	// `ticket` is its entry in editorRenders_: gone (or another's) once a CancelRender has answered it.
 	void runEditorRender(proto::RenderPiece request, uint64_t ticket);
+	// An area roll's turn: the Editor sound's XML handed to config_.roll, unless a newer Roll took `ticket` out.
+	void runAreaRoll(proto::Roll request, uint64_t ticket);
 	// Live thread (E45): copies a late file named by `cardPath` into the overlay. Empty when there was nothing to do
 	// or it was copied; else why it couldn't be. Empty optional when shutting down.
 	std::optional<std::string> bringInLateFile(const std::string& cardPath);
@@ -330,6 +341,14 @@ private:
 	std::mutex editorRendersMutex_;
 	std::map<std::string, uint64_t> editorRenders_;
 	uint64_t editorRenderTickets_ = 0;
+	// The area roll waiting in the queue, if any: its id and ticket (E50). Held while one is handed on.
+	struct QueuedRoll {
+		std::string id;
+		uint64_t ticket = 0;
+	};
+	std::mutex areaRollMutex_;
+	std::optional<QueuedRoll> areaRoll_;
+	uint64_t areaRollTickets_ = 0;
 	std::thread liveThread_;
 	// Live thread only: the Setup the last SetSetup asked for (a Piece's end loads it again), and whether a Piece holds
 	// the firmware (from PlayPiece until StopPiece, a failed start included).
