@@ -13,7 +13,8 @@ Steps, in order (each has a timeout, and the first failure stops the run):
                  pack/'s synths with a send at a 4 s tail under both the blank song and the CC0 fixture FX song),
                  protocol, pump (audio output, real-time `play`, MIDI input), setup (Setups and the audition:
                  `render --setup`, `play --setup`; a Kit's notes from 36 to its rows; the FX song, `--fx-song`) and
-                 piece (`render --piece`, the probe route) tests
+                 piece (`render --piece`, the probe route) and send (smSysex client, UDP link, `deluge-engine send`
+                 against the fake Deluge) tests
   release        the same for build/release (-O2)
   gui-e2e        the GUI's integration tests (gui/integration_test/): builds the app with build/release's Engine inside
                  and drives the Piece flow (G5) and the Setup flow with a card change and an Engine kill (G7) on a card
@@ -257,6 +258,8 @@ class Checker:
             f"{name}-setup.log", TEST_TIMEOUT_S, env=env)
         run([sys.executable, "-m", "unittest", "discover", "-v", "-s", "tests/piece", "-t", "."],
             f"{name}-piece.log", TEST_TIMEOUT_S, env=env)
+        run([sys.executable, "-m", "unittest", "discover", "-v", "-s", "tests/send", "-t", "."],
+            f"{name}-send.log", TEST_TIMEOUT_S, env=env)
 
     def check_includes(self, build_dir):
         """No translation unit may read the firmware's own register headers: the generated host ones replace them

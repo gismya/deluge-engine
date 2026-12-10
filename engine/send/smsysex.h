@@ -1,0 +1,155 @@
+#pragma once
+
+#include "send/link.h"
+
+#include <chrono>
+#include <cstddef>
+#include <cstdint>
+#include <string>
+#include <string_view>
+#include <vector>
+
+namespace deluge::engine::send {
+
+inline constexpr size_t kMaxInboundSysexBytes = 1024;
+inline constexpr size_t kDefaultBlockSize = 512;
+inline constexpr std::chrono::milliseconds kDefaultTimeout{2000};
+inline constexpr std::string_view kDefaultSessionTag = "deluge-engine";
+inline constexpr std::string_view kNoFileApiError =
+    "no file API: the Deluge needs community firmware 1.3.0 or later";
+
+// Deluge smSysex framing constants (firmware/src/deluge/io/midi/sysex.h).
+inline constexpr uint8_t kSysexStart = 0xF0;
+inline constexpr uint8_t kSysexEnd = 0xF7;
+inline constexpr uint8_t kDelugeId0 = 0x00;
+inline constexpr uint8_t kDelugeId1 = 0x21;
+inline constexpr uint8_t kDelugeId2 = 0x7B;
+inline constexpr uint8_t kDelugeId3 = 0x01;
+inline constexpr uint8_t kCmdJson = 0x04;
+inline constexpr uint8_t kCmdJsonReply = 0x05;
+
+// FatFs FRESULT values returned in smSysex `err` (firmware/src/fatfs/ff.h).
+inline constexpr int kFrOk = 0;
+inline constexpr int kFrDiskErr = 1;
+inline constexpr int kFrIntErr = 2;
+inline constexpr int kFrNotReady = 3;
+inline constexpr int kFrNoFile = 4;
+inline constexpr int kFrNoPath = 5;
+inline constexpr int kFrInvalidName = 6;
+inline constexpr int kFrDenied = 7;
+inline constexpr int kFrExist = 8;
+inline constexpr int kFrInvalidObject = 9;
+inline constexpr int kFrWriteProtected = 10;
+inline constexpr int kFrInvalidDrive = 11;
+inline constexpr int kFrNotEnabled = 12;
+inline constexpr int kFrNoFilesystem = 13;
+inline constexpr int kFrMkfsAborted = 14;
+inline constexpr int kFrTimeout = 15;
+inline constexpr int kFrLocked = 16;
+inline constexpr int kFrNotEnoughCore = 17;
+inline constexpr int kFrTooManyOpenFiles = 18;
+inline constexpr int kFrInvalidParameter = 19;
+
+// Human-readable FatFs FRESULT name (e.g. "FR_DISK_ERR (1)").
+std::string formatFresult(int err);
+
+// 7-in-8 packing matching firmware/src/deluge/util/pack.c and smsysex.cpp.
+// Every group of up to 7 input bytes becomes (1 + k) 7-bit bytes: first byte holds bit j for input byte j's MSB,
+// followed by the low 7 bits of each input byte.
+std::vector<uint8_t> pack8to7(const uint8_t* data, size_t len);
+std::vector<uint8_t> unpack7to8(const uint8_t* data, size_t len);
+
+// Escapes a string for JSON string literals (quotes, backslashes, control characters).
+std::string escapeJsonString(std::string_view s);
+
+// Builds F0 00 21 7B 01 04 <msgId> <json> [00 <pack8to7(binary)>] F7.
+std::vector<uint8_t> buildRequestFrame(uint8_t msgId, std::string_view json, const uint8_t* binary = nullptr,
+                                       size_t binaryLen = 0);
+
+struct ParsedReply {
+	bool ok = false;
+	uint8_t command = 0; // kCmdJsonReply (0x05), or kCmdJson (0x04) for firmware's ^session reply
+	uint8_t msgId = 0;
+	std::string json;
+	bool hasBinary = false;
+	std::vector<uint8_t> binary; // unpacked 8-bit bytes after 0x00 separator
+};
+
+// Parses a Deluge smSysex reply frame (accepting kCmdJsonReply and kCmdJson).
+ParsedReply parseReplyFrame(const uint8_t* data, size_t len);
+
+struct SessionInfo {
+	int sid = 0;
+	uint8_t midMin = 0;
+	uint8_t midMax = 0;
+	std::string tag;
+};
+
+struct OpenReply {
+	bool transportOk = false;
+	bool timedOut = false;
+	uint32_t fid = 0;
+	uint32_t size = 0;
+	int err = -1;
+	std::string error;
+};
+
+struct WriteReply {
+	bool transportOk = false;
+	bool timedOut = false;
+	uint32_t fid = 0;
+	uint32_t addr = 0;
+	uint32_t size = 0;
+	int err = -1;
+	std::string error;
+};
+
+struct ReadReply {
+	bool transportOk = false;
+	bool timedOut = false;
+	uint32_t fid = 0;
+	uint32_t addr = 0;
+	uint32_t size = 0;
+	int err = -1;
+	std::vector<uint8_t> data;
+	std::string error;
+};
+
+struct SimpleReply {
+	bool transportOk = false;
+	bool timedOut = false;
+	int err = -1;
+	std::string error;
+};
+
+// One-request-at-a-time smSysex JSON file API client over a SysexLink (no firmware dependencies).
+class SmSysexClient {
+public:
+	explicit SmSysexClient(SysexLink& link);
+
+	// Opens a session and records its allocated [midMin, midMax] range.
+	// On timeout, sets errorOut to kNoFileApiError.
+	bool openSession(std::string_view tag, SessionInfo* out, std::chrono::milliseconds timeout,
+	                 std::string* errorOut = nullptr);
+
+	bool hasSession() const { return hasSession_; }
+	const SessionInfo& session() const { return session_; }
+
+	// Allocates the next message ID strictly inside [midMin, midMax].
+	uint8_t nextMsgId();
+
+	OpenReply openFile(std::string_view delugePath, bool forWrite, std::chrono::milliseconds timeout);
+	SimpleReply closeFile(uint32_t fid, std::chrono::milliseconds timeout);
+	WriteReply writeBlock(uint32_t fid, uint32_t addr, const uint8_t* data, size_t len,
+	                      std::chrono::milliseconds timeout);
+	ReadReply readBlock(uint32_t fid, uint32_t addr, uint32_t maxLen, std::chrono::milliseconds timeout);
+	SimpleReply deleteFile(std::string_view delugePath, std::chrono::milliseconds timeout);
+
+private:
+	SysexLink& link_;
+	bool hasSession_ = false;
+	SessionInfo session_;
+	uint8_t nextMid_ = 0;
+};
+
+} // namespace deluge::engine::send

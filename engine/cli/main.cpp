@@ -18,6 +18,7 @@
 #include "cli/piece_cmd.h"
 #include "cli/play_cmd.h"
 #include "cli/render_cmd.h"
+#include "cli/send_cmd.h"
 #include "engine_version.h"
 #include "server/handler.h"
 #include "pump/audio_output.h"
@@ -85,6 +86,7 @@ void printUsage() {
 	deluge::engine::cli::printRenderUsage();
 	deluge::engine::cli::printPlayUsage();
 	deluge::engine::cli::printProbeUsage();
+	deluge::engine::cli::printSendUsage();
 	deluge::engine::cli::printAudioUsage();
 }
 
@@ -302,6 +304,9 @@ int dispatch(int argc, char** argv) {
 	}
 	if (std::strcmp(cmd, "probe") == 0) {
 		return deluge::engine::cli::cmdProbe(argc - 2, argv + 2);
+	}
+	if (std::strcmp(cmd, "send") == 0) {
+		return deluge::engine::cli::cmdSend(argc - 2, argv + 2);
 	}
 	if (std::strcmp(cmd, "tone") == 0) {
 		return deluge::engine::cli::cmdTone(argc - 2, argv + 2);
