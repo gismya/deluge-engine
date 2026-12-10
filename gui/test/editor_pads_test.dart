@@ -5,6 +5,7 @@ import 'package:deluge_engine_gui/editor/editor.dart';
 import 'package:deluge_engine_gui/proto/engine.pb.dart' as pb;
 import 'package:deluge_engine_gui/ui/ui.dart';
 import 'package:fixnum/fixnum.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -334,6 +335,32 @@ void main() {
       expect(e.cableNamed(cableKey('lfo3', pan)), isNotNull);
     });
 
+    testWidgets('a third tap before the take-back was answered makes the '
+        'cable again', (tester) async {
+      final env = await _pads(tester);
+      final e = env.model.editor;
+      const pan = 'defaultParams.pan';
+      final lfo1 = cableKey('lfo1', pan);
+      await env.tap(_key('pad-6-3'));
+      await env.tap(_key('pad-source-14-5'));
+      expect(e.cableNamed(lfo1), isNotNull);
+      final box = tester.widget<HoverBox>(
+        find.descendant(
+          of: _key('pad-source-14-5'),
+          matching: find.byType(HoverBox),
+        ),
+      );
+      // Tap 2 takes LFO 1 back and makes LFO 3; tap 3 comes before the
+      // Engine answered either, while LFO 1 is still in its last reply.
+      box.onTap!();
+      box.onTap!();
+      await env.settle();
+      expect(e.editingCable, lfo1);
+      expect(e.cableNamed(lfo1), isNotNull);
+      expect(e.cableAmount(lfo1), isNot(0));
+      expect(e.cableNamed(cableKey('lfo3', pan)), isNull);
+    });
+
     testWidgets('a second tap never takes back a cable the user changed', (
       tester,
     ) async {
@@ -532,7 +559,7 @@ void main() {
       Size(1100, 720),
       Size(800, 1280),
     ]) {
-      testWidgets('Modules | Pads stays at the right in both views at '
+      testWidgets('Modules | Pads stays at the top right in both views at '
           '${size.width.toInt()} × ${size.height.toInt()}', (tester) async {
         final env = await pumpEditor(tester, size: size, open: _nightBass);
         final modules = tester.getRect(_key('editor-view'));
@@ -541,7 +568,8 @@ void main() {
         await env.tap(find.text('Pads'));
         final pads = tester.getRect(_key('editor-view'));
         expect(pads.right, greaterThan(size.width - 40));
-        if (size.width >= 900) expect(pads.topRight, modules.topRight);
+        // Under 900 dp too: the list's header holds it over the pane.
+        expect(pads.topRight, modules.topRight);
         // Scrolling the pane leaves it in place.
         await env.tap(find.text('Modules'));
         env.model.editor.selectModule('Oscillator 1');
@@ -549,6 +577,23 @@ void main() {
         await tester.drag(find.byType(DetailPane), const Offset(0, -300));
         await env.settle();
         expect(tester.getRect(_key('editor-view')), modules);
+      });
+
+      testWidgets('the module list header gives Show hidden its width and the '
+          'caption the rest at ${size.width.toInt()} × '
+          '${size.height.toInt()}', (tester) async {
+        await pumpEditor(tester, size: size, open: _nightBass);
+        final list = tester.getRect(find.byType(ModuleList));
+        final button = _key('editor-show-hidden');
+        final label = tester.renderObject<RenderParagraph>(
+          find.descendant(of: button, matching: find.text('Show hidden')),
+        );
+        expect(label.didExceedMaxLines, isFalse);
+        // At the end of the row: before Modules | Pads when it is there.
+        final toggle = tester.getRect(_key('editor-view'));
+        if (size.width < 900) expect(list.contains(toggle.center), isTrue);
+        final end = size.width < 900 ? toggle.left : list.right;
+        expect(tester.getRect(button).right, closeTo(end, 16));
       });
     }
   });

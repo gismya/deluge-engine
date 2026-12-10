@@ -228,7 +228,7 @@ class _Modules extends StatelessWidget {
       final pane = DetailPane(
         editor: editor,
         reveal: editor.padView,
-        viewToggle: !editor.padView,
+        viewToggle: !editor.padView && !narrow,
       );
       if (editor.padView) {
         // The pad grid takes what the pane leaves: about 1060 dp, as the
@@ -243,7 +243,9 @@ class _Modules extends StatelessWidget {
               : 300,
         );
       }
-      final list = ModuleList(editor: editor);
+      // Under 900 dp the list's header holds Modules | Pads, at the top as
+      // in the pad view.
+      final list = ModuleList(editor: editor, viewToggle: narrow);
       if (narrow) {
         return Column(
           children: [
