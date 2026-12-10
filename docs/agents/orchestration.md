@@ -25,7 +25,7 @@ For the agent that runs a milestone's tickets with subagents while the user is a
 
 - **Notes dir:** `~/.cache/deluge-engine/`, outside the repo.
   - `notes/<ticket>.md`: one handoff per ticket.
-  - `orchestrator-state-<milestone>.md` (`orchestrator-state-v2.md`; v1's was `orchestrator-state.md`, leave it as it is): your state. It records, per PR, the review round, the CI runs and the agent threads, plus "Questions for the user" and "Defaults and fallbacks taken". With it, a fresh session can take over.
+  - `orchestrator-state-<milestone>.md` (`orchestrator-state-v2.md`; v1's was `orchestrator-state.md`, leave it as it is): your state. It records, per PR, the review round, the local check results and the agent threads, plus "Questions for the user" and "Defaults and fallbacks taken". With it, a fresh session can take over.
   - Everything else there is earlier work: `firmware/`, `wt-perform`, `wt-prototype`, and the spikes' card images, WAVs and findings. Leave it untouched, and make your own worktrees.
 - **The state file's first line** reads: "On resume (a restart or a compaction), re-read `docs/agents/orchestration.md`, and list the scheduled tasks: delete an old heartbeat bound to a dead thread and start your own." A summary of the session keeps the work but drops these rules.
 - **The state file's top section** is the user's summary. Keep it current at every heartbeat, so it's right whenever they come back:
@@ -58,7 +58,8 @@ Include this in each implementer's prompt, with the ticket, its branch and its w
 3. Build test-first with the `tdd` skill. It asks you to confirm the test seams with the user, which a subagent can't do: choose the seams yourself, preferring existing ones, and list them in your report.
 4. Before reporting:
    - merge `origin/main`;
-   - run `python3 tools/check.py` until it passes;
+   - run `python3 tools/check.py` until it passes: the full check before the first push; on fix rounds and merges of `main`, the steps the change touches, on the tree with `main` merged in;
+   - report the head the checks ran on;
    - push with `git enginepush -u <branch>`;
    - open a PR into `main`, with the body from the `mattpocock-skills:pr` skill, a `Closes #<ticket>` line, and the choices the spec left open.
 5. Write `~/.cache/deluge-engine/notes/<ticket>.md` (outside the repo), short:
@@ -69,7 +70,7 @@ Include this in each implementer's prompt, with the ticket, its branch and its w
    - checks only a human can do.
 6. **Report:**
    - the PR URL, branch and head SHA;
-   - the CI run's URL and state;
+   - the head the checks ran on (with current `main` merged in);
    - the checks you ran, with results;
    - human checks left, and anything deferred.
 
@@ -80,8 +81,6 @@ Include this in each implementer's prompt, with the ticket, its branch and its w
    - a background task that ends without its `exit=` line was killed: report it with the log's tail.
 
    `t3_background_wait` is only a quick check. It can return while the job still runs.
-
-   CI is the exception: report the run and let the orchestrator check it. To read a failed job's log when `gh run view --log` prints nothing, use `gh api --allow-escape-sequences repos/<owner>/<repo>/actions/jobs/<id>/logs`.
 
    Your last message is the report. A status line such as "waiting for …" ends the turn and gets read as the result.
 8. **Shared machine:** the firmware's own milestone run (M5 in v1) may use this Mac at the same time.
@@ -106,8 +105,8 @@ Include this in each implementer's prompt, with the ticket, its branch and its w
 
 - **One review pass per PR**, from a fresh agent given the diff and the ticket, not your conclusions. Send the fixes to the implementer's thread; make small ones yourself. After a fix round, the same reviewer re-checks only `git diff <reviewed head>..HEAD` against its MUSTs. A big fix gets a full pass again: a design change, or about 150 lines or more.
 - **For G tickets,** the reviewer also compares the new golden images with the milestone's reference design (the table at the top) and lists the differences.
-- **Merge E and G PRs yourself** with `gh pr merge <n> --merge`, when the review is happy and CI is green. A run stuck in the queue may be ignored; a failing one gets fixed.
-- **A PR that only changes documentation** (Markdown under `docs/`, `GLOSSARY.md`, `README.md`, `AGENTS.md`, skill text) may merge after its review pass without waiting for CI, once `python3 tools/check.py --only guards` passed locally (it confirms the PR holds no WAV, image or build output). Never while its own CI is already red. The user gave this rule on 2026-12-09: "You don't need to wait for green ci when it's only documentation changes." Everything else needs green CI.
+- **Merge E and G PRs yourself** with `gh pr merge <n> --merge`, when the review is happy and the implementer's local checks passed on the final head with current `main` merged in. There is no CI (the user removed it on 2026-12-10). The full `tools/check.py` runs once before the first push; later rounds run the steps they touch. If `main` moved after the last check, have the branch merge `main` and run its touched steps again before you merge.
+- **A PR that only changes documentation** (Markdown under `docs/`, `GLOSSARY.md`, `README.md`, `AGENTS.md`, skill text) may merge after its review pass once `python3 tools/check.py --only guards` passed locally (it confirms the PR holds no WAV, image or build output).
 - **Merge F PRs into `generative` yourself, whatever their size,** when:
   - `./dbt sizediff` shows no change;
   - **Run tests** is green;
@@ -121,7 +120,7 @@ Include this in each implementer's prompt, with the ticket, its branch and its w
   Closing unblocks what the ticket blocked.
 - **The submodule pin:**
   - v1's E1 pinned to a `generative` commit holding every seam merged so far (spec §3.3).
-  - Each later seam merge needs its own small pin PR on `<m>pin-<seam>`. It gets a review pass and CI like an E PR.
+  - Each later seam merge needs its own small pin PR on `<m>pin-<seam>`. It gets a review pass and the local checks like an E PR.
   - Pin to the seam's merge commit, not the tip of `generative`, so the pin doesn't take the firmware run's commits along.
   - A seam's ticket counts as done for the tickets it blocks only once its pin PR has merged.
 - **NITs never hold up a merge.** Hand each to the next implementer working in that code, or add it to `nit-backlog.md` in the notes dir (source PR, file, problem, fix). One implementer fixes the backlog in batches, in its own reviewed PR.

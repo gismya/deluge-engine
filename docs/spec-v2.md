@@ -35,7 +35,7 @@ Out of scope for v2: §16.
 
 v1 §2 holds, with these changes and additions:
 
-- **Merging in this repo** (changes v1 §2): the agent may merge its own PRs when CI is green and a review pass found nothing it must fix. **A PR that only changes documentation** (Markdown under `docs/`, `GLOSSARY.md`, `README.md`, `AGENTS.md`, skill text) may merge after its review pass without waiting for CI, once `python3 tools/check.py --only guards` passed locally (it confirms the PR holds no WAV, image or build output). Never while the PR's own CI is already red. The user gave this rule to the orchestrator on 2026-12-09: "You don't need to wait for green ci when it's only documentation changes." Everything else needs green CI.
+- **Merging in this repo** (changes v1 §2): the agent may merge its own PRs when a review pass found nothing it must fix and the local checks passed on its final head with current `main` merged in (AGENTS.md → Checks). **Changed 2026-12-10 (user):** there is no CI; the user removed the macOS runner because the tests run locally anyway. **A PR that only changes documentation** (Markdown under `docs/`, `GLOSSARY.md`, `README.md`, `AGENTS.md`, skill text) needs only `python3 tools/check.py --only guards` (it confirms the PR holds no WAV, image or build output).
 - **Firmware seams** follow v1 §2 and §4 unchanged. v2's seams are in §4.4. Never copy firmware code into this repo, not even to avoid a seam: the slicer (§13.6) is the known case.
 - **Writing to the card folder** (new): the Engine writes there only to save a sound (§6), to bring a sample in (§13.3), and for agents (§14). It writes a new file, or overwrites an own file (§6.2). It never deletes a file in the card folder, and it never writes into a card image: images change only by the v1 §3.6 refresh.
 - **Starting-sound templates are CC0 data written by hand in this repo.** Never derive one from a factory preset, a factory sample or any file on the factory card.
@@ -47,7 +47,7 @@ v1 §2 holds, with these changes and additions:
 | v1 section | Change | Here |
 |---|---|---|
 | §1 Goals | v2's goals | §1 |
-| §2 Standing rules | docs-only PRs merge without CI; writes to the card folder | §2 |
+| §2 Standing rules | the local-check merge gate (no CI); writes to the card folder | §2 |
 | §3.1 Processes | the live Engine also runs the Editor sound and a Deluge sender; render workers also roll Starting sounds | §5, §7, §8.3 |
 | §3.3 Repo layout | adds `catalogue/` (the catalogue), `templates/` (the Starting-sound templates), `engine/edit/` and `engine/roll/` (C++), `skills/` (the agent skill) | §4.1, §8.2, §14.3 |
 | §3.5 Platform layer | Apple-only code: the CoreMIDI backend gains an output and a Deluge source | §7.1 |
@@ -770,7 +770,7 @@ F tickets are PRs to gismya/deluge-generative. E and G tickets are PRs to this r
 v1 §14 holds: the run never stops as a whole, no design question should need the user, the parking rules, and the Never list. The orchestrator follows [docs/agents/orchestration.md](agents/orchestration.md). v2 adds:
 
 - **H tickets** are the user's. The orchestrator labels them `ready-for-human`, never gives them to an implementer, and lists them in the state file's top section. A ticket blocked by an H ticket waits; that isn't parking.
-- **Docs-only PRs** merge after their review pass without waiting for CI, under §2's conditions.
+- **Docs-only PRs** merge after their review pass once `--only guards` passed, under §2's conditions.
 - **The playability rules are drafts.** Narrow a template's ranges instead of changing a rule; note it for H2 (§8.4).
 - **A menu item the menu route can't set** takes §5.4's fallback order, and at worst ships `read_only`. It never parks E43.
 - **A seam found during a ticket** follows §4.4: the ticket lands without that item.
