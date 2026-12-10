@@ -419,7 +419,7 @@ GUI to Engine:
 | `GetSoundXml` | | answer `SoundXml` now |
 | `Note` | v1's | channel 0 plays the Editor sound |
 
-A `value` is `oneof {int64 number, string text}`. A `cable` is `{source, destination}`: the source as the file writes it, the destination by its protocol name from the catalogue (§5.3).
+A `value` is `oneof {int64 number, string text}`. A `cable` is `{source, destination}`: the source as the file writes it, the destination by its protocol name from the catalogue (§5.3). A cable's `polarity` is `bipolar` or `unipolar`. In an `Edit`, an empty `polarity` keeps the cable's own, and a cable the edit makes gets the firmware's default for its source (`PatchCable::getDefaultPolarity`), so a drag sends only the amount. Sources without a polarity (`x`, `y`) ignore it, as the Deluge's menu does (E42).
 
 Engine to GUI:
 
