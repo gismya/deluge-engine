@@ -14,7 +14,7 @@ deluge-engine builds the Deluge community firmware's sound code for macOS (Apple
 - **Timeouts.** Give every run of the engine or delugemu a timeout. Firmware freezes can hang forever.
 - Issues live in GitHub Issues on gismya/deluge-engine. Use the labels `needs-triage`, `needs-info`, `ready-for-agent`, `ready-for-human`, `wontfix`.
 - Running a milestone with subagents: read [docs/agents/orchestration.md](docs/agents/orchestration.md).
-- Background and traps: the spikes' findings, [docs/spike-findings.md](docs/spike-findings.md) (host build), [docs/perform-findings.md](docs/perform-findings.md) (Perform) and [docs/setup-findings.md](docs/setup-findings.md) (Setups). Add the traps you hit to `docs/implementation-notes.md`.
+- Background and traps: the spikes' findings, [docs/spike-findings.md](docs/spike-findings.md) (host build), [docs/perform-findings.md](docs/perform-findings.md) (Perform) and [docs/setup-findings.md](docs/setup-findings.md) (Setups). Before working in an area, read its file under `docs/implementation-notes/` ([the index](docs/implementation-notes.md) lists them by topic). Add each trap you hit under its topic, in the matching file, with the ticket in brackets at the end (e.g. "(E22)"); don't add a section per ticket.
 - The GUI's reference design is `prototype/screens/` on branch `prototype/screens` (spec §8). That code is throwaway: never merge it.
 
 ## Checks

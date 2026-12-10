@@ -35,7 +35,7 @@ For the agent that runs a milestone's tickets with subagents while the user is a
   - the H tickets waiting for the user, and (v2) any template ranges narrowed for H2;
   - the Parity report, with the listening pack's path.
 - **Heartbeat:** while subagents run, and while you're paused, keep a T3 `schedule_task` bound to your thread every 55 minutes (`{type: 'interval', everyMs: 3300000}`). Each beat checks every running agent and open PR, advances what's ready, and updates the state file. Without T3, use a one-shot `CronCreate` 55 minutes ahead, re-armed each time it fires.
-- A trap that later agents need goes into `docs/implementation-notes.md`, in the ticket's PR. The handoffs are for this run only.
+- A trap that later agents need goes under its topic in the matching file under `docs/implementation-notes/` (the index `docs/implementation-notes.md` lists them), with the ticket in brackets, in the ticket's PR. The handoffs are for this run only.
 
 ## Choosing tickets
 
