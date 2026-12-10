@@ -19,12 +19,20 @@ deluge-engine builds the Deluge community firmware's sound code for macOS (Apple
 
 ## Checks
 
-`python3 tools/check.py` runs everything CI runs (spec §11): the factory-content guard, the tool tests, the startup text-hash guard, the ASan+UBSan and release builds with their test folders, and the firmware's 64-bit `PointerKeyTests`. Run it before pushing. Its docstring lists the steps.
+There is no CI: the user removed the macOS runner on 2026-12-10, because it only added friction when the tests run locally anyway. `python3 tools/check.py` is the gate (spec §11). It runs the factory-content guard, the tool tests, the startup text-hash guard, the GUI's tests and build, the ASan+UBSan and release builds with their test folders, the GUI's integration test, Piece Parity, and the firmware's 64-bit `PointerKeyTests`. Its docstring lists the steps. Logs go to `build/check/`, one per test folder, with a summary at the end.
 
-- `--changed [BASE]` runs only the steps your diff against BASE needs (default `origin/main`), and prints which steps it chose and why. Use it for fix rounds and merges of main, after the full check has passed once. `--only STEP` runs the steps you name.
-- check.py prints HEAD and checks what is committed: it refuses modified or untracked files, or the firmware off its pin. `--allow-dirty` lets you iterate on uncommitted changes; a gate run (the one you report) must not use it. The gui steps refuse a Flutter other than `gui/.flutter-version`'s (`brew upgrade` would move the goldens), and asan and release log the compiler's version (`build/check/<suite>-compiler.log`).
-- `--firmware-dir PATH` builds against another firmware checkout. `--serial` runs one step and one test folder at a time, as before T1.
-- Steps and test folders run side by side, at most 4 test folders at once (`--test-jobs`). Logs go to `build/check/`, one per test folder, with a summary at the end.
+- Run it in full before a PR's first push, under the shared lock.
+- After that (fix rounds, merges of main), run `python3 tools/check.py --changed BASE`, where BASE is the head your last passing check ran on. It runs the steps that everything since then touches, your fixes and main's merged commits alike, and prints which and why. (Without BASE it diffs against `origin/main`, which misses main's commits once you have merged them.) Its map:
+  - `guards`: always. Docs (`docs/`, `*.md`) need nothing more;
+  - `engine/` or `CMakeLists.txt` → `asan`, `release`, `piece-parity`, `gui-e2e`;
+  - `gui/` → `gui`, `release`, `gui-e2e`;
+  - `proto/` → `gui`, `asan`, `release`, `gui-e2e`;
+  - `parity/` or `tools/parity/` → `asan`, `piece-parity`;
+  - other `tools/` or `tests/` files → the step that runs the changed test or uses the changed tool;
+  - `tools/check.py`, a pin move, `.gitmodules`, `--firmware-dir`, or any other path → everything.
+- check.py prints HEAD (report it with the steps you ran) and checks what is committed: it refuses modified or untracked files, or the firmware off its pin. `--allow-dirty` lets you iterate on uncommitted changes; a gate run must not use it. The gui steps refuse a Flutter other than `gui/.flutter-version`'s (`brew upgrade` would move the goldens), and asan and release log the compiler's version (`build/check/<suite>-compiler.log`).
+- `--only STEP` runs the steps you name. `--firmware-dir PATH` builds against another firmware checkout. `--serial` runs one step and one test folder at a time, as before T1.
+- Steps and test folders run side by side, at most 4 test folders at once (`--test-jobs`).
 - `check.py` finds the test folders itself. A new `tests/<area>/` folder with an `__init__.py` and `test_*.py` files runs in the asan and release steps with no edit to `check.py`. The `SPECIAL_FOLDERS` table in `check.py` lists the few folders that run another way. A folder whose tests assert realtime playback (no underrun, notes on time) needs an `alone` row there, so that no other folder and no build runs beside it. Give each new test a timeout. check.py sets `DELUGE_ENGINE_STRICT_REALTIME=1`: a real-time test whose every run went in late must fail under it, not skip.
 
 - First time: `git submodule update --init firmware`. It needs cmake 3.25+ (and ninja, if you have it); without them on PATH it uses the firmware's dbt toolchain in `~/source/deluge-generative/toolchain/current`. The Engine links Homebrew's protobuf (`brew install protobuf`), and the GUI steps and `tools/gen_proto.py` need Flutter (its Dart) at the version in `gui/.flutter-version`.

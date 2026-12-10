@@ -4,8 +4,9 @@ touches (--changed).
 
     python3 tools/check.py                    everything
     python3 tools/check.py --only guards      one step or more (comma-separated): see STEPS
-    python3 tools/check.py --changed [BASE]   the steps `git diff BASE...HEAD` (and what isn't committed) needs;
-                                              BASE defaults to origin/main. It prints the steps and why
+    python3 tools/check.py --changed [BASE]   the steps `git diff BASE...HEAD` (and what isn't committed) needs, and
+                                              why. BASE: the head your last passing check ran on, so main's merged
+                                              commits count too (default origin/main, which misses them)
     python3 tools/check.py --firmware-dir ~/source/deluge-generative-wt   build against another firmware checkout
     python3 tools/check.py --serial           one step and one test folder at a time, in order (the old way)
     python3 tools/check.py --allow-dirty      run on uncommitted changes (local iteration, never the gate run)
