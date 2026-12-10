@@ -51,14 +51,25 @@ class TryStrip extends StatelessWidget {
       if (t == null) return const SizedBox.shrink();
       final tk = AppTokens.of(context);
       final part = model.slotName(t.partKey);
-      final what = t.rendering && t.waitsForA
-          ? 'A first, then $part plays ${model.editor.name} in B'
-          : '$part plays ${model.editor.name} in B';
+      final name = model.editor.name;
+      final what = t.rendering && t.waitsForPiece
+          ? 'The Piece first, then $part plays $name in B'
+          : t.late
+          ? '$part plays $name, but a newer render took B'
+          : '$part plays $name in B';
       final actions = <Widget>[
         if (t.rendering)
           _Rendering(progress: model.tryProgress)
         else ...[
-          if (t.failure == null)
+          if (t.failure != null)
+            Tag(
+              'Render failed',
+              key: const ValueKey('try-failed'),
+              color: tk.err,
+            )
+          else if (t.late)
+            Tag('Not in B', key: const ValueKey('try-late'), color: tk.warn)
+          else
             AppButton(
               'Open in Piece',
               key: const ValueKey('try-open-piece'),
@@ -66,12 +77,6 @@ class TryStrip extends StatelessWidget {
               kind: BtnKind.primary,
               tooltip: 'Compare A with B on the Piece screen',
               onTap: model.openTryInPiece,
-            )
-          else
-            Tag(
-              'Render failed',
-              key: const ValueKey('try-failed'),
-              color: tk.err,
             ),
           const SizedBox(width: 8),
           AppButton(
@@ -132,7 +137,7 @@ class _TryMenu extends StatelessWidget {
     final genre = model.activeGenre?.name ?? '';
     return PopupMenuButton<String>(
       key: const ValueKey('editor-try'),
-      tooltip: '',
+      tooltip: "Play this sound as a Part's pick in the Piece",
       position: PopupMenuPosition.under,
       onSelected: (key) => unawaited(model.tryInPiece(key)),
       itemBuilder: (_) => [
@@ -190,12 +195,7 @@ class _TryMenu extends StatelessWidget {
       ],
       // The menu takes the tap; the button only shows.
       child: IgnorePointer(
-        child: AppButton(
-          text,
-          icon: Icons.queue_music_rounded,
-          tooltip: "Play this sound as a Part's pick in the Piece",
-          onTap: () {},
-        ),
+        child: AppButton(text, icon: Icons.queue_music_rounded, onTap: () {}),
       ),
     );
   }

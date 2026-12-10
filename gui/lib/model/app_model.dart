@@ -1231,8 +1231,11 @@ class AppModel extends ChangeNotifier {
         continue;
       } else if (isXmlPick(value)) {
         final xml = _xmlPicks[value];
-        // Without its XML the row rolls from its Palette.
-        if (xml != null) out.add(s.pickXml(xml));
+        // Without its XML, or with an Engine that takes no XML picks, the
+        // row rolls from its Palette.
+        if (xml != null && hasCapability(Capabilities.tryInPiece)) {
+          out.add(s.pickXml(xml));
+        }
       } else {
         out.add(s.pick(value));
       }
@@ -1310,6 +1313,7 @@ class AppModel extends ChangeNotifier {
           : "No Piece: the card isn't ready";
     }
     if (tryParts.isEmpty) return 'No Part of ${genre.name} takes a Synth';
+    if (editor.opening) return 'Opening the sound…';
     if (!editor.isOpen) return 'Open a sound first';
     if (_backendStatus != BackendStatus.running) {
       return "The Engine isn't running";
@@ -1349,37 +1353,73 @@ class AppModel extends ChangeNotifier {
     }
     final genre = activeGenre!;
     if (!tryParts.any((s) => s.key == key)) return;
-    // A newer try replaces one still under way. A render it waits on for
-    // A is an ordinary render of the Piece, so it goes on.
+    // A newer try replaces one still under way. A render it waits on is
+    // an ordinary render of the Piece, so it goes on.
     final old = _try;
-    if (old != null && old.rendering && !old.waitsForA) {
+    if (old != null && old.rendering && !old.waitsForPiece) {
       _cancelRender(old.renderId);
     }
-    if (slotADone?.recipe.genre == genre.id) {
+    _try = null;
+    await _advanceTry(genre, key, editor.soundGeneration);
+  }
+
+  /// Starts Part [key]'s try. B goes now when there is an A of [genre] and
+  /// every row has a working pick. Otherwise the try waits for a render of
+  /// the Piece (started when none is under way): with no A it lands as A
+  /// (spec-v2 §9), and it fills the working picks, so B differs from it
+  /// only in Part [key].
+  Future<void> _advanceTry(
+    pb.GenreInfo genre,
+    String key,
+    int soundGeneration,
+  ) async {
+    final hasA = slotADone?.recipe.genre == genre.id;
+    final picked = slotsOf(genre).every((s) => _picks.containsKey(s.key));
+    if (hasA && picked) {
       await _startTry(genre, key);
       return;
     }
-    // With no A yet, A renders first with the working picks (spec-v2 §9).
-    // B starts when A lands, so it plays the picks A played but this Part's.
     var started = Future<void>.value();
     if (!_pendingRenders.values.any((r) => r.genre == genre.id)) {
       started = renderB();
     }
-    final forA = _pendingRenders.entries
+    final first = _pendingRenders.entries
         .where((e) => e.value.genre == genre.id)
         .firstOrNull;
-    if (forA == null) return;
+    if (first == null) return;
     _try = TryInPiece._(
       partKey: key,
-      renderId: forA.key,
-      soundGeneration: editor.soundGeneration,
-      waitsForA: true,
+      renderId: first.key,
+      soundGeneration: soundGeneration,
+      waitsForPiece: true,
     );
     _statusMessage =
-        'Rendering A, then ${editor.name} as ${_slotName(key)} in B…';
+        'Rendering the Piece, then ${editor.name} as ${_slotName(key)} '
+        'in B…';
     notifyListeners();
     await started;
   }
+
+  /// After the render try [t] waited on was cancelled (an auto-render
+  /// replaced it): waits on the next render of the Piece instead.
+  void _retryAfterCancel(TryInPiece t) {
+    if (_disposed || !identical(_try, t)) return;
+    _try = null;
+    final genre = activeGenre;
+    if (genre == null || !_editorStillHas(t)) {
+      notifyListeners();
+      return;
+    }
+    unawaited(_advanceTry(genre, t.partKey, t.soundGeneration));
+  }
+
+  /// Whether the editor still holds the sound try [t] tried, and isn't
+  /// opening another: an `editor` pick sent now would play another sound.
+  bool _editorStillHas(TryInPiece t) =>
+      editor.isOpen &&
+      !editor.opening &&
+      editor.soundGeneration == t.soundGeneration &&
+      _backendStatus == BackendStatus.running;
 
   /// Renders B with Part [key] playing the Editor sound.
   Future<void> _startTry(pb.GenreInfo genre, String key) => _startRender(
@@ -1418,7 +1458,16 @@ class AppModel extends ChangeNotifier {
   }
 
   void _cancelRender(String id) {
-    if (_try?.renderId == id) _try = null;
+    final t = _try;
+    if (t != null && t.renderId == id) {
+      if (t.waitsForPiece && t.rendering) {
+        // The render that replaces it (an auto-render) starts right after
+        // this; the try waits on that one.
+        scheduleMicrotask(() => _retryAfterCancel(t));
+      } else {
+        _try = null;
+      }
+    }
     _pendingRenders.remove(id);
     _promoteLoneB();
     _activeRenders.remove(id);
@@ -1547,15 +1596,22 @@ class AppModel extends ChangeNotifier {
             ': ${done.warnings.first}'}';
     final t = _try;
     if (t != null && t.renderId == done.id) {
-      if (t.waitsForA) {
-        // A has landed: B follows, unless the editor has another sound now.
+      if (t.waitsForPiece) {
+        // The Piece has landed: B follows, unless the editor has another
+        // sound now, or is opening one.
         _try = null;
         final genre = activeGenre;
-        if (t.soundGeneration == editor.soundGeneration &&
-            genre != null &&
-            genre.id == done.recipe.genre) {
+        if (!_editorStillHas(t)) {
+          _statusMessage = '$_statusMessage · Try in a Piece stopped: the '
+              'editor has another sound';
+        } else if (genre != null && genre.id == done.recipe.genre) {
           unawaited(_startTry(genre, t.partKey));
         }
+      } else if (filled == null) {
+        // A newer render is in B already: this one lands late.
+        _try = t._ended(late: true);
+        _statusMessage = '${renderLabel(done.id)} done, but a newer render '
+            'is in B';
       } else {
         _try = t._ended();
         final played = _picks[tryKey];
@@ -1593,6 +1649,12 @@ class AppModel extends ChangeNotifier {
       if (_slotAId == r.id) _slotAId = null;
       if (_slotBId == r.id) _slotBId = null;
     }
+    // XML no working pick and no Render's Recipe names any more.
+    final used = {
+      ..._picks.values,
+      for (final d in _renderDetails.values) ...picksOf(d.recipe).values,
+    };
+    _xmlPicks.removeWhere((token, _) => !used.contains(token));
   }
 
   static int _renderNumber(String id) =>
@@ -1750,6 +1812,7 @@ class AppModel extends ChangeNotifier {
   /// Before the app quits: cancels renders, stops the player, and deletes
   /// every Render that isn't kept (spec §6.5).
   Future<void> quit() async {
+    _try = null;
     for (final id in _pendingRenders.keys.toList()) {
       _cancelRender(id);
     }
@@ -1947,20 +2010,21 @@ class TryInPiece {
     required this.partKey,
     required this.renderId,
     required this.soundGeneration,
-    this.waitsForA = false,
+    this.waitsForPiece = false,
     this.rendering = true,
     this.failure,
+    this.late = false,
   });
 
   /// The Part's row key, `part:N`.
   final String partKey;
 
-  /// The render it waits on: A's while [waitsForA], then the one that
+  /// The render it waits on: A's while [waitsForPiece], then the one that
   /// plays it as B.
   final String renderId;
 
   /// Whether A renders first, with no A yet (spec-v2 §9).
-  final bool waitsForA;
+  final bool waitsForPiece;
 
   /// The editor's [EditorModel.soundGeneration] when it was asked for: the
   /// editor shows the try only for that sound.
@@ -1972,13 +2036,18 @@ class TryInPiece {
   /// Why its render failed, or null.
   final String? failure;
 
-  TryInPiece _ended({String? failure}) => TryInPiece._(
+  /// Whether its render finished after a newer one took B, so B doesn't
+  /// play it.
+  final bool late;
+
+  TryInPiece _ended({String? failure, bool late = false}) => TryInPiece._(
     partKey: partKey,
     renderId: renderId,
     soundGeneration: soundGeneration,
-    waitsForA: waitsForA,
+    waitsForPiece: waitsForPiece,
     rendering: false,
     failure: failure,
+    late: late,
   );
 }
 

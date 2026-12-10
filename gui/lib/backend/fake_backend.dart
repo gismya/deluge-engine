@@ -886,13 +886,17 @@ class FakeBackend extends Backend {
         if (given != null && given.hasXml()) {
           picks.add(pb.SoundPick(part: part.index, xml: given.xml));
         } else {
-          final chosen = given?.path ?? rollPalette(part.palette);
+          final chosen = given != null && given.hasPath()
+              ? given.path
+              : rollPalette(part.palette);
           picks.add(pb.SoundPick(part: part.index, path: chosen));
         }
       } else {
         for (final lane in part.lanes) {
-          final chosen =
-              existingLanes[lane.index]?.path ?? rollPalette(lane.palette);
+          final given = existingLanes[lane.index];
+          final chosen = given != null && given.hasPath()
+              ? given.path
+              : rollPalette(lane.palette);
           picks.add(pb.SoundPick(lane: lane.index, path: chosen));
         }
       }
