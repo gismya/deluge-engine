@@ -5,3 +5,4 @@ export 'editor_screen.dart';
 export 'module_list.dart';
 export 'modules.dart';
 export 'send_dialog.dart';
+export 'shapes.dart';

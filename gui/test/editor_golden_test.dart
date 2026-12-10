@@ -6,12 +6,14 @@ import 'editor_helper.dart';
 import 'golden_helper.dart';
 
 /// The prototype's C state (spec-v2 §11.12): Night Bass 2 edited, Filters
-/// selected, a note played on the keyboard.
+/// selected, a note played on the keyboard; with B's knobs, [knob] (if
+/// any) selected. B's golden selects LPF Frequency.
 Future<EditorEnv> _pumpNightBass(
   WidgetTester tester,
   Size size, {
   String path = 'SYNTHS/Night Bass 2.XML',
   String module = 'Filters',
+  String? knob,
 }) async {
   final env = await pumpEditor(tester, size: size, open: path);
   final e = env.model.editor;
@@ -21,6 +23,7 @@ Future<EditorEnv> _pumpNightBass(
   await e.playNote(33, on: true, velocity: 92);
   env.backend.setVoices(2);
   await env.settle();
+  if (knob != null) await env.tap(find.byKey(ValueKey('knob-$knob')));
   return env;
 }
 
@@ -38,7 +41,7 @@ void main() {
   ]) {
     final tag = '${size.width.toInt()}x${size.height.toInt()}';
     testWidgets('editor-$tag', (tester) async {
-      await _pumpNightBass(tester, size);
+      await _pumpNightBass(tester, size, knob: 'defaultParams.lpfFrequency');
       await expectLater(
         find.byType(MaterialApp),
         matchesGoldenFile('goldens/editor-$tag.png'),
@@ -131,6 +134,25 @@ void main() {
       matchesGoldenFile('goldens/editor-show-hidden-1440x900.png'),
     );
   });
+
+  // G21's drawn shapes (spec-v2 §11.3): no prototype golden, a human check.
+  for (final (tag, module, knob) in const [
+    ('envelope', 'Envelope 1', 'defaultParams.envelope1.decay'),
+    ('lfo', 'LFO 1', 'defaultParams.lfo1Rate'),
+  ]) {
+    testWidgets('editor-$tag-1440x900', (tester) async {
+      await _pumpNightBass(
+        tester,
+        const Size(1440, 900),
+        module: module,
+        knob: knob,
+      );
+      await expectLater(
+        find.byType(MaterialApp),
+        matchesGoldenFile('goldens/editor-$tag-1440x900.png'),
+      );
+    });
+  }
 
   testWidgets('editor-empty-1440x900', (tester) async {
     await pumpEditor(tester);
