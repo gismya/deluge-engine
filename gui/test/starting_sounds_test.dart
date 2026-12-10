@@ -404,6 +404,145 @@ void main() {
       expect(env.notes, isEmpty);
     });
 
+    // Re-check round (25bf62a): the Engine numbers each sound's edits from 0.
+    test('a roll over a reopened edited sound, with no new edit, opens at '
+        'once: the reply isn\'t matched by the GUI\'s seq', () async {
+      final env = _Env();
+      addTearDown(env.model.dispose);
+      await env.start(open: _nightBass);
+      final e = env.model.editor;
+      await e.setValue(_lpf.name, numberValue(storedNumber(_lpf, 47)));
+      await pumpEventQueue();
+      await env.roll('pad', rollNumber: 5);
+      await env.starting.openEntry(env.starting.beforeRolling!);
+      await pumpEventQueue();
+      expect(e.edited, isTrue);
+      expect(e.editSeq, greaterThan(0));
+      // No timeout is left to end a wait: a reply matched by seq would hang.
+      await env.roll('bell', rollNumber: 6);
+      expect(e.name, 'Bell 6');
+      // Night Bass 2 was open from Before rolling: that entry keeps it.
+      expect(env.starting.beforeRolling!.name, 'Night Bass 2');
+      expect(env.starting.beforeRolling!.edited, isTrue);
+    }, timeout: const Timeout(Duration(seconds: 10)));
+
+    Future<_Env> editedAndWaiting() async {
+      final env = _Env();
+      await env.start(open: _nightBass);
+      env.backend
+        ..delaySoundXml = true
+        ..holdGetSoundXml = true;
+      await env.model.editor.setValue(
+        _lpf.name,
+        numberValue(storedNumber(_lpf, 47)),
+      );
+      await pumpEventQueue();
+      await env.roll('pad', rollNumber: 5);
+      expect(env.backend.heldSoundXmlCount, 1);
+      expect(env.model.editor.name, 'Night Bass 2');
+      return env;
+    }
+
+    test('a roll waits for a slow GetSoundXml, then keeps the sound as it '
+        'is', () async {
+      final env = await editedAndWaiting();
+      addTearDown(env.model.dispose);
+      final e = env.model.editor;
+      await pumpEventQueue(times: 50);
+      expect(e.name, 'Night Bass 2');
+      env.backend.releaseSoundXml();
+      await pumpEventQueue();
+      expect(e.name, 'Pad 5');
+      await env.starting.openEntry(env.starting.beforeRolling!);
+      await pumpEventQueue();
+      expect(shownNumber(_lpf, e.value(_lpf.name)!.number.toInt()), 47);
+    });
+
+    test('edits sent while it waits are asked for again', () async {
+      final env = await editedAndWaiting();
+      addTearDown(env.model.dispose);
+      final e = env.model.editor;
+      await e.setValue(_lpf.name, numberValue(storedNumber(_lpf, 9)));
+      await pumpEventQueue();
+      // The first reply was made before that edit.
+      env.backend.releaseSoundXml();
+      await pumpEventQueue();
+      expect(env.sent(pb.ToEngine_Kind.getSoundXml), hasLength(2));
+      expect(e.name, 'Night Bass 2');
+      env.backend.releaseSoundXml();
+      await pumpEventQueue();
+      expect(e.name, 'Pad 5');
+      await env.starting.openEntry(env.starting.beforeRolling!);
+      await pumpEventQueue();
+      expect(shownNumber(_lpf, e.value(_lpf.name)!.number.toInt()), 9);
+    });
+
+    test('ErrorReply{get_sound_xml} ends the wait and says an older copy was '
+        'kept', () async {
+      final env = _Env();
+      addTearDown(env.model.dispose);
+      await env.start(open: _nightBass);
+      env.backend
+        ..delaySoundXml = true
+        ..failGetSoundXml = 'busy';
+      await env.model.editor.setValue(
+        _lpf.name,
+        numberValue(storedNumber(_lpf, 47)),
+      );
+      await pumpEventQueue();
+      final statuses = <String>[];
+      env.model.addListener(() => statuses.add(env.model.statusMessage));
+      await env.roll('pad', rollNumber: 5);
+      expect(env.model.editor.name, 'Pad 5');
+      expect(statuses.join('\n'), contains('kept its last copy'));
+      expect(env.starting.beforeRolling!.edited, isTrue);
+    });
+
+    test('an Engine restart during the wait puts the roll in the history '
+        'only, and the recovery copy reopens', () async {
+      final env = await editedAndWaiting();
+      addTearDown(env.model.dispose);
+      final e = env.model.editor;
+      final statuses = <String>[];
+      env.model.addListener(() => statuses.add(env.model.statusMessage));
+      await env.backend.simulateFreeze();
+      await pumpEventQueue(times: 50);
+      expect(env.starting.history.single.label, 'Pad 5');
+      expect([for (final o in env.opens) o.name], isNot(contains('Pad 5')));
+      expect(statuses.join('\n'), contains('as the Engine restarted'));
+      expect(e.opening, isFalse);
+      expect(e.isOpen, isTrue);
+      expect(e.name, 'Night Bass 2');
+    });
+
+    test(
+      'a history over 10 because every entry is edited says so once',
+      () async {
+        final env = _Env();
+        addTearDown(env.model.dispose);
+        await env.start();
+        final e = env.model.editor;
+        final statuses = <String>[];
+        env.model.addListener(() => statuses.add(env.model.statusMessage));
+        for (var i = 1; i <= 13; i++) {
+          await env.roll('pad', rollNumber: i);
+          await e.setValue(
+            _lpf.name,
+            numberValue(storedNumber(_lpf, 41 + i % 9)),
+          );
+          await pumpEventQueue();
+        }
+        expect(env.starting.history, hasLength(13));
+        final said = statuses.toSet().where((m) => m.contains('more than 10'));
+        expect(said, hasLength(1));
+        expect(
+          statuses.where((m) => m.contains('more than 10')).toSet(),
+          hasLength(1),
+        );
+        expect(said.single, contains("isn't saved anywhere"));
+      },
+    );
+
     test('an area roll for a sound since closed is dropped', () async {
       final env = _Env();
       addTearDown(env.model.dispose);

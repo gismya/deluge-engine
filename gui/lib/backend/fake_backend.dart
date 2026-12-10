@@ -104,6 +104,22 @@ class FakeBackend extends Backend {
   /// `false`, the fake sends it right after the edit's reply.
   bool delaySoundXml = false;
 
+  /// When `true`, `GetSoundXml`'s reply (the sound as it was when asked)
+  /// waits until [releaseSoundXml], as behind a slow job in serve's queue.
+  bool holdGetSoundXml = false;
+  final List<pb.FromEngine> _heldSoundXml = [];
+
+  /// How many `GetSoundXml` replies wait.
+  int get heldSoundXmlCount => _heldSoundXml.length;
+
+  /// Sends the oldest held `GetSoundXml` reply.
+  void releaseSoundXml() {
+    if (_heldSoundXml.isNotEmpty) _emit(_heldSoundXml.removeAt(0));
+  }
+
+  /// When set, `GetSoundXml` answers `ErrorReply{get_sound_xml}` with it.
+  String? failGetSoundXml;
+
   /// When set, the next `Roll` answers with this `RollFailed` (its id
   /// replaced by the request's) instead of `RollDone`.
   pb.RollFailed? nextRollFailure;
@@ -241,6 +257,7 @@ class FakeBackend extends Backend {
     _sessionCard = null;
     // A roll in flight gets no reply across a restart (spec-v2 §10.5).
     _heldRoll = null;
+    _heldSoundXml.clear();
     _setStatus(
       isRestart ? BackendStatus.restarting : BackendStatus.starting,
       isRestart: isRestart,
@@ -600,7 +617,18 @@ class FakeBackend extends Backend {
       case pb.ToEngine_Kind.edit:
         _editorCommand(message, 'edit', Capabilities.editor);
       case pb.ToEngine_Kind.getSoundXml:
-        _editorCommand(message, 'get_sound_xml', Capabilities.editor);
+        final failure = failGetSoundXml;
+        if (failure != null && hasCapability(Capabilities.editor)) {
+          _emit(
+            pb.FromEngine(
+              error: pb.ErrorReply(command: 'get_sound_xml', message: failure),
+            ),
+          );
+        } else if (holdGetSoundXml && hasCapability(Capabilities.editor)) {
+          _heldSoundXml.addAll(editor.handle(message));
+        } else {
+          _editorCommand(message, 'get_sound_xml', Capabilities.editor);
+        }
       case pb.ToEngine_Kind.saveSound:
         if (!hasCapability(Capabilities.save)) {
           _emitUnimplemented('save_sound');

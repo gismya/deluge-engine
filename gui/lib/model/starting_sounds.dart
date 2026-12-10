@@ -364,22 +364,33 @@ class StartingSounds extends ChangeNotifier {
 
   /// Drops the oldest entries past [kRollHistoryLength] that lose nothing
   /// (not edited; a file, or a roll its Roll number makes again) and aren't
-  /// open. Entries that would lose something stay, and the status says so.
-  void _trimHistory() {
+  /// open, nor [keep], the roll just in. Entries that would lose something
+  /// stay, and the status says so.
+  void _trimHistory({required RollEntry keep}) {
     while (_history.length > kRollHistoryLength) {
       final i = _history.lastIndexWhere(
-        (e) => !e._precious && !(identical(e, _current) && _isCurrent),
+        (e) =>
+            !e._precious &&
+            !identical(e, keep) &&
+            !(identical(e, _current) && _isCurrent),
       );
       if (i < 0) {
-        onStatus?.call(
-          'The roll history keeps ${_history.length} sounds, more than '
-          '$kRollHistoryLength: the others have unsaved edits',
-        );
+        if (!_overfullSaid) {
+          _overfullSaid = true;
+          onStatus?.call(
+            'The roll history keeps more than $kRollHistoryLength sounds: '
+            'each has unsaved edits or isn\'t saved anywhere',
+          );
+        }
         return;
       }
       _history.removeAt(i);
     }
+    _overfullSaid = false;
   }
+
+  /// The status said the history holds more than [kRollHistoryLength].
+  bool _overfullSaid = false;
 
   /// Takes `Templates`, `RollDone` and `RollFailed`.
   void handleEvent(pb.FromEngine msg) {
@@ -450,11 +461,22 @@ class StartingSounds extends ChangeNotifier {
       rollNumber: done.rollNumber,
       xml: done.xml,
     );
+    final wasOpen = editor.isOpen;
     if (!moved()) await _keepCurrent(fromRoll: true);
     if (_disposed) return;
     _history.insert(0, entry);
-    _trimHistory();
+    _trimHistory(keep: entry);
     notifyListeners();
+    // The Engine restarted (or stopped) while the open sound was kept: it
+    // forgot the sound, and the app reopens its recovery copy itself.
+    if ((wasOpen && !editor.isOpen) ||
+        backend.status != BackendStatus.running) {
+      onStatus?.call(
+        '$label was rolled as the Engine restarted: it is in Starting '
+        "sound's history",
+      );
+      return;
+    }
     if (moved()) {
       onStatus?.call(
         editor.isOpen || editor.opening
