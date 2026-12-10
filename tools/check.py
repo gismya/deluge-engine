@@ -8,20 +8,27 @@ touches (--changed).
                                               BASE defaults to origin/main. It prints the steps and why
     python3 tools/check.py --firmware-dir ~/source/deluge-generative-wt   build against another firmware checkout
     python3 tools/check.py --serial           one step and one test folder at a time, in order (the old way)
+    python3 tools/check.py --allow-dirty      run on uncommitted changes (local iteration, never the gate run)
+
+It prints HEAD first, and refuses a checkout with modified or untracked files (ignored ones don't count) or the firmware
+off its pin (not checked with --firmware-dir), unless --allow-dirty. The gate checks what is committed.
 
 Steps (each command has a timeout). They run side by side, except that gui-e2e waits for release and gui, and
 piece-parity for asan, release and pointer-keys (AFTER). After a failure nothing new starts; what is running finishes.
   guards         the factory-content guard, the protobuf codegen check, the settings catalogue's --check (spec-v2 §4.1:
                  the firmware inputs and menu-item classes unchanged, the three generated tables current), the tool
                  tests (tests/tools), the startup text-hash guard
-  gui            Flutter pub get, analyze, widget/golden tests, and macOS app build in gui/
-  asan           configure and build build/asan (ASan + UBSan, -O1), check its includes, then run every Engine suite
+  gui            Flutter (it must be gui/.flutter-version's: the goldens follow it) pub get, analyze, widget/golden
+                 tests, and the macOS app build with no Engine inside (an empty DELUGE_ENGINE_BUILD)
+  asan           configure and build build/asan (ASan + UBSan, -O1; the compiler's version in asan-compiler.log),
+                 check its includes, then run every Engine suite
                  folder: each tests/<area>/ with a test_*.py, found on its own (test_folders(); SPECIAL_FOLDERS holds
                  the few that run another way). Each folder's module docstrings say what it covers
   release        the same for build/release (-O2)
-  gui-e2e        the GUI's integration tests (gui/integration_test/): builds the app with build/release's Engine inside
-                 and drives the Piece flow (G5) and the Setup flow with a card change and an Engine kill (G7) on a card
-                 folder of pack/'s CC0 files, `--audio null`. Needs the release step's build; it opens a window
+  gui-e2e        the GUI's integration tests (gui/integration_test/): builds build/release (nothing to do after the
+                 release step), builds the app with that Engine inside and drives the Piece flow (G5) and the Setup
+                 flow with a card change and an Engine kill (G7) on a card folder of pack/'s CC0 files,
+                 `--audio null`. It opens a window
   pointer-keys   the firmware's PointerKeyTests (tests/unit/pointer_keys), built natively: 64-bit, which the
                  firmware's own CI never runs (it builds its tests -m32)
   piece-parity   Piece Parity on pack/ content (E17, spec §9.3): builds the firmware's generator_render beside
@@ -35,11 +42,13 @@ on the last run first (build/check/durations.json). A folder marked `alone` in S
 realtime playback) runs with no other test folder and no build beside it. One log per folder, `<suite>-<area>.log`,
 and a summary at the end.
 
---changed: guards always runs (the factory guard). A change only under gui/ adds gui; to the GUI's integration test,
-gui, release and gui-e2e; only to Python tools or docs, nothing more; to Engine C++, an Engine suite folder, a tool
-one uses, a tools/ file that isn't Python or the catalogue, asan, which catches what release would and more (the full
-check runs both); to Parity, asan and piece-parity; to proto/, gui and asan. A rename counts as both its paths. The
-firmware pin, --firmware-dir, check.py itself or a path no rule knows runs everything (CHANGE_RULES).
+--changed (AGENTS.md's mapping, CHANGE_RULES): guards always. engine/ or CMakeLists.txt adds asan, release, gui-e2e
+and piece-parity; a pin move those and pointer-keys; gui/ gui and gui-e2e; proto/ gui, asan and release; an Engine
+suite folder, a tool one uses, a tools/ file that isn't Python or the catalogue, asan and release; Parity, asan, release
+and piece-parity; Python tools, their tests or docs, nothing more. A rename counts as both its paths. --firmware-dir,
+check.py itself or a path no rule knows runs everything.
+
+The gate sets DELUGE_ENGINE_STRICT_REALTIME=1: a real-time test whose every run went in late fails, not skips.
 
 Not a step: tools/piece_stress.py renders the piece tests' Piece 50 times or more under load and checks every run gives
 the same bytes (E22). It takes minutes; run it when a change could touch determinism (the allocator, the scheduler).
@@ -204,6 +213,7 @@ SPECIAL_FOLDERS = {
     "tools": {"step": "guards", "python": "proto", "split": True},
     "protocol": {"python": "proto", "alone": True},
     "pump": {"alone": True},
+    "setup": {"alone": True},  # test_kit_notes: play's notes must go in on time (DELUGE_ENGINE_STRICT_REALTIME)
 }
 
 
@@ -414,28 +424,28 @@ def _tool_module(path):
 
 
 # Each path goes to the first rule that matches it: (test, steps beside guards, why). guards always runs (the factory
-# guard). Engine C++ runs asan, not release: ASan and UBSan catch what -O2 would (and memory errors -O2 hides); the
-# full check, before a PR's first push, runs release too. A path no rule knows runs everything.
+# guard). The mapping is AGENTS.md's (Checks): the steps that build or run what changed. gui-e2e builds the release
+# Engine it embeds itself (Checker.gui_e2e), so a GUI change needs no release step. A path no rule knows runs
+# everything.
+ENGINE_STEPS = ["asan", "release", "gui-e2e", "piece-parity"]
+SUITES = ["asan", "release"]
 CHANGE_RULES = [
-    (lambda p, _: p == "firmware" or p == ".gitmodules", EVERYTHING, "the firmware pin"),
     (lambda p, _: p == "tools/check.py", EVERYTHING, "check.py itself"),
-    (lambda p, _: p.startswith("gui/integration_test/"), ["gui", "release", "gui-e2e"],
-     "the GUI's integration test (it runs the release Engine)"),
-    (lambda p, _: p.startswith("gui/"), ["gui"], "the GUI"),
-    (lambda p, _: p.startswith("proto/"), ["gui", "asan"],
+    (lambda p, _: p == "firmware" or p == ".gitmodules", [*ENGINE_STEPS, "pointer-keys"], "the firmware pin"),
+    (lambda p, _: p.startswith("gui/"), ["gui", "gui-e2e"], "the GUI"),
+    (lambda p, _: p.startswith("proto/"), ["gui", *SUITES],
      "the protocol (the Dart, C++ and Python code generate from it)"),
-    (lambda p, _: p.startswith(("parity/", "tools/parity/")), ["asan", "piece-parity"],
+    (lambda p, _: p.startswith(("parity/", "tools/parity/")), [*SUITES, "piece-parity"],
      "Parity (the smoke tier in the Engine suites, piece-parity)"),
-    (lambda p, used: p.startswith("tools/") and _tool_module(p) in used(), ["asan"],
+    (lambda p, used: p.startswith("tools/") and _tool_module(p) in used(), SUITES,
      "a tool an Engine suite folder uses"),
-    (lambda p, _: p.startswith("tools/") and not p.endswith(".py"), ["asan"],
+    (lambda p, _: p.startswith("tools/") and not p.endswith(".py"), SUITES,
      "a tools/ file that isn't Python (requirements, data: no import shows who uses it)"),
     (lambda p, _: p.startswith(("tools/", "tests/tools/")), [], "Python tools and their tests"),
-    (lambda p, _: p.startswith("catalogue/"), ["asan"],
-     "the settings catalogue (guards checks it; tests/edit reads it)"),
+    (lambda p, _: p.startswith("catalogue/"), SUITES, "the settings catalogue (guards checks it; tests/edit reads it)"),
     (lambda p, _: p.startswith("docs/") or p.endswith(".md") or p in ("LICENSE", ".gitignore"), [], "docs"),
-    (lambda p, _: p.startswith(("engine/", "tests/")) or p == "CMakeLists.txt", ["asan"],
-     "Engine C++ or its test suites"),
+    (lambda p, _: p.startswith("engine/") or p == "CMakeLists.txt", ENGINE_STEPS, "the Engine"),
+    (lambda p, _: p.startswith("tests/"), SUITES, "an Engine suite folder"),
 ]
 
 
@@ -496,6 +506,55 @@ def select_changed(base, firmware_dir=None, root=ROOT):
     return paths, steps, reasons
 
 
+# ---- the gate's preconditions: what is checked is what is committed, built with the pinned toolchain
+def checkout_problems(root=ROOT, firmware_dir=None):
+    """Why this checkout isn't what a gate run may check: modified or untracked files (ignored ones don't count), and
+    the firmware submodule off its pin (not checked with --firmware-dir, which builds another checkout)."""
+    def git(*args):
+        return subprocess.run(["git", "-C", str(root), *args], capture_output=True, text=True, check=True).stdout
+
+    problems = []
+    dirty = [line for line in git("status", "--porcelain", "--ignore-submodules=all").splitlines() if line]
+    if dirty:
+        shown = "; ".join(dirty[:10]) + (f"; and {len(dirty) - 10} more" if len(dirty) > 10 else "")
+        problems.append(f"uncommitted changes: {shown}")
+    if not firmware_dir and (Path(root) / ".gitmodules").exists():
+        problem = submodule_problem(git("submodule", "status", "firmware").strip())
+        if problem:
+            problems.append(problem)
+    return problems
+
+
+def submodule_problem(status_line):
+    """`git submodule status firmware`'s line: a "+" is a checkout off the pin, a "-" one not checked out."""
+    if status_line.startswith("+"):
+        return f"firmware is off its pin ({status_line}): run `git submodule update firmware`, or --firmware-dir"
+    if status_line.startswith("-"):
+        return f"firmware isn't checked out ({status_line}): run `git submodule update --init firmware`"
+    return None
+
+
+def flutter_version_problem(machine_output, pinned):
+    """`flutter --version --machine` against gui/.flutter-version: another Flutter moves the goldens."""
+    pinned = pinned.strip()
+    start = machine_output.find("{")
+    try:
+        version = json.loads(machine_output[start:])["frameworkVersion"] if start >= 0 else None
+    except (ValueError, KeyError):
+        version = None
+    if version is None:
+        return f"flutter --version --machine gave no version: {machine_output.strip()[:200]}"
+    if version != pinned:
+        return f"flutter is {version}, gui/.flutter-version pins {pinned} (the goldens follow it)"
+    return None
+
+
+def cmake_compiler(cache_text):
+    """The C++ compiler a CMake build dir uses, from its CMakeCache.txt."""
+    m = re.search(r"^CMAKE_CXX_COMPILER:\w+=(.+)$", cache_text, re.M)
+    return m.group(1).strip() if m else None
+
+
 class Checker:
     def __init__(self, firmware_dir, jobs, test_jobs=None, stop=None, serial=False):
         self.firmware_dir = Path(firmware_dir).resolve() if firmware_dir else ROOT / "firmware"
@@ -508,11 +567,14 @@ class Checker:
         self.ninja = find_tool("ninja", "ninja-build/bin")
         self.flutter = shutil.which("flutter")
         # The tests read the firmware (pack/, fat_image.py, deluge.cpp, the RZ/A1 headers) from here too.
-        self.env = dict(os.environ, DELUGE_FIRMWARE_DIR=str(self.firmware_dir))
+        # DELUGE_ENGINE_STRICT_REALTIME: a real-time test whose runs all went in late fails rather than skips (the gate
+        # must test the live path; tests/setup/test_kit_notes.py).
+        self.env = dict(os.environ, DELUGE_FIRMWARE_DIR=str(self.firmware_dir), DELUGE_ENGINE_STRICT_REALTIME="1")
         if self.ninja:
             self.env["PATH"] = str(Path(self.ninja).parent) + os.pathsep + self.env.get("PATH", "")
         self._proto_python = None
         self._proto_lock = threading.Lock()
+        self.gui_dir = ROOT / "gui"
         self.build_lock = threading.Lock()  # builds take turns (Checker.engine)
 
     def require_cmake(self):
@@ -601,26 +663,42 @@ class Checker:
         run([sys.executable, "tools/startup_guard.py", "--source", self.firmware_dir / "src/deluge/deluge.cpp"],
             "startup-guard.log", 60)
 
+    def check_flutter_version(self, flutter, log):
+        run([flutter, "--version", "--machine"], log, GUI_ANALYZE_TIMEOUT_S, env=self.env)
+        problem = flutter_version_problem((LOGS / log).read_text(errors="replace"),
+                                          (ROOT / "gui/.flutter-version").read_text())
+        if problem:
+            raise StepFailed(problem)
+
     def gui(self):
         flutter = self.require_flutter()
-        gui_dir = ROOT / "gui"
+        self.check_flutter_version(flutter, "gui-flutter-version.log")
+        gui_dir = self.gui_dir
         run([flutter, "pub", "get"], "gui-pub-get.log", GUI_ANALYZE_TIMEOUT_S, cwd=gui_dir, env=self.env)
         run([flutter, "analyze", "--no-pub"], "gui-analyze.log", GUI_ANALYZE_TIMEOUT_S, cwd=gui_dir, env=self.env)
         run([flutter, "test", "--no-pub"], "gui-test.log", GUI_TEST_TIMEOUT_S, cwd=gui_dir, env=self.env)
+        # With no Engine to embed (an empty DELUGE_ENGINE_BUILD), as the GUI-only build was on CI: the app must still
+        # build, and say at start that it has none (gui/macos/embed_engine.sh). gui-e2e builds it with one.
+        no_engine = LOGS / "no-engine"
+        shutil.rmtree(no_engine, ignore_errors=True)
+        no_engine.mkdir(parents=True)
         with self.build_lock:
             run([flutter, "build", "macos", "--no-pub"], "gui-build-macos.log", GUI_BUILD_TIMEOUT_S,
-                cwd=gui_dir, env=self.env)
+                cwd=gui_dir, env=dict(self.env, DELUGE_ENGINE_BUILD=str(no_engine)))
+        embedded = sorted((gui_dir / "build/macos/Build/Products/Release").glob("*.app/Contents/MacOS/deluge-engine"))
+        if embedded:
+            raise StepFailed(f"gui: the app built with no Engine has one inside: {embedded[0]}")
 
     def gui_e2e(self):
         flutter = self.require_flutter()
-        build_dir = ROOT / "build/release"
-        if not (build_dir / "deluge-engine").exists():
-            raise StepFailed(f"gui-e2e: no Engine at {build_dir}/deluge-engine (run the release step first)")
+        self.check_flutter_version(flutter, "gui-e2e-flutter-version.log")
+        # The Engine it embeds, current: nothing to do after the release step, a build when only the GUI changed.
+        build_dir = self.build_engine("release", RELEASE_CMAKE_ARGS)
         card = ROOT / "build/e2e/card"
         # The CC0 FX song fixture too: the Setup flow sets it as the Setup's FX song (G15).
         cc0_card.make_card(self.firmware_dir / "pack", card, extras=[cc0_card.FX_SONG_FIXTURE])
         print(f"  ok  CC0 card folder ({card})")
-        gui_dir = ROOT / "gui"
+        gui_dir = self.gui_dir
         # gui/macos/embed_engine.sh copies the Engine from DELUGE_ENGINE_BUILD into the bundle.
         env = dict(self.env, DELUGE_ENGINE_BUILD=str(build_dir))
         env.pop("DELUGE_ENGINE_BIN", None)  # the test must start the Engine in the bundle
@@ -655,6 +733,13 @@ class Checker:
         return kill_all(macos / "deluge-engine")
 
     def engine(self, name, cmake_args):
+        build_dir = self.build_engine(name, cmake_args)
+        self.check_includes(build_dir)
+        env = dict(self.env, DELUGE_ENGINE_BUILD=str(build_dir))
+        self.run_test_folders(name, [f for f in test_folders() if f.step == "engine"], env)
+
+    def build_engine(self, name, cmake_args):
+        """Configures and builds build/<name>, logging the compiler's version (<name>-compiler.log)."""
         build_dir = ROOT / "build" / name
         # asan and release share one FetchContent folder (build/_deps, CMakeLists.txt), which every configure
         # rewrites, and ninja reconfigures during a build when a CMakeLists changed: two at once fail. So their
@@ -666,10 +751,12 @@ class Checker:
             run([self.require_cmake(), "-S", ROOT, "-B", build_dir, *self.generator(),
                  f"-DDELUGE_FIRMWARE_DIR={self.firmware_dir}", *cmake_args],
                 f"{name}-configure.log", CONFIGURE_TIMEOUT_S, env=self.env)
+            compiler = cmake_compiler((build_dir / "CMakeCache.txt").read_text(errors="replace"))
+            if compiler is None:
+                raise StepFailed(f"{name}: no CMAKE_CXX_COMPILER in {build_dir}/CMakeCache.txt")
+            run([compiler, "--version"], f"{name}-compiler.log", CONFIGURE_TIMEOUT_S, env=self.env)
             run(self.build_command(build_dir), f"{name}-build.log", BUILD_TIMEOUT_S, env=self.env)
-        self.check_includes(build_dir)
-        env = dict(self.env, DELUGE_ENGINE_BUILD=str(build_dir))
-        self.run_test_folders(name, [f for f in test_folders() if f.step == "engine"], env)
+        return build_dir
 
     def check_includes(self, build_dir):
         """No translation unit may read the firmware's own register headers: the generated host ones replace them
@@ -722,11 +809,14 @@ class Checker:
             "piece-parity.log", TEST_TIMEOUT_S, env=env)
 
 
+ASAN_CMAKE_ARGS = ["-DCMAKE_BUILD_TYPE=Debug", "-DDELUGE_SANITIZE=ON"]
+RELEASE_CMAKE_ARGS = ["-DCMAKE_BUILD_TYPE=Release", "-DDELUGE_SANITIZE=OFF"]
+
 STEPS = {
     "guards": lambda c: c.guards(),
     "gui": lambda c: c.gui(),
-    "asan": lambda c: c.engine("asan", ["-DCMAKE_BUILD_TYPE=Debug", "-DDELUGE_SANITIZE=ON"]),
-    "release": lambda c: c.engine("release", ["-DCMAKE_BUILD_TYPE=Release", "-DDELUGE_SANITIZE=OFF"]),
+    "asan": lambda c: c.engine("asan", ASAN_CMAKE_ARGS),
+    "release": lambda c: c.engine("release", RELEASE_CMAKE_ARGS),
     "gui-e2e": lambda c: c.gui_e2e(),
     "pointer-keys": lambda c: c.pointer_keys(),
     "piece-parity": lambda c: c.piece_parity(),
@@ -777,8 +867,19 @@ def main(argv=None):
                     help="test folders at once, across both suites (default: the CPUs, up to 4)")
     ap.add_argument("--serial", action="store_true",
                     help="one step and one test folder at a time, in order (the old way)")
+    ap.add_argument("--allow-dirty", action="store_true",
+                    help="run on uncommitted changes or a firmware off its pin (local iteration; never the gate run)")
     a = ap.parse_args(argv)
     t0 = time.monotonic()
+    head = subprocess.run(["git", "-C", str(ROOT), "rev-parse", "HEAD"], capture_output=True, text=True).stdout.strip()
+    print(f"HEAD {head}")
+    problems = checkout_problems(ROOT, a.firmware_dir)
+    for problem in problems:
+        print(f"{'warning' if a.allow_dirty else 'FAIL'}: {problem}", file=sys.stderr)
+    if problems and not a.allow_dirty:
+        print("The gate checks what is committed: commit or stash it, or pass --allow-dirty to iterate locally.",
+              file=sys.stderr)
+        return 1
     if a.changed:
         try:
             paths, steps, reasons = select_changed(a.changed, a.firmware_dir)

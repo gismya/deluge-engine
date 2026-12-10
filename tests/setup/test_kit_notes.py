@@ -257,8 +257,9 @@ class KitNoteMapTests(unittest.TestCase):
         """Each onset belongs to the note-on play pushed last before it. A run that fails with a note-on pushed more
         than PUSH_LATE_S late, or a note-off more than OFF_LATE_S late (the OS woke the feeder late, and two drums may
         have blurred into one onset), says nothing about the mapping: it runs again, up to PLAY_ATTEMPTS times, then
-        skips with the evidence. A run that fails on time fails the test. On CI (`CI` set) the late runs fail the test
-        too: a skip there goes green with only a "skipped" line, and the mapping is then never tested in real time."""
+        skips with the evidence. A run that fails on time fails the test. In the gate (tools/check.py sets
+        DELUGE_ENGINE_STRICT_REALTIME=1) the late runs fail the test too: a skip there passes with only a "skipped"
+        line, and the mapping is then never tested in real time."""
         late = []
         for attempt in range(1, PLAY_ATTEMPTS + 1):
             audio, log, events = self.play_once()
@@ -285,7 +286,7 @@ class KitNoteMapTests(unittest.TestCase):
             return
         why = (f"every play run had a note-on over {PUSH_LATE_S} s late or a note-off over {OFF_LATE_S:.2f} s late:\n"
                + "\n".join(late)[-4000:])
-        if os.environ.get("CI"):
+        if os.environ.get("DELUGE_ENGINE_STRICT_REALTIME"):
             self.fail(why)
         self.skipTest(why)
 

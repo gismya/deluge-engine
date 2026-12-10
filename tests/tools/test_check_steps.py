@@ -2,6 +2,7 @@
 test folders side by side without breaking their order or the machine's limits."""
 
 import os
+import re
 import subprocess
 import sys
 import tempfile
@@ -50,6 +51,8 @@ class DiscoveryTests(unittest.TestCase):
         # Their tests assert realtime playback (no underrun, no silent second), and make or take CoreMIDI sources.
         self.assertTrue(folders["pump"].alone)
         self.assertTrue(folders["protocol"].alone)
+        # Its Kit test asserts that play's notes go in on time (DELUGE_ENGINE_STRICT_REALTIME).
+        self.assertTrue(check.test_folders()[[f.name for f in check.test_folders()].index("setup")].alone)
 
     def test_a_test_folder_without_init_is_refused(self):
         # unittest's discover -t . can't import a folder that isn't a package: its tests would never run.
@@ -76,15 +79,17 @@ class DiscoveryTests(unittest.TestCase):
 
 
 class ChangedTests(unittest.TestCase):
+    """The mapping in AGENTS.md's Checks section (#220): guards always, plus the steps the change touches."""
+
+    ENGINE = ["guards", "asan", "release", "gui-e2e", "piece-parity"]
+
     def steps(self, *paths):
         steps, _reasons = check.changed_steps(list(paths))
         return steps
 
-    def test_gui_only_runs_gui(self):
-        self.assertEqual(self.steps("gui/lib/main.dart", "gui/test/x_test.dart"), ["guards", "gui"])
-
-    def test_the_gui_integration_test_runs_gui_e2e_with_its_release_engine(self):
-        self.assertEqual(self.steps("gui/integration_test/app_test.dart"), ["guards", "gui", "release", "gui-e2e"])
+    def test_the_gui_runs_gui_and_gui_e2e(self):
+        self.assertEqual(self.steps("gui/lib/main.dart", "gui/test/x_test.dart"), ["guards", "gui", "gui-e2e"])
+        self.assertEqual(self.steps("gui/integration_test/app_test.dart"), ["guards", "gui", "gui-e2e"])
 
     def test_docs_only_runs_guards(self):
         self.assertEqual(self.steps("docs/spec-v2.md", "AGENTS.md", "GLOSSARY.md", "README.md"), ["guards"])
@@ -92,37 +97,44 @@ class ChangedTests(unittest.TestCase):
     def test_python_tools_run_guards(self):
         self.assertEqual(self.steps("tools/gen_proto.py", "tests/tools/test_gen_proto.py"), ["guards"])
 
-    def test_a_tool_an_engine_suite_imports_runs_asan_too(self):
-        self.assertEqual(self.steps("tools/engine_client.py"), ["guards", "asan"])
+    def test_a_tool_an_engine_suite_uses_runs_both_suites(self):
+        self.assertEqual(self.steps("tools/engine_client.py"), ["guards", "asan", "release"])
 
     def test_parity_tools_and_references_run_piece_parity(self):
-        self.assertEqual(self.steps("tools/parity/piece.py"), ["guards", "asan", "piece-parity"])
+        self.assertEqual(self.steps("tools/parity/piece.py"), ["guards", "asan", "release", "piece-parity"])
         self.assertEqual(self.steps("parity/references/pieces/pack-techno-dub-s7.json"),
-                         ["guards", "asan", "piece-parity"])
+                         ["guards", "asan", "release", "piece-parity"])
 
-    def test_engine_cpp_runs_guards_and_asan(self):
-        self.assertEqual(self.steps("engine/core/engine.cpp"), ["guards", "asan"])
-        self.assertEqual(self.steps("CMakeLists.txt"), ["guards", "asan"])
-        self.assertEqual(self.steps("tests/send/test_send.py"), ["guards", "asan"])
+    def test_the_engine_runs_both_suites_piece_parity_and_gui_e2e(self):
+        self.assertEqual(self.steps("engine/core/engine.cpp"), self.ENGINE)
+        self.assertEqual(self.steps("CMakeLists.txt"), self.ENGINE)
+
+    def test_an_engine_suite_folder_runs_both_suites(self):
+        self.assertEqual(self.steps("tests/send/test_send.py"), ["guards", "asan", "release"])
+
+    def test_a_pin_move_runs_the_engine_steps_and_pointer_keys(self):
+        self.assertEqual(self.steps("firmware"), ["guards", "asan", "release", "gui-e2e", "pointer-keys",
+                                                  "piece-parity"])
+        self.assertEqual(self.steps(".gitmodules"), self.steps("firmware"))
 
     def test_the_protocol_runs_every_side_that_generates_from_it(self):
-        self.assertEqual(self.steps("proto/deluge_engine.proto"), ["guards", "gui", "asan"])
+        self.assertEqual(self.steps("proto/deluge_engine.proto"), ["guards", "gui", "asan", "release"])
 
     def test_steps_add_up_in_check_order(self):
-        self.assertEqual(self.steps("gui/lib/main.dart", "engine/core/engine.cpp", "docs/x.md"),
-                         ["guards", "gui", "asan"])
+        self.assertEqual(self.steps("gui/lib/main.dart", "tests/send/test_send.py", "docs/x.md"),
+                         ["guards", "gui", "asan", "release", "gui-e2e"])
 
     def test_anything_unclear_runs_everything(self):
-        for path in ("firmware", ".github/workflows/ci.yml", "tools/check.py", "somewhere/new.txt"):
+        for path in (".github/workflows/ci.yml", "tools/check.py", "somewhere/new.txt"):
             self.assertEqual(self.steps("docs/x.md", path), list(check.STEPS), path)
 
-    def test_a_tools_data_file_runs_asan(self):
+    def test_a_tools_data_file_runs_both_suites(self):
         # tools/requirements.txt and other non-Python files: no import to follow, so assume a suite uses them.
-        self.assertEqual(self.steps("tools/requirements.txt"), ["guards", "asan"])
+        self.assertEqual(self.steps("tools/requirements.txt"), ["guards", "asan", "release"])
 
-    def test_the_catalogue_runs_asan(self):
+    def test_the_catalogue_runs_both_suites(self):
         # tests/edit reads catalogue/sound-menu.json.
-        self.assertEqual(self.steps("catalogue/sound-menu.json"), ["guards", "asan"])
+        self.assertEqual(self.steps("catalogue/sound-menu.json"), ["guards", "asan", "release"])
 
     def test_no_change_runs_guards(self):
         self.assertEqual(self.steps(), ["guards"])
@@ -208,7 +220,113 @@ class ChangedPathsTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             root = self.repo(tmp)
             paths, steps, reasons = check.select_changed("base", root=root)
-        self.assertEqual(steps, ["guards", "asan"])
+        self.assertEqual(steps, ChangedTests.ENGINE)
+
+
+class CheckoutTests(unittest.TestCase):
+    """The gate runs on what is committed: no modified or untracked file, the firmware at its pin."""
+
+    def repo(self, tmp):
+        root = Path(tmp)
+        git(root, "init", "-q", "-b", "main")
+        (root / ".gitignore").write_text("build/\n")
+        (root / "a.txt").write_text("a\n")
+        git(root, "add", "-A")
+        git(root, "commit", "-qm", "base")
+        return root
+
+    def test_a_clean_checkout_passes_and_ignored_files_dont_count(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = self.repo(tmp)
+            (root / "build").mkdir()
+            (root / "build/x.log").write_text("x")
+            self.assertEqual(check.checkout_problems(root), [])
+
+    def test_modified_and_untracked_files_are_named(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = self.repo(tmp)
+            (root / "a.txt").write_text("changed\n")
+            (root / "new.txt").write_text("new\n")
+            problems = check.checkout_problems(root)
+        self.assertEqual(len(problems), 1)
+        self.assertIn("a.txt", problems[0])
+        self.assertIn("new.txt", problems[0])
+
+    def test_the_firmware_off_its_pin_or_missing_is_named(self):
+        self.assertIsNone(check.submodule_problem(" 0123abcd firmware (v1.2-3-g0123abcd)"))
+        self.assertIn("pin", check.submodule_problem("+0123abcd firmware (heads/generative)"))
+        self.assertIn("submodule update", check.submodule_problem("-0123abcd firmware"))
+
+
+class ToolchainTests(unittest.TestCase):
+    def test_flutter_must_match_the_pin(self):
+        machine = 'Waiting for another flutter command...\n{"frameworkVersion": "3.50.1", "channel": "stable"}\n'
+        self.assertIsNone(check.flutter_version_problem(machine, "3.50.1\n"))
+        problem = check.flutter_version_problem(machine.replace("3.50.1", "3.51.0"), "3.50.1")
+        self.assertIn("3.51.0", problem)
+        self.assertIn("3.50.1", problem)
+        self.assertIn("gui/.flutter-version", problem)
+        self.assertIn("no version", check.flutter_version_problem("garbage", "3.50.1"))
+
+    def test_the_compiler_is_read_from_cmakes_cache(self):
+        self.assertEqual(check.cmake_compiler("X:BOOL=ON\nCMAKE_CXX_COMPILER:FILEPATH=/usr/bin/c++\n"), "/usr/bin/c++")
+        self.assertEqual(check.cmake_compiler("CMAKE_CXX_COMPILER:STRING=clang++\n"), "clang++")
+        self.assertIsNone(check.cmake_compiler("X:BOOL=ON\n"))
+
+
+class StrictRealtimeTests(unittest.TestCase):
+    def test_the_gate_runs_realtime_tests_strictly(self):
+        # A late real-time run fails, as it did on CI, instead of skipping.
+        self.assertEqual(check.Checker(None, 1).env["DELUGE_ENGINE_STRICT_REALTIME"], "1")
+
+    def test_no_test_asks_for_a_ci_runner(self):
+        # CI is gone (#220): a branch on CI or GITHUB_ACTIONS would never run again.
+        for path in sorted(check.TESTS.rglob("*.py")):
+            if path.parent.name == "tools" and path.name.startswith("test_check"):
+                continue
+            text = path.read_text(errors="replace")
+            m = re.search(r"environ(?:\.get)?\(?\[?[\"'](?:CI|GITHUB_ACTIONS)[\"']", text)
+            self.assertIsNone(m, f"{path.relative_to(check.ROOT)}: {m and m.group(0)}")
+
+
+class GuiStepTests(unittest.TestCase):
+    def setUp(self):
+        self.calls = []
+        real_run, real_logs = check.run, check.LOGS
+        check.run = lambda cmd, log, timeout, cwd=check.ROOT, env=None: self.calls.append((log, env))
+        logs = tempfile.TemporaryDirectory()
+        check.LOGS = Path(logs.name)
+
+        def restore():
+            check.run, check.LOGS = real_run, real_logs
+            logs.cleanup()
+        self.addCleanup(restore)
+        self.checker = check.Checker(None, 1)
+        self.checker.require_flutter = lambda: "flutter"
+        self.checker.check_flutter_version = lambda flutter, log: None
+        gui = tempfile.TemporaryDirectory()  # not the real gui/build, which an earlier build left
+        self.addCleanup(gui.cleanup)
+        self.checker.gui_dir = Path(gui.name)
+
+    def test_the_gui_builds_with_no_engine(self):
+        # The app must still build (and say so at start) with no Engine to embed: gui/macos/embed_engine.sh.
+        self.checker.gui()
+        env = dict(self.calls)["gui-build-macos.log"]
+        empty = Path(env["DELUGE_ENGINE_BUILD"])
+        self.assertTrue(empty.is_dir())
+        self.assertEqual(list(empty.iterdir()), [])
+
+    def test_gui_e2e_builds_the_release_engine_it_embeds(self):
+        built = []
+
+        def build_engine(name, cmake_args):
+            built.append(name)
+            raise check.StepFailed("stop here")
+
+        self.checker.build_engine = build_engine
+        with self.assertRaises(check.StepFailed):
+            self.checker.gui_e2e()
+        self.assertEqual(built, ["release"])
 
 
 class OrderTests(unittest.TestCase):
