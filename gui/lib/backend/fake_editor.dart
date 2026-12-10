@@ -6,7 +6,8 @@ import 'package:fixnum/fixnum.dart';
 /// The Editor sound for [FakeBackend] (spec-v2 §11.12): one in-memory Synth
 /// that edits apply to with the catalogue's rules, a hand reading of the
 /// firmware's: hidden Settings, options per mode, a synth mode change that
-/// resets a few values. It also fakes saves, sends and rolls.
+/// resets a few values. It also fakes sends and rolls; [FakeBackend] fakes
+/// saves, as they change its Catalog.
 ///
 /// [handle] takes one editor command and returns what the Engine would send.
 /// The data uses factory preset names only, never factory audio.
@@ -63,12 +64,6 @@ class FakeEditor {
         return [
           pb.FromEngine(
             soundXml: pb.SoundXml(xml: _xml(), seq: Int64(_lastSeq)),
-          ),
-        ];
-      case pb.ToEngine_Kind.saveSound:
-        return [
-          pb.FromEngine(
-            soundSaved: pb.SoundSaved(path: msg.saveSound.path, ok: _open),
           ),
         ];
       case pb.ToEngine_Kind.sendToDeluge:

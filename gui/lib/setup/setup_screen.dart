@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:deluge_engine_gui/backend/backend.dart';
+import 'package:deluge_engine_gui/editor/editor_screen.dart';
 import 'package:deluge_engine_gui/model/app_model.dart';
 import 'package:deluge_engine_gui/picker/picker.dart';
 import 'package:deluge_engine_gui/setup/audition_keyboard.dart';
@@ -272,6 +273,7 @@ class ChannelPad extends StatelessWidget {
     bool selected,
     String? path,
     String? error,
+    bool editable,
   ) {
     final full = box.maxHeight >= _fullHeight;
     final showName = box.maxHeight >= _nameHeight;
@@ -320,8 +322,11 @@ class ChannelPad extends StatelessWidget {
             overflow: TextOverflow.ellipsis,
             style: t.title.copyWith(fontWeight: FontWeight.w500),
           );
-    // The clear button sits in the bottom right corner.
-    final clearRoom = EdgeInsets.only(right: path == null ? 0 : 34);
+    // The clear button (and Edit) sit in the bottom right corner.
+    // With Edit, its button sits left of the clear button.
+    final clearRoom = EdgeInsets.only(
+      right: path == null ? 0 : (editable ? 78 : 34),
+    );
     if (!showName) {
       // Just the header line, centred: it fits down to the tag's height.
       return Padding(
@@ -380,6 +385,11 @@ class ChannelPad extends StatelessWidget {
     final selected = model.selectedChannel == channel;
     final path = model.setupBindings[channel];
     final error = model.channelErrors[channel];
+    // Edit (spec-v2 §11.2): a Synth, with the editor. Kits come with §13.
+    final editable =
+        path != null &&
+        soundKind(path) == 'Synth' &&
+        model.hasCapability(Capabilities.editor);
 
     Widget pad(BoxConstraints content) => HoverBox(
       onTap: () => model.selectChannel(channel),
@@ -398,16 +408,29 @@ class ChannelPad extends StatelessWidget {
         ),
         child: Stack(
           children: [
-            Positioned.fill(child: _content(t, content, selected, path, error)),
+            Positioned.fill(child: _content(t, content, selected, path, error, editable)),
             if (path != null)
               Positioned(
                 right: 2,
                 bottom: 2,
-                child: AppIconButton(
-                  Icons.backspace_outlined,
-                  key: ValueKey('setup-pad-clear-$channel'),
-                  tooltip: 'Clear channel $channel',
-                  onTap: () => unawaited(model.setBinding(channel, null)),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    if (editable)
+                      AppIconButton(
+                        Icons.tune_rounded,
+                        key: ValueKey('setup-pad-edit-$channel'),
+                        tooltip: 'Edit a copy in the editor',
+                        onTap: () =>
+                            unawaited(editSetupPad(context, model, channel)),
+                      ),
+                    AppIconButton(
+                      Icons.backspace_outlined,
+                      key: ValueKey('setup-pad-clear-$channel'),
+                      tooltip: 'Clear channel $channel',
+                      onTap: () => unawaited(model.setBinding(channel, null)),
+                    ),
+                  ],
                 ),
               ),
           ],

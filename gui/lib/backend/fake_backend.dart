@@ -7,6 +7,8 @@ import 'package:deluge_engine_gui/backend/backend.dart';
 import 'package:deluge_engine_gui/backend/fake_data.dart';
 import 'package:deluge_engine_gui/backend/fake_editor.dart';
 import 'package:deluge_engine_gui/backend/restart_policy.dart';
+import 'package:deluge_engine_gui/model/own_files.dart';
+import 'package:deluge_engine_gui/model/sound_paths.dart';
 import 'package:deluge_engine_gui/proto/engine.pb.dart' as pb;
 
 /// In-memory [Backend] for widget tests and developing GUI screens without the
@@ -288,6 +290,15 @@ class FakeBackend extends Backend {
     );
   }
 
+  /// Puts Synth [path] in the card folder, as an agent or the Finder would:
+  /// the app's Catalog lists it after the next `SetCard` (spec-v2 §6.3), and
+  /// a save to it without `overwrite` gets `exists`.
+  void addCardFile(String path) {
+    final key = path.toUpperCase();
+    if (_catalog.synths.any((s) => s.path.toUpperCase() == key)) return;
+    _catalog.synths.add(pb.PresetEntry(path: path, name: shortSoundName(path)));
+  }
+
   /// Advances a held `SetCard` build progress (when [holdCardBuild] is `true`).
   void advanceCardProgress(int done, int total) {
     _emit(
@@ -302,7 +313,9 @@ class FakeBackend extends Backend {
   /// Finishes a held `SetCard` build and sends `CardReady`, `Catalog`, `Genres`.
   void completeCardBuild() {
     _emit(pb.FromEngine(cardStatus: pb.CardStatus(ready: pb.CardReady())));
-    _emit(pb.FromEngine(catalog: _catalog));
+    // A copy, as the Engine's goes over the wire: the app's Catalog changes
+    // only when a new one comes.
+    _emit(pb.FromEngine(catalog: _catalog.deepCopy()));
     _emit(pb.FromEngine(genres: _genres));
     if (hasCapability(Capabilities.roll)) {
       _emit(
@@ -521,7 +534,11 @@ class FakeBackend extends Backend {
       case pb.ToEngine_Kind.getSoundXml:
         _editorCommand(message, 'get_sound_xml', Capabilities.editor);
       case pb.ToEngine_Kind.saveSound:
-        _editorCommand(message, 'save_sound', Capabilities.save);
+        if (!hasCapability(Capabilities.save)) {
+          _emitUnimplemented('save_sound');
+        } else {
+          _saveSound(message.saveSound);
+        }
       case pb.ToEngine_Kind.sendToDeluge:
         _editorCommand(message, 'send_to_deluge', Capabilities.sendToDeluge);
       case pb.ToEngine_Kind.cancelSend:
@@ -550,6 +567,40 @@ class FakeBackend extends Backend {
     for (final reply in editor.handle(message)) {
       _emit(reply);
     }
+  }
+
+  /// Saves as the Engine does (spec-v2 §6.1, E45): checks the path, refuses
+  /// an existing file without `overwrite` (`exists`, compared without case),
+  /// then answers `SoundSaved` and a `Catalog` that lists the file. The fake
+  /// writes nothing to disk.
+  void _saveSound(pb.SaveSound save) {
+    final path = save.path;
+    pb.FromEngine reply(String error) => pb.FromEngine(
+      soundSaved: pb.SoundSaved(path: path, ok: error.isEmpty, error: error),
+    );
+    if (!editor.isOpen) {
+      _emit(reply('no sound is open'));
+      return;
+    }
+    final folder = folderOfPath(path);
+    final file = path.substring(path.lastIndexOf('/') + 1);
+    if (!isSynthFolder(folder) ||
+        !file.toUpperCase().endsWith('.XML') ||
+        saveNameError(file.substring(0, file.length - 4)) != null) {
+      _emit(reply('bad path: $path'));
+      return;
+    }
+    final key = path.toUpperCase();
+    final exists = _catalog.synths.any((s) => s.path.toUpperCase() == key);
+    if (exists && !save.overwrite) {
+      _emit(reply('exists'));
+      return;
+    }
+    if (!exists) {
+      _catalog.synths.add(pb.PresetEntry(path: path, name: shortSoundName(path)));
+    }
+    _emit(reply(''));
+    _emit(pb.FromEngine(catalog: _catalog.deepCopy()));
   }
 
   void _emitUnimplemented(String command) {

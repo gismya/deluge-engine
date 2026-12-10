@@ -1,6 +1,7 @@
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:deluge_engine_gui/model/own_files.dart';
 import 'package:path/path.dart' as p;
 
 /// Metadata for a saved Piece Render, persisted inside `state.json` (spec §6.5, §7.3).
@@ -100,6 +101,7 @@ class AppDocumentState {
     this.renders = const [],
     this.slotAId,
     this.slotBId,
+    this._ownFiles,
   });
 
   static const int currentSchemaVersion = 1;
@@ -128,6 +130,10 @@ class AppDocumentState {
   final String? slotAId;
   final String? slotBId;
 
+  /// The files the app saved, per card folder (spec-v2 §6.2).
+  OwnFiles get ownFiles => _ownFiles ?? OwnFiles();
+  final OwnFiles? _ownFiles;
+
   Map<String, dynamic> toJson() => {
         'version': currentSchemaVersion,
         'cardFolder': cardFolder,
@@ -153,6 +159,7 @@ class AppDocumentState {
         'renders': [for (final r in renders) r.toJson()],
         'slotAId': slotAId,
         'slotBId': slotBId,
+        'ownFiles': ownFiles.toJson(),
       };
 
   static AppDocumentState? fromJson(Object? raw) {
@@ -241,6 +248,7 @@ class AppDocumentState {
       renders: renders,
       slotAId: slotAId,
       slotBId: slotBId,
+      ownFiles: OwnFiles.fromJson(raw['ownFiles']),
     );
   }
 }

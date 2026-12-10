@@ -40,6 +40,11 @@ class EditorModel extends ChangeNotifier {
   String _sourcePath = '';
   String _kind = '';
   bool _edited = false;
+
+  /// The Setup Binding the sound was opened from (Edit on a Setup pad), and
+  /// the one asked for by the open waiting for its `SoundOpened`.
+  BindingOrigin? _fromBinding;
+  BindingOrigin? _pendingFromBinding;
   final Map<String, pb.Value> _values = {};
   final List<pb.PatchCable> _cables = [];
   final Map<String, String> _hidden = {};
@@ -75,6 +80,10 @@ class EditorModel extends ChangeNotifier {
 
   /// Whether the sound has edits since it was opened (or saved).
   bool get edited => _edited;
+
+  /// The Setup Binding the sound came from (Edit on a Setup pad, spec-v2
+  /// §11.2), or null: after a save the app offers to point it at the file.
+  BindingOrigin? get fromBinding => _fromBinding;
   List<String> get warnings => _warnings;
 
   /// Hidden Settings and why, as the Engine reported them (spec-v2 §5.5).
@@ -149,11 +158,13 @@ class EditorModel extends ChangeNotifier {
 
   /// Opens the preset at card [path] (spec-v2 §5.1), or preset [xml] with
   /// [name]. [sourcePath] is the file it came from (empty for a roll).
+  /// [fromBinding] is the Setup Binding it was opened from (Edit on a pad).
   Future<void> open({
     String? path,
     String? xml,
     String? name,
     String? sourcePath,
+    BindingOrigin? fromBinding,
   }) async {
     // A drag value still waiting goes to the sound it was made on, before
     // the new one replaces it.
@@ -167,6 +178,7 @@ class EditorModel extends ChangeNotifier {
     } else {
       request.xml = xml ?? '';
     }
+    _pendingFromBinding = fromBinding;
     _opening = true;
     _notify();
     await _send(() => backend.openSound(request), 'open the sound');
@@ -309,6 +321,7 @@ class EditorModel extends ChangeNotifier {
         final command = msg.error.command;
         if (command == 'open_sound') {
           _opening = false;
+          _pendingFromBinding = null;
         } else if (command == 'edit') {
           _local.clear();
           _localSeq.clear();
@@ -331,6 +344,8 @@ class EditorModel extends ChangeNotifier {
       return;
     }
     _clear();
+    _fromBinding = _pendingFromBinding;
+    _pendingFromBinding = null;
     _open = true;
     _name = o.name;
     _sourcePath = o.sourcePath;
@@ -412,6 +427,24 @@ class EditorModel extends ChangeNotifier {
     }
   }
 
+  /// The Engine saved the sound to card [path] (`SoundSaved`): the sound
+  /// takes the file's name and path, as `performSave` does (spec-v2 §6.1),
+  /// and has no unsaved edits. Edits sent after the save answer later and
+  /// mark it edited again.
+  void markSaved(String path) {
+    if (!_open) return;
+    _sourcePath = path;
+    _name = shortSoundName(path);
+    _edited = false;
+    _notify();
+  }
+
+  /// Points the sound's [fromBinding] at [path] (the app re-pointed the
+  /// Binding), or forgets it with null.
+  void setFromBinding(BindingOrigin? origin) {
+    _fromBinding = origin;
+  }
+
   /// Forgets the sound, as an Engine restart does (spec-v2 §5.1).
   void reset() {
     if (!_open && !_opening) return;
@@ -430,6 +463,7 @@ class EditorModel extends ChangeNotifier {
     _sourcePath = '';
     _kind = '';
     _edited = false;
+    _fromBinding = null;
     _values.clear();
     _cables.clear();
     _hidden.clear();
@@ -449,4 +483,12 @@ class EditorModel extends ChangeNotifier {
     _dragTimer?.cancel();
     super.dispose();
   }
+}
+
+/// A Setup Binding: channel [channel] plays [path].
+class BindingOrigin {
+  const BindingOrigin(this.channel, this.path);
+
+  final int channel;
+  final String path;
 }

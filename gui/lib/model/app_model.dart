@@ -6,6 +6,7 @@ import 'package:deluge_engine_gui/backend/backend.dart';
 import 'package:deluge_engine_gui/model/editor_model.dart';
 import 'package:deluge_engine_gui/model/piece_slots.dart';
 import 'package:deluge_engine_gui/model/render_files.dart';
+import 'package:deluge_engine_gui/model/save_flow.dart';
 import 'package:deluge_engine_gui/model/sound_paths.dart';
 import 'package:deluge_engine_gui/model/state_store.dart';
 import 'package:deluge_engine_gui/proto/engine.pb.dart' as pb;
@@ -41,8 +42,10 @@ class AppModel extends ChangeNotifier {
     required this.store,
     RenderFiles? renderFiles,
     Random? random,
+    DateTime Function()? now,
   })  : renderFiles = renderFiles ?? MemoryRenderFiles(),
-        _random = random ?? Random();
+        _random = random ?? Random(),
+        _now = now ?? DateTime.now;
 
   final Backend backend;
   final StateStore store;
@@ -53,6 +56,21 @@ class AppModel extends ChangeNotifier {
     backend: backend,
     onStatus: _editorStatus,
   );
+
+  /// Save, Save as and the own-files list (spec-v2 §6.2, §11.8).
+  late final SoundSaving saving = SoundSaving(this);
+
+  /// The app's clock: the window-active `SetCard`'s spacing (spec-v2 §6.3).
+  final DateTime Function() _now;
+
+  /// The least time between two same-folder `SetCard`s sent when the window
+  /// becomes active (spec-v2 §6.3).
+  static const Duration cardRefreshInterval = Duration(seconds: 10);
+  DateTime? _lastCardRefresh;
+
+  /// A same-folder `SetCard` is under way: its `CardStatus` isn't a card
+  /// change, so the card stays ready and the Setup isn't sent again.
+  bool _cardRefreshing = false;
 
   /// Where the Render files live (spec §6.5). In memory unless given.
   final RenderFiles renderFiles;
@@ -418,6 +436,7 @@ class AppModel extends ChangeNotifier {
         ..addAll(saved.renders);
       _slotAId = saved.slotAId;
       _slotBId = saved.slotBId;
+      saving.own = saved.ownFiles;
       _loadRenderDetails();
     }
 
@@ -454,6 +473,8 @@ class AppModel extends ChangeNotifier {
         unawaited(_syncSessionToBackend());
       case BackendStatus.restarting:
         _endAudition();
+        saving.abandon();
+        _cardRefreshing = false;
         // The Engine keeps nothing across a restart (spec-v2 §5.1).
         editor.reset();
         _editorChannelKnown = false;
@@ -473,6 +494,8 @@ class AppModel extends ChangeNotifier {
         }
       case BackendStatus.crashed:
         _endAudition();
+        saving.abandon();
+        _cardRefreshing = false;
         editor.reset();
         _editorChannelKnown = false;
         _voices = 0;
@@ -494,6 +517,8 @@ class AppModel extends ChangeNotifier {
         _statusMessage = _lastError ?? 'Engine error';
       case BackendStatus.stopped:
         _endAudition();
+        saving.abandon();
+        _cardRefreshing = false;
         editor.reset();
         _editorChannelKnown = false;
         _voices = 0;
@@ -539,6 +564,16 @@ class AppModel extends ChangeNotifier {
       case pb.FromEngine_Kind.cardStatus:
         final cs = msg.cardStatus;
         switch (cs.whichState()) {
+          case pb.CardStatus_State.progress when _cardRefreshing:
+            // A refresh of the card the Engine plays: no card change.
+            break;
+          case pb.CardStatus_State.ready when _cardRefreshing:
+            _cardRefreshing = false;
+          case pb.CardStatus_State.error when _cardRefreshing:
+            // The live Engine plays on with the image it booted on.
+            _cardRefreshing = false;
+            _lastError = "Couldn't refresh the card: ${cs.error.text}";
+            _statusMessage = _lastError!;
           case pb.CardStatus_State.progress:
             _cardState = CardState.building;
             _cardProgressDone = cs.progress.done;
@@ -659,8 +694,9 @@ class AppModel extends ChangeNotifier {
       case pb.FromEngine_Kind.soundOpened:
       case pb.FromEngine_Kind.soundChanged:
         editor.handleEvent(msg);
-      case pb.FromEngine_Kind.soundXml:
       case pb.FromEngine_Kind.soundSaved:
+        saving.handleSaved(msg.soundSaved);
+      case pb.FromEngine_Kind.soundXml:
       case pb.FromEngine_Kind.sendProgress:
       case pb.FromEngine_Kind.sendClash:
       case pb.FromEngine_Kind.sendDone:
@@ -765,6 +801,36 @@ class AppModel extends ChangeNotifier {
     notifyListeners();
     await saveDocumentState();
     await _sendCurrentSetup();
+  }
+
+  /// Shows [message] in the status line ([error]: also as the last error).
+  void showStatus(String message, {bool error = false}) =>
+      _editorStatus(message, error: error);
+
+  /// The app window became active (spec-v2 §6.3): sends `SetCard` with the
+  /// same folder, at most once every [cardRefreshInterval], so the Catalog
+  /// shows files agents and the Finder added. It isn't a card change: the
+  /// card stays ready and the Engine doesn't restart.
+  Future<void> windowBecameActive() async {
+    final folder = _cardFolder;
+    if (_disposed ||
+        folder == null ||
+        _cardState != CardState.ready ||
+        _cardRefreshing ||
+        _backendStatus != BackendStatus.running) {
+      return;
+    }
+    final now = _now();
+    final last = _lastCardRefresh;
+    if (last != null && now.difference(last) < cardRefreshInterval) return;
+    _lastCardRefresh = now;
+    _cardRefreshing = true;
+    try {
+      await backend.setCard(folder);
+    } catch (_) {
+      // The Engine went away; its restart sends the card again.
+      _cardRefreshing = false;
+    }
   }
 
   void _editorStatus(String message, {bool error = false}) {
@@ -1437,6 +1503,7 @@ class AppModel extends ChangeNotifier {
         renders: List<RenderRecord>.of(_renders),
         slotAId: _slotAId,
         slotBId: _slotBId,
+        ownFiles: saving.own,
       );
 
   Future<void> saveDocumentState() => store.save(toDocumentState());
@@ -1537,6 +1604,7 @@ class AppModel extends ChangeNotifier {
       _disposed = true;
       _endAudition();
       editor.dispose();
+      saving.dispose();
       unawaited(_eventsSub?.cancel());
       unawaited(_lifecycleSub?.cancel());
       unawaited(backend.dispose());
