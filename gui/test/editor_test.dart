@@ -74,6 +74,7 @@ void main() {
     final env = await pumpEditor(tester, open: _nightBass);
     env.model.editor.selectModule('Filters');
     await env.settle();
+    await env.tap(_key('knob-defaultParams.lpfResonance'));
     expect(_barText(tester, 'defaultParams.lpfResonance'), '22');
 
     final plus = find.descendant(
@@ -168,7 +169,7 @@ void main() {
     await env.tap(_key('editor-show-hidden'));
     expect(_key(freq), findsOneWidget);
     expect(_key('setting-note-defaultParams.lpfFrequency'), findsOneWidget);
-    final bar = _key('bar-defaultParams.lpfFrequency');
+    final bar = _key('knob-defaultParams.lpfFrequency');
     expect(_greyed(tester, bar), isTrue);
     // Read-only: a tap sends nothing.
     final before = env.sent(pb.ToEngine_Kind.edit).length;
@@ -346,6 +347,7 @@ void main() {
     final env = await pumpEditor(tester, open: _nightBass);
     env.model.editor.selectModule('Filters');
     await env.settle();
+    await env.tap(_key('knob-defaultParams.lpfResonance'));
     final bar = _key('bar-defaultParams.lpfResonance');
     final track = find.descendant(
       of: bar,
@@ -377,6 +379,7 @@ void main() {
     await env.settle();
     final chip = tester.getSize(_key('choice-lpfMode:Off'));
     expect(chip.height, greaterThanOrEqualTo(48));
+    await env.tap(_key('knob-defaultParams.lpfResonance'));
     final minus = tester.getSize(
       find.descendant(
         of: _key('bar-defaultParams.lpfResonance'),
