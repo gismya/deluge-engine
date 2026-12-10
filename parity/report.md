@@ -94,7 +94,7 @@ The Engine at its two host window sizes (spec §9.1) differs beyond a tolerance 
 
 <!-- pieces: written by python3 -m tools.parity pieces -->
 
-- Piece tier (spec §9.3), run locally on the factory card (its report stays out of the repo): 16 Pieces (8 genres x 2 Seeds, 60 s): 9 pass, 2 fail, 1 listen, 4 not run; check 1 (Recipe) 12 pass, 0 fail, 0 listen, 4 not run; check 2 (notes) 12 pass, 0 fail, 0 listen, 4 not run; check 3 (levels) 9 pass, 2 fail, 1 listen, 4 not run; firmware 775637caf.
+- Piece tier (spec §9.3), run locally on the factory card (its report stays out of the repo): 18 Pieces (9 genres x 2 Seeds, 60 s): 7 pass, 1 fail, 3 listen, 7 not run; check 1 (Recipe) 11 pass, 0 fail, 0 listen, 7 not run; check 2 (notes) 11 pass, 0 fail, 0 listen, 7 not run; check 3 (levels) 7 pass, 1 fail, 3 listen, 7 not run; firmware fc5aa8f67.
 
 <!-- /pieces -->
 
@@ -121,7 +121,7 @@ The Engine at its two host window sizes (spec §9.1) differs beyond a tolerance 
   - GEN House Stab: listen
   - GEN Melodica: pass
 - Factory synths with a send (the 3 largest reverb sends and the 3 largest delay sends among the card's numbered synths, the same script and tail), run locally (the report stays out of the repo): 6 factory synths: 1 pass, 4 fail, 1 listen, 0 not run; firmware 775637caf.
-- Pieces with tail windows (techno-dub, dub and psytrance-classic, the genres that lean on delay Throws or the sidechain; Seeds 7 and 12345 for techno-dub and dub, Seed 5 for psytrance-classic, 128/144/240 s, rolled picks, the factory card; run locally, the report stays out of the repo): 5 Pieces: 3 pass, 1 fail, 1 listen, 0 not run; 7 Drops or Breaks with 14 tail windows (4 s each, the 8 s after each starts; tolerance 1.5 dB); 1 over tolerance on the tail metric; firmware 775637caf.
+- Pieces with tail windows (techno-dub, dub and psytrance-classic, the genres that lean on delay Throws or the sidechain; Seeds 7 and 12345 for techno-dub and dub, Seed 5 for psytrance-classic, 128/144/240 s, rolled picks, the factory card; run locally, the report stays out of the repo): 5 Pieces: 2 pass, 1 fail, 1 listen, 1 not run; 6 Drops or Breaks with 12 tail windows (4 s each, the 8 s after each starts; tolerance 1.5 dB); 0 over tolerance on the tail metric; firmware fc5aa8f67.
 - The CC0 pack Piece (techno-dub Seed 7, 30 s, the CI Piece gate) ends before its first Groove: it has no Drop or Break, so it has no tail window to gate.
 
 <!-- /songfx -->
