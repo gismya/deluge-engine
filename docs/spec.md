@@ -492,6 +492,8 @@ Piece Parity is local only. CI checks that a Piece on `pack/` content renders th
 
 ## 11. CI and checks
 
+> **Changed 2026-12-10 (user):** there is no CI any more; the macOS runner was removed because it only added friction when the tests run locally anyway. `tools/check.py` on the agent's Mac is the gate, and the nightly canary is gone (run `tools/check.py --firmware-dir` against the firmware's tip by hand). The job list below describes what `tools/check.py` runs.
+
 - GitHub Actions on a macOS arm64 runner. The firmware submodule is public.
 - **Engine jobs:** an ASan plus UBSan build at `-O1`, and a release build at `-O2`. Tests:
   - unit tests of the platform layer
