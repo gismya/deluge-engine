@@ -108,7 +108,7 @@ class SendTest(unittest.TestCase):
         from tools.parity import __main__ as cli
 
         sets = {name: (presets, folder, known) for name, presets, folder, known, _ in cli.stored_sets()}
-        self.assertEqual(set(sets), {"pack", "dx7", "songfx", "songfx-fx"})
+        self.assertEqual(set(sets), {"pack", "dx7", "saved", "songfx", "songfx-fx"})
         presets, folder, known = sets["songfx"]
         self.assertEqual((folder, known), (tier.SONGFX_REFS, tier.SONGFX_KNOWN))
         self.assertEqual([p.card_path for p in presets], [p.card_path for p in songfx.pack_presets()])

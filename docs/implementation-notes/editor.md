@@ -35,8 +35,8 @@ Part of the [implementation notes](../implementation-notes.md): the settings cat
 - **Pick ramp targets in tests away from the ramp's own steps.** A second edit to the value the first ramp has reached
   is no change, so no ramp starts, which reads like a ramp that ended early. (E42)
 - **A loaded preset's arp `notePattern` is random:** `ArpeggiatorSettings::cloneFrom` doesn't copy it into the clip,
-  whose constructor drew a random one, so write → open → write isn't byte-identical. Compare saved XML with
-  `notePattern` masked; a firmware fix candidate. (E44)
+  whose constructor drew a random one, so write → open → write isn't byte-identical (in a fresh process too, E46).
+  Compare saved XML with `notePattern` masked; a firmware fix candidate. (E44, E46)
 
 ## The menu route (`engine/edit/menu_route.cpp`)
 
