@@ -189,8 +189,11 @@ class _PadViewState extends State<PadView> {
           ? "the Song's reverb, not this sound's"
           : "the clip's, not this sound's";
       _say(
-        '${_path(s)}: $whose. It isn\'t in the preset, so the editor leaves '
-        'it out.',
+        _e.tryUnsaved && isNotSaved(s)
+            ? '${_path(s)}: $whose. It isn\'t in the preset: try it in Not '
+                  'saved, in the module list.'
+            : '${_path(s)}: $whose. It isn\'t in the preset, so the editor '
+                  'leaves it out.',
       );
       return;
     }

@@ -86,7 +86,10 @@ class _DetailPaneState extends State<DetailPane> {
   Widget _build(BuildContext context, bool compact) {
     final t = AppTokens.of(context);
     final e = widget.editor;
-    final m = moduleNamed(e.module) ?? editorModules.first;
+    final named = moduleNamed(e.module);
+    final m = named == null || (named.group == notSavedGroup && !e.tryUnsaved)
+        ? editorModules.first
+        : named;
     final selected = e.selected;
     _revealSoon(selected, e.patchingInto, e.editingCable);
     final toggle = widget.viewToggle ? EditorViewToggle(editor: e) : null;
@@ -145,6 +148,10 @@ class _DetailPaneState extends State<DetailPane> {
               scrollCacheExtent: const ScrollCacheExtent.pixels(4000),
               padding: EdgeInsets.fromLTRB(side, 4, side, 32),
               children: [
+                if (m.group == notSavedGroup) ...[
+                  _NotSavedNote(module: m),
+                  const SizedBox(height: 8),
+                ],
                 if (shape != null) ...[shape, const SizedBox(height: 8)],
                 if (rows.isEmpty)
                   Text('Nothing to show in ${modeName(e)}.', style: t.small),
@@ -524,6 +531,48 @@ class _KnobState extends State<_Knob> {
             cables: widget.cables,
           ),
         ),
+      ),
+    );
+  }
+}
+
+/// What a Not saved module's values are (spec-v2 §15): for trying only,
+/// never in the file, the recovery copy or undo. The reverb is the Song's.
+class _NotSavedNote extends StatelessWidget {
+  const _NotSavedNote({required this.module});
+
+  final EditorModule module;
+
+  @override
+  Widget build(BuildContext context) {
+    final t = AppTokens.of(context);
+    final reverb = module.key == 'Song reverb';
+    return Container(
+      key: const ValueKey('not-saved-note'),
+      padding: const EdgeInsets.all(10),
+      decoration: BoxDecoration(
+        color: t.warn.withValues(alpha: 0.1),
+        borderRadius: BorderRadius.circular(8),
+        border: Border.all(color: t.warn.withValues(alpha: 0.35)),
+      ),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Icon(Icons.info_outline_rounded, size: 16, color: t.warn),
+          const SizedBox(width: 8),
+          Flexible(
+            child: Text(
+              reverb
+                  ? "For trying only: not saved, and Undo leaves it. It's "
+                        "the Song's reverb, so it changes for the Setup's "
+                        "Bindings too, and it goes back to the FX song's "
+                        'when the sound closes.'
+                  : 'For trying only: not saved, and Undo leaves them. They '
+                        'go back when the sound closes.',
+              style: t.small.copyWith(color: t.text2),
+            ),
+          ),
+        ],
       ),
     );
   }

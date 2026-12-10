@@ -1,6 +1,8 @@
 import 'dart:io';
 
+import 'package:deluge_engine_gui/backend/backend.dart';
 import 'package:deluge_engine_gui/backend/fake_backend.dart';
+import 'package:deluge_engine_gui/editor/module_list.dart';
 import 'package:deluge_engine_gui/main.dart';
 import 'package:deluge_engine_gui/model/app_model.dart';
 import 'package:deluge_engine_gui/model/state_store.dart';
@@ -253,6 +255,51 @@ void main() {
         tester.getRect(find.byKey(key)).bottom,
         lessThanOrEqualTo(size.height),
       );
+    });
+  }
+
+  for (final size in _sizes) {
+    testWidgets('the Not saved group lays out without overflow at '
+        '${_name(size)}', (tester) async {
+      final env = await pumpEditor(
+        tester,
+        size: size,
+        capabilities: [...editorScreenCapabilities, Capabilities.tryUnsaved],
+        open: 'SYNTHS/Night Bass 2.XML',
+      );
+      final e = env.model.editor;
+      final overflows = _Overflows(tester);
+      final list = find.descendant(
+        of: find.byType(ModuleList),
+        matching: find.byType(Scrollable),
+      );
+      Future<void> toEnd() async {
+        await tester.scrollUntilVisible(
+          find.byKey(const ValueKey('editor-group-not-saved')),
+          100,
+          scrollable: list,
+        );
+        await env.settle();
+      }
+
+      await toEnd();
+      overflows.check('Not saved, collapsed');
+      e.setNotSavedOpen(true);
+      await env.settle();
+      await toEnd();
+      overflows.check('Not saved, open');
+      for (final module in ['Song reverb', 'Bend range']) {
+        e.selectModule(module);
+        await env.settle();
+        overflows.check(module);
+      }
+      e
+        ..selectModule('Song reverb')
+        ..setShowHidden(true);
+      await env.settle();
+      overflows
+        ..check('Song reverb, Show hidden')
+        ..expectNone();
     });
   }
 

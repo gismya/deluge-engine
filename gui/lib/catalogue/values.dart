@@ -140,6 +140,9 @@ String formatNumber(CatalogueSetting s, int stored) {
     case 'std50_named':
       return _namedStep(s, v) ?? '$v';
   }
+  // The reverb's ducking below 0 is Auto (`menu_item/reverb/sidechain/
+  // volume.h`, `Volume::drawValue`).
+  if (s.name == 'song.reverb.compressor.volume' && v < 0) return 'Auto';
   return '$v';
 }
 
@@ -217,3 +220,18 @@ String formatValue(
 
 /// A Value holding [n].
 pb.Value numberValue(int n) => pb.Value(number: Int64(n));
+
+/// Whether [s] is one of the stretch goal's Not saved values (spec-v2 §15):
+/// the Song's reverb and its sidechain (all but the reverb amount, which is
+/// the sound's) and the clip's two bend ranges. They are edited through the
+/// same `Edit` but never go into the file, the recovery copy or undo. The
+/// clip's play direction stays out of the editor (§11.4).
+bool isNotSaved(CatalogueSetting s) =>
+    s.notInPreset &&
+    (s.name.startsWith('song.reverb.') || s.name.startsWith('clip.bendRange'));
+
+/// Whether the Setting called [name] is a Not saved value ([isNotSaved]).
+bool isNotSavedName(String name) {
+  final s = settingNamed(name);
+  return s != null && isNotSaved(s);
+}

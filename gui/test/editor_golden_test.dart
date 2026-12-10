@@ -1,4 +1,6 @@
+import 'package:deluge_engine_gui/backend/backend.dart';
 import 'package:deluge_engine_gui/catalogue/values.dart';
+import 'package:deluge_engine_gui/editor/module_list.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -182,6 +184,51 @@ void main() {
       matchesGoldenFile('goldens/editor-pads-patching-1440x900.png'),
     );
   });
+
+  // The stretch goal's Not saved group (spec-v2 §15), with `try_unsaved`:
+  // collapsed at the end of the module list, then open with the Song's
+  // reverb in the pane. The prototype's "Not in the preset" group is the
+  // nearest reference (`c-module-list-*.png` show it collapsed).
+  for (final (tag, size, open) in const [
+    ('not-saved-1440x900', Size(1440, 900), false),
+    ('not-saved-open-1440x900', Size(1440, 900), true),
+    ('not-saved-open-1100x720', Size(1100, 720), true),
+  ]) {
+    testWidgets('editor-$tag', (tester) async {
+      final env = await pumpEditor(
+        tester,
+        size: size,
+        capabilities: [...editorScreenCapabilities, Capabilities.tryUnsaved],
+        open: 'SYNTHS/Night Bass 2.XML',
+      );
+      final e = env.model.editor;
+      if (open) {
+        e
+          ..setNotSavedOpen(true)
+          ..selectModule('Song reverb');
+        final room = settingNamed('song.reverb.roomSize')!;
+        await e.setValue(room.name, numberValue(storedNumber(room, 42)));
+      }
+      await env.settle();
+      await tester.scrollUntilVisible(
+        find.byKey(
+          ValueKey(
+            open ? 'editor-module-Bend range' : 'editor-group-not-saved',
+          ),
+        ),
+        200,
+        scrollable: find.descendant(
+          of: find.byType(ModuleList),
+          matching: find.byType(Scrollable),
+        ),
+      );
+      await env.settle();
+      await expectLater(
+        find.byType(MaterialApp),
+        matchesGoldenFile('goldens/editor-$tag.png'),
+      );
+    });
+  }
 
   testWidgets('editor-empty-1440x900', (tester) async {
     await pumpEditor(tester);
