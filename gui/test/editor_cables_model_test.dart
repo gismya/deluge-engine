@@ -227,8 +227,13 @@ void undoTests() {
     expect(env.editor.canUndo, isFalse);
     await env.editor.redo();
     await pumpEventQueue();
-    expect(env.edits.last.cables.single.amount.toInt(), kNewCableAmount);
+    final again = env.edits.last;
+    expect(again.drag, isFalse);
+    expect(again.cables.single.amount.toInt(), kNewCableAmount);
+    // Redo sends the polarity the Engine gave the cable.
+    expect(again.cables.single.polarity, 'bipolar');
     expect(env.editor.cableNamed(key)!.polarity, 'bipolar');
+    expect(env.editor.canRedo, isFalse);
   });
 
   test('deleting a cable is one undo step; undo makes it again with its '
@@ -263,8 +268,14 @@ void undoTests() {
       env.editor.endDrag();
       async.elapse(const Duration(milliseconds: 50));
       expect(env.editor.cableAmount(key), -10000000);
+      final sentBefore = env.edits.length;
       env.editor.undo();
       async.elapse(const Duration(milliseconds: 50));
+      // The whole drag goes back in one non-drag edit, to where it began.
+      final undo = env.edits.sublist(sentBefore);
+      expect(undo, hasLength(1));
+      expect(undo.single.drag, isFalse);
+      expect(undo.single.cables.single.amount.toInt(), start);
       expect(env.editor.cableAmount(key), start);
       expect(env.editor.canUndo, isFalse);
       env.model.dispose();
