@@ -269,6 +269,26 @@ void testFirstPassOrder(core::Engine& engine) {
 	CHECK(engine.edit(settings({txt("osc1.type", "sample")})).errors.empty());
 	r = engine.edit(settings({txt("mode", "fm"), txt("osc1.type", "sine")}));
 	CHECK_MSG(r.errors.empty() && value(engine, "mode").text == "fm", describe(r));
+	// Two Settings that can't both hold: a Sample oscillator hides the synth mode, and ring mod offers no Sample. The
+	// one the edit lists first wins; the other is refused, and errors come in the edit's order.
+	CHECK(engine.edit(settings({txt("mode", "subtractive"), txt("osc1.type", "sine")})).errors.empty());
+	r = engine.edit(settings({txt("osc1.type", "sample"), txt("mode", "ringmod")}));
+	CHECK_MSG(value(engine, "osc1.type").text == "sample" && value(engine, "mode").text == "subtractive"
+	              && r.errors.size() == 1 && r.errors[0].name == "mode",
+	          describe(r));
+	CHECK(engine.edit(settings({txt("osc1.type", "sine")})).errors.empty());
+	r = engine.edit(settings({txt("mode", "ringmod"), txt("osc1.type", "sample")}));
+	CHECK_MSG(value(engine, "osc1.type").text == "sine" && value(engine, "mode").text == "ringmod"
+	              && r.errors.size() == 1 && r.errors[0].name == "osc1.type",
+	          describe(r));
+	r = engine.edit(settings({num("no.such", 1), txt("osc1.type", "sample"), num("unison.num", 99)}));
+	CHECK_MSG(r.errors.size() == 2 && r.errors[0].name == "no.such" && r.errors[1].name == "osc1.type", describe(r));
+	CHECK(engine.edit(settings({txt("mode", "subtractive")})).errors.empty());
+	// Not only synth mode, oscillator types and filter modes change what shows: a Mod-FX depth the type shows applies
+	// in the same edit, listed before the type.
+	CHECK(value(engine, "modFXType").text == "none");
+	r = engine.edit(settings({num("defaultParams.modFXDepth", 0x20000000), txt("modFXType", "chorus")}));
+	CHECK_MSG(r.errors.empty() && value(engine, "defaultParams.modFXDepth").number == 0x20000000, describe(r));
 	// And a value the first pass can't reach is refused with why: a mode while a Sample oscillator stays.
 	CHECK(engine.edit(settings({txt("mode", "subtractive"), txt("osc1.type", "sample")})).errors.empty());
 	r = engine.edit(settings({txt("mode", "ringmod")}));

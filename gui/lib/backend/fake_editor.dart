@@ -408,13 +408,12 @@ class FakeEditor {
 
   // ---- Edits ----
 
-  static const _showsFirst = [
-    'mode',
-    'osc1.type',
-    'osc2.type',
-    'lpfMode',
-    'hpfMode',
-  ];
+  /// The Settings that change what shows: the catalogue's changesShown, which
+  /// the Engine's tests hold against the firmware's isRelevant() (E43).
+  static final Set<String> showsFirst = {
+    for (final s in catalogueSettings)
+      if (s.changesShown) s.name,
+  };
 
   pb.SoundChanged _edit(pb.Edit edit) {
     _lastSeq = edit.seq.toInt();
@@ -438,7 +437,7 @@ class FakeEditor {
 
     var pending = [
       for (final sv in edit.settings)
-        if (_showsFirst.contains(sv.name)) sv,
+        if (showsFirst.contains(sv.name)) sv,
     ];
     while (pending.isNotEmpty) {
       final next = <pb.SettingValue>[];
@@ -456,7 +455,7 @@ class FakeEditor {
     }
     // Then the rest, in the order given, against what shows after the pass.
     for (final sv in edit.settings) {
-      if (_showsFirst.contains(sv.name)) continue;
+      if (showsFirst.contains(sv.name)) continue;
       final error = _apply(sv);
       if (error == null) {
         applied(sv);

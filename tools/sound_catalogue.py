@@ -1589,6 +1589,7 @@ def render_dart(cat: dict) -> str:
         "    this.readOnly = false,",
         "    this.rollArea,",
         "    this.cutsVoices = false,",
+        "    this.changesShown = false,",
         "    this.isCableDestination = false,",
         "    this.pad,",
         "    this.notInPreset = false,",
@@ -1620,6 +1621,8 @@ def render_dart(cat: dict) -> str:
         "  final bool readOnly;",
         "  final String? rollArea;",
         "  final bool cutsVoices;",
+        "  /// Another Setting shows or hides with it: an edit applies it in the first pass (spec-v2 §5.4).",
+        "  final bool changesShown;",
         "  final bool isCableDestination;",
         "  final CataloguePad? pad;",
         "  final bool notInPreset;",
@@ -1683,7 +1686,7 @@ def render_dart(cat: dict) -> str:
             args.append(f"shown: {dart_str(e['shown'])}")
         if e["hidden_reason"]:
             args.append(f"hiddenReason: {dart_str(e['hidden_reason'])}")
-        for k, dk in (("read_only", "readOnly"), ("cuts_voices", "cutsVoices"),
+        for k, dk in (("read_only", "readOnly"), ("cuts_voices", "cutsVoices"), ("changes_shown", "changesShown"),
                       ("cable_destination", "isCableDestination"), ("not_in_preset", "notInPreset")):
             if e.get(k):
                 args.append(f"{dk}: true")

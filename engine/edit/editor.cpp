@@ -14,8 +14,8 @@
 // - everything else: the menu route (E43, menu_route.cpp), the firmware's own menu item for the Setting.
 //
 // An edit applies in three passes (spec-v2 §5.4): first the Settings that change what the menu shows (synth mode,
-// oscillator types, filter modes, ...: the catalogue's changes_shown), repeated until none moves, so the order the
-// edit lists them in doesn't matter; then the other Settings in the order given, each refused when the menu hides it
+// oscillator types, filter modes, ...: the catalogue's changes_shown), the refused ones retried until a round applies
+// none, so a Setting another one shows applies whichever comes first; then the other Settings in the order given, each refused when the menu hides it
 // and the value differs; then cables. A Setting that kills voices (cuts_voices) fast-releases the sounding ones and
 // waits 10 ms of virtual time first.
 //
@@ -699,39 +699,45 @@ bool releaseVoicesFirst() {
 	return true;
 }
 
-// The first pass (spec-v2 §5.4): the Settings that change what shows, in the catalogue's order (synth mode before the
-// filter modes it resets), again while any moves, so a Setting hidden until another applies still gets its turn
-// whatever order the edit lists them in. Each one's error, if it ends away from the value asked for.
-void firstPass(const std::vector<std::pair<const SettingEntry*, const SettingValue*>>& items, EditResult* result) {
+// One Setting of the first pass against what shows now: the error, or empty when it applied or was already there. A
+// hidden one is refused unless it's already at the value (spec-v2 §5.4).
+std::string tryFirst(const SettingEntry& e, const SettingValue& want) {
+	EditValue now;
+	if (currentValue(e, &now) && now == want.value) {
+		return {};
+	}
+	if (!edit::menuRelevance(menuTarget())[indexOf(e)]) {
+		return hiddenError(indexOf(e));
+	}
+	return applySetting(&e, want, false);
+}
+
+// The first pass (spec-v2 §5.4): the Settings that change what shows, in the edit's order; the refused ones are tried
+// again once the others have applied, until a round applies none. So a Setting hidden until another applies gets its
+// turn whichever comes first in the edit, and where two can't both hold (a Sample oscillator hides the synth mode,
+// ring mod offers no Sample) the one the edit lists first wins. G20's fake editor runs the same rule.
+void firstPass(const std::vector<std::pair<const SettingEntry*, const SettingValue*>>& items,
+               std::vector<std::pair<const SettingValue*, std::string>>* errors) {
+	std::vector<size_t> pending(items.size());
+	for (size_t k = 0; k < items.size(); ++k) {
+		pending[k] = k;
+	}
 	std::vector<std::string> why(items.size());
-	for (int round = 0; round < 4; ++round) {
-		bool moved = false;
-		for (size_t k = 0; k < items.size(); ++k) {
-			const SettingEntry& e = *items[k].first;
-			const EditValue& want = items[k].second->value;
-			EditValue before;
-			if (!currentValue(e, &before) || before == want) {
-				continue;
+	while (!pending.empty()) {
+		std::vector<size_t> next;
+		for (size_t k : pending) {
+			why[k] = tryFirst(*items[k].first, *items[k].second);
+			if (!why[k].empty()) {
+				next.push_back(k);
 			}
-			if (!edit::menuRelevance(menuTarget())[indexOf(e)]) {
-				why[k] = hiddenError(indexOf(e));
-				continue;
-			}
-			why[k] = applySetting(&e, *items[k].second, false);
-			EditValue after;
-			moved |= currentValue(e, &after) && after != before;
 		}
-		if (!moved) {
+		if (next.size() == pending.size()) {
 			break;
 		}
+		pending = std::move(next);
 	}
-	for (size_t k = 0; k < items.size(); ++k) {
-		EditValue now;
-		if (currentValue(*items[k].first, &now) && now == items[k].second->value) {
-			continue;
-		}
-		result->errors.push_back({items[k].second->name, why[k].empty() ? "another Setting of the edit changed it again"
-		                                                                 : why[k]});
+	for (size_t k : pending) {
+		errors->emplace_back(items[k].second, why[k]);
 	}
 }
 
@@ -939,12 +945,11 @@ EditResult Engine::edit(const EditRequest& request) {
 			first.emplace_back(e, &s);
 		}
 	}
-	std::stable_sort(first.begin(), first.end(),
-	                 [](const auto& a, const auto& b) { return indexOf(*a.first) < indexOf(*b.first); });
 	if (cuts) {
 		result.voicesReleased = releaseVoicesFirst();
 	}
-	firstPass(first, &result);
+	std::vector<std::pair<const SettingValue*, std::string>> errors;
+	firstPass(first, &errors);
 
 	// The other Settings in the order given: one the menu hides now is refused unless it's already at the value.
 	const std::vector<bool> shown = edit::menuRelevance(menuTarget());
@@ -964,7 +969,15 @@ EditResult Engine::edit(const EditRequest& request) {
 			why = applySetting(e, s, request.drag);
 		}
 		if (!why.empty()) {
-			result.errors.push_back({s.name, std::move(why)});
+			errors.emplace_back(&s, std::move(why));
+		}
+	}
+	// The errors in the edit's order.
+	for (const SettingValue& s : request.settings) {
+		for (auto& [which, why] : errors) {
+			if (which == &s) {
+				result.errors.push_back({s.name, std::move(why)});
+			}
 		}
 	}
 	for (const CableValue& c : request.cables) {
