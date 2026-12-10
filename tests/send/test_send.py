@@ -36,6 +36,12 @@ STOP_GRACE_S = 10
 
 SYSEX_HEADER = bytes([0xF0, 0x00, 0x21, 0x7B, 0x01])
 
+# The fake's --seconds is virtual time, and at --pace 0 virtual time runs free: about 36 times real time on an M-series
+# Mac. 1200 s lasted ~33 s of wall time, and a loaded run (30-80 s) outlived it: test_10 then asked an exited fake for
+# a session. tearDownClass stops the fake, so this only has to outlast the class: ~28 min at 36 times, ~10 min on a
+# Mac three times faster. Bounded, so a fake orphaned by a killed run (a check.py timeout kills only Python) stops.
+FAKE_VIRTUAL_S = 60_000
+
 
 def build_dir():
     return Path(os.environ.get("DELUGE_ENGINE_BUILD", ROOT / "build/release"))
@@ -270,7 +276,7 @@ class FakeDeluge:
             "--din-udp", f"{listen_port}:{send_port}",
             "--pace", str(pace),
             "--audio", "null",
-            "--seconds", "1200",
+            "--seconds", str(FAKE_VIRTUAL_S),
         ]
         self.proc = None
         self.stderr_lines = []
@@ -382,6 +388,12 @@ class SendIntegrationTests(unittest.TestCase):
 
         cls.fake = FakeDeluge(cls.engine, cls.fake_card, cls.cache, cls.listen_port, cls.send_port, pace=0)
         cls.fake.start()
+
+    def setUp(self):
+        # The fake serves the whole class: a test must not start against one that has exited.
+        if self.fake.proc.poll() is not None:
+            self.fail(f"the fake Deluge exited ({self.fake.proc.returncode}) before this test: "
+                      f"{''.join(self.fake.stderr_lines)[-2000:]}")
 
     @staticmethod
     def _put(card, path, data):
