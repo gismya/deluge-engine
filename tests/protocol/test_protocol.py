@@ -145,19 +145,19 @@ class ProtocolServeTests(unittest.TestCase):
 
             # SetDevices with deluge_port is accepted (E61: the port the next send uses); no ErrorReply follows.
             client.set_devices(deluge_port="Deluge Port 1")
-            # SoundPick xml/editor on PlayPiece is refused cleanly rather than silently dropped.
-            client.send(engine_pb2.ToEngine(play_piece=engine_pb2.PlayPiece(
-                recipe=engine_pb2.Recipe(
-                    genre="techno-dub",
-                    picks=[engine_client.sound_pick_message(part=1, xml="<sound/>", xml_name="Bass")],
+            # E47 (spec-v2 §9): PlayPiece takes an XML pick (here it gets as far as the missing card) and refuses an
+            # editor pick by name, rather than dropping either silently.
+            for pick, text in ((engine_client.sound_pick_message(part=1, xml="<sound/>", xml_name="Bass"),
+                                "send setcard first"),
+                               (engine_client.sound_pick_message(part=1, editor=True), "editor pick")):
+                client.send(engine_pb2.ToEngine(play_piece=engine_pb2.PlayPiece(
+                    recipe=engine_pb2.Recipe(genre="techno-dub", picks=[pick]))))
+                reply, _ = client.recv_until(
+                    lambda m: m.WhichOneof("kind") not in ("heartbeat", "devices"), timeout=5.0
                 )
-            )))
-            reply, _ = client.recv_until(
-                lambda m: m.WhichOneof("kind") not in ("heartbeat", "devices"), timeout=5.0
-            )
-            self.assertEqual(reply.WhichOneof("kind"), "error")
-            self.assertEqual(reply.error.command, "play_piece")
-            self.assertIn("not implemented", reply.error.message.lower())
+                self.assertEqual(reply.WhichOneof("kind"), "error")
+                self.assertEqual(reply.error.command, "play_piece")
+                self.assertIn(text, reply.error.message.lower())
 
             self.assertEqual(client.shutdown(timeout=5.0), 0)
 
