@@ -29,5 +29,22 @@ class SkippedTestsTests(unittest.TestCase):
         self.assertEqual(check.skipped_tests("test_a (m.T.test_a) ... ok\n\nOK\n"), [])
 
 
+class TestCountTests(unittest.TestCase):
+    """The summary gives each log's test count (T1: the counts per step, before and after, must match)."""
+
+    def test_unittest_runs_add_up(self):
+        self.assertEqual(check.test_count("x\nRan 12 tests in 1.0s\n\nOK\n==== b\nRan 1 test in 0.1s\nOK\n"), 13)
+
+    def test_flutter_counts_its_last_line(self):
+        self.assertEqual(check.test_count("00:01 +1: a\n00:09 +219: All tests passed!\n"), 219)
+        self.assertEqual(check.test_count("00:09 +210 ~3: All tests passed!\n"), 213)
+
+    def test_cpputest(self):
+        self.assertEqual(check.test_count("OK (1 tests, 1 ran, 4202 checks, 0 ignored, 0 filtered out, 1 ms)\n"), 1)
+
+    def test_no_tests_is_none(self):
+        self.assertIsNone(check.test_count("[1/3] Building CXX object x.o\n"))
+
+
 if __name__ == "__main__":
     unittest.main()
