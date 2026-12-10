@@ -9,7 +9,9 @@
 // - A save writes `._engine-save-<random>` in the file's own folder, syncs it, and renames it into place: a crash
 //   leaves either the old file or the new one, and at worst a `._engine-` file, which the card image builder and so
 //   the Catalog skip (they skip every name starting with a dot). The only file it ever removes is that temporary
-//   file, which it created itself (O_EXCL), when the save fails.
+//   file, which it created itself (O_EXCL), when the save fails. On a volume with no exclusive rename (a FAT or exFAT
+//   card mounted as the card folder) the name is claimed with an empty O_EXCL file first.
+// - A path through a symlink is refused, for reading and writing: nothing outside the card folder is touched.
 //
 // Portable (POSIX): no firmware or Apple headers.
 #pragma once
@@ -43,7 +45,7 @@ std::string checkSavePath(std::string_view path);
 // A card path inside `folder`, each part that exists found without case.
 struct Resolved {
 	bool ok = false;
-	std::string error; // a path that can't be inside the card (absolute after the slashes, `.`, `..`, an empty part)
+	std::string error; // a path that can't be inside the card (`.`, `..`, an empty part, a symlink, a file as a folder)
 	std::string path;  // the card path with each existing part's own name and the rest as asked
 	bool exists = false; // the whole path names something
 	bool isFile = false; // ... and it is a regular file
@@ -64,7 +66,13 @@ struct Saved {
 	Stamp stamp;       // the written file's
 };
 // Writes `bytes` to `folder`/`cardPath` through a temporary file and a rename, making the folders it lacks. Without
-// `overwrite` it never replaces a file, even one that appears meanwhile. Never replaces a folder.
+// `overwrite` it never replaces a file, even one that appears meanwhile. Never replaces anything but a regular file.
 Saved save(const std::string& folder, std::string_view cardPath, std::string_view bytes, bool overwrite);
+
+namespace detail {
+// Renames `from` to `to` only when nothing (a file, a folder, a dangling symlink) is at `to`, else -1 with errno
+// EEXIST: RENAME_EXCL where the volume has it, else an O_EXCL placeholder and a rename over it (FAT, exFAT).
+int renameExclusive(const std::string& from, const std::string& to);
+} // namespace detail
 
 } // namespace deluge::engine::server::card_folder

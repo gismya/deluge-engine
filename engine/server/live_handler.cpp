@@ -72,6 +72,7 @@ struct Outcome {
 };
 
 constexpr const char* kEditorXml = "_ENGINE/EDITOR.XML"; // the recovery copy (spec-v2 §5.7, §5.8)
+constexpr const char* kSaveXml = "_ENGINE/SAVE.XML";     // a save's bytes, before they reach the card folder (E45)
 constexpr const char* kNotRunning = "the live Engine isn't running: send SetCard first";
 // A late file bigger than this isn't copied (presets and songs are far smaller).
 constexpr size_t kLateFileLimit = 16u << 20;
@@ -765,8 +766,13 @@ std::optional<std::string> LiveHandler::bringInLateFile(const std::string& cardP
 		return std::string();
 	}
 	const card_folder::Resolved r = card_folder::resolve(liveCard_, cardPath);
+	if (!r.ok) {
+		// A symlink, `..`: nothing outside the card folder is read. The card image answers.
+		std::fprintf(stderr, "serve: late file %s: not copied: %s\n", cardPath.c_str(), r.error.c_str());
+		return std::string();
+	}
 	card_folder::Stamp now;
-	if (!r.ok || !r.isFile || !card_folder::statFile(liveCard_, r.path, &now)) {
+	if (!r.isFile || !card_folder::statFile(liveCard_, r.path, &now)) {
 		return std::string(); // not a file of the card folder: the card image answers (or says it isn't there)
 	}
 	const std::string key = card_folder::foldCase(r.path);
@@ -824,16 +830,18 @@ void LiveHandler::runSaveSound(const std::string& path, bool overwrite) {
 		return;
 	}
 	if (r.exists && !r.isFile) {
-		fail(r.path + " is a folder");
+		fail(r.path + " isn't a file");
 		return;
 	}
 	if (r.exists && !overwrite) {
 		fail("exists");
 		return;
 	}
-	// The firmware's writer, into the overlay at the file's own path: the live Engine has the file from now on.
+	// The firmware's writer, into the overlay at _ENGINE/SAVE.XML; its bytes reach the file's own overlay path only
+	// once they are in the card folder, so a save that fails never leaves the live Engine playing bytes the folder,
+	// the render workers and Send don't have.
 	auto written = std::make_shared<Outcome<Written>>();
-	firmware_.writeSound(r.path, [written](bool ok, std::string xml, std::string err) {
+	firmware_.writeSound(kSaveXml, [written](bool ok, std::string xml, std::string err) {
 		written->set({ok, std::move(xml), std::move(err)});
 	});
 	if (!await(written)) {
@@ -848,7 +856,22 @@ void LiveHandler::runSaveSound(const std::string& path, bool overwrite) {
 		fail(saved.error);
 		return;
 	}
-	overlayFiles_[card_folder::foldCase(saved.path)] = saved.stamp; // the overlay holds these bytes already
+	const std::string key = card_folder::foldCase(saved.path);
+	auto put = std::make_shared<Outcome<std::pair<bool, std::string>>>();
+	firmware_.putCardFile(saved.path, written->value->xml,
+	                      [put](bool ok, std::string err) { put->set({ok, std::move(err)}); });
+	if (!await(put)) {
+		overlayFiles_.erase(key);
+		return;
+	}
+	if (put->value->first) {
+		overlayFiles_[key] = saved.stamp; // the overlay holds the folder's bytes
+	}
+	else {
+		// Saved, but the overlay may hold part of it: the late-file check copies the folder's file when it's named.
+		overlayFiles_.erase(key);
+		std::fprintf(stderr, "serve: save %s: into the overlay: %s\n", saved.path.c_str(), put->value->second.c_str());
+	}
 	const std::string file = saved.path.substr(saved.path.rfind('/') + 1);
 	const std::string name = file.substr(0, file.size() - 4); // checkSavePath: it ends in .XML
 	auto named = std::make_shared<Outcome<std::pair<bool, std::string>>>();

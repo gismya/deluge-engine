@@ -46,8 +46,9 @@
 //   before it. ErrorReply{save_sound} with no card, a Piece playing live or no sound open; otherwise SoundSaved. The
 //   path checks (card_folder::checkSavePath) and `exists` (a file of that name in the card folder, without case, and
 //   overwrite false) refuse with SoundSaved{ok false} before anything is written. Then the overlay writer writes the
-//   file at its path, card_folder::save copies those bytes into the card folder through a temporary file and a
-//   rename, and the Editor sound takes the file's name and path. SoundSaved{path} names the file as the card has it
+//   sound to _ENGINE/SAVE.XML, card_folder::save copies those bytes into the card folder through a temporary file and
+//   a rename, they go into the overlay at the file's path (only now: a failed save leaves the overlay as the folder
+//   is), and the Editor sound takes the file's name and path. SoundSaved{path} names the file as the card has it
 //   (a replaced file keeps its own case). Then the card image refreshes as a same-folder SetCard does: `next` gets
 //   one, so its CardStatus, Catalog and Genres follow SoundSaved.
 // - Late files (E45, spec-v2 §6.3): before a command that names a card path reads it (OpenSound by path, SetSetup's

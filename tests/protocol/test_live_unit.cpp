@@ -1239,8 +1239,8 @@ epb::ToEngine saveSound(const std::string& path, bool overwrite) {
 struct TempCard {
 	fs::path dir;
 	TempCard() {
-		char pattern[] = "/tmp/deluge-e45-unit-XXXXXX";
-		dir = ::mkdtemp(pattern);
+		std::string pattern = (fs::temp_directory_path() / "deluge-e45-unit-XXXXXX").string();
+		dir = ::mkdtemp(pattern.data());
 	}
 	~TempCard() {
 		std::error_code ec;
@@ -1262,8 +1262,10 @@ void testSaveSound() {
 	TempCard card;
 	writeFile(card.dir / "SYNTHS/Theirs.XML", "<sound theirs/>");
 	writeFile(card.dir / "SYNTHS/A.XML", "<sound a/>");
+	writeFile(card.dir / "SYNTHS/RO/Locked.XML", "<sound locked/>");
 	Rig rig;
-	rig.firmware.bootFiles = {card.file("SYNTHS/Theirs.XML"), card.file("SYNTHS/A.XML")};
+	rig.firmware.bootFiles = {card.file("SYNTHS/Theirs.XML"), card.file("SYNTHS/A.XML"),
+	                          card.file("SYNTHS/RO/Locked.XML")};
 	rig.setCard(card.dir.string());
 	CHECK(rig.waitBooted());
 	epb::FromEngine msg;
@@ -1307,8 +1309,10 @@ void testSaveSound() {
 	CHECK(msg.sound_saved().ok() && msg.sound_saved().path() == "SYNTHS/MINE/Mine.XML");
 	CHECK(readFile(card.dir / "SYNTHS/MINE/Mine.XML") == "<sound v=8/>");
 	const std::vector<std::string> ran = rig.firmware.ran();
-	CHECK(ran.size() == before + 3 && ran[before] == "edit 2" && ran[before + 1] == "write SYNTHS/MINE/Mine.XML"
-	      && ran[before + 2] == "name Mine SYNTHS/MINE/Mine.XML");
+	// The writer's bytes reach the file's overlay path only after the card folder has them.
+	CHECK(ran.size() == before + 4 && ran[before] == "edit 2" && ran[before + 1] == "write _ENGINE/SAVE.XML"
+	      && ran[before + 2] == "put SYNTHS/MINE/Mine.XML <sound v=8/>"
+	      && ran[before + 3] == "name Mine SYNTHS/MINE/Mine.XML");
 	for (int i = 0; i < 200 && rig.next.count(epb::ToEngine::kSetCard) < 2; ++i) {
 		std::this_thread::sleep_for(5ms);
 	}
@@ -1332,10 +1336,32 @@ void testSaveSound() {
 	CHECK(rig.sender.waitFor(epb::FromEngine::kSoundXml, &msg, &at));
 	CHECK(msg.sound_xml().xml() == "<sound v=9/>" && msg.sound_xml().seq() == 3);
 
-	// Opening its own save again copies nothing in: the overlay has it.
+	// Opening its own save again copies nothing more in: the overlay has it.
+	const size_t putsAfterSaves = countRan(rig.firmware.ran(), "put ");
+	CHECK(putsAfterSaves == 2);
 	rig.openSound("SYNTHS/MINE/Mine.XML");
 	CHECK(rig.sender.waitFor(epb::FromEngine::kSoundOpened, &msg, &at));
-	CHECK(countRan(rig.firmware.ran(), "put ") == 0);
+	CHECK(countRan(rig.firmware.ran(), "put ") == putsAfterSaves);
+
+	// A save that fails after the writer ran (the folder can't be written): the overlay never gets its bytes, for the
+	// file it would replace or a new name, so the live Engine plays what the folder has.
+	if (::geteuid() != 0) {
+		fs::permissions(card.dir / "SYNTHS/RO", fs::perms::owner_read | fs::perms::owner_exec);
+		rig.edit(4, "v", 10);
+		for (const char* path : {"SYNTHS/RO/Locked.XML", "SYNTHS/RO/New.XML"}) {
+			rig.send(saveSound(path, true));
+			CHECK(saved(&msg));
+			CHECK(!msg.sound_saved().ok() && msg.sound_saved().path() == path);
+		}
+		fs::permissions(card.dir / "SYNTHS/RO", fs::perms::owner_all);
+		CHECK(countRan(rig.firmware.ran(), "write _ENGINE/SAVE.XML") == 4);
+		CHECK(countRan(rig.firmware.ran(), "put ") == putsAfterSaves);
+		rig.openSound("SYNTHS/RO/Locked.XML");
+		CHECK(rig.sender.waitFor(epb::FromEngine::kSoundOpened, &msg, &at));
+		CHECK(countRan(rig.firmware.ran(), "put ") == putsAfterSaves); // the overlay holds the folder's bytes already
+		CHECK(readFile(card.dir / "SYNTHS/RO/Locked.XML") == "<sound locked/>");
+		CHECK(!fs::exists(card.dir / "SYNTHS/RO/New.XML"));
+	}
 
 	// While a Piece plays: refused whole.
 	rig.send(playPiece("techno-dub", 1));
@@ -1396,12 +1422,33 @@ void testLateFiles() {
 	ran = rig.firmware.ran();
 	CHECK(ran[ran.size() - 2] == "put SYNTHS/Aud.XML <sound aud/>" && ran.back().rfind("audition SYNTHS/Aud.XML", 0) == 0);
 
-	// A path that isn't a file of the card folder, or leaves it, copies nothing.
+	// A Piece's pick: copied in before the Piece plays.
+	writeFile(card.dir / "SYNTHS/P.XML", "<sound pick/>");
+	rig.send(playPiece("techno-dub", 2));
+	for (int i = 0; i < 200 && countRan(rig.firmware.ran(), "play ") == 0; ++i) {
+		std::this_thread::sleep_for(5ms);
+	}
+	ran = rig.firmware.ran();
+	const auto pickPut = std::find(ran.begin(), ran.end(), "put SYNTHS/P.XML <sound pick/>");
+	const auto played = std::find_if(ran.begin(), ran.end(), [](const std::string& r) { return r.rfind("play ", 0) == 0; });
+	CHECK(pickPut != ran.end() && played != ran.end() && pickPut < played);
+	rig.send(stopPiece());
+	CHECK(rig.sender.waitFor(epb::FromEngine::kSetupApplied, &msg, &at));
+
+	// A path that isn't a file of the card folder, leaves it, or goes through a symlink copies nothing.
+	writeFile(card.dir.parent_path() / (card.dir.filename().string() + "-outside.XML"), "<sound outside/>");
+	fs::create_symlink(card.dir.parent_path() / (card.dir.filename().string() + "-outside.XML"),
+	                   card.dir / "SYNTHS/Link.XML");
+	const size_t puts = countRan(rig.firmware.ran(), "put ");
+	CHECK(puts == 5);
 	rig.openSound("SYNTHS/Nowhere.XML");
 	rig.openSound("../outside.XML");
-	CHECK(rig.sender.waitFor(epb::FromEngine::kSoundOpened, &msg, &at));
-	CHECK(rig.sender.waitFor(epb::FromEngine::kSoundOpened, &msg, &at));
-	CHECK(countRan(rig.firmware.ran(), "put ") == 4);
+	rig.openSound("SYNTHS/Link.XML");
+	for (int i = 0; i < 3; ++i) {
+		CHECK(rig.sender.waitFor(epb::FromEngine::kSoundOpened, &msg, &at));
+	}
+	CHECK(countRan(rig.firmware.ran(), "put ") == puts);
+	fs::remove(card.dir.parent_path() / (card.dir.filename().string() + "-outside.XML"));
 }
 
 } // namespace

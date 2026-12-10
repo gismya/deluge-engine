@@ -21,6 +21,11 @@ Engine's child processes.
   that skip if the scan changes, or a crash's half-written save reaches the card image and the Catalog. (E45)
 - **A late file is found by size and mtime against the booted image's manifest, nothing more:** a file put back with
   the same size and an old mtime it kept (`cp -p`, a restore) isn't seen as changed. (E45)
+- **`card_folder::foldCase` folds ASCII letters only, while FAT folds Unicode too:** `exists` also asks the folder's
+  own `lstat`, which on APFS and FAT volumes folds the rest; a case-sensitive folder holding `é.XML` and `É.XML` would
+  pass as two names. (E45)
+- **`RENAME_EXCL` fails with ENOTSUP on an MS-DOS or exFAT volume** (a card mounted as the card folder), which has no
+  hard links either: `renameExclusive` claims the name with an O_EXCL placeholder there. (E45)
 
 ## FatFS and the sector device
 

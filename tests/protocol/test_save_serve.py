@@ -146,7 +146,8 @@ class SaveServeTests(unittest.TestCase):
                              (list(done["saved"].render_done.warnings), list(done["from"].render_done.warnings)))
 
             # A Binding on the saved file plays on, as loaded, when its file is overwritten: no SetupApplied (nothing
-            # reloads it) and its notes still sound.
+            # reloads it) and its notes still sound. That it plays as it loaded (its level unchanged after a save that
+            # silences the sound) is tests/edit/test_editor.cpp's testSaveAndLateFiles: serve plays to no output here.
             applied = live.setup_applied((1, mine))
             self.assertEqual([(r.channel, r.ok) for r in applied.results], [(1, True)], applied)
             live.send(edit(3, [("defaultParams.lpfFrequency", number(0x20000000))]))

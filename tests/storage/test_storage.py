@@ -6,6 +6,7 @@ DELUGE_SD_IMAGE fallback, nested access E259/E258 freezes, and concurrent multi-
 
 import os
 import select
+import shutil
 import subprocess
 import tempfile
 import time
@@ -33,6 +34,32 @@ class StorageLayerTests(unittest.TestCase):
             r = subprocess.run([str(build_dir() / "test_card_folder"), tmp], capture_output=True, text=True,
                                timeout=60)
             self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+
+    def test_card_folder_writes_on_a_fat_volume(self):
+        """E45: a card folder on an MS-DOS volume (a mounted SD card) has no RENAME_EXCL: Save as must still work.
+        Makes a 16 MB FAT image with hdiutil, mounts it in the test's folder and detaches it at the end."""
+        hdiutil = shutil.which("hdiutil")
+        if hdiutil is None:
+            self.skipTest("no hdiutil (macOS only)")
+        with tempfile.TemporaryDirectory(prefix="deluge-e45-fat-") as tmp:
+            image, mount = Path(tmp) / "card.dmg", Path(tmp) / "mnt"
+            mount.mkdir()
+            made = subprocess.run([hdiutil, "create", "-size", "16m", "-fs", "MS-DOS FAT16", "-volname", "E45FAT",
+                                   "-layout", "NONE", str(image)], capture_output=True, text=True, timeout=60)
+            if made.returncode != 0:
+                self.skipTest("hdiutil can't make a FAT image here: " + made.stderr.strip())
+            attached = subprocess.run([hdiutil, "attach", "-nobrowse", "-mountpoint", str(mount), str(image)],
+                                      capture_output=True, text=True, timeout=60)
+            if attached.returncode != 0:
+                self.skipTest("hdiutil can't mount a FAT image here: " + attached.stderr.strip())
+            try:
+                r = subprocess.run([str(build_dir() / "test_card_folder"), "--fat", str(mount)],
+                                   capture_output=True, text=True, timeout=60)
+                self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+            finally:
+                detached = subprocess.run([hdiutil, "detach", str(mount)], capture_output=True, timeout=60)
+                if detached.returncode != 0:
+                    subprocess.run([hdiutil, "detach", "-force", str(mount)], capture_output=True, timeout=60)
 
     def test_unit_suite(self):
         with tempfile.TemporaryDirectory(prefix="deluge-e3-unit-") as tmp:

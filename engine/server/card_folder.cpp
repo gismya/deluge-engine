@@ -112,29 +112,55 @@ bool writeAll(int fd, std::string_view bytes) {
 	return true;
 }
 
+// To the disk itself where the volume can (F_FULLFSYNC on macOS: fsync alone leaves it in the drive's cache).
+int fullSync(int fd) {
+#if defined(__APPLE__)
+	if (::fcntl(fd, F_FULLFSYNC) == 0) {
+		return 0;
+	}
+#endif
+	return ::fsync(fd);
+}
+
 void syncFolder(const std::string& dir) {
 	const int fd = ::open(dir.c_str(), O_RDONLY | O_CLOEXEC);
 	if (fd >= 0) {
-		::fsync(fd);
+		fullSync(fd);
 		::close(fd);
 	}
 }
 
-// Renames `from` to `to` only when nothing is at `to`: atomically on macOS (RENAME_EXCL); else a hard link, which
-// also fails when `to` exists, then the temporary name goes.
+} // namespace
+
+namespace detail {
+
 int renameExclusive(const std::string& from, const std::string& to) {
 #if defined(__APPLE__)
-	return ::renamex_np(from.c_str(), to.c_str(), RENAME_EXCL);
-#else
-	if (::link(from.c_str(), to.c_str()) != 0) {
+	if (::renamex_np(from.c_str(), to.c_str(), RENAME_EXCL) == 0) {
+		return 0;
+	}
+	if (errno != ENOTSUP && errno != EINVAL) {
+		return -1; // EEXIST among them
+	}
+#endif
+	// The volume can't rename exclusively (an MS-DOS or exFAT card, which has no hard links either): claim the name
+	// with an empty file made O_EXCL, which also fails for the name in another case on a volume that ignores case,
+	// then rename over that placeholder. A crash between the two leaves the empty placeholder at the name.
+	const int fd = ::open(to.c_str(), O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC, 0644);
+	if (fd < 0) {
 		return -1;
 	}
-	::unlink(from.c_str());
+	::close(fd);
+	if (::rename(from.c_str(), to.c_str()) != 0) {
+		const int why = errno;
+		::unlink(to.c_str()); // the placeholder this call just made, never a file of the card's
+		errno = why;
+		return -1;
+	}
 	return 0;
-#endif
 }
 
-} // namespace
+} // namespace detail
 
 std::string foldCase(std::string_view text) {
 	std::string out(text);
@@ -210,8 +236,9 @@ Resolved resolve(const std::string& folder, std::string_view cardPath) {
 			if (!found.empty()) {
 				name = found;
 			}
-			// The folder's own compare (APFS's ignores case beyond ASCII) finds what FAT's would.
-			here = ::stat((dir + "/" + name).c_str(), &st) == 0;
+			// The folder's own compare (APFS's ignores case beyond ASCII) finds what FAT's would. lstat: a symlink is
+			// refused below, so no path leads out of the card folder.
+			here = ::lstat((dir + "/" + name).c_str(), &st) == 0;
 		}
 		r.path += (i == 0 ? "" : "/") + name;
 		dir += "/" + name;
@@ -220,6 +247,10 @@ Resolved resolve(const std::string& folder, std::string_view cardPath) {
 			continue;
 		}
 		const bool last = i + 1 == parts.size();
+		if (S_ISLNK(st.st_mode)) {
+			r.error = r.path + " is a symlink: the Engine reads and writes only inside the card folder";
+			return r;
+		}
 		if (!last && !S_ISDIR(st.st_mode)) {
 			r.error = r.path + " is a file, not a folder";
 			return r;
@@ -286,14 +317,15 @@ Saved save(const std::string& folder, std::string_view cardPath, std::string_vie
 	}
 	s.path = r.path;
 	if (r.exists && !r.isFile) {
-		s.error = r.path + " is a folder";
+		s.error = r.path + " isn't a file";
 		return s;
 	}
 	if (r.exists && !overwrite) {
 		s.error = "exists";
 		return s;
 	}
-	// The folders it lacks (each part keeps the case resolve found or the request gave).
+	// The folders it lacks (each part keeps the case resolve found or the request gave). A save that fails later
+	// leaves them behind: empty folders, which change nothing the card holds.
 	const std::string parent = parentOf(r.path);
 	std::string made;
 	for (const std::string& part : split(parent)) {
@@ -313,7 +345,7 @@ Saved save(const std::string& folder, std::string_view cardPath, std::string_vie
 		s.error = errnoText("making a temporary file in " + (parent.empty() ? std::string("the card") : parent));
 		return s;
 	}
-	const bool written = writeAll(fd, bytes) && ::fsync(fd) == 0;
+	const bool written = writeAll(fd, bytes) && fullSync(fd) == 0;
 	const int writeErrno = errno;
 	const bool closed = ::close(fd) == 0;
 	if (!written || !closed) {
@@ -323,7 +355,7 @@ Saved save(const std::string& folder, std::string_view cardPath, std::string_vie
 		return s;
 	}
 	const std::string dest = join(folder, r.path);
-	const int renamed = overwrite ? ::rename(temp.c_str(), dest.c_str()) : renameExclusive(temp, dest);
+	const int renamed = overwrite ? ::rename(temp.c_str(), dest.c_str()) : detail::renameExclusive(temp, dest);
 	if (renamed != 0) {
 		const int why = errno;
 		::unlink(temp.c_str()); // the save's own temporary file

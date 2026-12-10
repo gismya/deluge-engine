@@ -2,9 +2,11 @@
 // does, the `exists` guard, saving through a temporary file and a rename, and never touching a file that isn't the
 // save's. Every test works in a temporary folder it makes itself.
 //
-//   test_card_folder TMP
+//   test_card_folder TMP          TMP: a temporary folder on the usual volume
+//   test_card_folder --fat DIR    DIR: an empty folder on a mounted FAT volume (an MS-DOS card: no RENAME_EXCL)
 #include "server/card_folder.h"
 
+#include <cerrno>
 #include <cstdio>
 #include <cstring>
 #include <filesystem>
@@ -171,7 +173,7 @@ void testSave(const fs::path& tmp) {
 
 	// A folder is never replaced, with overwrite or without.
 	s = cf::save(folder, "SYNTHS/folder.xml", "x", true);
-	CHECK_MSG(!s.ok && s.error.find("folder") != std::string::npos, s.error);
+	CHECK_MSG(!s.ok && s.error.find("isn't a file") != std::string::npos, s.error);
 	CHECK(snapshot(card) == before);
 
 	// With overwrite it replaces the file, keeping the name it has.
@@ -212,6 +214,41 @@ void testSave(const fs::path& tmp) {
 	fs::permissions(card / "SYNTHS/RO", fs::perms::owner_all);
 	CHECK(!anyTempFile(card));
 
+	// Symlinks: a save never goes through one, folder or file, so nothing outside the card is written.
+	writeFile(tmp / "elsewhere/keep.txt", "elsewhere");
+	writeFile(tmp / "outside.XML", "outside");
+	fs::create_directory_symlink(tmp / "elsewhere", card / "SYNTHS/Shared");
+	fs::create_symlink(tmp / "outside.XML", card / "SYNTHS/Link.XML");
+	const auto outsideBefore = snapshot(tmp / "elsewhere");
+	CHECK(!cf::resolve(folder, "SYNTHS/Shared/X.XML").ok);
+	CHECK(!cf::resolve(folder, "SYNTHS/shared").ok);
+	CHECK(!cf::resolve(folder, "SYNTHS/Link.XML").ok);
+	s = cf::save(folder, "SYNTHS/Shared/X.XML", "escape", true);
+	CHECK_MSG(!s.ok && s.error.find("symlink") != std::string::npos, s.error);
+	s = cf::save(folder, "SYNTHS/Link.XML", "escape", true);
+	CHECK_MSG(!s.ok && s.error.find("symlink") != std::string::npos, s.error);
+	CHECK(snapshot(tmp / "elsewhere") == outsideBefore);
+	CHECK(readFile(tmp / "outside.XML") == "outside");
+	CHECK(fs::is_symlink(card / "SYNTHS/Link.XML"));
+
+	// The exclusive rename itself: a dangling symlink, a file or a folder in the way is `exists`; a free name takes it.
+	writeFile(card / "SYNTHS/from-a", "a");
+	fs::create_symlink(tmp / "no-such-target", card / "SYNTHS/Dangling.XML");
+	errno = 0;
+	CHECK(cf::detail::renameExclusive((card / "SYNTHS/from-a").string(), (card / "SYNTHS/Dangling.XML").string()) != 0
+	      && errno == EEXIST);
+	CHECK(cf::detail::renameExclusive((card / "SYNTHS/from-a").string(), (card / "SYNTHS/Race.XML").string()) != 0
+	      && errno == EEXIST);
+	CHECK(cf::detail::renameExclusive((card / "SYNTHS/from-a").string(), (card / "SYNTHS/AGENT").string()) != 0
+	      && errno == EEXIST);
+	CHECK(readFile(card / "SYNTHS/Race.XML") == "first" && fs::is_symlink(card / "SYNTHS/Dangling.XML"));
+	CHECK(cf::detail::renameExclusive((card / "SYNTHS/from-a").string(), (card / "SYNTHS/Free.XML").string()) == 0);
+	CHECK(readFile(card / "SYNTHS/Free.XML") == "a" && !fs::exists(card / "SYNTHS/from-a"));
+	// A dangling symlink at a save's name is refused too (resolve sees it).
+	s = cf::save(folder, "SYNTHS/Dangling.XML", "x", false);
+	CHECK(!s.ok);
+	CHECK(fs::is_symlink(card / "SYNTHS/Dangling.XML"));
+
 	if (caseSensitive(card)) {
 		// On a case-sensitive folder the file keeps its own name, and no second file in another case appears.
 		s = cf::save(folder, "SYNTHS/theirs.XML", "<sound v=3/>", true);
@@ -220,11 +257,42 @@ void testSave(const fs::path& tmp) {
 	}
 }
 
+// On a FAT volume (no RENAME_EXCL, no hard links): Save as still works, `exists` still holds, without case.
+void testFat(const fs::path& dir) {
+	writeFile(dir / "SYNTHS/Theirs.XML", "theirs");
+	const std::string folder = dir.string();
+	cf::Saved s = cf::save(folder, "SYNTHS/AGENT/New.XML", "<sound new/>", false);
+	CHECK_MSG(s.ok, s.error);
+	CHECK(readFile(dir / "SYNTHS/AGENT/New.XML") == "<sound new/>");
+	for (const char* path : {"SYNTHS/Theirs.XML", "SYNTHS/THEIRS.XML", "SYNTHS/agent/new.xml"}) {
+		s = cf::save(folder, path, "overwritten!", false);
+		CHECK_MSG(!s.ok && s.error == "exists", std::string(path) + ": " + s.error);
+	}
+	CHECK(readFile(dir / "SYNTHS/Theirs.XML") == "theirs");
+	s = cf::save(folder, "synths/theirs.xml", "<sound mine/>", true);
+	CHECK_MSG(s.ok && s.path == "SYNTHS/Theirs.XML", s.error + " " + s.path);
+	CHECK(readFile(dir / "SYNTHS/Theirs.XML") == "<sound mine/>");
+	// The placeholder claim catches the name in another case, which the folder's own compare treats as the same.
+	writeFile(dir / "SYNTHS/from-b", "b");
+	errno = 0;
+	CHECK(cf::detail::renameExclusive((dir / "SYNTHS/from-b").string(), (dir / "SYNTHS/theirs.xml").string()) != 0
+	      && errno == EEXIST);
+	CHECK(readFile(dir / "SYNTHS/Theirs.XML") == "<sound mine/>");
+	CHECK(cf::detail::renameExclusive((dir / "SYNTHS/from-b").string(), (dir / "SYNTHS/B.XML").string()) == 0);
+	CHECK(readFile(dir / "SYNTHS/B.XML") == "b" && !fs::exists(dir / "SYNTHS/from-b"));
+	CHECK(!anyTempFile(dir));
+}
+
 } // namespace
 
 int main(int argc, char** argv) {
+	if (argc == 3 && std::strcmp(argv[1], "--fat") == 0) {
+		testFat(argv[2]);
+		std::fprintf(stderr, "card folder tests on FAT: %d failure(s)\n", gFailures);
+		return gFailures == 0 ? 0 : 1;
+	}
 	if (argc != 2) {
-		std::fprintf(stderr, "usage: test_card_folder TMP\n");
+		std::fprintf(stderr, "usage: test_card_folder TMP | --fat DIR\n");
 		return 2;
 	}
 	const fs::path tmp = argv[1];
