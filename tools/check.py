@@ -6,15 +6,18 @@
     python3 tools/check.py --firmware-dir ~/source/deluge-generative-wt   build against another firmware checkout
 
 Steps, in order (each has a timeout, and the first failure stops the run):
-  guards         the factory-content guard, the protobuf codegen check, the tool tests, the startup text-hash guard
+  guards         the factory-content guard, the protobuf codegen check, the settings catalogue's --check (spec-v2 §4.1:
+                 the firmware inputs and menu-item classes unchanged, the three generated tables current), the tool
+                 tests, the startup text-hash guard
   gui            Flutter pub get, analyze, widget/golden tests, and macOS app build in gui/
   asan           configure and build build/asan (ASan + UBSan, -O1), check its includes, run platform (with the DX7
                  kernel's test_fm_kernel), storage, core, smoke (the smoke Parity tier: pack/, the DX7 test card, and
                  pack/'s synths with a send at a 4 s tail under both the blank song and the CC0 fixture FX song),
                  protocol, pump (audio output, real-time `play`, MIDI input), setup (Setups and the audition:
-                 `render --setup`, `play --setup`; a Kit's notes from 36 to its rows; the FX song, `--fx-song`) and
-                 piece (`render --piece`, the probe route) and send (smSysex client, UDP link, `deluge-engine send`
-                 against the fake Deluge) tests
+                 `render --setup`, `play --setup`; a Kit's notes from 36 to its rows; the FX song, `--fx-song`),
+                 piece (`render --piece`, the probe route), edit (the settings catalogue's C++ table, compiled and
+                 linked against the firmware) and send (smSysex client, UDP link, `deluge-engine send` against the
+                 fake Deluge) tests
   release        the same for build/release (-O2)
   gui-e2e        the GUI's integration tests (gui/integration_test/): builds the app with build/release's Engine inside
                  and drives the Piece flow (G5) and the Setup flow with a card change and an Engine kill (G7) on a card
@@ -177,6 +180,8 @@ class Checker:
                              "*.wav, *.img):\n" + "\n".join("    " + p for p in bad))
         print("  ok  factory-content guard")
         run([sys.executable, "tools/gen_proto.py", "--check"], "proto-check.log", 180, env=self.env)
+        run([sys.executable, "tools/sound_catalogue.py", "--check", "--firmware-dir", self.firmware_dir],
+            "catalogue-check.log", 120, env=self.env)
         run([self.proto_python(), "-m", "unittest", "discover", "-s", "tests/tools", "-t", "."], "tool-tests.log",
             TEST_TIMEOUT_S, env=self.env)
         run([sys.executable, "tools/startup_guard.py", "--source", self.firmware_dir / "src/deluge/deluge.cpp"],
@@ -258,6 +263,8 @@ class Checker:
             f"{name}-setup.log", TEST_TIMEOUT_S, env=env)
         run([sys.executable, "-m", "unittest", "discover", "-v", "-s", "tests/piece", "-t", "."],
             f"{name}-piece.log", TEST_TIMEOUT_S, env=env)
+        run([sys.executable, "-m", "unittest", "discover", "-v", "-s", "tests/edit", "-t", "."],
+            f"{name}-edit.log", TEST_TIMEOUT_S, env=env)
         run([sys.executable, "-m", "unittest", "discover", "-v", "-s", "tests/send", "-t", "."],
             f"{name}-send.log", TEST_TIMEOUT_S, env=env)
 
