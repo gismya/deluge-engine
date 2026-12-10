@@ -7,27 +7,52 @@ import 'package:deluge_engine_gui/editor/cables_pane.dart';
 import 'package:deluge_engine_gui/editor/controls.dart';
 import 'package:deluge_engine_gui/editor/module_list.dart';
 import 'package:deluge_engine_gui/editor/modules.dart';
+import 'package:deluge_engine_gui/editor/shapes.dart';
 import 'package:deluge_engine_gui/model/editor_model.dart';
 import 'package:deluge_engine_gui/ui/ui.dart';
+import 'package:flutter/gestures.dart' show DragStartBehavior;
 import 'package:material_ui/material_ui.dart';
 
 /// A choice with more options than this is a menu, not chips (the syncs).
 const int _maxChips = 12;
 
-/// The detail pane (spec-v2 §11.3): the selected module, one row per
-/// Setting, then what it hides and why (§11.4).
-class DetailPane extends StatelessWidget {
+/// A drag this far up or down moves a knob through its whole range.
+const double kKnobDragSpan = 200;
+
+/// The detail pane (spec-v2 §11.3): the selected module, its drawn shape,
+/// one row per Setting, then what it hides and why (§11.4). It keeps which
+/// knob is selected: a tap on a knob selects it, and the selected knob's
+/// row shows the bar that sets it.
+class DetailPane extends StatefulWidget {
   const DetailPane({super.key, required this.editor});
 
   final EditorModel editor;
 
   @override
+  State<DetailPane> createState() => _DetailPaneState();
+}
+
+class _DetailPaneState extends State<DetailPane> {
+  /// The selected knob's Setting name, in [_selectedIn].
+  String? _selected;
+
+  /// The module and the sound [_selected] was selected in: another module or
+  /// another sound clears it.
+  (String, int)? _selectedIn;
+
+  @override
   Widget build(BuildContext context) {
     final t = AppTokens.of(context);
-    final e = editor;
+    final e = widget.editor;
     final m = moduleNamed(e.module) ?? editorModules.first;
+    final place = (m.key, e.soundGeneration);
+    if (_selectedIn != place) {
+      _selected = null;
+      _selectedIn = place;
+    }
     if (m.key == patchCablesModule) return PatchCablesPane(editor: e);
     final source = sourceOfModule(m.key);
+    final shape = moduleShape(e, m);
     final rows = <Widget>[];
     String? lastSection;
     for (final s in visibleSettings(e, m)) {
@@ -42,7 +67,13 @@ class DetailPane extends StatelessWidget {
       }
       lastSection = section;
       rows.add(
-        SettingRow(key: ValueKey('setting-${s.name}'), editor: e, setting: s),
+        SettingRow(
+          key: ValueKey('setting-${s.name}'),
+          editor: e,
+          setting: s,
+          selected: _selected == s.name,
+          onSelect: () => setState(() => _selected = s.name),
+        ),
       );
     }
     final hidden = e.showHidden
@@ -69,6 +100,7 @@ class DetailPane extends StatelessWidget {
             ],
           ),
           const SizedBox(height: 12),
+          if (shape != null) ...[shape, const SizedBox(height: 8)],
           if (rows.isEmpty)
             Text('Nothing to show in ${modeName(e)}.', style: t.small),
           ...rows,
@@ -123,12 +155,23 @@ class DetailPane extends StatelessWidget {
 
 /// One Setting: its name, its control and its cables (spec-v2 §11.3). A
 /// read-only Setting, and a hidden one under Show hidden, is greyed and
-/// can't be changed.
+/// can't be changed. A continuous Setting is a knob and its value; when
+/// [selected], the bar with − and + beside the knob sets it.
 class SettingRow extends StatelessWidget {
-  const SettingRow({super.key, required this.editor, required this.setting});
+  const SettingRow({
+    super.key,
+    required this.editor,
+    required this.setting,
+    this.selected = false,
+    this.onSelect,
+  });
 
   final EditorModel editor;
   final CatalogueSetting setting;
+  final bool selected;
+
+  /// A tap (or a drag) on the knob.
+  final VoidCallback? onSelect;
 
   @override
   Widget build(BuildContext context) {
@@ -171,8 +214,7 @@ class SettingRow extends StatelessWidget {
       control = IgnorePointer(child: Opacity(opacity: 0.4, child: control));
     }
 
-    return Container(
-      margin: const EdgeInsets.only(bottom: 4),
+    final content = Padding(
       padding: const EdgeInsets.symmetric(vertical: 4),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -206,6 +248,30 @@ class SettingRow extends StatelessWidget {
               padding: EdgeInsets.only(left: narrow ? 132 : 172, right: 56),
               child: SourcePicker(editor: e, setting: s, destination: target),
             ),
+        ],
+      ),
+    );
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 4),
+      child: Stack(
+        clipBehavior: Clip.none,
+        children: [
+          // The selected row's background, 8 dp wider than the row so its
+          // text doesn't touch the edge. Always there, so selecting the row
+          // mid-drag keeps the knob's gesture.
+          Positioned(
+            left: -8,
+            right: -8,
+            top: 0,
+            bottom: 0,
+            child: DecoratedBox(
+              decoration: BoxDecoration(
+                color: selected ? t.bg1 : Colors.transparent,
+                borderRadius: BorderRadius.circular(8),
+              ),
+            ),
+          ),
+          content,
         ],
       ),
     );
@@ -244,18 +310,61 @@ class SettingRow extends StatelessWidget {
     }
     if (s.valueType == 'number' && shownRange(s) != null) {
       final stored = v?.number.toInt() ?? storedNumber(s, shownRange(s)!.$1);
-      return ValueBar(
-        key: ValueKey('bar-${s.name}'),
-        fraction: fractionOf(s, stored),
-        text: formatValue(s, v, null),
-        centred: isCentred(s),
-        onStep: (steps) => unawaited(
-          e.setValue(s.name, numberValue(steppedStored(s, stored, steps))),
-        ),
-        onFraction: (f) =>
-            unawaited(e.setValue(s.name, numberValue(storedAtFraction(s, f)))),
+      final fraction = fractionOf(s, stored);
+      final text = formatValue(s, v, null);
+      final knob = _Knob(
+        setting: s,
+        fraction: fraction,
+        selected: selected,
+        cables: [
+          for (final c in e.cablesInto(s.name)) sourceColor(c.cable.source),
+        ],
+        onSelect: onSelect,
         onDrag: (f) => e.dragValue(s.name, numberValue(storedAtFraction(s, f))),
         onDragEnd: e.endDrag,
+      );
+      final Widget value;
+      if (selected) {
+        value = ValueBar(
+          key: ValueKey('bar-${s.name}'),
+          fraction: fraction,
+          text: text,
+          centred: isCentred(s),
+          onStep: (steps) => unawaited(
+            e.setValue(s.name, numberValue(steppedStored(s, stored, steps))),
+          ),
+          onFraction: (f) => unawaited(
+            e.setValue(s.name, numberValue(storedAtFraction(s, f))),
+          ),
+          onDrag: (f) =>
+              e.dragValue(s.name, numberValue(storedAtFraction(s, f))),
+          onDragEnd: e.endDrag,
+        );
+      } else {
+        value = HoverBox(
+          key: ValueKey('knob-value-${s.name}'),
+          onTap: onSelect,
+          builder: (_, hovered) => Container(
+            height: t.hit,
+            alignment: Alignment.centerLeft,
+            child: Text(
+              text,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: t.num.copyWith(
+                color: hovered ? t.text : t.text2,
+                fontWeight: FontWeight.w600,
+              ),
+            ),
+          ),
+        );
+      }
+      return Row(
+        children: [
+          knob,
+          const SizedBox(width: 8),
+          Expanded(child: value),
+        ],
       );
     }
     return Container(
@@ -266,6 +375,92 @@ class SettingRow extends StatelessWidget {
         maxLines: 1,
         overflow: TextOverflow.ellipsis,
         style: t.num.copyWith(color: t.text2),
+      ),
+    );
+  }
+}
+
+/// A Setting's knob in its 48 dp hit area: a tap selects it, and a drag up
+/// or down (an extra, never needed) sets it as drag edits.
+class _Knob extends StatefulWidget {
+  const _Knob({
+    required this.setting,
+    required this.fraction,
+    required this.selected,
+    required this.cables,
+    required this.onSelect,
+    required this.onDrag,
+    required this.onDragEnd,
+  });
+
+  final CatalogueSetting setting;
+  final double fraction;
+  final bool selected;
+  final List<Color> cables;
+  final VoidCallback? onSelect;
+  final void Function(double fraction) onDrag;
+  final VoidCallback onDragEnd;
+
+  @override
+  State<_Knob> createState() => _KnobState();
+}
+
+class _KnobState extends State<_Knob> {
+  double _from = 0;
+  double _startY = 0;
+  bool _dragging = false;
+
+  void _end() {
+    _dragging = false;
+    widget.onDragEnd();
+  }
+
+  @override
+  void dispose() {
+    // A knob that leaves the tree mid-drag (another module, a layout
+    // switch, its Setting hidden) ends the drag, or the editor's drag stays
+    // open (G23: it blocks undo). After the frame: ending the drag notifies
+    // the tree being torn down.
+    if (_dragging) scheduleMicrotask(widget.onDragEnd);
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final s = widget.setting;
+    return GestureDetector(
+      key: ValueKey('knob-tap-${s.name}'),
+      behavior: HitTestBehavior.opaque,
+      dragStartBehavior: DragStartBehavior.down,
+      onTap: widget.onSelect,
+      onVerticalDragStart: (d) {
+        _from = widget.fraction;
+        _startY = d.globalPosition.dy;
+        _dragging = true;
+        widget.onSelect?.call();
+      },
+      onVerticalDragUpdate: (d) => widget.onDrag(
+        (_from + (_startY - d.globalPosition.dy) / kKnobDragSpan).clamp(
+          0.0,
+          1.0,
+        ),
+      ),
+      onVerticalDragEnd: (_) => _end(),
+      onVerticalDragCancel: () {
+        if (_dragging) _end();
+      },
+      child: SizedBox(
+        width: 48,
+        height: 48,
+        child: Center(
+          child: KnobArc(
+            key: ValueKey('knob-${s.name}'),
+            fraction: widget.fraction,
+            centred: isCentred(s),
+            selected: widget.selected,
+            cables: widget.cables,
+          ),
+        ),
       ),
     );
   }

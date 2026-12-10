@@ -138,9 +138,14 @@ void ServeLive::setSetup(const server::LiveSetup& setup, std::function<void(serv
 		for (const server::LiveBinding& b : setup.bindings) {
 			request.push_back({static_cast<int32_t>(b.channel), b.path, core::PresetKind::Auto});
 		}
-		const core::SetupResult r = engine_.setSetup(request, setup.fxSong);
+		const core::SetupResult r =
+		    engine_.setSetup(request, setup.fxSong, static_cast<int32_t>(setup.editorChannel));
 		server::LiveSetupResult results;
 		if (!r.ok) {
+			// Nothing changed: the editor listens where it did.
+			const core::SetupState now = engine_.setupState();
+			results.editorChannel = static_cast<uint32_t>(std::max<int32_t>(now.editorChannel, 0));
+			results.editorAllChannels = now.editorAllChannels;
 			// Refused as a whole (a channel outside 1-16 or given twice, an empty path): nothing changed. None is always
 			// ok (spec §7.4); a named FX song answers the refusal, since it wasn't read.
 			for (const server::LiveBinding& b : setup.bindings) {
@@ -154,22 +159,86 @@ void ServeLive::setSetup(const server::LiveSetup& setup, std::function<void(serv
 				    {static_cast<uint32_t>(b.channel), b.status != core::BindingStatus::Failed, b.error});
 			}
 			results.fxSong = {r.fxSong.status != core::FxSongStatus::Failed, r.fxSong.error};
+			results.editorChannel = static_cast<uint32_t>(std::max<int32_t>(r.editorChannel, 0));
+			results.editorAllChannels = r.editorAllChannels;
 		}
 		done(std::move(results));
 	});
 }
 
 void ServeLive::audition(const std::string& path, uint8_t note, uint8_t velocity, uint32_t ms,
-                         std::function<void(bool, std::string)> done) {
+                         std::function<void(bool, std::string, uint32_t)> done) {
+	pump::Pump* pump = running_.load(std::memory_order_acquire);
+	if (pump == nullptr) {
+		done(false, "the live Engine isn't running", 0);
+		return;
+	}
+	pump->post([this, path, note, velocity, ms, done = std::move(done)] {
+		const core::AuditionResult r = engine_.audition(path, note, velocity, ms);
+		done(r.ok, r.error, static_cast<uint32_t>(std::max<int32_t>(r.channel, 0)));
+	});
+}
+
+void ServeLive::openSound(const core::OpenSoundRequest& request, std::function<void(core::SoundState)> done) {
+	pump::Pump* pump = running_.load(std::memory_order_acquire);
+	if (pump == nullptr) {
+		core::SoundState s;
+		s.error = "the live Engine isn't running";
+		done(std::move(s));
+		return;
+	}
+	pump->post([this, request, done = std::move(done)] { done(engine_.openSound(request)); });
+}
+
+void ServeLive::closeSound(std::function<void(bool, std::string)> done) {
 	pump::Pump* pump = running_.load(std::memory_order_acquire);
 	if (pump == nullptr) {
 		done(false, "the live Engine isn't running");
 		return;
 	}
-	pump->post([this, path, note, velocity, ms, done = std::move(done)] {
-		const core::AuditionResult r = engine_.audition(path, note, velocity, ms);
-		done(r.ok, r.error);
+	pump->post([this, done = std::move(done)] {
+		std::string error;
+		const bool ok = engine_.closeSound(&error);
+		done(ok, error);
 	});
+}
+
+void ServeLive::edit(const core::EditRequest& request, std::function<void(core::EditResult)> done) {
+	pump::Pump* pump = running_.load(std::memory_order_acquire);
+	if (pump == nullptr) {
+		core::EditResult r;
+		r.seq = request.seq;
+		r.error = "the live Engine isn't running";
+		done(std::move(r));
+		return;
+	}
+	pump->post([this, request, done = std::move(done)] { done(engine_.edit(request)); });
+}
+
+void ServeLive::writeSound(const std::string& overlayPath, std::function<void(bool, std::string, std::string)> done) {
+	pump::Pump* pump = running_.load(std::memory_order_acquire);
+	if (pump == nullptr) {
+		done(false, "", "the live Engine isn't running");
+		return;
+	}
+	pump->post([this, overlayPath, done = std::move(done)] {
+		std::string xml;
+		std::string error;
+		const bool ok = engine_.writeSound(overlayPath, &xml, &error);
+		done(ok, std::move(xml), std::move(error));
+	});
+}
+
+bool ServeLive::editorNote(bool on, uint8_t note, uint8_t velocity) {
+	pump::Pump* pump = running_.load(std::memory_order_acquire);
+	if (pump == nullptr) {
+		return false;
+	}
+	// On the engine thread (it reads the editor's channel there), straight to the pump's command queue: in order with
+	// other channel-0 Notes, but not with the live thread's jobs, so it can overtake an OpenSound still queued there.
+	// With no sound open the Engine plays nothing.
+	pump->post([this, on, note, velocity] { engine_.editorNote(on, note, velocity); });
+	return true;
 }
 
 void ServeLive::playPiece(const core::PieceRequest& piece, std::function<void(bool, std::string)> done) {

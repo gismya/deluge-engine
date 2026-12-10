@@ -16,11 +16,12 @@ enum class EditLineKind {
 	Edit,  // edit [drag] [seq=N] ITEM...
 	Note,  // edit note on|off NOTE [VELOCITY]
 	Get,   // edit get NAME
+	Save,  // edit save PATH (E44: the overlay writer)
 };
 
 struct EditLine {
 	EditLineKind kind = EditLineKind::Edit;
-	std::string path;          // Open
+	std::string path;          // Open, Save
 	core::EditRequest request; // Edit
 	bool noteOn = false;       // Note
 	uint8_t note = 60;

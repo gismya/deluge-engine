@@ -6,3 +6,4 @@ export 'module_list.dart';
 export 'modules.dart';
 export 'save_dialog.dart';
 export 'send_dialog.dart';
+export 'shapes.dart';

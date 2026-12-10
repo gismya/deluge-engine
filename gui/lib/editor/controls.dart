@@ -1,13 +1,14 @@
 import 'dart:async';
+import 'dart:math' as math;
 
 import 'package:deluge_engine_gui/catalogue/values.dart';
 import 'package:deluge_engine_gui/ui/ui.dart';
+import 'package:flutter/foundation.dart' show listEquals;
 import 'package:material_ui/material_ui.dart';
 
-/// A continuous Setting's control until G21's knobs: a bar with − and +
-/// around it (spec-v2 §11.3, the prototype's value bar). A tap on the bar
-/// sets the value at that point; − and + step it by one; dragging works too
-/// but isn't needed.
+/// The selected knob's control: a bar with − and + around it (spec-v2
+/// §11.3, the prototype's value bar). A tap on the bar sets the value at
+/// that point; − and + step it by one; dragging works too but isn't needed.
 class ValueBar extends StatelessWidget {
   const ValueBar({
     super.key,
@@ -180,6 +181,119 @@ class _FillPainter extends CustomPainter {
       old.centred != centred ||
       old.fill != fill ||
       old.edge != edge;
+}
+
+/// B's knob arc (spec-v2 §11.3): a drawn gauge from 7 to 5 o'clock, lit
+/// from the start (or from the top, for a value with a sign) to the value,
+/// with a dot per cable into it. It only shows the value: the row around it
+/// selects it, and the bar sets it.
+class KnobArc extends StatelessWidget {
+  const KnobArc({
+    super.key,
+    required this.fraction,
+    this.centred = false,
+    this.selected = false,
+    this.cables = const [],
+    this.size = 34,
+  });
+
+  /// Where the value sits in its range, 0..1.
+  final double fraction;
+
+  /// Lit from the top, for a value with a sign.
+  final bool centred;
+  final bool selected;
+
+  /// A dot's colour per cable into the Setting.
+  final List<Color> cables;
+  final double size;
+
+  @override
+  Widget build(BuildContext context) {
+    final t = AppTokens.of(context);
+    return SizedBox(
+      width: size,
+      height: size,
+      child: CustomPaint(
+        painter: _ArcPainter(
+          fraction: fraction,
+          centred: centred,
+          fg: selected ? t.accent : t.text2,
+          bg: t.bg3,
+          cables: cables,
+        ),
+      ),
+    );
+  }
+}
+
+class _ArcPainter extends CustomPainter {
+  _ArcPainter({
+    required this.fraction,
+    required this.centred,
+    required this.fg,
+    required this.bg,
+    required this.cables,
+  });
+  final double fraction;
+  final bool centred;
+  final Color fg;
+  final Color bg;
+  final List<Color> cables;
+
+  static const double _start = math.pi * 0.75;
+  static const double _sweep = math.pi * 1.5;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final rect = Rect.fromCircle(
+      center: size.center(Offset.zero),
+      radius: size.shortestSide / 2 - 3,
+    );
+    final p = Paint()
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 3
+      ..strokeCap = StrokeCap.round;
+    canvas.drawArc(rect, _start, _sweep, false, p..color = bg);
+    final f = fraction.clamp(0.0, 1.0);
+    final from = centred ? 0.5 : 0.0;
+    final lit = (f - from).abs();
+    if (lit > 0) {
+      canvas.drawArc(
+        rect,
+        _start + _sweep * math.min(from, f),
+        _sweep * lit,
+        false,
+        p..color = fg,
+      );
+    } else {
+      // A value at the start (or the middle) still shows where it is.
+      final a = _start + _sweep * f;
+      canvas.drawCircle(
+        rect.center + Offset(math.cos(a), math.sin(a)) * rect.width / 2,
+        1.5,
+        Paint()..color = fg,
+      );
+    }
+    for (var k = 0; k < cables.length; k++) {
+      canvas.drawCircle(
+        Offset(
+          size.width / 2 - (cables.length - 1) * 3 + k * 6,
+          size.height / 2,
+        ),
+        2.4,
+        Paint()..color = cables[k],
+      );
+    }
+  }
+
+  @override
+  bool shouldRepaint(_ArcPainter old) =>
+      old.fraction != fraction ||
+      old.centred != centred ||
+      old.fg != fg ||
+      old.bg != bg ||
+      !listEquals(old.cables, cables);
 }
 
 /// A choice Setting's control: a 44 dp chip per option, in a 48 dp hit area

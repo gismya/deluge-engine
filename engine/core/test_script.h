@@ -23,6 +23,10 @@ namespace deluge::engine::core {
 //                                  "load" line put in the blank song's clip: a script uses one or the other. The
 //                                  sound listens on channel 16 (Auto with an empty Setup): play it with "midi 9f ..."
 //   edit close                     close it
+//   edit save PATH                 the overlay writer (E44, spec-v2 §5.7): writes the sound with the firmware's writer
+//                                  into the overlay at PATH (the rest of the line), any running ramp finished first,
+//                                  and reads it back; prints "edit save PATH: N bytes". `render --edit-out DIR` keeps
+//                                  the bytes at DIR/PATH. "edit open PATH" can open the written file again
 //   edit [drag] [seq=N] ITEM...    one Edit, its ITEMs in order (the Engine applies Settings, then cables):
 //     NAME=VALUE                   a Setting. VALUE is a number when it reads as one: decimal (a leading '-' for a
 //                                  negative), or 0x hex in the file's 32-bit form (0x80000000 is INT32_MIN). Anything

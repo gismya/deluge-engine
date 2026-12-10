@@ -44,8 +44,10 @@ public:
 	virtual bool boot(Pump& pump, std::string* err) = 0;
 	// Runs the firmware until it has played `frames` more frames (each one through deliver()).
 	virtual void run(size_t frames) = 0;
-	// Raw MIDI bytes for the DIN UART stand-in. False when they were dropped (its input ring is full).
-	virtual bool midi(const uint8_t* bytes, size_t len) = 0;
+	// Raw MIDI bytes for the DIN UART stand-in. False when they were dropped (its input ring is full). `external`:
+	// from the MIDI input (pushMidi); false for the Engine's own (postMidi: serve's Note), which the editor's channel
+	// rewrite leaves alone (spec-v2 §5.2).
+	virtual bool midi(const uint8_t* bytes, size_t len, bool external) = 0;
 };
 
 // Single-producer, single-consumer queue of MIDI bytes: the CoreMIDI callback (or a test's feeder) pushes, the engine

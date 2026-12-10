@@ -25,7 +25,7 @@ are listed after it.
 - [The platform layer and 64-bit](implementation-notes/platform.md): startup and timers, the host GMA arena
   (deterministic addresses, double frees, ASan), the LP64 audit. E2, E22, E32, E33.
 - [The card, the image and storage](implementation-notes/storage.md): `pack/` licences, the card image, FatFS and the
-  sector device, the write overlay, spawning child processes. E1, E3, E12, E15, E33, G5, G12, G15.
+  sector device, the write overlay, spawning child processes. E1, E3, E12, E15, E33, E44, G5, G12, G15.
 - [The firmware in the host](implementation-notes/firmware-in-host.md): boot and presets, Setup mode, Kits, the FX
   song, the DX7 kernel. E4, E5, E6, E11, E13, E20, E36, E37, G12, spike #143.
 - [Pieces, offline and live](implementation-notes/pieces.md): `render --piece`, test events, Perform's log, the
@@ -33,9 +33,9 @@ are listed after it.
 - [The real-time pump and audio output](implementation-notes/realtime-audio.md): the mixer, the null and CoreAudio
   backends, pacing, the engine thread, `play`'s stats, the Render player. E8, E12, E16, E21, E25.
 - [MIDI input](implementation-notes/midi.md): CoreMIDI (the hub, UMP, sources), the pump's two MIDI queues and SysEx
-  cuts, MIDI in Setup mode. E8, E9, E12, E24, E32, E33, E61, T1, #123.
+  cuts, MIDI in Setup mode. E8, E9, E12, E24, E32, E33, E44, E61, T1, #123.
 - [The protocol and serve](implementation-notes/protocol-serve.md): codegen and naming, render workers and the `list`
-  helper, the live firmware in serve, Devices, shutdown. E10, E12, E15, E16, E24, E41, E61, G1, G7, G10.
+  helper, the live firmware in serve, Devices, shutdown. E10, E12, E15, E16, E24, E41, E44, E61, G1, G7, G10.
 - [Parity: the Reference driver and the preset tiers](implementation-notes/parity.md): delugemu References, the
   sample clock, the metrics, baselines and the gate, why presets fail, Song FX presets. E1, E5, E6, E7, E11, E13, E18,
   E20, E23, E35, E37, T1.
@@ -44,10 +44,10 @@ are listed after it.
 - [Sending to a Deluge](implementation-notes/send.md): the guard against a real Deluge, smSysex quirks, retries and
   late replies, the fake Deluge. E48, E61, T1.
 - [The sound editor (Engine side)](implementation-notes/editor.md): params and cables, the Editor sound, the menu
-  route, the settings catalogue. E40, E42, E43, G20, G24, spike #143.
+  route, the settings catalogue. E40, E42, E43, E44, G20, G24, spike #143.
 - [The GUI](implementation-notes/gui.md): conventions, fonts and goldens, layout and `FillOrScroll`, widget-test traps,
   the fake Backend, `AppModel`, Engine restarts, the editor GUI and undo, the app bundle and the integration test. G1,
-  G2, G3, G4, G5, G6, G7, G8, G9, G10, G12, G14, G15, G20, G22, G23, G24, G27, T1.
+  G2, G3, G4, G5, G6, G7, G8, G9, G10, G12, G14, G15, G20, G21, G22, G23, G24, G27, T1.
 - [Tests and checks](implementation-notes/checks.md): `tools/check.py` (test folders, `alone`, `--changed`),
   real-time tests, MIDI test flakes, writing sound tests, finding a nondeterminism. E8, E11, E12, E16, E22, E24, E25,
   E27, E36, E61, G12, T1.

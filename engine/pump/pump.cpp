@@ -345,7 +345,7 @@ void Pump::drainMidi() {
 		if (kept < n) {
 			midiDropped_.fetch_add(n - kept);
 		}
-		if (kept > 0 && !engine_.midi(bytes, kept)) {
+		if (kept > 0 && !engine_.midi(bytes, kept, true)) {
 			midiDropped_.fetch_add(kept);
 		}
 		if (n < sizeof bytes) {
@@ -360,7 +360,7 @@ void Pump::drainMidi() {
 		inputCut_ = true;
 	}
 	while ((n = posted_.pop(bytes, sizeof bytes)) > 0) {
-		if (!engine_.midi(bytes, n)) {
+		if (!engine_.midi(bytes, n, false)) { // the Engine's own: never rewritten (spec-v2 §5.2)
 			midiDropped_.fetch_add(n);
 		}
 		if (n < sizeof bytes) {

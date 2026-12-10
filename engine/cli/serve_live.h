@@ -43,7 +43,13 @@ public:
 	server::BootResult boot(const std::string& cardFolder, std::string* err) override;
 	void setSetup(const server::LiveSetup& setup, std::function<void(server::LiveSetupResult)> done) override;
 	void audition(const std::string& path, uint8_t note, uint8_t velocity, uint32_t ms,
-	              std::function<void(bool ok, std::string error)> done) override;
+	              std::function<void(bool ok, std::string error, uint32_t channel)> done) override;
+	void openSound(const core::OpenSoundRequest& request, std::function<void(core::SoundState)> done) override;
+	void closeSound(std::function<void(bool ok, std::string error)> done) override;
+	void edit(const core::EditRequest& request, std::function<void(core::EditResult)> done) override;
+	void writeSound(const std::string& overlayPath,
+	                std::function<void(bool ok, std::string xml, std::string error)> done) override;
+	bool editorNote(bool on, uint8_t note, uint8_t velocity) override;
 	void playPiece(const core::PieceRequest& piece, std::function<void(bool ok, std::string error)> done) override;
 	void leavePiece(std::function<void(bool ok, std::string error)> done) override;
 	bool midiIn(const uint8_t* bytes, size_t len) override;
