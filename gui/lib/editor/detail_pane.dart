@@ -20,37 +20,79 @@ const int _maxChips = 12;
 const double kKnobDragSpan = 200;
 
 /// The detail pane (spec-v2 §11.3): the selected module, its drawn shape,
-/// one row per Setting, then what it hides and why (§11.4). It keeps which
-/// knob is selected: a tap on a knob selects it, and the selected knob's
-/// row shows the bar that sets it.
+/// one row per Setting, then what it hides and why (§11.4). A tap on a knob
+/// selects its Setting ([EditorModel.selected]), and the selected knob's
+/// row shows the bar that sets it. In a pane under [kCompactPane] wide (the
+/// pad view's) each row puts its name above its control; with [reveal], a
+/// newly selected row scrolls into view (a pad selects a Setting the pane
+/// may not show yet).
 class DetailPane extends StatefulWidget {
-  const DetailPane({super.key, required this.editor});
+  const DetailPane({
+    super.key,
+    required this.editor,
+    this.reveal = false,
+    this.viewToggle = false,
+  });
 
   final EditorModel editor;
+  final bool reveal;
+
+  /// Modules | Pads at the right end of the pane's title (the module view).
+  final bool viewToggle;
 
   @override
   State<DetailPane> createState() => _DetailPaneState();
 }
 
-class _DetailPaneState extends State<DetailPane> {
-  /// The selected knob's Setting name, in [_selectedIn].
-  String? _selected;
+/// A pane narrower than this lays each row out in two lines.
+const double kCompactPane = 480;
 
-  /// The module and the sound [_selected] was selected in: another module or
-  /// another sound clears it.
-  (String, int)? _selectedIn;
+class _DetailPaneState extends State<DetailPane> {
+  /// The selection, and what was open under it, last scrolled into view.
+  (String?, String?, String?)? _revealed;
+
+  /// Scrolls [name]'s row into view once it is laid out, when it or what
+  /// shows under it (its [sources], an open [cable]) changed.
+  void _revealSoon(String? name, String? sources, String? cable) {
+    if (!widget.reveal || (name, sources, cable) == _revealed) return;
+    _revealed = (name, sources, cable);
+    if (name == null) return;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      final row = _rowKeys[name]?.currentContext;
+      if (row == null || !row.mounted) return;
+      unawaited(
+        Scrollable.ensureVisible(
+          row,
+          alignmentPolicy: ScrollPositionAlignmentPolicy.keepVisibleAtEnd,
+        ),
+      );
+      unawaited(
+        Scrollable.ensureVisible(
+          row,
+          alignmentPolicy: ScrollPositionAlignmentPolicy.keepVisibleAtStart,
+        ),
+      );
+    });
+  }
+
+  final Map<String, GlobalKey> _rowKeys = {};
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context) => LayoutBuilder(
+    builder: (context, box) => _build(context, box.maxWidth < kCompactPane),
+  );
+
+  Widget _build(BuildContext context, bool compact) {
     final t = AppTokens.of(context);
     final e = widget.editor;
     final m = moduleNamed(e.module) ?? editorModules.first;
-    final place = (m.key, e.soundGeneration);
-    if (_selectedIn != place) {
-      _selected = null;
-      _selectedIn = place;
+    final selected = e.selected;
+    _revealSoon(selected, e.patchingInto, e.editingCable);
+    final toggle = widget.viewToggle ? EditorViewToggle(editor: e) : null;
+    if (m.key == patchCablesModule) {
+      return PatchCablesPane(editor: e, trailing: toggle);
     }
-    if (m.key == patchCablesModule) return PatchCablesPane(editor: e);
     final source = sourceOfModule(m.key);
     final shape = moduleShape(e, m);
     final rows = <Widget>[];
@@ -67,86 +109,92 @@ class _DetailPaneState extends State<DetailPane> {
       }
       lastSection = section;
       rows.add(
-        SettingRow(
-          key: ValueKey('setting-${s.name}'),
-          editor: e,
-          setting: s,
-          selected: _selected == s.name,
-          onSelect: () => setState(() => _selected = s.name),
+        KeyedSubtree(
+          key: _rowKeys.putIfAbsent(s.name, GlobalKey.new),
+          child: SettingRow(
+            key: ValueKey('setting-${s.name}'),
+            editor: e,
+            setting: s,
+            compact: compact,
+            selected: selected == s.name,
+            onSelect: () => e.selectSetting(s.name),
+          ),
         ),
       );
     }
     final hidden = e.showHidden
         ? const <CatalogueSetting>[]
         : hiddenSettings(e, m);
+    final side = compact ? 16.0 : 20.0;
     return Container(
       color: t.bg0,
-      child: ListView(
-        primary: false,
-        padding: const EdgeInsets.fromLTRB(20, 16, 20, 32),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Row(
-            children: [
-              Icon(m.icon, size: 22, color: t.text3),
-              const SizedBox(width: 10),
-              Expanded(
-                child: Text(
-                  m.title,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: t.display,
-                ),
-              ),
-            ],
+          paneTitle(
+            context,
+            icon: m.icon,
+            title: m.title,
+            left: side,
+            trailing: toggle,
           ),
-          const SizedBox(height: 12),
-          if (shape != null) ...[shape, const SizedBox(height: 8)],
-          if (rows.isEmpty)
-            Text('Nothing to show in ${modeName(e)}.', style: t.small),
-          ...rows,
-          if (source != null) SourcePatches(editor: e, source: source),
-          if (hidden.isNotEmpty) ...[
-            const SizedBox(height: 20),
-            SectionLabel('Hidden in ${modeName(e)}  ·  ${hidden.length}'),
-            const SizedBox(height: 6),
-            for (final s in hidden)
-              Padding(
-                key: ValueKey('hidden-${s.name}'),
-                padding: const EdgeInsets.symmetric(vertical: 4),
-                child: Row(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
+          Expanded(
+            child: ListView(
+              primary: false,
+              // Every row built, so a selected one can scroll into view.
+              scrollCacheExtent: const ScrollCacheExtent.pixels(4000),
+              padding: EdgeInsets.fromLTRB(side, 4, side, 32),
+              children: [
+                if (shape != null) ...[shape, const SizedBox(height: 8)],
+                if (rows.isEmpty)
+                  Text('Nothing to show in ${modeName(e)}.', style: t.small),
+                ...rows,
+                if (source != null) SourcePatches(editor: e, source: source),
+                if (hidden.isNotEmpty) ...[
+                  const SizedBox(height: 20),
+                  SectionLabel('Hidden in ${modeName(e)}  ·  ${hidden.length}'),
+                  const SizedBox(height: 6),
+                  for (final s in hidden)
                     Padding(
-                      padding: const EdgeInsets.only(top: 2),
-                      child: Icon(
-                        Icons.visibility_off_outlined,
-                        size: 14,
-                        color: t.text3,
+                      key: ValueKey('hidden-${s.name}'),
+                      padding: const EdgeInsets.symmetric(vertical: 4),
+                      child: Row(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Padding(
+                            padding: const EdgeInsets.only(top: 2),
+                            child: Icon(
+                              Icons.visibility_off_outlined,
+                              size: 14,
+                              color: t.text3,
+                            ),
+                          ),
+                          const SizedBox(width: 8),
+                          Flexible(
+                            child: Text.rich(
+                              TextSpan(
+                                children: [
+                                  TextSpan(
+                                    text: rowLabel(s),
+                                    style: t.small.copyWith(color: t.text3),
+                                  ),
+                                  TextSpan(
+                                    text: '  ·  ${e.hidden[s.name]}',
+                                    style: t.cap,
+                                  ),
+                                ],
+                              ),
+                              maxLines: 2,
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                          ),
+                        ],
                       ),
                     ),
-                    const SizedBox(width: 8),
-                    Flexible(
-                      child: Text.rich(
-                        TextSpan(
-                          children: [
-                            TextSpan(
-                              text: rowLabel(s),
-                              style: t.small.copyWith(color: t.text3),
-                            ),
-                            TextSpan(
-                              text: '  ·  ${e.hidden[s.name]}',
-                              style: t.cap,
-                            ),
-                          ],
-                        ),
-                        maxLines: 2,
-                        overflow: TextOverflow.ellipsis,
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-          ],
+                ],
+              ],
+            ),
+          ),
         ],
       ),
     );
@@ -164,11 +212,15 @@ class SettingRow extends StatelessWidget {
     required this.setting,
     this.selected = false,
     this.onSelect,
+    this.compact = false,
   });
 
   final EditorModel editor;
   final CatalogueSetting setting;
   final bool selected;
+
+  /// The name above the control, for a narrow pane.
+  final bool compact;
 
   /// A tap (or a drag) on the knob.
   final VoidCallback? onSelect;
@@ -185,8 +237,9 @@ class SettingRow extends StatelessWidget {
     final into = e.cablesInto(s.name);
     final target = patchTargetOf(s);
 
+    final indent = compact ? 0.0 : (narrow ? 132.0 : 172.0);
     final name = SizedBox(
-      width: narrow ? 120 : 160,
+      width: compact ? null : (narrow ? 120 : 160),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         mainAxisSize: MainAxisSize.min,
@@ -219,23 +272,33 @@ class SettingRow extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Row(
-            children: [
-              name,
-              const SizedBox(width: 12),
-              Expanded(
-                child: Align(alignment: Alignment.centerLeft, child: control),
-              ),
-              const SizedBox(width: 8),
-              if (target != null && !greyed)
-                CableButton(editor: e, setting: s)
-              else
-                const SizedBox(width: 48),
-            ],
-          ),
+          if (compact) ...[
+            Row(
+              children: [
+                Expanded(child: name),
+                if (target != null && !greyed)
+                  CableButton(editor: e, setting: s),
+              ],
+            ),
+            Align(alignment: Alignment.centerLeft, child: control),
+          ] else
+            Row(
+              children: [
+                name,
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Align(alignment: Alignment.centerLeft, child: control),
+                ),
+                const SizedBox(width: 8),
+                if (target != null && !greyed)
+                  CableButton(editor: e, setting: s)
+                else
+                  const SizedBox(width: 48),
+              ],
+            ),
           for (final c in into)
             Padding(
-              padding: EdgeInsets.only(left: narrow ? 132 : 172, right: 56),
+              padding: EdgeInsets.only(left: indent, right: compact ? 0 : 56),
               child: CableItem(
                 key: ValueKey('row-cable-${keyOf(c)}'),
                 editor: e,
@@ -245,7 +308,7 @@ class SettingRow extends StatelessWidget {
             ),
           if (target != null && e.patchingInto == s.name)
             Padding(
-              padding: EdgeInsets.only(left: narrow ? 132 : 172, right: 56),
+              padding: EdgeInsets.only(left: indent, right: compact ? 0 : 56),
               child: SourcePicker(editor: e, setting: s, destination: target),
             ),
         ],

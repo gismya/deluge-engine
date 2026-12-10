@@ -223,6 +223,21 @@ void main() {
       e.setShowHidden(true);
       await env.settle();
       overflows.check('Show hidden');
+      // The pad grid view (spec-v2 §11.6), with its narrow pane.
+      e.setPadView(true);
+      await env.settle();
+      overflows.check('Pads');
+      e.selectSetting('defaultParams.lpfFrequency', module: 'Filters');
+      await env.settle();
+      overflows.check('Pads, LPF Frequency');
+      await e.makeCable('lfo1', 'defaultParams.lpfFrequency');
+      await env.settle();
+      overflows.check('Pads, a cable open');
+      for (final module in ['Patch cables', 'Envelope 1', 'Oscillator 1']) {
+        e.selectModule(module);
+        await env.settle();
+        overflows.check('Pads, $module');
+      }
       e.setPickerOpen(true);
       await env.settle();
       overflows
