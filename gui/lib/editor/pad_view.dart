@@ -87,8 +87,13 @@ class _PadViewState extends State<PadView> {
 
   /// The cable the last source tap made, the sound it was made in and the
   /// edit seq that made it: a second tap takes it back only while nothing
-  /// else was sent.
+  /// else was sent and the editor stayed as the make left it.
   (String, int, int)? _made;
+
+  /// The editor as the make left it ([_now]); any change forgets [_made] (a
+  /// recovery reopen keeps the sound's generation and the seq, but clears
+  /// the open cable).
+  (int, String?, String?)? _madeAbout;
 
   final ScrollController _sideways = ScrollController();
 
@@ -98,9 +103,30 @@ class _PadViewState extends State<PadView> {
       (_e.soundGeneration, _e.selected, _e.editingCable);
 
   @override
+  void initState() {
+    super.initState();
+    widget.editor.addListener(_onEditor);
+  }
+
+  @override
+  void didUpdateWidget(PadView old) {
+    super.didUpdateWidget(old);
+    if (old.editor != widget.editor) {
+      old.editor.removeListener(_onEditor);
+      widget.editor.addListener(_onEditor);
+      _made = null;
+    }
+  }
+
+  @override
   void dispose() {
+    widget.editor.removeListener(_onEditor);
     _sideways.dispose();
     super.dispose();
+  }
+
+  void _onEditor() {
+    if (_made != null && _madeAbout != _now) _made = null;
   }
 
   CatalogueSetting? get _selected {
@@ -219,7 +245,8 @@ class _PadViewState extends State<PadView> {
           made.$1 == cableKey(source, target) &&
           made.$2 == _e.soundGeneration &&
           made.$3 == _e.editSeq &&
-          _e.cableNamed(made.$1) != null) {
+          // Counts a make the Engine hasn't answered yet.
+          _e.cableAmount(made.$1) != 0) {
         unawaited(_e.deleteCable(made.$1));
       }
       layer = 3 - layer;
@@ -239,6 +266,7 @@ class _PadViewState extends State<PadView> {
     } else {
       unawaited(_e.makeCable(source, target));
       _made = (key, _e.soundGeneration, _e.editSeq);
+      _madeAbout = _now;
       _say(
         '${sourceLabel(source)} → ${_path(s)}: a new cable. Set its amount '
         'in the pane.',
@@ -270,13 +298,14 @@ class _PadViewState extends State<PadView> {
         padding: const EdgeInsets.only(left: 8, right: 4),
         child: Row(
           children: [
-            EditorViewToggle(editor: _e),
             Expanded(
               child: Align(
-                alignment: Alignment.centerRight,
+                alignment: Alignment.centerLeft,
                 child: ShowHiddenButton(editor: _e),
               ),
             ),
+            // At the right end, where the module view's pane title has it.
+            EditorViewToggle(editor: _e),
           ],
         ),
       ),
@@ -411,7 +440,7 @@ class _PadViewState extends State<PadView> {
     final t = AppTokens.of(context);
     final s = _settingAt(x, y);
     if (s == null) {
-      final action = padActionAt(x, y);
+      final action = padActionAt(x, y, kind: _e.kind);
       if (action == null) return const _EmptyPad();
       // Unlit: no shortcut colour, as the Deluge leaves an action's pad.
       return _PadBox(
@@ -422,7 +451,7 @@ class _PadViewState extends State<PadView> {
         labelKey: ValueKey('pad-label-$x-$y'),
         value: '',
         on: false,
-        dim: false,
+        dim: !action.used,
         unlit: true,
         onTap: () => _tapAction(action),
       );

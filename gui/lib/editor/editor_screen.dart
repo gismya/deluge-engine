@@ -225,7 +225,11 @@ class _Modules extends StatelessWidget {
   Widget build(BuildContext context) => LayoutBuilder(
     builder: (context, box) {
       final narrow = box.maxWidth < kEditorNarrow;
-      final pane = DetailPane(editor: editor, reveal: editor.padView);
+      final pane = DetailPane(
+        editor: editor,
+        reveal: editor.padView,
+        viewToggle: !editor.padView,
+      );
       if (editor.padView) {
         // The pad grid takes what the pane leaves: about 1060 dp, as the
         // prototype's A.

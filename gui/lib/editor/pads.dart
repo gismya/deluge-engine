@@ -111,37 +111,44 @@ const Map<String, String> _byLabel = {
 };
 
 /// A pad whose item isn't a Setting: an action or the arp preset shortcut
-/// (the catalogue's `not_settings`, spec-v2 §4.2). Its legend, and what it
-/// does on the Deluge.
-typedef PadAction = ({String label, String note});
+/// (the catalogue's `not_settings`, spec-v2 §4.2). Its legend, what it does
+/// on the Deluge, and whether the sound has it (Send is a Kit row's).
+typedef PadAction = ({String label, String note, bool used});
+
+typedef _Action = ({String label, String note, String? kitNote});
 
 /// The action pads in `paramShortcutsForSounds` (`gui/ui/menus.cpp` at the
 /// pin): `sample0/1RecorderMenu`, `file0/1SelectorMenu`,
-/// `arpPresetModeMenu`, `editNameMenu`, and `sidechainSendMenu` (Kit only).
-const Map<(int, int), PadAction> _actions = {
+/// `arpPresetModeMenu`, `editNameMenu`, and `sidechainSendMenu` (Kit only:
+/// [_Action.kitNote]).
+const Map<(int, int), _Action> _actions = {
   (0, 4): (
     label: 'Rec',
     note:
-        'On the Deluge this pad records audio into oscillator 1. Not in '
-        'the app.',
+        'On the Deluge this pad records audio into oscillator 1. Not in the '
+        'app.',
+    kitNote: null,
   ),
   (1, 4): (
     label: 'Rec',
     note:
-        'On the Deluge this pad records audio into oscillator 2. Not in '
-        'the app.',
+        'On the Deluge this pad records audio into oscillator 2. Not in the '
+        'app.',
+    kitNote: null,
   ),
   (0, 5): (
     label: 'File',
     note:
-        "On the Deluge this pad opens oscillator 1's sample browser. The "
-        "app doesn't load samples yet.",
+        "On the Deluge this pad opens oscillator 1's sample browser. The app "
+        "doesn't load samples yet.",
+    kitNote: null,
   ),
   (1, 5): (
     label: 'File',
     note:
-        "On the Deluge this pad opens oscillator 2's sample browser. The "
-        "app doesn't load samples yet.",
+        "On the Deluge this pad opens oscillator 2's sample browser. The app "
+        "doesn't load samples yet.",
+    kitNote: null,
   ),
   (11, 4): (
     label: 'Arp',
@@ -149,21 +156,37 @@ const Map<(int, int), PadAction> _actions = {
         'On the Deluge this pad opens the arp preset, which sets Arp mode, '
         'Note mode and Octave mode: set those in the module view '
         '(Arpeggiator).',
+    kitNote: null,
   ),
   (11, 5): (
     label: 'Name',
     note: 'On the Deluge this pad renames the preset. Save as names it here.',
+    kitNote: null,
   ),
   (10, 5): (
     label: 'Send',
     note:
         'On the Deluge this pad sends a Kit row to the sidechain. A Synth '
         "doesn't have it.",
+    kitNote:
+        'On the Deluge this pad sends this Kit row to the sidechain. Not in '
+        'the app yet.',
   ),
 };
 
-/// The action at pad ([x], [y]), or null.
-PadAction? padActionAt(int x, int y) => _actions[(x, y)];
+/// The action at pad ([x], [y]) in a sound of [kind] (`SoundOpened.kind`),
+/// or null.
+PadAction? padActionAt(int x, int y, {String kind = ''}) {
+  final a = _actions[(x, y)];
+  if (a == null) return null;
+  final kitOnly = a.kitNote != null;
+  final kit = kind == 'kit';
+  return (
+    label: a.label,
+    note: kitOnly && kit ? a.kitNote! : a.note,
+    used: !kitOnly || kit,
+  );
+}
 
 /// What a source pad says.
 String padSourceLabel(String source) => switch (source) {

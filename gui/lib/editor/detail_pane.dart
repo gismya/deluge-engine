@@ -27,10 +27,18 @@ const double kKnobDragSpan = 200;
 /// newly selected row scrolls into view (a pad selects a Setting the pane
 /// may not show yet).
 class DetailPane extends StatefulWidget {
-  const DetailPane({super.key, required this.editor, this.reveal = false});
+  const DetailPane({
+    super.key,
+    required this.editor,
+    this.reveal = false,
+    this.viewToggle = false,
+  });
 
   final EditorModel editor;
   final bool reveal;
+
+  /// Modules | Pads at the right end of the pane's title (the module view).
+  final bool viewToggle;
 
   @override
   State<DetailPane> createState() => _DetailPaneState();
@@ -81,7 +89,10 @@ class _DetailPaneState extends State<DetailPane> {
     final m = moduleNamed(e.module) ?? editorModules.first;
     final selected = e.selected;
     _revealSoon(selected, e.patchingInto, e.editingCable);
-    if (m.key == patchCablesModule) return PatchCablesPane(editor: e);
+    final toggle = widget.viewToggle ? EditorViewToggle(editor: e) : null;
+    if (m.key == patchCablesModule) {
+      return PatchCablesPane(editor: e, trailing: toggle);
+    }
     final source = sourceOfModule(m.key);
     final shape = moduleShape(e, m);
     final rows = <Widget>[];
@@ -114,81 +125,76 @@ class _DetailPaneState extends State<DetailPane> {
     final hidden = e.showHidden
         ? const <CatalogueSetting>[]
         : hiddenSettings(e, m);
+    final side = compact ? 16.0 : 20.0;
     return Container(
       color: t.bg0,
-      child: ListView(
-        primary: false,
-        // Every row built, so a selected one can scroll into view.
-        scrollCacheExtent: const ScrollCacheExtent.pixels(4000),
-        padding: EdgeInsets.fromLTRB(
-          compact ? 16 : 20,
-          16,
-          compact ? 16 : 20,
-          32,
-        ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Row(
-            children: [
-              Icon(m.icon, size: 22, color: t.text3),
-              const SizedBox(width: 10),
-              Expanded(
-                child: Text(
-                  m.title,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: t.display,
-                ),
-              ),
-            ],
+          paneTitle(
+            context,
+            icon: m.icon,
+            title: m.title,
+            left: side,
+            trailing: toggle,
           ),
-          const SizedBox(height: 12),
-          if (shape != null) ...[shape, const SizedBox(height: 8)],
-          if (rows.isEmpty)
-            Text('Nothing to show in ${modeName(e)}.', style: t.small),
-          ...rows,
-          if (source != null) SourcePatches(editor: e, source: source),
-          if (hidden.isNotEmpty) ...[
-            const SizedBox(height: 20),
-            SectionLabel('Hidden in ${modeName(e)}  ·  ${hidden.length}'),
-            const SizedBox(height: 6),
-            for (final s in hidden)
-              Padding(
-                key: ValueKey('hidden-${s.name}'),
-                padding: const EdgeInsets.symmetric(vertical: 4),
-                child: Row(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
+          Expanded(
+            child: ListView(
+              primary: false,
+              // Every row built, so a selected one can scroll into view.
+              scrollCacheExtent: const ScrollCacheExtent.pixels(4000),
+              padding: EdgeInsets.fromLTRB(side, 4, side, 32),
+              children: [
+                if (shape != null) ...[shape, const SizedBox(height: 8)],
+                if (rows.isEmpty)
+                  Text('Nothing to show in ${modeName(e)}.', style: t.small),
+                ...rows,
+                if (source != null) SourcePatches(editor: e, source: source),
+                if (hidden.isNotEmpty) ...[
+                  const SizedBox(height: 20),
+                  SectionLabel('Hidden in ${modeName(e)}  ·  ${hidden.length}'),
+                  const SizedBox(height: 6),
+                  for (final s in hidden)
                     Padding(
-                      padding: const EdgeInsets.only(top: 2),
-                      child: Icon(
-                        Icons.visibility_off_outlined,
-                        size: 14,
-                        color: t.text3,
+                      key: ValueKey('hidden-${s.name}'),
+                      padding: const EdgeInsets.symmetric(vertical: 4),
+                      child: Row(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Padding(
+                            padding: const EdgeInsets.only(top: 2),
+                            child: Icon(
+                              Icons.visibility_off_outlined,
+                              size: 14,
+                              color: t.text3,
+                            ),
+                          ),
+                          const SizedBox(width: 8),
+                          Flexible(
+                            child: Text.rich(
+                              TextSpan(
+                                children: [
+                                  TextSpan(
+                                    text: rowLabel(s),
+                                    style: t.small.copyWith(color: t.text3),
+                                  ),
+                                  TextSpan(
+                                    text: '  ·  ${e.hidden[s.name]}',
+                                    style: t.cap,
+                                  ),
+                                ],
+                              ),
+                              maxLines: 2,
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                          ),
+                        ],
                       ),
                     ),
-                    const SizedBox(width: 8),
-                    Flexible(
-                      child: Text.rich(
-                        TextSpan(
-                          children: [
-                            TextSpan(
-                              text: rowLabel(s),
-                              style: t.small.copyWith(color: t.text3),
-                            ),
-                            TextSpan(
-                              text: '  ·  ${e.hidden[s.name]}',
-                              style: t.cap,
-                            ),
-                          ],
-                        ),
-                        maxLines: 2,
-                        overflow: TextOverflow.ellipsis,
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-          ],
+                ],
+              ],
+            ),
+          ),
         ],
       ),
     );

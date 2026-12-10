@@ -1,5 +1,6 @@
 import 'package:deluge_engine_gui/catalogue/catalogue.g.dart';
 import 'package:deluge_engine_gui/catalogue/values.dart';
+import 'package:deluge_engine_gui/editor/controls.dart';
 import 'package:deluge_engine_gui/editor/modules.dart';
 import 'package:deluge_engine_gui/model/editor_model.dart';
 import 'package:deluge_engine_gui/ui/ui.dart';
@@ -80,10 +81,9 @@ String moduleSummary(EditorModel e, EditorModule m) {
 int cablesInto(EditorModel e, EditorModule m) =>
     [for (final s in m.settings) ...e.cablesInto(s.name)].length;
 
-/// The height of the module list's header, and the pad view's.
-const double kEditorHeaderHeight = 52;
-
-/// **Modules | Pads** (spec-v2 §11.6): the module list or the pad grid.
+/// **Modules | Pads** (spec-v2 §11.6): the module list or the pad grid. It
+/// sits at the right end of the body's top row in both views (the detail
+/// pane's title, or the header over the pane beside the grid).
 class EditorViewToggle extends StatelessWidget {
   const EditorViewToggle({super.key, required this.editor});
 
@@ -166,29 +166,19 @@ class ModuleList extends StatelessWidget {
           SizedBox(
             height: kEditorHeaderHeight,
             child: Padding(
-              padding: const EdgeInsets.only(left: 8, right: 4),
+              padding: const EdgeInsets.only(left: 16, right: 4),
               child: Row(
                 children: [
-                  EditorViewToggle(editor: e),
                   Expanded(
-                    child: Align(
-                      alignment: Alignment.centerRight,
-                      child: ShowHiddenButton(editor: e),
+                    child: Text(
+                      '${modeName(e)}  ·  $count settings hidden',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: t.cap,
                     ),
                   ),
+                  Flexible(child: ShowHiddenButton(editor: e)),
                 ],
-              ),
-            ),
-          ),
-          Padding(
-            padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
-            child: Align(
-              alignment: Alignment.centerLeft,
-              child: Text(
-                '${modeName(e)}  ·  $count settings hidden',
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: t.cap,
               ),
             ),
           ),

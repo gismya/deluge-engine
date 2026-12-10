@@ -3,6 +3,7 @@ import 'package:deluge_engine_gui/catalogue/catalogue.g.dart';
 import 'package:deluge_engine_gui/catalogue/values.dart';
 import 'package:deluge_engine_gui/editor/editor.dart';
 import 'package:deluge_engine_gui/proto/engine.pb.dart' as pb;
+import 'package:deluge_engine_gui/ui/ui.dart';
 import 'package:fixnum/fixnum.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
@@ -463,5 +464,92 @@ void main() {
       );
       expect(bar.thumbVisibility, isTrue);
     });
+  });
+
+  group('review round 2', () {
+    pb.PatchCable kept(String source, String destination, int amount) =>
+        pb.PatchCable(
+          cable: pb.Cable(source: source, destination: destination),
+          amount: Int64(amount),
+          polarity: 'unipolar',
+        );
+
+    testWidgets('a second tap never takes back a cable a recovery reopen '
+        'brought back', (tester) async {
+      final env = await _pads(tester);
+      final e = env.model.editor;
+      const pan = 'defaultParams.pan';
+      final key = cableKey('lfo1', pan);
+      final gen = e.soundGeneration;
+      await env.tap(_key('pad-6-3'));
+      await env.tap(_key('pad-source-14-5'));
+      // The Engine fails; its reopen holds the file's cable at that key.
+      env.backend.editor.fileCables.add(kept('lfo1', pan, kNewCableAmount));
+      await env.backend.simulateFreeze();
+      for (var i = 0; i < 10; i++) {
+        await tester.pump(const Duration(milliseconds: 100));
+      }
+      expect(e.isOpen, isTrue);
+      expect(e.soundGeneration, gen);
+      expect(e.cableNamed(key), isNotNull);
+      e.selectSetting(pan, module: 'Master');
+      if (e.editingCable != key) e.editCable(key);
+      await env.settle();
+      await env.tap(_key('pad-source-14-5'));
+      expect(e.cableNamed(key), isNotNull);
+    });
+
+    testWidgets('a second tap before the Engine answered the make takes it '
+        'back too', (tester) async {
+      final env = await _pads(tester);
+      final e = env.model.editor;
+      const pan = 'defaultParams.pan';
+      await env.tap(_key('pad-6-3'));
+      final box = tester.widget<HoverBox>(
+        find.descendant(
+          of: _key('pad-source-14-5'),
+          matching: find.byType(HoverBox),
+        ),
+      );
+      box.onTap!();
+      box.onTap!();
+      await env.settle();
+      expect(e.cableNamed(cableKey('lfo1', pan)), isNull);
+      expect(e.cableNamed(cableKey('lfo3', pan)), isNotNull);
+    });
+
+    testWidgets('Send is greyed on a Synth and says why', (tester) async {
+      final env = await _pads(tester);
+      expect(env.model.editor.kind, isNot('kit'));
+      expect(tester.widget<Opacity>(_key('pad-dim-10-5')).opacity, lessThan(1));
+      await env.tap(_key('pad-10-5'));
+      expect(_note(tester), contains("A Synth doesn't have it"));
+    });
+
+    for (final size in const [
+      Size(1440, 900),
+      Size(1280, 800),
+      Size(1100, 720),
+      Size(800, 1280),
+    ]) {
+      testWidgets('Modules | Pads stays at the right in both views at '
+          '${size.width.toInt()} × ${size.height.toInt()}', (tester) async {
+        final env = await pumpEditor(tester, size: size, open: _nightBass);
+        final modules = tester.getRect(_key('editor-view'));
+        expect(modules.right, greaterThan(size.width - 40));
+        expect(modules.height, greaterThanOrEqualTo(48));
+        await env.tap(find.text('Pads'));
+        final pads = tester.getRect(_key('editor-view'));
+        expect(pads.right, greaterThan(size.width - 40));
+        if (size.width >= 900) expect(pads.topRight, modules.topRight);
+        // Scrolling the pane leaves it in place.
+        await env.tap(find.text('Modules'));
+        env.model.editor.selectModule('Oscillator 1');
+        await env.settle();
+        await tester.drag(find.byType(DetailPane), const Offset(0, -300));
+        await env.settle();
+        expect(tester.getRect(_key('editor-view')), modules);
+      });
+    }
   });
 }
