@@ -52,12 +52,14 @@ class ProtocolServeTests(unittest.TestCase):
             self.assertEqual(hello.protocol_version, 2)
             self.assertTrue(hello.engine_version, "engine_version should be non-empty")
             self.assertTrue(hello.firmware_commit, "firmware_commit should be non-empty")
-            # E15, E12, E19; E41 adds v2 schema without advertising unimplemented v2 capabilities. send_to_deluge
-            # (E61) isn't here either: EngineClient sets DELUGE_ENGINE_NO_DELUGE_MIDI, so this serve, with MIDI and
-            # without --deluge-udp, has no route to a Deluge.
-            self.assertEqual(list(hello.capabilities), ["pieces", "render", "setups", "audition", "play_live"])
+            # E15, E12, E19, E44 (editor); E41 adds v2 schema without advertising unimplemented v2 capabilities.
+            # send_to_deluge (E61) isn't here either: EngineClient sets DELUGE_ENGINE_NO_DELUGE_MIDI, so this serve,
+            # with MIDI and without --deluge-udp, has no route to a Deluge.
+            self.assertEqual(list(hello.capabilities),
+                             ["pieces", "render", "setups", "audition", "play_live", "editor"])
             for v2_cap in engine_client.V2_CAPABILITIES:
-                self.assertNotIn(v2_cap, hello.capabilities)
+                if v2_cap != engine_client.CAPABILITY_EDITOR:
+                    self.assertNotIn(v2_cap, hello.capabilities)
 
             # E16: Devices goes out right after Hello (spec §7.4).
             first = client.recv(timeout=5.0)
@@ -108,29 +110,31 @@ class ProtocolServeTests(unittest.TestCase):
 
     def test_v2_unimplemented_commands_get_error_reply_and_new_fields_ignored(self):
         """E41 (spec-v2 §10.3-§10.6): every new GUI->Engine command not yet implemented gets ErrorReply
-        (unimplemented); SetSetup's new field is accepted and ignored until E44, SetDevices.deluge_port is accepted
-        (E61). SendToDeluge and CancelSend (E61) are tested in tests/send/test_send_serve.py, always with --deluge-udp:
-        never here, where serve would send through CoreMIDI."""
+        (unimplemented). The editor's (E44) answer before a card that the live Engine isn't running (CloseSound answers
+        nothing); tests/protocol/test_editor_serve.py tests them with one. SetSetup's editor channel is 0 (none) before
+        a card. SetDevices.deluge_port is accepted (E61). SendToDeluge and CancelSend (E61) are tested in
+        tests/send/test_send_serve.py, always with --deluge-udp: never here, where serve would send through CoreMIDI."""
         with engine_client.EngineClient(engine_binary(), audio="null") as client:
             # New GUI -> Engine commands must each answer ErrorReply naming the command.
+            client.close_sound()  # E44: nothing is open, so no reply (the next reply is open_sound's)
             commands = [
-                ("open_sound", lambda: client.open_sound(path="SYNTHS/A.XML", name="A", source_path="SYNTHS/A.XML")),
-                ("close_sound", lambda: client.close_sound()),
-                ("edit", lambda: client.edit(seq=1, settings=[("osc1.type", "saw")])),
-                ("get_sound_xml", lambda: client.get_sound_xml()),
-                ("save_sound", lambda: client.save_sound("SYNTHS/Out.XML", overwrite=False)),
-                ("roll", lambda: client.roll("r1", "pad")),
+                ("open_sound", "send setcard first",
+                 lambda: client.open_sound(path="SYNTHS/A.XML", name="A", source_path="SYNTHS/A.XML")),
+                ("edit", "send setcard first", lambda: client.edit(seq=1, settings=[("osc1.type", "saw")])),
+                ("get_sound_xml", "send setcard first", lambda: client.get_sound_xml()),
+                ("save_sound", "not implemented", lambda: client.save_sound("SYNTHS/Out.XML", overwrite=False)),
+                ("roll", "not implemented", lambda: client.roll("r1", "pad")),
             ]
-            for expected_cmd, invoke in commands:
+            for expected_cmd, text, invoke in commands:
                 invoke()
                 reply, _ = client.recv_until(
                     lambda m: m.WhichOneof("kind") not in ("heartbeat", "devices"), timeout=5.0
                 )
                 self.assertEqual(reply.WhichOneof("kind"), "error", f"{expected_cmd} got {reply}")
                 self.assertEqual(reply.error.command, expected_cmd)
-                self.assertIn("not implemented", reply.error.message.lower())
+                self.assertIn(text, reply.error.message.lower())
 
-            # SetSetup with editor_channel is accepted (ignored until E44).
+            # SetSetup with editor_channel is accepted; before a card the editor listens nowhere.
             applied = client.set_setup([], editor_channel=16, timeout=5.0)
             self.assertEqual(len(applied.results), 0)
             self.assertEqual(applied.editor_channel, 0)

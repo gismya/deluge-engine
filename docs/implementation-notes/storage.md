@@ -28,6 +28,9 @@ Engine's child processes.
 - **Hold `currentlyAccessingCard` across a modelled read.** Without it, tasks the scheduler runs during the read wait
   re-entered `disk_read` for a 64-sector cluster, overwrote the static `cardDoneAt` and spun ~2.9 ms without the audio
   routine: a DMA overrun. `host_diskio.cpp` freezes `E259`/`E258` on nested access, as `RZA1/diskio.c` does. (E3)
+- **Rewriting one overlay file reuses its clusters:** `FA_CREATE_ALWAYS` frees the chain and sets FatFS's allocation
+  hint just before it (`ff.c`, "Reuse the cluster hole"), so repeated recovery copies don't grow the overlay. A write to
+  another file in between would move the hint. (E44)
 
 ## Child processes
 

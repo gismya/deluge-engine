@@ -15,6 +15,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <filesystem>
 #include <fstream>
 #include <sstream>
 #include <string>
@@ -94,6 +95,9 @@ bool injectLine(core::Engine& engine, const std::string& line) {
 	return false;
 }
 
+// `render --edit-out DIR` (E44): where `edit save PATH` keeps the bytes it wrote, at DIR/PATH. Empty: nowhere.
+std::string gEditOutDir;
+
 // An `edit` line (E42, core/test_script.h) on the host, through the Engine API's Editor sound. Prints what it did;
 // false when the Engine didn't run it at all (a refused item is printed, not a failure).
 bool runEditLine(core::Engine& engine, const std::string& line, double atSeconds) {
@@ -127,6 +131,34 @@ bool runEditLine(core::Engine& engine, const std::string& line, double atSeconds
 		}
 		for (const std::string& w : s.warnings) {
 			std::fprintf(stderr, "edit warning: %s\n", w.c_str());
+		}
+		return true;
+	}
+	case edit::EditLineKind::Save: {
+		if (!gEditOutDir.empty() && e.path.find("..") != std::string::npos) {
+			std::fprintf(stderr, "render: edit save: --edit-out takes no path with '..': %s\n", e.path.c_str());
+			return false;
+		}
+		std::string xml;
+		if (!engine.writeSound(e.path, &xml, &error)) {
+			std::fprintf(stderr, "render: edit save %s failed: %s\n", e.path.c_str(), error.c_str());
+			return false;
+		}
+		std::fprintf(stderr, "edit save %s: %zu bytes\n", e.path.c_str(), xml.size());
+		if (!gEditOutDir.empty()) {
+			const std::filesystem::path out = std::filesystem::path(gEditOutDir) / e.path;
+			std::error_code ec;
+			std::filesystem::create_directories(out.parent_path(), ec);
+			std::FILE* f = std::fopen(out.c_str(), "wb");
+			const bool written = f != nullptr && std::fwrite(xml.data(), 1, xml.size(), f) == xml.size();
+			if (f != nullptr && std::fclose(f) != 0) {
+				std::fprintf(stderr, "render: edit save: closing %s failed\n", out.c_str());
+				return false;
+			}
+			if (!written) {
+				std::fprintf(stderr, "render: edit save: can't write %s\n", out.c_str());
+				return false;
+			}
 		}
 		return true;
 	}
@@ -374,8 +406,9 @@ void printRenderUsage() {
 	             "                     WAV (S: alone for None, the blank song's defaults)\n"
 	             "  deluge-engine render --card FOLDER --script FILE --out WAV [--card-image FILE] [--card-cache DIR]\n"
 	             "                       [--pace F] [--ticks-per-read N] [--start-sample N]\n"
-	             "                       [--fx-song PATH [--fx-song-sample N]] [--audio null]\n"
+	             "                       [--fx-song PATH [--fx-song-sample N]] [--edit-out DIR] [--audio null]\n"
 	             "      FILE: test-port lines (Parity, spec 9.1): loads, then midi/wait lines; captures their waits\n"
+	             "      --edit-out DIR: each `edit save PATH` line's bytes also go to DIR/PATH\n"
 	             "      --ticks-per-read N: virtual clock ticks per timer read (default 33, ~1 us); bigger renders\n"
 	             "                          bigger audio windows (spec 9.1's render-window check)\n"
 	             "      --start-sample N: play once the firmware's audio sample timer reaches N (a Reference's)\n");
@@ -537,6 +570,13 @@ int cmdRender(int argc, char** argv) {
 				return 2;
 			}
 			(isFx ? fxSongSample : startSample) = static_cast<int64_t>(n);
+		}
+		else if (std::strcmp(arg, "--edit-out") == 0) {
+			const char* v = needValue(arg);
+			if (v == nullptr) {
+				return 2;
+			}
+			gEditOutDir = v;
 		}
 		else if (std::strcmp(arg, "--help") == 0 || std::strcmp(arg, "-h") == 0) {
 			printRenderUsage();

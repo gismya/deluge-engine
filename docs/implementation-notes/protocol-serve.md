@@ -39,6 +39,10 @@ Part of the [implementation notes](../implementation-notes.md): `proto/engine.pr
   50 ms whether serve is shutting down. (E12)
 - **Every protocol test that sends `SetCard` boots a live firmware and opens MIDI in:** pass `--no-midi` where MIDI
   doesn't matter. (E12)
+- **Never answer an `Edit` from the protocol thread:** every Edit gets one reply in order (spec-v2 §10.3), so its
+  refusals are decided in the live thread's job queue, and an early ErrorReply{edit} would overtake queued Edits'
+  replies. `unloadSetup` frees the Editor sound, so `runPlayPiece` writes it out first and reopens it after StopPiece.
+  (E44)
 
 ## Devices
 

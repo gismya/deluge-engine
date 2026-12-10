@@ -337,7 +337,7 @@ public:
 			pump_->deliver(frame);
 		}
 	}
-	bool midi(const uint8_t* bytes, size_t len) override {
+	bool midi(const uint8_t* bytes, size_t len, bool /*external*/) override {
 		std::lock_guard<std::mutex> lock(mutex_);
 		bytes_.insert(bytes_.end(), bytes, bytes + len);
 		cv_.notify_all();

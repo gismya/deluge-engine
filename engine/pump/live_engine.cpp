@@ -20,8 +20,8 @@ void LiveEngine::run(size_t frames) {
 	engine_.render(nullptr, frames);
 }
 
-bool LiveEngine::midi(const uint8_t* bytes, size_t len) {
-	return engine_.midi(bytes, len);
+bool LiveEngine::midi(const uint8_t* bytes, size_t len, bool external) {
+	return engine_.midi(bytes, len, external);
 }
 
 void LiveEngine::reportHang() {

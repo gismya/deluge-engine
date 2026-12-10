@@ -41,5 +41,7 @@ pump's MIDI queues, and MIDI in Setup mode. Sending to a Deluge is in [send.md](
 
 - **External MIDI on the audition's channel is dropped in `Engine::midi`,** since the audition instrument is bound to
   any input. The filter follows running status across calls, even if the audition has gone in between. (E12)
+- **serve's `Note` must reach `Engine::midi` with `external=false`** (the pump's `postMidi` queue does this), or an
+  empty Setup's Editor sound rewrites it to the editor's channel (spec-v2 §5.2). (E44)
 - **Tests use a virtual input name of their own** (`--midi-virtual-name`): virtual inputs are visible to every app on
   the Mac, and two runs with the same name hear each other. (E9)
