@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:deluge_engine_gui/catalogue/values.dart';
 import 'package:deluge_engine_gui/ui/ui.dart';
 import 'package:material_ui/material_ui.dart';
@@ -50,44 +52,53 @@ class ValueBar extends StatelessWidget {
             builder: (context, box) {
               double at(Offset p) =>
                   box.maxWidth <= 0 ? 0 : (p.dx / box.maxWidth).clamp(0.0, 1.0);
-              return GestureDetector(
-                behavior: HitTestBehavior.opaque,
-                onTapUp: (d) => onFraction(at(d.localPosition)),
-                onHorizontalDragUpdate: onDrag == null
-                    ? null
-                    : (d) => onDrag!(at(d.localPosition)),
-                onHorizontalDragEnd: onDragEnd == null
-                    ? null
-                    : (_) => onDragEnd!(),
-                child: Container(
-                  height: t.ctl,
-                  margin: const EdgeInsets.symmetric(vertical: 2),
-                  decoration: BoxDecoration(
-                    color: t.bg0,
-                    borderRadius: BorderRadius.circular(8),
-                    border: Border.all(color: t.line),
-                  ),
-                  child: Stack(
-                    children: [
-                      Positioned.fill(
-                        child: CustomPaint(
-                          painter: _FillPainter(
-                            fraction,
-                            centred,
-                            t.accent.withValues(alpha: 0.35),
-                            t.accent,
+              return _EndsDragOnDispose(
+                onDragEnd: onDragEnd,
+                builder: (dragging) => GestureDetector(
+                  behavior: HitTestBehavior.opaque,
+                  onTapUp: (d) => onFraction(at(d.localPosition)),
+                  onHorizontalDragUpdate: onDrag == null
+                      ? null
+                      : (d) {
+                          dragging(true);
+                          onDrag!(at(d.localPosition));
+                        },
+                  onHorizontalDragEnd: onDragEnd == null
+                      ? null
+                      : (_) {
+                          dragging(false);
+                          onDragEnd!();
+                        },
+                  child: Container(
+                    height: t.ctl,
+                    margin: const EdgeInsets.symmetric(vertical: 2),
+                    decoration: BoxDecoration(
+                      color: t.bg0,
+                      borderRadius: BorderRadius.circular(8),
+                      border: Border.all(color: t.line),
+                    ),
+                    child: Stack(
+                      children: [
+                        Positioned.fill(
+                          child: CustomPaint(
+                            painter: _FillPainter(
+                              fraction,
+                              centred,
+                              t.accent.withValues(alpha: 0.35),
+                              t.accent,
+                            ),
                           ),
                         ),
-                      ),
-                      Center(
-                        child: Text(
-                          text,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: t.num.copyWith(fontWeight: FontWeight.w600),
+                        Center(
+                          child: Text(
+                            text,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: t.num.copyWith(fontWeight: FontWeight.w600),
+                          ),
                         ),
-                      ),
-                    ],
+                      ],
+                    ),
                   ),
                 ),
               );
@@ -103,6 +114,36 @@ class ValueBar extends StatelessWidget {
         ),
       ],
     );
+  }
+}
+
+/// Ends a drag still under way when the bar goes from the tree mid-drag (a
+/// layout switch, another module), so the editor's drag doesn't stay open.
+class _EndsDragOnDispose extends StatefulWidget {
+  const _EndsDragOnDispose({required this.onDragEnd, required this.builder});
+
+  final VoidCallback? onDragEnd;
+
+  /// Builds the bar; it reports a drag's start and end through `dragging`.
+  final Widget Function(void Function(bool) dragging) builder;
+
+  @override
+  State<_EndsDragOnDispose> createState() => _EndsDragOnDisposeState();
+}
+
+class _EndsDragOnDisposeState extends State<_EndsDragOnDispose> {
+  bool _dragging = false;
+
+  @override
+  Widget build(BuildContext context) =>
+      widget.builder((dragging) => _dragging = dragging);
+
+  @override
+  void dispose() {
+    final end = widget.onDragEnd;
+    // After the frame: ending the drag notifies the tree being torn down.
+    if (_dragging && end != null) scheduleMicrotask(end);
+    super.dispose();
   }
 }
 

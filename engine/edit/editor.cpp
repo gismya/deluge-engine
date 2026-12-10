@@ -11,12 +11,19 @@
 // - cables: PatchCableSet::getAutoParamFromId(…, allowCreation), then the same setter. At 0 the firmware deletes the
 //   cable inside that call (PatchCableSet::notifyParamModifiedInSomeWay), and with it the AutoParam the model stack
 //   points at: nothing touches the stack after it.
-// - everything else (the menu route) is E43's: those Settings are refused here as not settable yet.
+// - everything else: the menu route (E43, menu_route.cpp), the firmware's own menu item for the Setting.
+//
+// An edit applies in three passes (spec-v2 §5.4): first the Settings that change what the menu shows (synth mode,
+// oscillator types, filter modes, ...: the catalogue's changes_shown), the refused ones retried until a round applies
+// none, so a Setting another one shows applies whichever comes first; then the other Settings in the order given,
+// each refused when the menu hides it and the value differs; then cables. When the edit changes a Setting that kills
+// voices (cuts_voices), the sounding ones are fast-released and the edit waits 10 ms of virtual time first.
 //
 // Ramps step from the host (Generative's setLiveRamp doesn't move with the transport stopped): 32 steps 2 ms of
 // virtual time apart, run from render()'s loop.
 #include "core/engine.h"
 #include "core/engine_internal.h"
+#include "edit/menu_route.h"
 
 #include "definitions_cxx.hpp"
 #include "fatfs/ff.h"
@@ -28,12 +35,14 @@
 #include "modulation/params/param_manager.h"
 #include "modulation/params/param_set.h"
 #include "modulation/patch/patch_cable_set.h"
+#include "OSLikeStuff/scheduler_api.h"
 #include "platform/host_platform.h"
 #include "processing/sound/sound.h"
 #include "processing/sound/sound_instrument.h"
 #include "util/functions.h"
 
 #include <algorithm>
+#include <cctype>
 #include <cstring>
 #include <string>
 #include <string_view>
@@ -82,7 +91,9 @@ struct DestinationEntry {
 	{name, Route::Unpatched, static_cast<int32_t>(param), PatchSource::NONE, nullptr, false, lo, hi},
 #define CATALOGUE_CABLE(name, source, destination, item, cls, lo, hi)                                                  \
 	{name, Route::Cable, -1, source, destination, false, lo, hi},
-#define CATALOGUE_MENU(name, route, item, cls, read_only) {name, Route::Menu, -1, PatchSource::NONE, nullptr, read_only, 0, 0},
+#define CATALOGUE_MENU(name, route, item, cls, read_only)                                                              \
+	{name, Route::Menu, -1, PatchSource::NONE, nullptr, read_only, 0, 0},
+#define CATALOGUE_ITEM(name, item, cls, source, changes_shown, cuts_voices, not_in_preset, hidden_reason, via)
 #define CATALOGUE_CABLE_DESTINATION(name, param, patch_cable_name, sources)
 constexpr SettingEntry kSettings[] = {
 #include "edit/catalogue.g.inc"
@@ -106,6 +117,7 @@ constexpr DestinationEntry kDestinations[] = {
 #undef CATALOGUE_UNPATCHED
 #undef CATALOGUE_CABLE
 #undef CATALOGUE_MENU
+#undef CATALOGUE_ITEM
 #undef CATALOGUE_CABLE_DESTINATION
 
 // A cable's amount range: the cable rows', which the catalogue takes from the firmware's menu (±5000 shown).
@@ -123,7 +135,9 @@ static_assert(kCableMax > 0 && kCableMin == -kCableMax, "the catalogue has a cab
 
 constexpr int32_t kRampSteps = 32;
 constexpr double kRampStepSeconds = 0.002;
+constexpr double kFastReleaseSeconds = 0.010; // spec-v2 §5.4: a voice-killing Setting applies this long after
 constexpr const char* kOpenPath = "_ENGINE/OPEN.XML";
+constexpr size_t kNumSettings = std::size(kSettings);
 
 const SettingEntry* findSetting(std::string_view name) {
 	for (const SettingEntry& e : kSettings) {
@@ -132,6 +146,23 @@ const SettingEntry* findSetting(std::string_view name) {
 		}
 	}
 	return nullptr;
+}
+
+size_t indexOf(const SettingEntry& e) {
+	return static_cast<size_t>(&e - kSettings);
+}
+
+// menu_route.cpp's table comes from the same rows in the same order.
+bool menuTableMatches() {
+	if (edit::menuSettingCount() != kNumSettings) {
+		return false;
+	}
+	for (size_t i = 0; i < kNumSettings; ++i) {
+		if (std::string_view(kSettings[i].name) != edit::menuSetting(i).name) {
+			return false;
+		}
+	}
+	return true;
 }
 
 bool sourceIn(uint32_t sources, PatchSource s) {
@@ -206,6 +237,10 @@ SoundInstrument* sound() {
 
 InstrumentClip* clip() {
 	return detail::editorClip();
+}
+
+edit::MenuTarget menuTarget() {
+	return {sound(), clip()};
 }
 
 ModelStackWithThreeMainThings* stackOf(char* memory) {
@@ -347,7 +382,7 @@ bool settingValue(const SettingEntry& e, EditValue* out) {
 		return true;
 	}
 	case Route::Menu:
-		return false; // E43 reads these
+		return edit::menuRead(menuTarget(), indexOf(e), out);
 	}
 	return false;
 }
@@ -410,9 +445,35 @@ CableRead readCables() {
 	return out;
 }
 
+// What the menu hides now (spec-v2 §5.5): every Setting the preset stores whose item isn't relevant.
+std::vector<HiddenSetting> hiddenNow(const std::vector<bool>& shown) {
+	std::vector<HiddenSetting> out;
+	for (size_t i = 0; i < kNumSettings; ++i) {
+		const edit::MenuSettingInfo& info = edit::menuSetting(i);
+		if (!shown[i] && !info.notInPreset) {
+			out.push_back({info.name, info.hiddenReason != nullptr ? info.hiddenReason : ""});
+		}
+	}
+	return out;
+}
+
+std::vector<SettingOptions> optionsNow() {
+	std::vector<SettingOptions> out;
+	for (size_t i = 0; i < kNumSettings; ++i) {
+		SettingOptions o;
+		if (edit::menuOptions(menuTarget(), i, &o.choices)) {
+			o.name = kSettings[i].name;
+			out.push_back(std::move(o));
+		}
+	}
+	return out;
+}
+
 struct Snapshot {
 	std::vector<SettingValue> values;
 	std::vector<CableValue> cables;
+	std::vector<HiddenSetting> hidden;
+	std::vector<SettingOptions> options;
 };
 
 Snapshot snapshot() {
@@ -424,6 +485,8 @@ Snapshot snapshot() {
 		}
 	}
 	s.cables = readCables().named;
+	s.hidden = hiddenNow(edit::menuRelevance(menuTarget()));
+	s.options = optionsNow();
 	return s;
 }
 
@@ -460,6 +523,17 @@ void diff(const Snapshot& before, const Snapshot& after, EditResult* out) {
 			out->cableChanges.push_back({a.cable, 0, a.amount, "", a.polarity});
 		}
 	}
+	if (after.hidden != before.hidden) {
+		out->hiddenChanged = true;
+		out->hidden = after.hidden;
+	}
+	for (const SettingOptions& a : after.options) {
+		const auto b = std::find_if(before.options.begin(), before.options.end(),
+		                            [&](const SettingOptions& o) { return o.name == a.name; });
+		if (b == before.options.end() || *b != a) {
+			out->options.push_back(a);
+		}
+	}
 }
 
 // ---- Applying (spec-v2 §5.4).
@@ -468,18 +542,14 @@ int32_t clampTo(int64_t v, int64_t lo, int64_t hi) {
 	return static_cast<int32_t>(std::clamp(v, lo, hi));
 }
 
-// Whether the firmware refuses this cable (Sound::maySourcePatchToParam; for a depth cable also the menu's rule that
-// a local source may only control a cable to a local param, patch_cable_strength.cpp).
+// Whether the firmware refuses this cable: Sound::maySourcePatchToParam for a cable to a param; for a depth cable the
+// menu's own rule (SourceSelection::sourceIsAllowed for a range): a global source may control any cable's amount, a
+// local one only a cable to a local param. The controlled cable's own source isn't checked again, as the menu doesn't.
 bool disallowed(PatchSource source, int32_t p, PatchSource depthOf) {
-	Sound* s = sound();
-	ParamManager* pm = &clip()->paramManager;
 	if (depthOf == PatchSource::NONE) {
-		return s->maySourcePatchToParam(source, p, pm) == PatchCableAcceptance::DISALLOWED;
+		return sound()->maySourcePatchToParam(source, p, &clip()->paramManager) == PatchCableAcceptance::DISALLOWED;
 	}
-	if (source >= kFirstLocalSource && p >= params::FIRST_GLOBAL) {
-		return true;
-	}
-	return s->maySourcePatchToParam(depthOf, p, pm) == PatchCableAcceptance::DISALLOWED;
+	return source >= kFirstLocalSource && p >= params::FIRST_GLOBAL;
 }
 
 // One cable of an edit: the error (empty when it applied or changed nothing).
@@ -564,8 +634,7 @@ std::string applyCable(const CableValue& want, bool drag) {
 }
 
 // One Setting of an edit: the error (empty when it applied or changed nothing).
-std::string applySetting(const SettingValue& want, bool drag) {
-	const SettingEntry* e = findSetting(want.name);
+std::string applySetting(const SettingEntry* e, const SettingValue& want, bool drag) {
 	if (e == nullptr) {
 		return "unknown Setting";
 	}
@@ -573,8 +642,13 @@ std::string applySetting(const SettingValue& want, bool drag) {
 		return "read only: no route sets this Setting yet";
 	}
 	switch (e->route) {
-	case Route::Menu:
-		return "not settable yet: Settings that aren't params take the menu route (E43)";
+	case Route::Menu: {
+		EditValue now;
+		if (edit::menuRead(menuTarget(), indexOf(*e), &now) && now == want.value) {
+			return {}; // already there: the item isn't run (a Setting that kills voices would kill them for nothing)
+		}
+		return edit::menuApply(menuTarget(), indexOf(*e), want.value);
+	}
 	case Route::Patched:
 	case Route::Unpatched: {
 		if (want.value.isText) {
@@ -598,6 +672,70 @@ std::string applySetting(const SettingValue& want, bool drag) {
 	}
 	}
 	return "unknown Setting";
+}
+
+std::string hiddenError(size_t i) {
+	const char* reason = edit::menuSetting(i).hiddenReason;
+	return std::string("hidden: the menu doesn't show this Setting now")
+	       + (reason != nullptr ? std::string(" (") + reason + ")" : "");
+}
+
+// Settings that kill voices (spec-v2 §5.4): the sounding ones are fast-released and the change waits 10 ms of virtual
+// time, so the cut is a short release. Held notes stay silent until their next note-on.
+double gReleaseUntil = 0.0;
+
+bool releaseVoicesFirst() {
+	if (sound()->numActiveVoices() == 0) {
+		return false;
+	}
+	char memory[MODEL_STACK_MAX_SIZE];
+	sound()->fastReleaseAllVoices(stackOf(memory)->addSoundFlags());
+	gReleaseUntil = plat::virtualSeconds() + kFastReleaseSeconds;
+	detail::SetupBusy busy; // no other command starts while the scheduler runs
+	yieldWithTimeout([] { return plat::virtualSeconds() >= gReleaseUntil; }, 1.0);
+	return true;
+}
+
+// One Setting of the first pass against what shows now: the error, or empty when it applied or was already there. A
+// hidden one is refused unless it's already at the value (spec-v2 §5.4).
+std::string tryFirst(const SettingEntry& e, const SettingValue& want) {
+	EditValue now;
+	if (settingValue(e, &now) && now == want.value) {
+		return {};
+	}
+	if (!edit::menuRelevance(menuTarget())[indexOf(e)]) {
+		return hiddenError(indexOf(e));
+	}
+	return applySetting(&e, want, false);
+}
+
+// The first pass (spec-v2 §5.4): the Settings that change what shows, in the edit's order; the refused ones are tried
+// again once the others have applied, until a round applies none. So a Setting hidden until another applies gets its
+// turn whichever comes first in the edit, and where two can't both hold (a Sample oscillator hides the synth mode,
+// ring mod offers no Sample) the one the edit lists first wins. G20's fake editor runs the same rule.
+void firstPass(const std::vector<std::pair<const SettingEntry*, const SettingValue*>>& items,
+               std::vector<std::pair<const SettingValue*, std::string>>* errors) {
+	std::vector<size_t> pending(items.size());
+	for (size_t k = 0; k < items.size(); ++k) {
+		pending[k] = k;
+	}
+	std::vector<std::string> why(items.size());
+	while (!pending.empty()) {
+		std::vector<size_t> next;
+		for (size_t k : pending) {
+			why[k] = tryFirst(*items[k].first, *items[k].second);
+			if (!why[k].empty()) {
+				next.push_back(k);
+			}
+		}
+		if (next.size() == pending.size()) {
+			break;
+		}
+		pending = std::move(next);
+	}
+	for (size_t k : pending) {
+		errors->emplace_back(items[k].second, why[k]);
+	}
 }
 
 bool readCardFile(const std::string& path, std::string* bytes, std::string* error) {
@@ -652,6 +790,23 @@ bool writeOpenFile(const std::string& bytes, std::string* error) {
 	return true;
 }
 
+// Whether a preset file's root element is <sound> (a Synth), not <kit>: the first of the two tags in the file (a
+// Kit holds <sound> rows inside <kit>; <firmwareVersion> and comments may come first).
+bool isSynthPreset(std::string_view xml) {
+	auto first = [&](std::string_view tag) {
+		for (size_t at = xml.find(tag); at != std::string_view::npos; at = xml.find(tag, at + 1)) {
+			const size_t end = at + tag.size();
+			const unsigned char next = end < xml.size() ? static_cast<unsigned char>(xml[end]) : '\0';
+			if (next == '>' || next == '/' || std::isspace(next) != 0) {
+				return at;
+			}
+		}
+		return std::string_view::npos;
+	};
+	const size_t sound = first("<sound");
+	return sound != std::string_view::npos && sound < first("<kit");
+}
+
 std::string normalisePath(std::string_view path) {
 	while (!path.empty() && path.front() == '/') {
 		path.remove_prefix(1);
@@ -668,6 +823,8 @@ SoundState stateNow(bool withWarnings) {
 	Snapshot snap = snapshot();
 	s.values = std::move(snap.values);
 	s.cables = std::move(snap.cables);
+	s.hidden = std::move(snap.hidden);
+	s.options = std::move(snap.options);
 	if (withWarnings) {
 		s.warnings = readCables().nameless;
 	}
@@ -735,16 +892,15 @@ SoundState Engine::openSound(const OpenSoundRequest& request) {
 			return result;
 		}
 	}
+	// Synths only (E52 adds Kits): refused before anything is loaded, so the open sound stays.
+	if (!isSynthPreset(bytes)) {
+		result.error = "the editor opens Synths only";
+		return result;
+	}
 	if (!writeOpenFile(bytes, &result.error)) {
 		return result;
 	}
 	if (!detail::loadEditorInstrument(*this, kOpenPath, &result.error)) {
-		return result;
-	}
-	if (detail::editorInstrument()->type != OutputType::SYNTH) {
-		detail::releaseEditorInstrument();
-		gEditor = EditorSound{};
-		result.error = "the editor opens Synths only";
 		return result;
 	}
 	gEditor = EditorSound{};
@@ -783,13 +939,63 @@ EditResult Engine::edit(const EditRequest& request) {
 		result.error = "busy: a Setup change or audition is running";
 		return result;
 	}
+	if (!menuTableMatches()) {
+		result.error = "the menu route's table doesn't match the catalogue's (a build mixing two catalogues)";
+		return result;
+	}
 	result.ok = true;
 	const Snapshot before = snapshot();
-	// The other Settings in the order given, then cables (spec-v2 §5.4; E43 puts the show-changing Settings first).
+
+	// Which Settings go first, and whether one of them kills voices on its way.
+	std::vector<std::pair<const SettingEntry*, const SettingValue*>> first;
+	bool cuts = false;
 	for (const SettingValue& s : request.settings) {
-		std::string why = applySetting(s, request.drag);
+		const SettingEntry* e = findSetting(s.name);
+		if (e == nullptr || e->route != Route::Menu || e->readOnly) {
+			continue;
+		}
+		const edit::MenuSettingInfo& info = edit::menuSetting(indexOf(*e));
+		EditValue now;
+		if (info.cutsVoices && settingValue(*e, &now) && now != s.value) {
+			cuts = true;
+		}
+		if (info.changesShown && !info.notInPreset) {
+			first.emplace_back(e, &s);
+		}
+	}
+	if (cuts) {
+		result.voicesReleased = releaseVoicesFirst();
+	}
+	std::vector<std::pair<const SettingValue*, std::string>> errors;
+	firstPass(first, &errors);
+
+	// The other Settings in the order given: one the menu hides now is refused unless it's already at the value.
+	const std::vector<bool> shown = edit::menuRelevance(menuTarget());
+	for (const SettingValue& s : request.settings) {
+		const SettingEntry* e = findSetting(s.name);
+		if (e != nullptr && std::any_of(first.begin(), first.end(), [&](const auto& f) { return f.second == &s; })) {
+			continue;
+		}
+		std::string why;
+		EditValue now;
+		if (e != nullptr && !e->readOnly && !shown[indexOf(*e)] && !edit::menuSetting(indexOf(*e)).notInPreset) {
+			if (!settingValue(*e, &now) || now != s.value) {
+				why = hiddenError(indexOf(*e));
+			}
+		}
+		else {
+			why = applySetting(e, s, request.drag);
+		}
 		if (!why.empty()) {
-			result.errors.push_back({s.name, std::move(why)});
+			errors.emplace_back(&s, std::move(why));
+		}
+	}
+	// The errors in the edit's order.
+	for (const SettingValue& s : request.settings) {
+		for (auto& [which, why] : errors) {
+			if (which == &s) {
+				result.errors.push_back({s.name, std::move(why)});
+			}
 		}
 	}
 	for (const CableValue& c : request.cables) {

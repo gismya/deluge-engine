@@ -56,6 +56,8 @@ Future<_Env> _opened() async {
 }
 
 void main() {
+  group('undo', undoTests);
+
   test('making a cable sends one non-drag edit with no polarity, so the '
       'Engine gives the source\'s default', () async {
     final env = await _opened();
@@ -203,5 +205,69 @@ void main() {
     await env.editor.setValue('lpfMode', pb.Value(text: 'Off'));
     await pumpEventQueue();
     expect(env.editor.sourcesInto('defaultParams.lpfResonance'), isEmpty);
+  });
+}
+
+/// Undo (G23, spec-v2 §11.7): making and deleting a cable are one step
+/// each, and a drag of its amount is one step.
+void undoTests() {
+  test('making a cable is one undo step; undo deletes it, redo makes it '
+      'again', () async {
+    final env = await _opened();
+    final key = cableKey('lfo1', 'defaultParams.oscBPulseWidth');
+    await env.editor.makeCable('lfo1', 'defaultParams.oscBPulseWidth');
+    await pumpEventQueue();
+    expect(env.editor.canUndo, isTrue);
+    await env.editor.undo();
+    await pumpEventQueue();
+    final back = env.edits.last;
+    expect(back.drag, isFalse);
+    expect(back.cables.single.amount.toInt(), 0);
+    expect(env.editor.cableNamed(key), isNull);
+    expect(env.editor.canUndo, isFalse);
+    await env.editor.redo();
+    await pumpEventQueue();
+    expect(env.edits.last.cables.single.amount.toInt(), kNewCableAmount);
+    expect(env.editor.cableNamed(key)!.polarity, 'bipolar');
+  });
+
+  test('deleting a cable is one undo step; undo makes it again with its '
+      'amount and polarity', () async {
+    final env = await _opened();
+    final key = cableKey('velocity', 'defaultParams.lpfFrequency');
+    final before = env.editor.cableNamed(key)!.deepCopy();
+    await env.editor.deleteCable(key);
+    await pumpEventQueue();
+    expect(env.editor.cableNamed(key), isNull);
+    await env.editor.undo();
+    await pumpEventQueue();
+    final again = env.editor.cableNamed(key)!;
+    expect(again.amount, before.amount);
+    expect(again.polarity, before.polarity);
+    expect(env.editor.canUndo, isFalse);
+  });
+
+  test('a drag of a cable\'s amount is one undo step', () {
+    fakeAsync((async) {
+      final env = _Env();
+      env.model.init();
+      async.flushMicrotasks();
+      env.editor.open(path: _nightBass);
+      async.flushMicrotasks();
+      final key = cableKey('velocity', 'defaultParams.lpfFrequency');
+      final start = env.editor.cableAmount(key);
+      for (final a in [30000000, 20000000, 10000000, 0, -10000000]) {
+        env.editor.dragValue(key, numberValue(a));
+        async.elapse(const Duration(milliseconds: 20));
+      }
+      env.editor.endDrag();
+      async.elapse(const Duration(milliseconds: 50));
+      expect(env.editor.cableAmount(key), -10000000);
+      env.editor.undo();
+      async.elapse(const Duration(milliseconds: 50));
+      expect(env.editor.cableAmount(key), start);
+      expect(env.editor.canUndo, isFalse);
+      env.model.dispose();
+    });
   });
 }

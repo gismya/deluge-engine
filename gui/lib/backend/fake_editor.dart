@@ -117,6 +117,7 @@ class FakeEditor {
       ..clear()
       ..addAll(_defaultCables())
       ..addAll([for (final c in fileCables) c.deepCopy()]);
+    if (req.hasXml()) _readXml(req.xml);
     _open = true;
     _lastSeq = 0;
     return pb.SoundOpened(
@@ -418,37 +419,38 @@ class FakeEditor {
 
   // ---- Edits ----
 
-  static const _showsFirst = [
-    'mode',
-    'osc1.type',
-    'osc2.type',
-    'lpfMode',
-    'hpfMode',
-  ];
+  /// The Settings that change what shows: the catalogue's changesShown, which
+  /// the Engine's tests hold against the firmware's isRelevant() (E43).
+  static final Set<String> showsFirst = {
+    for (final s in catalogueSettings)
+      if (s.changesShown) s.name,
+  };
 
   pb.SoundChanged _edit(pb.Edit edit) {
     _lastSeq = edit.seq.toInt();
     final hiddenBefore = _hidden();
     final optionsBefore = _options();
     final before = Map<String, pb.Value>.of(_values);
-    var released = false;
+    // Any change to a cutsVoices Setting releases the voices first, even
+    // where the firmware wouldn't and even if the Setting is then refused
+    // (spec-v2 §5.5): the editor builds sounds.
+    final released = edit.settings.any(
+      (sv) =>
+          (settingNamed(sv.name)?.cutsVoices ?? false) &&
+          valueText(before[sv.name] ?? pb.Value()) != valueText(sv.value),
+    );
 
     // The first pass: the Settings that change what shows. Each is tried
-    // against what shows now, and one refused is tried again once the others
-    // have applied, so the result doesn't depend on the order the edit lists
-    // them in (spec-v2 §5.4).
+    // against what shows now, in the edit's order, and one refused is tried
+    // again once the others have applied, so a Setting another one shows
+    // applies whichever comes first. Where two can't both hold, the one that
+    // can apply first, in the edit's order, wins (spec-v2 §5.4).
     final refused = <String, String>{};
-    void applied(pb.SettingValue sv) {
-      refused.remove(sv.name);
-      if (settingNamed(sv.name)!.cutsVoices &&
-          valueText(before[sv.name] ?? pb.Value()) != valueText(sv.value)) {
-        released = true;
-      }
-    }
+    void applied(pb.SettingValue sv) => refused.remove(sv.name);
 
     var pending = [
       for (final sv in edit.settings)
-        if (_showsFirst.contains(sv.name)) sv,
+        if (showsFirst.contains(sv.name)) sv,
     ];
     while (pending.isNotEmpty) {
       final next = <pb.SettingValue>[];
@@ -466,7 +468,7 @@ class FakeEditor {
     }
     // Then the rest, in the order given, against what shows after the pass.
     for (final sv in edit.settings) {
-      if (_showsFirst.contains(sv.name)) continue;
+      if (showsFirst.contains(sv.name)) continue;
       final error = _apply(sv);
       if (error == null) {
         applied(sv);
@@ -691,12 +693,63 @@ class FakeEditor {
 
   // ---- XML and rolls ----
 
+  /// The fake's own file form, not the firmware's: every Setting as an
+  /// attribute by its name, and each cable as a `patchCable` element. It
+  /// reads back through [_readXml], so a recovery copy reopens the same.
   String _xml() {
     final attrs = [
-      for (final e in _values.entries)
-        if (!e.key.contains('.')) '${e.key}="${valueText(e.value)}"',
+      for (final e in _values.entries) '${e.key}="${_esc(valueText(e.value))}"',
     ];
-    return '<?xml version="1.0" encoding="UTF-8"?>\n<sound ${attrs.join(' ')}/>\n';
+    final cables = [
+      for (final c in _cables)
+        '  <patchCable source="${_esc(c.cable.source)}" '
+            'destination="${_esc(c.cable.destination)}" '
+            '${c.hasDepthOf() ? 'depthOf="${_esc(c.depthOf)}" ' : ''}'
+            'amount="${c.amount}" polarity="${_esc(c.polarity)}"/>',
+    ];
+    return '<?xml version="1.0" encoding="UTF-8"?>\n'
+        '<sound ${attrs.join(' ')}>\n${cables.join('\n')}\n</sound>\n';
+  }
+
+  static String _esc(String v) => v
+      .replaceAll('&', '&amp;')
+      .replaceAll('"', '&quot;')
+      .replaceAll('<', '&lt;');
+
+  static String _unesc(String v) => v
+      .replaceAll('&lt;', '<')
+      .replaceAll('&quot;', '"')
+      .replaceAll('&amp;', '&');
+
+  static final _attr = RegExp(r'([\w.]+)="([^"]*)"');
+
+  static Map<String, String> _attrs(String tag) => {
+    for (final m in _attr.allMatches(tag)) m.group(1)!: _unesc(m.group(2)!),
+  };
+
+  /// Takes the values [_xml] wrote (a roll's XML holds only `mode`).
+  void _readXml(String xml) {
+    final sound = RegExp(r'<sound\b[^>]*>').firstMatch(xml);
+    if (sound == null) return;
+    for (final e in _attrs(sound.group(0)!).entries) {
+      final s = settingNamed(e.key);
+      if (s == null || s.notInPreset || s.storedIn == 'cable') continue;
+      final n = s.valueType == 'number' ? int.tryParse(e.value) : null;
+      _values[e.key] = n != null ? numberValue(n) : pb.Value(text: e.value);
+    }
+    final cables = RegExp(r'<patchCable\b[^>]*>').allMatches(xml).toList();
+    if (cables.isEmpty) return;
+    _cables.clear();
+    for (final m in cables) {
+      final a = _attrs(m.group(0)!);
+      final c = pb.PatchCable(
+        cable: pb.Cable(source: a['source'], destination: a['destination']),
+        amount: Int64(int.tryParse(a['amount'] ?? '') ?? 0),
+        polarity: a['polarity'] ?? '',
+      );
+      if (a['depthOf'] case final depthOf?) c.depthOf = depthOf;
+      _cables.add(c);
+    }
   }
 
   pb.RollDone _roll(pb.Roll roll) {

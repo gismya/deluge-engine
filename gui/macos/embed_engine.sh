@@ -4,7 +4,7 @@
 # starts the Engine from there by absolute path (EngineBackend.resolveExecutablePath).
 #
 # The Engine comes from $DELUGE_ENGINE_BUILD/deluge-engine, by default build/release/ at the repo root. Without one
-# the app builds with no Engine inside (the GUI-only CI job does that) and says so at start; tools/run_app.py builds
+# the app builds with no Engine inside (the removed GUI-only CI job did that) and says so at start; tools/run_app.py builds
 # the Engine first.
 set -eu
 

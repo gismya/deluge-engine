@@ -6,6 +6,7 @@ import 'package:deluge_engine_gui/backend/backend.dart';
 import 'package:deluge_engine_gui/backend/engine_backend.dart';
 import 'package:deluge_engine_gui/backend/fake_backend.dart';
 import 'package:deluge_engine_gui/model/app_model.dart';
+import 'package:deluge_engine_gui/model/recovery_copy.dart';
 import 'package:deluge_engine_gui/model/render_files.dart';
 import 'package:deluge_engine_gui/model/state_store.dart';
 import 'package:deluge_engine_gui/shell/folder_picker.dart';
@@ -51,10 +52,14 @@ void main(List<String> args) {
   final renderFiles = FileRenderFiles(
     useFake ? FileRenderFiles.defaultDirectory(name: 'renders-fake') : null,
   );
+  // The Editor sound's recovery copy (spec-v2 §11.8); the fake app keeps
+  // its own in memory, as it does its state.
+  final recoveryFiles = useFake ? MemoryRecoveryFiles() : FileRecoveryFiles();
   final model = AppModel(
     backend: backend,
     store: store,
     renderFiles: renderFiles,
+    recoveryFiles: recoveryFiles,
   );
 
   runApp(DelugeEngineApp(model: model, ownsModel: true));

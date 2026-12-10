@@ -430,6 +430,15 @@ void testKeptCables(core::Engine& engine) {
 	// The same amount and no polarity: nothing to change, no error.
 	r = engine.edit(cables({cable("envelope2", "defaultParams.volume", 0x10000000)}));
 	CHECK_MSG(r.errors.empty() && r.cableChanges.empty(), describe(r));
+	// A depth cable on it follows the menu's rule for a range (SourceSelection::sourceIsAllowed): a global source may
+	// control any cable's amount, whatever the controlled cable's own source (E43, the firmware wins over E42's
+	// stricter check). A local source may control only a cable to a local param, which volume's LOCAL_VOLUME is.
+	r = engine.edit(cables({cable("lfo1", "defaultParams.volume", 0x08000000, "envelope2")}, true));
+	CHECK_MSG(r.errors.empty() && cableChangeOf(r, "lfo1", "defaultParams.volume", "envelope2") != nullptr,
+	          describe(r));
+	r = engine.edit(cables({cable("lfo1", "defaultParams.volume", 0, "envelope2")}));
+	CHECK_MSG(r.errors.empty() && cableChangeOf(r, "lfo1", "defaultParams.volume", "envelope2") != nullptr,
+	          describe(r));
 	r = engine.edit(cables({cable("envelope2", "defaultParams.volume", 0)}));
 	const core::CableChange* cc = cableChangeOf(r, "envelope2", "defaultParams.volume");
 	CHECK_MSG(r.errors.empty() && cc != nullptr && cc->newAmount == 0, describe(r));

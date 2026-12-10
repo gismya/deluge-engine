@@ -1,0 +1,57 @@
+// The menu route (E43, spec-v2 §5.4, §5.5): the Settings that aren't params or cables are set through the firmware's
+// own menu items, and the items say which Settings the menu hides and which options a choice offers now.
+//
+// Its own translation unit, because it includes the catalogue's declarations (menus.cpp's whole header list). It
+// works on the catalogue's Settings by index: the same order as every other catalogue.g.inc table (editor.cpp's).
+// Engine thread only; the Editor sound's clip must be the song's current clip (spec-v2 §5.1).
+#pragma once
+
+#include "core/engine.h"
+
+#include <cstddef>
+#include <cstdint>
+#include <string>
+#include <vector>
+
+class Sound;
+class InstrumentClip;
+
+namespace deluge::engine::edit {
+
+struct MenuTarget {
+	Sound* sound = nullptr;
+	InstrumentClip* clip = nullptr; // the song's current clip
+};
+
+// What the catalogue says of Setting `i` (catalogue.g.inc's CATALOGUE_ITEM rows).
+struct MenuSettingInfo {
+	const char* name;
+	int32_t source;           // the oscillator or modulator the item belongs to (0 or 1): isRelevant()'s whichThing
+	bool changesShown;        // spec-v2 §5.4's first pass
+	bool cutsVoices;          // the menu kills the Sound's voices when it changes
+	bool notInPreset;         // the Song's and clip's items (E51)
+	const char* hiddenReason; // nullptr for a Setting that always shows
+	bool menuRoute;           // a CATALOGUE_MENU row the Engine has a codec for (settable and readable here)
+};
+
+size_t menuSettingCount();
+const MenuSettingInfo& menuSetting(size_t i);
+
+// Setting i's stored value (spec-v2 §5.3) read from the firmware's fields, as the writer writes it. False for a
+// Setting this route doesn't read (params, cables, read-only and not-in-preset items).
+bool menuRead(const MenuTarget& target, size_t i, core::EditValue* out);
+
+// Sets Setting i to `want` through its menu item: SoundEditor::setup on it, setValue, selectEncoderAction, so the
+// item's own writeCurrentValue runs. The error (a wrong value, an option not offered now, a hidden item), or empty.
+// Doesn't kill or release voices itself beyond what the item does.
+std::string menuApply(const MenuTarget& target, size_t i, const core::EditValue& want);
+
+// Whether each Setting's menu item is relevant now (isRelevant(), as the Deluge's menu asks it): one entry per
+// Setting. Params and cables too.
+std::vector<bool> menuRelevance(const MenuTarget& target);
+
+// The options Setting i's item offers now (getOptions(), or a sync's levels), as stored values with the firmware's
+// labels. False for a Setting that isn't a choice.
+bool menuOptions(const MenuTarget& target, size_t i, std::vector<core::OptionChoice>* out);
+
+} // namespace deluge::engine::edit
