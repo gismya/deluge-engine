@@ -1,3 +1,4 @@
+export 'cables_pane.dart';
 export 'controls.dart';
 export 'detail_pane.dart';
 export 'editor_screen.dart';

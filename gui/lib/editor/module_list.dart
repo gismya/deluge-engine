@@ -28,8 +28,10 @@ List<CatalogueSetting> hiddenSettings(EditorModel e, EditorModule m) => [
     if (e.hidden.containsKey(s.name)) s,
 ];
 
-/// Whether every Setting of [m] is hidden.
+/// Whether every Setting of [m] is hidden. Patch cables has none, and
+/// always shows.
 bool moduleHidden(EditorModel e, EditorModule m) =>
+    m.settings.isNotEmpty &&
     m.settings.every((s) => e.hidden.containsKey(s.name));
 
 /// How many hidden Settings the modules hold.
@@ -52,6 +54,9 @@ String moduleSummary(EditorModel e, EditorModule m) {
       return fm
           ? 'Carrier  ·  ${v('osc$n.transpose')} st'
           : '${v('osc$n.type')}  ·  ${v('osc$n.transpose')} st';
+    case 'Patch cables':
+      final n = e.cables.length;
+      return n == 1 ? '1 cable' : '$n cables';
     case 'Filters':
       final lpf = e.value('lpfMode')?.text == 'Off'
           ? 'Off'

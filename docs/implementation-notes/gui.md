@@ -90,6 +90,10 @@ test. The protocol's generated Dart names are in [protocol-serve.md](protocol-se
 - **A send clash's title is also the status line.** `SendClash` puts "<path> is already on the Deluge" in the status
   line and in the dialog's title, so a `find.text` of it finds two. Look it up under the dialog (`send-clash`). (G27)
 
+- **The editor's module list is a lazy `ListView`.** A widget test can't `ensureVisible` a module row below the fold
+  (it isn't built): select the module through the model, or scroll first. `SectionLabel` upper-cases its text, so a
+  finder needs `'3 CABLES'`. (G22)
+
 ## The fake Backend
 
 - **The fake Sections and the fake tempo disagree.** `buildFakeSections` puts 32 bars in the Render (60 s, 128 BPM),
@@ -172,6 +176,24 @@ test. The protocol's generated Dart names are in [protocol-serve.md](protocol-se
 - **The freeze-loop guard counts only failures.** A planned `restarting` (exit 75) doesn't count; an unplanned one and
   `crashed` call `EditorModel.engineFailed` before `reset`. A HANG shows only after the heartbeat timeout (2 s), so a
   hang from about 3 s after the open on isn't blamed. (G23)
+
+- **A cable's GUI key is the Engine's error name.** `cableKey` gives `source->destination`, and
+  `source->destination[depthOf]` for a cable on another cable's amount: the text E42's `cableText` puts in
+  `EditError.name`, and the name the cable-row Settings already have (`lfo1->cable.pitch`,
+  `compressor->defaultParams.volume`). So `EditorModel.setValue` and `dragValue` take any cable key (`isCableKey`: the
+  name holds `->`) and send it as `Edit.cables[]`; there is no second edit path. (G22)
+- **The firmware's cable rules reach the GUI through the catalogue.** `catalogue.g.dart` carries each target's
+  `refused` sources (the rules that hold whatever the state) and `cableStateRules` (the ones that depend on the sound:
+  filters off, FM, ringmod, a synced LFO 1 or 3, a Kit drum's note). `catalogue/cables.dart` evaluates a state rule by
+  its firmware text (`stateConditions`); a rule the GUI doesn't know fails `editor_cables_test.dart` after a pin move.
+  The LFO rate rules' firmware text is the condition that *allows* the cable (`syncLevel == SYNC_LEVEL_NONE`): the
+  refusal is its negation. (G22)
+- **A drag never sends a cable amount of 0**, which deletes the cable: `dragValue` sends ±1 instead (the sign of the
+  amount before), as E42's ramps do. The amount bar's taps and − / + skip 0 too; only Delete sends 0. A cable-row
+  Setting (Vibrato) keeps G20's rule for taps: a tap at 0.00 deletes it, as the Deluge's menu at 0 does. (G22)
+- **Deleting a disallowed cable kept from a file can't be undone.** The undo step makes it again, and the Engine
+  refuses to make a cable the firmware disallows (spec-v2 §5.4); the status line shows the refusal, and the cable's
+  refused text says so. (G22)
 
 ## The app bundle and the integration test
 
