@@ -211,6 +211,9 @@ bool pieceRequestFromRecipe(const proto::Recipe& recipe, core::PieceRequest* out
 		else {
 			return fail(error, "a pick names neither a part nor a lane");
 		}
+		if (pick.has_xml() || pick.has_editor()) {
+			return fail(error, "XML and editor sound picks are not implemented");
+		}
 		p.path = pick.path();
 		r.picks.push_back(std::move(p));
 	}

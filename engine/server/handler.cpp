@@ -30,6 +30,22 @@ const char* commandName(const proto::ToEngine& msg) {
 		return "play_piece";
 	case proto::ToEngine::kStopPiece:
 		return "stop_piece";
+	case proto::ToEngine::kOpenSound:
+		return "open_sound";
+	case proto::ToEngine::kCloseSound:
+		return "close_sound";
+	case proto::ToEngine::kEdit:
+		return "edit";
+	case proto::ToEngine::kGetSoundXml:
+		return "get_sound_xml";
+	case proto::ToEngine::kSaveSound:
+		return "save_sound";
+	case proto::ToEngine::kSendToDeluge:
+		return "send_to_deluge";
+	case proto::ToEngine::kCancelSend:
+		return "cancel_send";
+	case proto::ToEngine::kRoll:
+		return "roll";
 	case proto::ToEngine::KIND_NOT_SET:
 		return "unknown";
 	}

@@ -427,7 +427,7 @@ Engine to GUI:
 |---|---|
 | `SetupApplied` | v1's, plus `editor_channel` (the channel the sound listens on, 0 for none) and `editor_all_channels` (§5.2) |
 | `SoundOpened` | `ok, error, name, source_path, kind` (synth or kit), `values[]{name, value}` (every Setting), `cables[]`, `hidden[]{name, reason}`, `options[]{name, choices[]{value, label}}`, `warnings[]` (e.g. a kept cable with no protocol name, §5.3) |
-| `SoundChanged` | `seq, changes[]{name, old, new}, cable_changes[]{cable, depth_of?, old_amount, new_amount, old_polarity, new_polarity}`, `hidden[]` (whole list, only when it changed, with `hidden_changed`), `options[]` (only the choice Settings whose options changed), `voices_released, errors[]{name, message}` |
+| `SoundChanged` | `seq, changes[]{name, old_value, new_value}, cable_changes[]{cable, depth_of?, old_amount, new_amount, old_polarity, new_polarity}`, `hidden[]` (whole list, only when it changed, with `hidden_changed`), `options[]` (only the choice Settings whose options changed), `voices_released, errors[]{name, message}` |
 | `SoundXml` | `xml`, `seq` (the last edit it holds) |
 
 ### 10.4 Messages: saving and sending
@@ -457,9 +457,9 @@ Engine to GUI:
 
 | Direction | Message | Fields |
 |---|---|---|
-| GUI → Engine | `Roll` | `id, template, roll_number?, area?` (an area roll uses the Editor sound) |
+| GUI → Engine | `Roll` | `id, template_id, roll_number?, area?` (an area roll uses the Editor sound) |
 | Engine → GUI | `Templates` | `templates[]{id, name, areas[]}`, sent with `Catalog` and `Genres` |
-| Engine → GUI | `RollDone` | `id, template, roll_number, xml, area_edit?` (an `Edit`), `draws, metrics` |
+| Engine → GUI | `RollDone` | `id, template_id, roll_number, xml, area_edit?` (an `Edit`), `draws, metrics{peak_dbfs, rms_dbfs, min_note_rms_dbfs, tail_rms_dbfs}` |
 | Engine → GUI | `RollFailed` | `id, error, freeze_code` |
 
 - A whole roll doesn't open itself: the GUI sends `OpenSound{xml}` (§11.9).
