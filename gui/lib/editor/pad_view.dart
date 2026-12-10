@@ -18,34 +18,54 @@ const double _headHeight = 20;
 const double _gapX = 4;
 const double _gapY = 2;
 
-/// A column's least width: a 44 dp pad and its gap.
-const double _minColumn = 44 + _gapX;
+/// A pad's least hit area, its gap included (spec-v2 §11.1).
+const double _minPitch = 48;
 
 /// The gap before the two mod-source columns.
 const double _sourceGap = 12;
 
-/// The pad view's height when it doesn't fill the screen (under 900 dp,
-/// above the detail pane): 48 dp per row.
-const double kPadViewHeight =
-    kEditorHeaderHeight + 1 + 4 + _headHeight + 8 * 48 + 2;
+/// Room under a grid that scrolls sideways, for its scrollbar.
+const double _scrollbarRoom = 10;
 
-/// The least height of the grid beside the pane, before the screen scrolls:
-/// 42 dp pads. 1100 × 720 gives the rows 46 dp each (44 dp pads).
-const double kPadViewMinHeight =
-    kEditorHeaderHeight + 1 + 4 + _headHeight + 8 * (42 + _gapY) + 2;
+/// The grid's least height (its heads and eight 48 dp rows, with room for a
+/// sideways scrollbar); under it the screen scrolls.
+const double kPadGridHeight =
+    4 + _headHeight + 8 * _minPitch + 2 + _scrollbarRoom;
+
+/// The pad view's least height under 900 dp, where the grid sits between
+/// the header and the detail pane: its header, note and grid, and a pane
+/// of [pane].
+double padViewNarrowHeight(double pane) =>
+    kEditorHeaderHeight + _noteHeight + 1 + kPadGridHeight + 1 + pane;
+
+/// The note line's height: two lines.
+const double _noteHeight = 40;
 
 /// The pad grid view (spec-v2 §11.6): the Deluge's 16 × 8 shortcut grid at
-/// its firmware places, over the same detail pane as the module list. A pad
-/// selects its Setting; a second tap on the selected pad shows its second
-/// layer. With [sources], the two mod-source columns follow: select a
-/// Setting, then tap a source to patch a cable into it, as on the Deluge.
-/// Pads the sound doesn't use are greyed, and a tap says why in the
-/// header.
+/// its firmware places, beside the same detail pane as the module list
+/// ([pane]). A pad selects its Setting; a second tap on the selected pad
+/// shows its second layer. With [sources], the two mod-source columns
+/// follow: select a Setting, then tap a source to patch a cable into it, as
+/// on the Deluge. Pads the sound doesn't use are greyed, and a tap says why.
+///
+/// Beside the pane ([paneWidth] wide), the header (Modules | Pads, Show
+/// hidden) and the note sit over the pane, so the grid's rows keep 48 dp;
+/// when [narrow], the header, the grid and the pane stack.
 class PadView extends StatefulWidget {
-  const PadView({super.key, required this.editor, this.sources = true});
+  const PadView({
+    super.key,
+    required this.editor,
+    required this.pane,
+    this.sources = true,
+    this.narrow = false,
+    this.paneWidth = 300,
+  });
 
   final EditorModel editor;
+  final Widget pane;
   final bool sources;
+  final bool narrow;
+  final double paneWidth;
 
   @override
   State<PadView> createState() => _PadViewState();
@@ -61,10 +81,27 @@ class _PadViewState extends State<PadView> {
   /// What the last tap said, or null for the summary.
   String? _note;
 
-  /// The cable the last source tap made, while it may be taken back.
-  String? _made;
+  /// The sound, selection and open cable [_note] was said about: any
+  /// other makes it stale.
+  (int, String?, String?)? _noteAbout;
+
+  /// The cable the last source tap made, the sound it was made in and the
+  /// edit seq that made it: a second tap takes it back only while nothing
+  /// else was sent.
+  (String, int, int)? _made;
+
+  final ScrollController _sideways = ScrollController();
 
   EditorModel get _e => widget.editor;
+
+  (int, String?, String?) get _now =>
+      (_e.soundGeneration, _e.selected, _e.editingCable);
+
+  @override
+  void dispose() {
+    _sideways.dispose();
+    super.dispose();
+  }
 
   CatalogueSetting? get _selected {
     final name = _e.selected;
@@ -98,6 +135,17 @@ class _PadViewState extends State<PadView> {
 
   String _path(CatalogueSetting s) => s.menuPath.join(' › ');
 
+  /// Says [note] about the editor as it is now.
+  void _say(String note) => setState(() {
+    _note = note;
+    _noteAbout = _now;
+  });
+
+  void _tapAction(PadAction a) {
+    _made = null;
+    _say(a.note);
+  }
+
   void _tapSetting(int x, int y) {
     var s = _settingAt(x, y);
     if (s == null) return;
@@ -109,45 +157,46 @@ class _PadViewState extends State<PadView> {
     } else if (layered) {
       _layerOf(x) == 2 ? _layer2.add(x) : _layer2.remove(x);
     }
-    final String note;
+    _made = null;
     if (s.notInPreset) {
       final whose = s.name.startsWith('song.')
           ? "the Song's reverb, not this sound's"
           : "the clip's, not this sound's";
-      note =
-          '${_path(s)}: $whose. It isn\'t in the preset, so the editor '
-          'leaves it out.';
-    } else {
-      _e.selectSetting(s.name, module: moduleFor(s.name)?.key);
-      final why = _e.hidden[s.name];
-      if (why != null) {
-        note =
-            '${_path(s)}: greyed. $why. The Deluge greys this pad too; it '
-            'keeps its value.';
-      } else if (layered) {
-        final other = padSettingAt(x, y, 3 - _layerOf(x))!;
-        note = '${_path(s)}  ·  Tap it again for ${_path(other)}';
-      } else {
-        note = _path(s);
-      }
+      _say(
+        '${_path(s)}: $whose. It isn\'t in the preset, so the editor leaves '
+        'it out.',
+      );
+      return;
     }
-    _made = null;
-    setState(() => _note = note);
+    _e.selectSetting(s.name, module: moduleFor(s.name)?.key);
+    final why = _e.hidden[s.name];
+    if (why != null) {
+      _say(
+        '${_path(s)}: greyed. $why. The Deluge greys this pad too; it keeps '
+        'its value.',
+      );
+    } else if (s.readOnly) {
+      _say('${_path(s)}: Not editable in the app yet.');
+    } else if (layered) {
+      final other = padSettingAt(x, y, 3 - _layerOf(x))!;
+      _say('${_path(s)}  ·  Tap it again for ${_path(other)}');
+    } else {
+      _say(_path(s));
+    }
   }
 
   void _tapSource(int x, int y) {
     final s = _selected;
     if (s == null) {
-      setState(
-        () => _note =
-            'Select a Setting first: tap its pad, then a source to patch a '
-            'cable into it.',
+      _say(
+        'Select a Setting first: tap its pad, then a source to patch a cable '
+        'into it.',
       );
       return;
     }
     final target = patchTargetOf(s);
     if (target == null) {
-      setState(() => _note = "${_path(s)} can't take a cable.");
+      _say("${_path(s)} can't take a cable.");
       return;
     }
     // As the module view: a greyed row has no cable button.
@@ -155,9 +204,7 @@ class _PadViewState extends State<PadView> {
         ? 'Not editable in the app yet'
         : _e.hidden[s.name];
     if (greyed != null) {
-      setState(
-        () => _note = '${_path(s)} is greyed ($greyed): it takes no cable.',
-      );
+      _say('${_path(s)} is greyed ($greyed): it takes no cable.');
       return;
     }
     var layer = _sourceLayerOf(x, y);
@@ -165,34 +212,38 @@ class _PadViewState extends State<PadView> {
     if (sourceHasSecondLayer(x, y) &&
         _e.editingCable == cableKey(source, target)) {
       // A second tap: the pad's other layer, as on the Deluge. The cable the
-      // first tap made goes again if it wasn't touched.
+      // first tap made goes again if nothing was sent since (no other
+      // sound, no amount, polarity, undo or other edit).
       final made = _made;
-      if (made == cableKey(source, target) &&
-          _e.cableAmount(made!) == kNewCableAmount) {
-        unawaited(_e.deleteCable(made));
+      if (made != null &&
+          made.$1 == cableKey(source, target) &&
+          made.$2 == _e.soundGeneration &&
+          made.$3 == _e.editSeq &&
+          _e.cableNamed(made.$1) != null) {
+        unawaited(_e.deleteCable(made.$1));
       }
       layer = 3 - layer;
       layer == 2 ? _sourceLayer2.add((x, y)) : _sourceLayer2.remove((x, y));
       source = padSourceAt(x, y, layer)!;
     }
+    _made = null;
     final key = cableKey(source, target);
-    final String note;
-    if (!_e.sourcesInto(target).contains(source)) {
-      final why = _e.cableRefusal(key) ?? "the Deluge doesn't allow it";
-      note = "Can't patch ${sourceLabel(source)} to ${_path(s)}: $why.";
-      _made = null;
-    } else if (_e.cableNamed(key) != null) {
+    if (_e.cableNamed(key) != null) {
+      // A cable the firmware refuses, kept from a file, opens too: the pane
+      // greys it and offers Delete (§11.5).
       if (_e.editingCable != key) _e.editCable(key);
-      note = '${sourceLabel(source)} → ${_path(s)}';
-      _made = null;
+      _say('${sourceLabel(source)} → ${_path(s)}');
+    } else if (!_e.sourcesInto(target).contains(source)) {
+      final why = _e.cableRefusal(key) ?? "the Deluge doesn't allow it";
+      _say("Can't patch ${sourceLabel(source)} to ${_path(s)}: $why.");
     } else {
       unawaited(_e.makeCable(source, target));
-      note =
-          '${sourceLabel(source)} → ${_path(s)}: a new cable. Set its amount '
-          'in the pane.';
-      _made = key;
+      _made = (key, _e.soundGeneration, _e.editSeq);
+      _say(
+        '${sourceLabel(source)} → ${_path(s)}: a new cable. Set its amount '
+        'in the pane.',
+      );
     }
-    setState(() => _note = note);
   }
 
   int _greyedCount() {
@@ -200,17 +251,91 @@ class _PadViewState extends State<PadView> {
     for (var x = 0; x < 16; x++) {
       for (var y = 0; y < 8; y++) {
         final s = _settingAt(x, y);
-        if (s != null && (s.notInPreset || _e.hidden.containsKey(s.name))) {
-          n++;
-        }
+        if (s != null && _greyed(s)) n++;
       }
     }
     return n;
   }
 
+  bool _greyed(CatalogueSetting s) =>
+      s.notInPreset || s.readOnly || _e.hidden.containsKey(s.name);
+
   @override
   Widget build(BuildContext context) {
     final t = AppTokens.of(context);
+    if (_noteAbout != _now) _note = null;
+    final header = SizedBox(
+      height: kEditorHeaderHeight,
+      child: Padding(
+        padding: const EdgeInsets.only(left: 8, right: 4),
+        child: Row(
+          children: [
+            EditorViewToggle(editor: _e),
+            Expanded(
+              child: Align(
+                alignment: Alignment.centerRight,
+                child: ShowHiddenButton(editor: _e),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+    final note = SizedBox(
+      height: _noteHeight,
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(16, 0, 16, 6),
+        child: Align(
+          alignment: Alignment.topLeft,
+          child: Text(
+            _note ?? '${modeName(_e)}  ·  ${_greyedCount()} pads greyed',
+            key: const ValueKey('pad-note'),
+            maxLines: 2,
+            overflow: TextOverflow.ellipsis,
+            style: t.cap,
+          ),
+        ),
+      ),
+    );
+    final grid = ColoredBox(color: t.bg1, child: _grid(context));
+    if (widget.narrow) {
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          ColoredBox(
+            color: t.bg1,
+            child: Column(children: [header, note]),
+          ),
+          const Hr(),
+          SizedBox(height: kPadGridHeight, child: grid),
+          const Hr(),
+          Expanded(child: widget.pane),
+        ],
+      );
+    }
+    return Row(
+      children: [
+        Expanded(child: grid),
+        const Vr(),
+        SizedBox(
+          width: widget.paneWidth,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              ColoredBox(
+                color: t.bg1,
+                child: Column(children: [header, note]),
+              ),
+              const Hr(),
+              Expanded(child: widget.pane),
+            ],
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _grid(BuildContext context) {
     final cols = widget.sources ? 18 : 16;
     Widget row(Widget Function(int x) cell) => Row(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -221,71 +346,42 @@ class _PadViewState extends State<PadView> {
         ],
       ],
     );
-    return Container(
-      color: t.bg1,
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          SizedBox(
-            height: kEditorHeaderHeight,
-            child: Padding(
-              padding: const EdgeInsets.only(left: 8, right: 4),
-              child: Row(
-                children: [
-                  EditorViewToggle(editor: _e),
-                  const SizedBox(width: 16),
-                  Expanded(
-                    child: Text(
-                      _note ??
-                          '${modeName(_e)}  ·  ${_greyedCount()} pads greyed',
-                      key: const ValueKey('pad-note'),
-                      maxLines: 2,
-                      overflow: TextOverflow.ellipsis,
-                      style: t.cap,
-                    ),
+    return LayoutBuilder(
+      builder: (context, box) {
+        Widget grid({double bottom = 2}) => Padding(
+          padding: EdgeInsets.fromLTRB(12, 4, 8, bottom),
+          child: Column(
+            children: [
+              SizedBox(height: _headHeight, child: row(_head)),
+              for (var y = 7; y >= 0; y--)
+                Expanded(
+                  child: row(
+                    (x) => x < 16 ? _pad(context, x, y) : _source(x, y),
                   ),
-                  ShowHiddenButton(editor: _e),
-                ],
-              ),
+                ),
+            ],
+          ),
+        );
+        // Pads keep 48 dp: a grid that can't fit scrolls sideways, with its
+        // scrollbar always shown (nothing needs a hover).
+        final least = 20 + cols * _minPitch + (widget.sources ? _sourceGap : 0);
+        if (box.maxWidth >= least) return grid();
+        return Scrollbar(
+          controller: _sideways,
+          thumbVisibility: true,
+          child: SingleChildScrollView(
+            key: const ValueKey('pad-grid-scroll'),
+            controller: _sideways,
+            primary: false,
+            scrollDirection: Axis.horizontal,
+            child: SizedBox(
+              width: least,
+              height: box.maxHeight,
+              child: grid(bottom: 2 + _scrollbarRoom),
             ),
           ),
-          const Hr(),
-          Expanded(
-            child: LayoutBuilder(
-              builder: (context, box) {
-                final grid = Padding(
-                  padding: const EdgeInsets.fromLTRB(12, 4, 8, 2),
-                  child: Column(
-                    children: [
-                      SizedBox(height: _headHeight, child: row(_head)),
-                      for (var y = 7; y >= 0; y--)
-                        Expanded(
-                          child: row(
-                            (x) => x < 16 ? _pad(context, x, y) : _source(x, y),
-                          ),
-                        ),
-                    ],
-                  ),
-                );
-                // Pads keep 44 dp: a grid that can't fit scrolls sideways.
-                final least =
-                    20 + cols * _minColumn + (widget.sources ? _sourceGap : 0);
-                if (box.maxWidth >= least) return grid;
-                return SingleChildScrollView(
-                  key: const ValueKey('pad-grid-scroll'),
-                  primary: false,
-                  scrollDirection: Axis.horizontal,
-                  child: SizedBox(
-                    width: least,
-                    height: box.maxHeight,
-                    child: grid,
-                  ),
-                );
-              },
-            ),
-          ),
-        ],
-      ),
+        );
+      },
     );
   }
 
@@ -314,7 +410,23 @@ class _PadViewState extends State<PadView> {
   Widget _pad(BuildContext context, int x, int y) {
     final t = AppTokens.of(context);
     final s = _settingAt(x, y);
-    if (s == null) return const _EmptyPad();
+    if (s == null) {
+      final action = padActionAt(x, y);
+      if (action == null) return const _EmptyPad();
+      // Unlit: no shortcut colour, as the Deluge leaves an action's pad.
+      return _PadBox(
+        key: ValueKey('pad-$x-$y'),
+        dimKey: ValueKey('pad-dim-$x-$y'),
+        hue: t.bg3,
+        label: action.label,
+        labelKey: ValueKey('pad-label-$x-$y'),
+        value: '',
+        on: false,
+        dim: false,
+        unlit: true,
+        onTap: () => _tapAction(action),
+      );
+    }
     final e = _e;
     final hue = padHue(x, y) ?? t.text3;
     final selected = e.selected;
@@ -330,7 +442,7 @@ class _PadViewState extends State<PadView> {
       labelKey: ValueKey('pad-label-$x-$y'),
       value: shownValue(e, s),
       on: on,
-      dim: s.notInPreset || e.hidden.containsKey(s.name),
+      dim: _greyed(s),
       layer: layered ? _layerOf(x) : null,
       dots: [for (final c in e.cablesInto(s.name)) sourceColor(c.cable.source)],
       onTap: () => _tapSetting(x, y),
@@ -395,9 +507,13 @@ class _PadBox extends StatelessWidget {
     this.layer,
     this.dots = const [],
     this.lit = false,
+    this.unlit = false,
   });
 
   final Key dimKey;
+
+  /// No shortcut colour: an action's pad.
+  final bool unlit;
   final Color hue;
   final String label;
   final Key? labelKey;
@@ -442,7 +558,7 @@ class _PadBox extends StatelessWidget {
                   bottom: 0,
                   width: 3,
                   child: ColoredBox(
-                    color: dim ? t.bg3 : hue.withValues(alpha: 0.8),
+                    color: dim || unlit ? t.bg3 : hue.withValues(alpha: 0.8),
                   ),
                 ),
                 Padding(
@@ -462,7 +578,9 @@ class _PadBox extends StatelessWidget {
                                 maxLines: 1,
                                 style: t.cap.copyWith(
                                   fontSize: 11,
-                                  color: on ? t.text : t.text2,
+                                  color: on
+                                      ? t.text
+                                      : (unlit ? t.text3 : t.text2),
                                   fontWeight: FontWeight.w600,
                                 ),
                               ),

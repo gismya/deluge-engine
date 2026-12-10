@@ -70,8 +70,8 @@ class EditorScreen extends StatelessWidget {
                       !e.isOpen || !e.padView
                           ? _modulesMinHeight
                           : narrow
-                          ? kPadViewHeight + 1 + _modulesMinHeight
-                          : kPadViewMinHeight,
+                          ? padViewNarrowHeight(_modulesMinHeight)
+                          : kPadGridHeight,
                       body,
                     ),
                   ),
@@ -224,45 +224,36 @@ class _Modules extends StatelessWidget {
   @override
   Widget build(BuildContext context) => LayoutBuilder(
     builder: (context, box) {
-      final pads = editor.padView;
       final narrow = box.maxWidth < kEditorNarrow;
-      final list = pads
-          ? PadView(editor: editor, sources: box.maxWidth >= kPadSources)
-          : ModuleList(editor: editor);
-      final pane = DetailPane(editor: editor, reveal: pads);
+      final pane = DetailPane(editor: editor, reveal: editor.padView);
+      if (editor.padView) {
+        // The pad grid takes what the pane leaves: about 1060 dp, as the
+        // prototype's A.
+        return PadView(
+          editor: editor,
+          pane: pane,
+          narrow: narrow,
+          sources: box.maxWidth >= kPadSources,
+          paneWidth: box.maxWidth >= kPadSources
+              ? (box.maxWidth - 1060).clamp(340, 480).toDouble()
+              : 300,
+        );
+      }
+      final list = ModuleList(editor: editor);
       if (narrow) {
         return Column(
           children: [
-            SizedBox(
-              height: pads ? kPadViewHeight : box.maxHeight * 0.42,
-              child: list,
-            ),
+            SizedBox(height: box.maxHeight * 0.42, child: list),
             const Hr(),
             Expanded(child: pane),
           ],
         );
       }
-      final double side;
-      if (!pads) {
-        side = box.maxWidth >= 1240 ? 360 : 320;
-        return Row(
-          children: [
-            SizedBox(width: side, child: list),
-            const Vr(),
-            Expanded(child: pane),
-          ],
-        );
-      }
-      // The pad grid takes what the pane leaves: about 1060 dp, as the
-      // prototype's A.
-      side = box.maxWidth >= kPadSources
-          ? (box.maxWidth - 1060).clamp(340, 480).toDouble()
-          : 300;
       return Row(
         children: [
-          Expanded(child: list),
+          SizedBox(width: box.maxWidth >= 1240 ? 360 : 320, child: list),
           const Vr(),
-          SizedBox(width: side, child: pane),
+          Expanded(child: pane),
         ],
       );
     },

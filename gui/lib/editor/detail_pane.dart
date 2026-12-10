@@ -40,12 +40,14 @@ class DetailPane extends StatefulWidget {
 const double kCompactPane = 480;
 
 class _DetailPaneState extends State<DetailPane> {
-  /// The selection last scrolled into view.
-  String? _revealed;
+  /// The selection, and what was open under it, last scrolled into view.
+  (String?, String?, String?)? _revealed;
 
-  void _revealSoon(String? name) {
-    if (!widget.reveal || name == _revealed) return;
-    _revealed = name;
+  /// Scrolls [name]'s row into view once it is laid out, when it or what
+  /// shows under it (its [sources], an open [cable]) changed.
+  void _revealSoon(String? name, String? sources, String? cable) {
+    if (!widget.reveal || (name, sources, cable) == _revealed) return;
+    _revealed = (name, sources, cable);
     if (name == null) return;
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
@@ -78,7 +80,7 @@ class _DetailPaneState extends State<DetailPane> {
     final e = widget.editor;
     final m = moduleNamed(e.module) ?? editorModules.first;
     final selected = e.selected;
-    _revealSoon(selected);
+    _revealSoon(selected, e.patchingInto, e.editingCable);
     if (m.key == patchCablesModule) return PatchCablesPane(editor: e);
     final source = sourceOfModule(m.key);
     final shape = moduleShape(e, m);

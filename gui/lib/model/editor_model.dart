@@ -124,6 +124,9 @@ class EditorModel extends ChangeNotifier {
   /// Goes up when another sound opens or the sound closes, not when a
   /// restart reopens the same sound from its recovery copy.
   int get soundGeneration => _soundGeneration;
+
+  /// The last edit's seq: it moves with every edit, undo and redo sent.
+  int get editSeq => _seq;
   int _soundGeneration = 0;
   bool get opening => _opening;
   String get name => _name;

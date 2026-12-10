@@ -1,7 +1,9 @@
 import 'package:deluge_engine_gui/catalogue/cables.dart';
 import 'package:deluge_engine_gui/catalogue/catalogue.g.dart';
 import 'package:deluge_engine_gui/catalogue/values.dart';
-import 'package:deluge_engine_gui/editor/pads.dart';
+import 'package:deluge_engine_gui/editor/editor.dart';
+import 'package:deluge_engine_gui/proto/engine.pb.dart' as pb;
+import 'package:fixnum/fixnum.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -75,6 +77,21 @@ void main() {
       for (final s in patchSources) {
         final p = s.pad!;
         expect(p.x, inInclusiveRange(14, 15), reason: s.name);
+      }
+    });
+
+    test('the action pads sit where no Setting does', () {
+      for (final (x, y) in const [
+        (0, 4),
+        (1, 4),
+        (0, 5),
+        (1, 5),
+        (11, 4),
+        (11, 5),
+        (10, 5),
+      ]) {
+        expect(padActionAt(x, y), isNotNull, reason: '$x,$y');
+        expect(padSettingAt(x, y, 1), isNull, reason: '$x,$y');
       }
     });
 
@@ -284,6 +301,167 @@ void main() {
       final bar = tester.getRect(_key('bar-defaultParams.lpfFrequency'));
       expect(bar.top, greaterThan(pad.bottom));
       expect(tester.takeException(), isNull);
+    });
+  });
+
+  group('review round 1', () {
+    pb.PatchCable kept(String source, String destination, int amount) =>
+        pb.PatchCable(
+          cable: pb.Cable(source: source, destination: destination),
+          amount: Int64(amount),
+          polarity: 'bipolar',
+        );
+
+    testWidgets('a second tap never takes back a cable from another sound', (
+      tester,
+    ) async {
+      final env = await _pads(tester);
+      final e = env.model.editor;
+      const pan = 'defaultParams.pan';
+      final key = cableKey('lfo1', pan);
+      await env.tap(_key('pad-6-3'));
+      await env.tap(_key('pad-source-14-5'));
+      expect(e.cableNamed(key), isNotNull);
+      // Another sound whose file holds the same cable at +25.00.
+      env.backend.editor.fileCables.add(kept('lfo1', pan, kNewCableAmount));
+      await env.open(_nightBass);
+      e.selectSetting(pan, module: 'Master');
+      e.editCable(key);
+      await env.settle();
+      await env.tap(_key('pad-source-14-5'));
+      expect(e.cableNamed(key), isNotNull);
+      expect(e.cableNamed(cableKey('lfo3', pan)), isNotNull);
+    });
+
+    testWidgets('a second tap never takes back a cable the user changed', (
+      tester,
+    ) async {
+      final env = await _pads(tester);
+      final e = env.model.editor;
+      const pan = 'defaultParams.pan';
+      final key = cableKey('lfo1', pan);
+      await env.tap(_key('pad-6-3'));
+      await env.tap(_key('pad-source-14-5'));
+      await e.setCablePolarity(key, 'unipolar');
+      await env.settle();
+      expect(e.cableAmount(key), kNewCableAmount);
+      await env.tap(_key('pad-source-14-5'));
+      expect(e.cableNamed(key), isNotNull);
+      expect(e.cableNamed(cableKey('lfo3', pan)), isNotNull);
+    });
+
+    testWidgets('a disallowed cable kept from a file opens from its pad', (
+      tester,
+    ) async {
+      final env = await pumpEditor(tester);
+      env.backend.editor.fileCables.add(
+        kept('envelope2', 'defaultParams.volume', 214748000),
+      );
+      await env.open(_nightBass);
+      await env.tap(find.text('Pads'));
+      final e = env.model.editor;
+      final key = cableKey('envelope2', 'defaultParams.volume');
+      expect(e.cableRefusal(key), isNotNull);
+      final edits = env.sent(pb.ToEngine_Kind.edit).length;
+      await env.tap(_key('pad-6-0'));
+      await env.tap(_key('pad-source-15-6'));
+      expect(e.editingCable, key);
+      expect(env.sent(pb.ToEngine_Kind.edit).length, edits);
+    });
+
+    for (final size in const [Size(1440, 900), Size(1100, 720)]) {
+      testWidgets('a new cable\'s amount and polarity scroll into view at '
+          '${size.width.toInt()}', (tester) async {
+        final env = await _pads(tester, size: size);
+        const pw = 'defaultParams.oscBPulseWidth';
+        await env.tap(_key('pad-3-3'));
+        if (size.width >= 1240) {
+          await env.tap(_key('pad-source-14-5'));
+        } else {
+          // No source columns: the row's cable button, as the module view.
+          await env.tap(_key('cable-button-$pw'));
+          await env.tap(_key('cable-source-$pw:lfo1'));
+        }
+        await tester.pump(const Duration(milliseconds: 300));
+        await env.settle();
+        final key = cableKey('lfo1', 'defaultParams.oscBPulseWidth');
+        final pane = tester.getRect(find.byType(DetailPane));
+        final bar = tester.getRect(_key('cable-bar-$key'));
+        expect(bar.bottom, lessThanOrEqualTo(pane.bottom));
+        expect(bar.top, greaterThanOrEqualTo(pane.top));
+      });
+    }
+
+    for (final size in const [
+      Size(1440, 900),
+      Size(1280, 800),
+      Size(1100, 720),
+      Size(800, 1280),
+    ]) {
+      testWidgets('pads keep 48 dp hit areas at '
+          '${size.width.toInt()} × ${size.height.toInt()}', (tester) async {
+        await _pads(tester, size: size);
+        final a = tester.getRect(_key('pad-8-7'));
+        final below = tester.getRect(_key('pad-8-6'));
+        final right = tester.getRect(_key('pad-9-7'));
+        expect(below.top - a.top, greaterThanOrEqualTo(48));
+        expect(right.left - a.left, greaterThanOrEqualTo(48));
+      });
+    }
+
+    testWidgets('the note clears when another sound opens or the pane '
+        'selects', (tester) async {
+      final env = await _pads(tester);
+      final e = env.model.editor;
+      await env.tap(_key('pad-4-5'));
+      expect(_note(tester), contains('greyed.'));
+      await env.open(_nightBass);
+      expect(_note(tester), contains('pads greyed'));
+      await env.tap(_key('pad-4-5'));
+      e.selectSetting('defaultParams.lpfFrequency', module: 'Filters');
+      await env.settle();
+      expect(_note(tester), contains('pads greyed'));
+    });
+
+    testWidgets('the action pads show their legends and say what they do', (
+      tester,
+    ) async {
+      final env = await _pads(tester);
+      final e = env.model.editor;
+      expect(tester.widget<Text>(_key('pad-label-0-5')).data, 'File');
+      expect(tester.widget<Text>(_key('pad-label-1-4')).data, 'Rec');
+      expect(tester.widget<Text>(_key('pad-label-11-4')).data, 'Arp');
+      expect(tester.widget<Text>(_key('pad-label-11-5')).data, 'Name');
+      final before = e.selected;
+      await env.tap(_key('pad-11-4'));
+      expect(_note(tester), contains('module view'));
+      expect(e.selected, before);
+    });
+
+    testWidgets('a read-only pad is greyed, as its row', (tester) async {
+      final env = await _pads(tester);
+      final e = env.model.editor;
+      const start = 'osc1.zone.startSamplePos';
+      expect(settingNamed(start)!.readOnly, isTrue);
+      await e.setValue('osc1.type', pb.Value(text: 'sample'));
+      await env.settle();
+      expect(e.hidden.containsKey(start), isFalse);
+      expect(tester.widget<Opacity>(_key('pad-dim-0-7')).opacity, lessThan(1));
+      await env.tap(_key('pad-0-7'));
+      expect(_note(tester), contains('Not editable in the app yet'));
+    });
+
+    testWidgets('a grid that scrolls sideways shows its scrollbar', (
+      tester,
+    ) async {
+      await _pads(tester, size: const Size(1000, 720));
+      final bar = tester.widget<Scrollbar>(
+        find.ancestor(
+          of: _key('pad-grid-scroll'),
+          matching: find.byType(Scrollbar),
+        ),
+      );
+      expect(bar.thumbVisibility, isTrue);
     });
   });
 }

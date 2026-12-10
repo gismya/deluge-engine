@@ -110,6 +110,61 @@ const Map<String, String> _byLabel = {
   'Detune': 'Detune',
 };
 
+/// A pad whose item isn't a Setting: an action or the arp preset shortcut
+/// (the catalogue's `not_settings`, spec-v2 §4.2). Its legend, and what it
+/// does on the Deluge.
+typedef PadAction = ({String label, String note});
+
+/// The action pads in `paramShortcutsForSounds` (`gui/ui/menus.cpp` at the
+/// pin): `sample0/1RecorderMenu`, `file0/1SelectorMenu`,
+/// `arpPresetModeMenu`, `editNameMenu`, and `sidechainSendMenu` (Kit only).
+const Map<(int, int), PadAction> _actions = {
+  (0, 4): (
+    label: 'Rec',
+    note:
+        'On the Deluge this pad records audio into oscillator 1. Not in '
+        'the app.',
+  ),
+  (1, 4): (
+    label: 'Rec',
+    note:
+        'On the Deluge this pad records audio into oscillator 2. Not in '
+        'the app.',
+  ),
+  (0, 5): (
+    label: 'File',
+    note:
+        "On the Deluge this pad opens oscillator 1's sample browser. The "
+        "app doesn't load samples yet.",
+  ),
+  (1, 5): (
+    label: 'File',
+    note:
+        "On the Deluge this pad opens oscillator 2's sample browser. The "
+        "app doesn't load samples yet.",
+  ),
+  (11, 4): (
+    label: 'Arp',
+    note:
+        'On the Deluge this pad opens the arp preset, which sets Arp mode, '
+        'Note mode and Octave mode: set those in the module view '
+        '(Arpeggiator).',
+  ),
+  (11, 5): (
+    label: 'Name',
+    note: 'On the Deluge this pad renames the preset. Save as names it here.',
+  ),
+  (10, 5): (
+    label: 'Send',
+    note:
+        'On the Deluge this pad sends a Kit row to the sidechain. A Synth '
+        "doesn't have it.",
+  ),
+};
+
+/// The action at pad ([x], [y]), or null.
+PadAction? padActionAt(int x, int y) => _actions[(x, y)];
+
 /// What a source pad says.
 String padSourceLabel(String source) => switch (source) {
   'compressor' => 'Sidech',
