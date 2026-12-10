@@ -58,7 +58,7 @@ The app is built on your Mac, for your Mac. It isn't distributed, so it has no D
 
 ## For developers
 
-- `python3 tools/check.py` runs every check, and it is the merge gate: there is no CI (the guards, the GUI's tests, the ASan and release builds with their tests, the GUI's integration test against the real Engine). `--only STEP` runs some steps; its docstring lists them.
+- `python3 tools/check.py` runs every check (the guards, the GUI's tests, the ASan and release builds with their tests, the GUI's integration test against the real Engine) and is the merge gate; there is no CI. `--only STEP` runs some steps; its docstring lists them.
 - `build/release/deluge-engine render` renders notes or a MIDI file on a preset to a 24-bit WAV, for example `build/release/deluge-engine render --card firmware/pack --preset "SYNTHS/GENERATIVE/GEN Sine Sub.XML" --notes "C4:1.0" --out out.wav --audio null`. `deluge-engine outputs` lists the audio outputs.
 - The GUI is Flutter, in `gui/`; `flutter run -d macos --dart-entrypoint-args=--fake` runs it on fake data. The protocol between the app and the Engine is `proto/engine.proto` (spec §7).
 - [AGENTS.md](AGENTS.md) holds the rules for agents working here, [docs/implementation-notes.md](docs/implementation-notes.md) the traps found so far.
