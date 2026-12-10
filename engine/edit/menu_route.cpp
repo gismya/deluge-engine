@@ -870,10 +870,14 @@ struct RouteRow {
 	bool (*options)(const Ctx&, std::vector<OptionChoice>*);
 };
 
+// The catalogue's routes for the rows that aren't params or cables. Only the menu route has codecs; a LoopPoint row
+// (E53) and the DX7 rows (E54) are read-only until their tickets add their own branch here.
+enum class MenuRoute : uint8_t { Menu, LoopPoint, Dx7 };
+
 template <class C, C* Item>
-constexpr RouteRow menuRow(bool readOnly) {
+constexpr RouteRow menuRow(MenuRoute route, bool readOnly) {
 	if constexpr (HasCodec<C>) {
-		if (!readOnly) {
+		if (route == MenuRoute::Menu && !readOnly) {
 			bool (*options)(const Ctx&, std::vector<OptionChoice>*) = nullptr;
 			if constexpr (requires { Codec<C>::fromMenu; }) {
 				options = &optionsOp<C, Item>;
@@ -884,14 +888,14 @@ constexpr RouteRow menuRow(bool readOnly) {
 	return {Item, nullptr, nullptr, nullptr};
 }
 
-#define CATALOGUE_ROUTE_MENU 0
-#define CATALOGUE_ROUTE_LOOP_POINT 0
-#define CATALOGUE_ROUTE_DX7 0
+#define CATALOGUE_ROUTE_MENU MenuRoute::Menu
+#define CATALOGUE_ROUTE_LOOP_POINT MenuRoute::LoopPoint
+#define CATALOGUE_ROUTE_DX7 MenuRoute::Dx7
 #define CATALOGUE_SOURCE_BIT(s) 0u
 #define CATALOGUE_PATCHED(name, param, item, cls, lo, hi) {&(item), nullptr, nullptr, nullptr},
 #define CATALOGUE_UNPATCHED(name, param, item, cls, lo, hi) {&(item), nullptr, nullptr, nullptr},
 #define CATALOGUE_CABLE(name, source, destination, item, cls, lo, hi) {&(item), nullptr, nullptr, nullptr},
-#define CATALOGUE_MENU(name, route, item, cls, read_only) menuRow<cls, &(item)>(read_only),
+#define CATALOGUE_MENU(name, route, item, cls, read_only) menuRow<cls, &(item)>(route, read_only),
 #define CATALOGUE_ITEM(name, item, cls, source, changes_shown, cuts_voices, not_in_preset, hidden_reason, via)
 #define CATALOGUE_CABLE_DESTINATION(name, param, patch_cable_name, sources)
 const RouteRow kRoutes[] = {
