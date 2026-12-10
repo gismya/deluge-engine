@@ -1632,11 +1632,13 @@ def render_inc(cat: dict) -> str:
         name = json.dumps(e["name"])
         ro = "true" if e.get("read_only") else "false"
         if e["route"] in ("patched", "unpatched"):
-            table.append(f"CATALOGUE_{e['route'].upper()}({name}, {PARAMS_NS}::{e['param']}, {var_q}, {cls_q})")
+            lo, hi = e["range"]
+            table.append(f"CATALOGUE_{e['route'].upper()}({name}, {PARAMS_NS}::{e['param']}, {var_q}, {cls_q}, {lo}, {hi})")
         elif e["route"] == "cable":
             src = next(s["id"] for s in cat["patch_sources"] if s["name"] == e["cable"]["source"])
             dest = json.dumps(e["cable"]["destination"])
-            table.append(f"CATALOGUE_CABLE({name}, PatchSource::{src}, {dest}, {var_q}, {cls_q})")
+            lo, hi = e["range"]
+            table.append(f"CATALOGUE_CABLE({name}, PatchSource::{src}, {dest}, {var_q}, {cls_q}, {lo}, {hi})")
         else:
             route = e["route"].upper()
             table.append(f"CATALOGUE_MENU({name}, CATALOGUE_ROUTE_{route}, {var_q}, {cls_q}, {ro})")
@@ -1653,9 +1655,9 @@ def render_inc(cat: dict) -> str:
         "// - With CATALOGUE_DECLARATIONS defined: the class headers and an `extern` declaration of every menu-item",
         "//   global the table names, with its class, so the compiler checks both. Include it at global scope.",
         "// - Without: the table, one line per entry. The includer defines the macros it uses:",
-        "//     CATALOGUE_PATCHED(name, param, menu_item, class)",
-        "//     CATALOGUE_UNPATCHED(name, param, menu_item, class)",
-        "//     CATALOGUE_CABLE(name, source, destination, menu_item, class)     a cable shown as a row",
+        "//     CATALOGUE_PATCHED(name, param, menu_item, class, min, max)       min, max: the stored value's range",
+        "//     CATALOGUE_UNPATCHED(name, param, menu_item, class, min, max)",
+        "//     CATALOGUE_CABLE(name, source, destination, menu_item, class, min, max)   a cable shown as a row",
         "//     CATALOGUE_MENU(name, route, menu_item, class, read_only)         route: CATALOGUE_ROUTE_MENU, _LOOP_POINT, _DX7",
         "//     CATALOGUE_CABLE_DESTINATION(name, param, patch_cable_name, sources)   sources: CATALOGUE_SOURCE_BIT(s) | ...",
         "//   and CATALOGUE_SOURCE_BIT(source) and the CATALOGUE_ROUTE_* names.",

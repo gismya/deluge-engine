@@ -214,7 +214,7 @@ class LiveServeTests(unittest.TestCase):
     def test_card_mpe_zones_on_din_dont_take_setup_channels(self):
         """G12: a card whose SETTINGS/MIDIDevices.XML puts the DIN input's channels in MPE zones (here every channel:
         a lower zone of 1 member, an upper zone of 13) still plays a binding on channel 1 and an Audition on channel
-        16. The Engine feeds every input through the DIN ring, and the firmware turned zone channels into zones, which
+        15 (below the editor's, spec-v2 §5.2). The Engine feeds every input through the DIN ring, and the firmware turned zone channels into zones, which
         match no binding: both were silent, with no error."""
         card = self.tmp / "card"
         make_din_mpe_card(card)

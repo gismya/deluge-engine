@@ -48,7 +48,7 @@ bool parseTestScript(std::string_view text, TestScript* out, std::string* errorO
 	size_t lastLoad = 0; // one past the last load line
 	for (size_t i = 0; i < lines.size(); ++i) {
 		const std::string& line = lines[i].second;
-		if (startsWith(line, "load synth ") || startsWith(line, "load kit ")) {
+		if (startsWith(line, "load synth ") || startsWith(line, "load kit ") || startsWith(line, "edit open ")) {
 			lastLoad = i + 1;
 			++script.loadCount;
 		}
@@ -57,7 +57,7 @@ bool parseTestScript(std::string_view text, TestScript* out, std::string* errorO
 		}
 	}
 	if (script.loadCount == 0) {
-		return fail(errorOut, lineNo, "no \"load synth|kit PATH\" line");
+		return fail(errorOut, lineNo, "no \"load synth|kit PATH\" or \"edit open PATH\" line");
 	}
 
 	for (size_t i = 0; i < lines.size(); ++i) {

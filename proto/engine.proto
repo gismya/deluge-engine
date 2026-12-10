@@ -412,7 +412,9 @@ message PatchCable {
   // When set, this cable controls the depth of the cable (depth_of -> cable.destination) (spec-v2 §5.3).
   optional string depth_of = 2;
   int64 amount = 3;    // raw stored patch cable amount (0 deletes the cable in Edit)
-  string polarity = 4; // stored polarity string ("bipolar" or "unipolar"; empty = keep/default on Edit)
+  // "bipolar" or "unipolar". In an Edit, empty keeps the cable's own polarity, or for a cable the edit makes the
+  // firmware's default for its source (spec-v2 §10.3).
+  string polarity = 4;
 }
 
 message OpenSound {

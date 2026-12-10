@@ -194,6 +194,11 @@ struct SetupResult {
 	std::vector<BindingResult> bindings; // one per requested binding, by channel
 	std::vector<int32_t> removed;        // channels that were bound before and aren't now (released, freed later)
 	FxSongResult fxSong;                 // the Setup's FX song (E36)
+	// The editor channel (E42, spec-v2 §5.2): the channel the Editor sound listens on (1 to 16; 0: none, all 16 are
+	// bound), and whether it takes every external channel (Auto with an empty Setup). Set whether or not a sound is
+	// open: it is where one would play.
+	int32_t editorChannel = 0;
+	bool editorAllChannels = false;
 };
 
 struct AuditionResult {
@@ -212,6 +217,114 @@ struct SetupState {
 	std::string auditionPath;
 	int32_t retiring = 0;                // released presets not freed yet
 	std::string fxSong;                  // the FX song whose Song FX apply now; empty: the blank song's defaults
+	int32_t editorChannelRequested = 0;  // the Setup's editor channel: 0 Auto, 1 to 16 that channel
+	int32_t editorChannel = 0;           // where the Editor sound listens (1 to 16; 0: none)
+	bool editorAllChannels = false;      // Auto with an empty Setup: every external channel plays it
+};
+
+// ---- The Editor sound (E42, spec-v2 §5): one Synth preset the live Engine plays for the editor, edited by name.
+
+// A Setting's value (spec-v2 §5.3): what the preset file stores. A number for a param or a cable amount (the raw
+// integer), the file's string for an enum or text field.
+struct EditValue {
+	bool isText = false;
+	int64_t number = 0;
+	std::string text;
+
+	static EditValue ofNumber(int64_t n) {
+		EditValue v;
+		v.number = n;
+		return v;
+	}
+	static EditValue ofText(std::string t) {
+		EditValue v;
+		v.isText = true;
+		v.text = std::move(t);
+		return v;
+	}
+	bool operator==(const EditValue& o) const {
+		return isText == o.isText && (isText ? text == o.text : number == o.number);
+	}
+	bool operator!=(const EditValue& o) const { return !(*this == o); }
+};
+
+struct SettingValue {
+	std::string name;
+	EditValue value;
+};
+
+// A patch cable's name (spec-v2 §5.3): its source as the file writes it, its destination's protocol name from the
+// catalogue, and for a cable on another cable's amount the controlled cable's source.
+struct CableId {
+	std::string source;
+	std::string destination;
+	std::string depthOf; // empty: a cable to a param
+
+	bool operator==(const CableId& o) const {
+		return source == o.source && destination == o.destination && depthOf == o.depthOf;
+	}
+};
+
+struct CableValue {
+	CableId cable;
+	int64_t amount = 0;   // the stored amount; 0 deletes the cable in an edit
+	std::string polarity; // "bipolar" or "unipolar". In an edit, empty keeps the cable's polarity (a new cable: the
+	                      // firmware's default for its source)
+};
+
+struct EditRequest {
+	uint64_t seq = 0;
+	std::vector<SettingValue> settings;
+	std::vector<CableValue> cables;
+	bool drag = false; // applies at once; otherwise params and non-zero cable amounts ramp (spec-v2 §5.4)
+};
+
+struct SettingChange {
+	std::string name;
+	EditValue oldValue;
+	EditValue newValue;
+};
+
+struct CableChange {
+	CableId cable;
+	int64_t oldAmount = 0; // 0: the cable didn't exist
+	int64_t newAmount = 0; // 0: it doesn't now
+	std::string oldPolarity;
+	std::string newPolarity;
+};
+
+struct EditError {
+	std::string name; // the Setting's name, or the cable as "source->destination" ("[depth_of]" appended)
+	std::string message;
+};
+
+struct EditResult {
+	bool ok = false; // false: the edit wasn't run at all (no sound open, busy): error says why
+	std::string error;
+	uint64_t seq = 0;
+	std::vector<SettingChange> changes;     // every Setting that changed, side effects included; a ramp's target is new
+	std::vector<CableChange> cableChanges;  // every cable that changed
+	std::vector<EditError> errors;          // the items refused; the rest applied
+	bool voicesReleased = false;
+};
+
+struct OpenSoundRequest {
+	std::string path;       // a card path to read the preset from, or empty when `xml` holds it
+	std::string xml;        // the preset's bytes (a roll, a recovery copy)
+	std::string name;       // the name the GUI shows; kept as given
+	std::string sourcePath; // the file it came from; empty for a roll; kept as given
+};
+
+// The Editor sound as the Engine reads it (SoundOpened, spec-v2 §10.3).
+struct SoundState {
+	bool ok = false; // false: no sound open, or the open failed (error says why)
+	std::string error;
+	std::string name;
+	std::string sourcePath;
+	std::string kind;                 // "synth"
+	std::vector<SettingValue> values; // every Setting the Engine reads (E42: params and cable rows; E43 the rest)
+	std::vector<CableValue> cables;   // every cable that has a protocol name
+	std::vector<std::string> warnings; // e.g. a kept cable with no protocol name, once per open
 };
 
 // "1=SYNTHS/A.XML,10=KITS/B.XML": CHANNEL=PATH items separated by commas. A comma starts a new item only when a
@@ -272,7 +385,12 @@ public:
 	// song with another reverb model replaces the reverb (it starts empty) and one with its delay off ends the echoes.
 	// Bindings and held notes are untouched. A song that doesn't read leaves the blank defaults (fxSong.status Failed)
 	// and the bindings load as usual.
-	SetupResult setSetup(const std::vector<SetupBinding>& bindings, std::string_view fxSong = {});
+	//
+	// `editorChannel` (E42, spec-v2 §5.2) is where the Editor sound plays: 0 is Auto (the highest channel no binding
+	// takes), 1 to 16 that channel. A Setup that binds the editor's channel is refused as a whole. A move releases the
+	// Editor sound's held notes; nothing else of the Setup touches it.
+	SetupResult setSetup(const std::vector<SetupBinding>& bindings, std::string_view fxSong = {},
+	                     int32_t editorChannel = 0);
 	// The FX song outside a Setup (a single preset: render --preset, play --preset), as setSetup takes it. Doesn't
 	// start Setup mode. Refused (Failed) while a Setup change or audition runs, or in the card routine.
 	FxSongResult setFxSong(std::string_view fxSong);
@@ -281,7 +399,7 @@ public:
 	std::string songFxSummary() const;
 
 	// Plays `note` on the audition instrument for `milliseconds`: `path` loaded (unless it already is) on the highest
-	// channel the Setup doesn't bind, beside the Setup, which it doesn't disturb. Then its note is released and, once
+	// channel that has neither a binding nor the editor (spec-v2 §5.2), beside the Setup, which it doesn't disturb. Then its note is released and, once
 	// its tail is silent, it is removed. Fails with all 16 channels bound, for a preset that doesn't load, or while a
 	// Setup change runs. Starts Setup mode as setSetup does.
 	AuditionResult audition(std::string_view path, uint8_t note, uint8_t velocity, uint32_t milliseconds,
@@ -294,9 +412,39 @@ public:
 	// freeze report names as loaded from now on. Refused (false, nothing changed) while a Setup change or audition
 	// runs, or in the card routine. Yields to the scheduler (a Kit's free does). The FX song goes too: the blank
 	// song's defaults apply (a Piece never plays under it), and the next setSetup() reads it again.
+	// An open Editor sound goes too (E42): closed and freed. E44 writes it out first and opens it again after the
+	// Piece (spec-v2 §5.8).
 	bool unloadSetup(std::string_view loaded, std::string* error = nullptr);
 	// True while a Setup change, an audition load or a free runs. The host task (setHostTask) isn't started then.
 	bool setupBusy() const;
+
+	// ---- The Editor sound (E42, spec-v2 §5). Engine thread, through the command queue as Setup changes are.
+
+	// Opens the Editor sound: the preset's bytes (read from the card image, or given) are written into the overlay at
+	// _ENGINE/OPEN.XML and loaded from there, so it never shares an instrument with a binding. It plays beside the
+	// Setup on the editor channel (starting Setup mode as setSetup does), and its clip becomes the song's current
+	// clip. An open sound is released (its tails play on) and freed once silent. Synths only. On failure the old one
+	// stays open.
+	SoundState openSound(const OpenSoundRequest& request);
+	// Releases the Editor sound's notes and frees it once silent. False with why when nothing is open or it's busy.
+	bool closeSound(std::string* error = nullptr);
+	// Applies an edit (spec-v2 §5.4): Settings in the order given, then cables, each refused or applied on its own.
+	// Returns every value that changed (§5.5).
+	EditResult edit(const EditRequest& request);
+	// What the Editor sound holds now, ramp targets for params that are ramping (as edit() reports them).
+	SoundState soundState() const;
+	// A Setting's value as the firmware holds it at this moment: mid-ramp, the step it has reached (tests). False for
+	// an unknown name or with no sound open.
+	bool liveSettingValue(std::string_view name, EditValue* out) const;
+	// A note for "the editor" (spec-v2 §5.2, `Note` on channel 0): on the editor channel through the DIN stand-in, not
+	// rewritten; with no editor channel (all 16 bound), straight to the instrument as a pad press auditions it.
+	bool editorNote(bool on, uint8_t note, uint8_t velocity);
+	// Whether the Editor sound is open, and whether a ramp is still stepping.
+	bool soundOpen() const;
+	bool rampsRunning() const;
+	// The Editor sound's voices now (0 with none open), and whether its clip is the song's current clip (tests).
+	int32_t soundVoiceCount() const;
+	bool soundClipIsCurrent() const;
 
 	// Injects one text line directly into TestPort::injectReceived() immediately (spec §3.7).
 	TestLineStatus testLine(std::string_view line);
