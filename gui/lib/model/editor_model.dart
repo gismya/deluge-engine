@@ -1,7 +1,8 @@
 import 'dart:async';
 
 import 'package:deluge_engine_gui/backend/backend.dart';
-import 'package:deluge_engine_gui/catalogue/catalogue.g.dart';
+import 'package:deluge_engine_gui/catalogue/cables.dart';
+import 'package:deluge_engine_gui/catalogue/cables.dart' as cables_rules;
 import 'package:deluge_engine_gui/catalogue/values.dart';
 import 'package:deluge_engine_gui/model/sound_paths.dart';
 import 'package:deluge_engine_gui/proto/engine.pb.dart' as pb;
@@ -95,29 +96,43 @@ class EditorModel extends ChangeNotifier {
   pb.Value? value(String name) {
     final local = _local[name] ?? _values[name];
     if (local != null) return local;
-    final s = settingNamed(name);
-    if (s != null && s.storedIn == 'cable') {
-      final c = _cableFor(s);
-      return numberValue(c?.amount.toInt() ?? 0);
-    }
+    if (isCableKey(name)) return numberValue(cableAmount(name));
     return null;
   }
 
   /// The options the Engine sent for choice Setting [name], or null.
   List<pb.OptionChoice>? optionsFor(String name) => _options[name];
 
-  /// The cable a cable-row Setting ([CatalogueSetting.storedIn] `cable`)
-  /// stands for.
-  pb.PatchCable? _cableFor(CatalogueSetting s) {
+  /// The cable [key] names ([cableKey]; a cable-row Setting such as
+  /// Vibrato goes by its cable's key), or null.
+  pb.PatchCable? cableNamed(String key) {
     for (final c in _cables) {
-      if (c.cable.source == s.cableSource &&
-          c.cable.destination == s.cableDestination &&
-          !c.hasDepthOf()) {
-        return c;
-      }
+      if (keyOf(c) == key) return c;
     }
     return null;
   }
+
+  /// Cable [key]'s amount now: one being sent wins over the last reply; 0
+  /// for no cable.
+  int cableAmount(String key) =>
+      _local[key]?.number.toInt() ?? cableNamed(key)?.amount.toInt() ?? 0;
+
+  /// Why the firmware refuses cable [key] in the sound as it is now, or
+  /// null (spec-v2 §5.4). A refused cable kept from a file can only be
+  /// deleted (§11.5).
+  String? cableRefusal(String key) {
+    final (source, destination, depthOf) = parseCableKey(key);
+    return cables_rules.cableRefusal(
+      source,
+      destination,
+      depthOf: depthOf,
+      valueOf: value,
+    );
+  }
+
+  /// The sources that may patch to cable destination [destination] now.
+  List<String> sourcesInto(String destination) =>
+      cables_rules.sourcesFor(destination, valueOf: value);
 
   /// The cables into Setting [name] (its cable destination's).
   List<pb.PatchCable> cablesInto(String name) => [
@@ -192,9 +207,13 @@ class EditorModel extends ChangeNotifier {
   /// went out in the last [dragInterval], else combined with the next steps
   /// and sent when it ends (spec-v2 §5.6).
   void dragValue(String name, pb.Value v) {
-    final s = settingNamed(name);
-    if (s != null && s.storedIn == 'cable') {
-      _dragCables[name] = _cableEdit(s, v.number.toInt());
+    if (isCableKey(name)) {
+      // A drag never sends a cable 0, which would delete it (spec-v2 §5.4):
+      // passing 0 it takes ±1, as E42's ramps do.
+      var amount = v.number.toInt();
+      if (amount == 0) amount = cableAmount(name) < 0 ? -1 : 1;
+      v = numberValue(amount);
+      _dragCables[name] = _cableEdit(name, amount);
     } else {
       _dragPending[name] = v;
     }
@@ -246,9 +265,8 @@ class EditorModel extends ChangeNotifier {
       pb.Edit(seq: Int64(++_seq), drag: drag);
 
   void _addTo(pb.Edit edit, String name, pb.Value v) {
-    final s = settingNamed(name);
-    if (s != null && s.storedIn == 'cable') {
-      edit.cables.add(_cableEdit(s, v.number.toInt()));
+    if (isCableKey(name)) {
+      edit.cables.add(_cableEdit(name, v.number.toInt()));
     } else {
       edit.settings.add(pb.SettingValue(name: name, value: v));
     }
@@ -256,11 +274,19 @@ class EditorModel extends ChangeNotifier {
     _localSeq[name] = edit.seq.toInt();
   }
 
-  pb.PatchCable _cableEdit(CatalogueSetting s, int amount) => pb.PatchCable(
-    cable: pb.Cable(source: s.cableSource, destination: s.cableDestination),
-    amount: Int64(amount),
-    polarity: _cableFor(s)?.polarity ?? '',
-  );
+  /// An amount edit of cable [key]. An empty polarity keeps the cable's
+  /// own (spec-v2 §10.3), and gives a cable the edit makes its source's
+  /// default.
+  pb.PatchCable _cableEdit(String key, int amount, {String polarity = ''}) {
+    final (source, destination, depthOf) = parseCableKey(key);
+    final c = pb.PatchCable(
+      cable: pb.Cable(source: source, destination: destination),
+      amount: Int64(amount),
+      polarity: polarity,
+    );
+    if (depthOf != null) c.depthOf = depthOf;
+    return c;
+  }
 
   Future<void> _sendEdit(pb.Edit edit) =>
       _send(() => backend.editSound(edit), 'send the edit');
@@ -293,6 +319,75 @@ class EditorModel extends ChangeNotifier {
       if (_disposed) return;
       onStatus?.call('Failed to $what: $e', error: true);
     }
+  }
+
+  // ---- Cables (spec-v2 §11.5) ----
+
+  /// The Setting whose cable button lists its sources now, or null.
+  String? get patchingInto => _patchingInto;
+  String? _patchingInto;
+
+  /// The cable whose amount, polarity and delete show open, or null.
+  String? get editingCable => _editingCable;
+  String? _editingCable;
+
+  /// New cable's step in the Patch cables module: null when it isn't open,
+  /// '' while it asks for a source, else the source picked.
+  String? get newCableSource => _newCableSource;
+  String? _newCableSource;
+
+  /// Opens (or, for [name] already open, closes) the sources of Setting
+  /// [name]'s cable button.
+  void openSources(String name) {
+    _patchingInto = _patchingInto == name ? null : name;
+    _editingCable = null;
+    _notify();
+  }
+
+  /// Opens cable [key]'s amount, polarity and delete (null closes them).
+  void editCable(String? key) {
+    _editingCable = _editingCable == key ? null : key;
+    _patchingInto = null;
+    _notify();
+  }
+
+  /// Starts New cable ([source] null cancels it).
+  void startNewCable([String? source = '']) {
+    _newCableSource = source;
+    _editingCable = null;
+    _notify();
+  }
+
+  /// Makes the cable from [source] to [destination] (with [depthOf], on the
+  /// amount of `depthOf -> destination`) at +25.00, in one non-drag `Edit`
+  /// with no polarity, so it gets its source's default; then opens it.
+  Future<void> makeCable(
+    String source,
+    String destination, {
+    String? depthOf,
+  }) async {
+    final key = cableKey(source, destination, depthOf);
+    _patchingInto = null;
+    _newCableSource = null;
+    _editingCable = key;
+    await setValue(key, numberValue(kNewCableAmount));
+  }
+
+  /// Sets cable [key]'s polarity, keeping its amount.
+  Future<void> setCablePolarity(String key, String polarity) async {
+    _flushDrag();
+    final edit = _newEdit(drag: false);
+    edit.cables.add(_cableEdit(key, cableAmount(key), polarity: polarity));
+    _localSeq[key] = edit.seq.toInt();
+    _local[key] = numberValue(cableAmount(key));
+    _notify();
+    await _sendEdit(edit);
+  }
+
+  /// Deletes cable [key]: amount 0 (spec-v2 §5.4).
+  Future<void> deleteCable(String key) async {
+    if (_editingCable == key) _editingCable = null;
+    await setValue(key, numberValue(0));
   }
 
   // ---- Replies ----
@@ -437,6 +532,9 @@ class EditorModel extends ChangeNotifier {
     _local.clear();
     _localSeq.clear();
     _warnings = const [];
+    _patchingInto = null;
+    _editingCable = null;
+    _newCableSource = null;
   }
 
   void _notify() {

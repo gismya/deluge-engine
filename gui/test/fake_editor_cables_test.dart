@@ -6,8 +6,8 @@ import 'package:flutter_test/flutter_test.dart';
 /// The fake answers cable edits as E42's Engine does (spec-v2 §5.3, §5.4,
 /// engine/edit/editor.cpp `applyCable`).
 
-FakeEditor _opened() {
-  final e = FakeEditor();
+FakeEditor _opened({List<pb.PatchCable> fileCables = const []}) {
+  final e = FakeEditor()..fileCables.addAll(fileCables);
   e.handle(
     pb.ToEngine(
       openSound: pb.OpenSound(
@@ -170,8 +170,11 @@ void main() {
   });
 
   test('a disallowed cable kept from a file can only be deleted', () {
-    final e = _opened();
-    e.keepFromFile(_c('envelope2', 'defaultParams.volume', 214748000));
+    final e = _opened(
+      fileCables: [
+        _c('envelope2', 'defaultParams.volume', 214748000, polarity: 'bipolar'),
+      ],
+    );
     var r = _edit(e, [_c('envelope2', 'defaultParams.volume', 300000000)]);
     expect(r.errors.single.name, 'envelope2->defaultParams.volume');
     expect(r.cableChanges, isEmpty);

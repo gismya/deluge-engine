@@ -35,6 +35,11 @@ class FakeEditor {
       ),
   ];
 
+  /// Cables every sound the fake opens holds beyond its own, as read from
+  /// the file: kept whether or not the firmware allows them (spec-v2 §5.3).
+  /// For tests.
+  final List<pb.PatchCable> fileCables = [];
+
   /// Whether a sound is open.
   bool get isOpen => _open;
 
@@ -110,7 +115,8 @@ class FakeEditor {
       ..addAll(_defaults(fm: fm));
     _cables
       ..clear()
-      ..addAll(_defaultCables());
+      ..addAll(_defaultCables())
+      ..addAll([for (final c in fileCables) c.deepCopy()]);
     _open = true;
     _lastSeq = 0;
     return pb.SoundOpened(
@@ -561,14 +567,6 @@ class FakeEditor {
       final noise = settingNamed('defaultParams.noiseVolume')!;
       _values[noise.name] = numberValue(storedNumber(noise, 0));
     }
-  }
-
-  /// Adds [c] as a cable read from the preset file, whether or not the
-  /// firmware allows it: the reader keeps disallowed cables (spec-v2 §5.3).
-  /// For tests.
-  void keepFromFile(pb.PatchCable c) {
-    _cables.removeWhere((x) => keyOf(x) == keyOf(c));
-    _cables.add(c.deepCopy());
   }
 
   /// One cable of an edit, as E42's Engine applies it (`applyCable`,

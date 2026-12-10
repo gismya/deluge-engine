@@ -22,6 +22,25 @@ String cableKey(String source, String destination, [String? depthOf]) =>
     ? '$source->$destination'
     : '$source->$destination[$depthOf]';
 
+/// Whether [name] is a cable's key, not a Setting's: a cable-row Setting
+/// (Vibrato) is both.
+bool isCableKey(String name) => name.contains('->');
+
+/// A cable key's source, destination and the source of the cable it
+/// controls (null for a cable to a param).
+(String, String, String?) parseCableKey(String key) {
+  final arrow = key.indexOf('->');
+  final source = key.substring(0, arrow);
+  var destination = key.substring(arrow + 2);
+  String? depthOf;
+  final bracket = destination.indexOf('[');
+  if (bracket >= 0 && destination.endsWith(']')) {
+    depthOf = destination.substring(bracket + 1, destination.length - 1);
+    destination = destination.substring(0, bracket);
+  }
+  return (source, destination, depthOf);
+}
+
 /// [c]'s key ([cableKey]).
 String keyOf(pb.PatchCable c) => cableKey(
   c.cable.source,
