@@ -36,7 +36,7 @@ Out of scope for v2: §16.
 v1 §2 holds, with these changes and additions:
 
 - **Merging in this repo** (changes v1 §2): the agent may merge its own PRs when a review pass found nothing it must fix and the local checks passed on its final head with current `main` merged in (AGENTS.md → Checks). **Changed 2026-12-10 (user):** there is no CI; the user removed the macOS runner because the tests run locally anyway. **A PR that only changes documentation** (Markdown under `docs/`, `GLOSSARY.md`, `README.md`, `AGENTS.md`, skill text) needs only `python3 tools/check.py --only guards` (it confirms the PR holds no WAV, image or build output).
-- **Firmware seams** follow v1 §2 and §4 unchanged. v2's seams are in §4.4. Never copy firmware code into this repo, not even to avoid a seam. **The one exception is the slicer (§13.6):** on 2026-12-10 the user chose about 60 lines of host code over seam S8, which would have needed a firmware change.
+- **Firmware seams** follow v1 §2 and §4. v2's seams are in §4.4. Never copy firmware code into this repo, not even to avoid a seam. **The one exception (changes v1 §2's "never a copy or a rewrite") is the slicer (§13.6):** on 2026-12-10 the user chose about 60 lines of host code over seam S8, which would have needed a firmware change.
 - **Writing to the card folder** (new): the Engine writes there only to save a sound (§6), to bring a sample in (§13.3), and for agents (§14). It writes a new file, or overwrites an own file (§6.2). It never deletes a file in the card folder, and it never writes into a card image: images change only by the v1 §3.6 refresh.
 - **Starting-sound templates are CC0 data written by hand in this repo.** Never derive one from a factory preset, a factory sample or any file on the factory card.
 - **Test content** stays v1's: CI uses `pack/` and fixtures the repo generates, including the templates and sounds rolled from them.
@@ -613,8 +613,11 @@ This work comes last, after the Synth editor, Starting sounds and sending. **It 
 ### 13.6 The slicer (if H1 keeps it)
 
 - The firmware's slicer cuts one WAV into the drums of a single-drum Kit: region mode makes 2 to 256 equal slices, manual mode up to 64 points with a transpose each. A sliced Kit is an ordinary Kit file, so Kit Parity and sending cover it unchanged (#156).
-- **The route is host code** (changed 2026-12-10, user): no firmware seam. `Slicer::doSlice` is private and tied to the sample browser, so E58 makes the same stock calls on the Editor Kit, about 60 lines: `doSlice`'s steps 2 to 6 in `research/slicer-size.md` (osc 1 to sample, the fades for slices of 90 ms or more, ONCE under 2002 ms else the default slice mode CUT, a `SoundDrum` per slice with its zone, `assignDrumsToNoteRows`), with `SampleHolder::loadFile` in place of the browser claim, and `killAllVoices` on the first drum first. It follows `doSlice`'s calls and constants exactly; it doesn't redesign them.
-- **A tripwire for pin moves:** a tool test hashes the text of `Slicer::doSlice` in the pinned firmware (like the startup text-hash guard). A pin move that changes `doSlice` fails it, and the PR that moves the pin brings the host code up to date before updating the hash. The host code names the firmware commit it follows in a comment.
+- **The route is host code** (changed 2026-12-10, user): no firmware seam. `Slicer::doSlice` is private and tied to the sample browser, so E58 makes the same stock calls on the Editor Kit, about 60 lines, following the firmware's code exactly rather than redesigning it:
+  - **Region mode:** `doSlice`'s steps 2 to 6 in `research/slicer-size.md` (on branch `research/slicer-size`, 2df5ce7; its line numbers are at pin `775637caf`): osc 1 to sample, the fades for slices of 90 ms or more, a `SoundDrum` per slice with its zone, `assignDrumsToNoteRows`. The repeat mode is ONCE under 2002 ms per slice, else the firmware's own `FlashStorage::defaultSliceMode` (read the variable; don't hard-code CUT). `SampleHolder::loadFile` replaces the browser claim, and `killAllVoices` on the first drum comes first.
+  - **Manual mode:** the manual-points block of `Slicer::buttonAction` (`numClips = numManualSlice`, `doSlice()`, then each drum's start, end and transpose from the points, the last end at `lengthInSamples`). Take the 64-point limit from `MAX_MANUAL_SLICES`.
+  - The host code names the firmware commit it follows in a comment.
+- **A tripwire for pin moves,** like the startup guard (v1 §3.4): `tools/startup_guard.py` (or a sibling) also hashes the text of `Slicer::doSlice` and `Slicer::buttonAction` in `slicer.cpp`, stored with `checked_at_firmware` in a hashes file beside the host code, and run by `check.py`'s `guards` step with `--source` under `--firmware-dir`, so a check against `generative`'s tip trips it too. A pin move that changes either function fails it; that PR brings the host code up to date, then runs `--update`.
 - `SliceSample{path, count | points[]{start, transpose}}` runs on the Editor Kit, under the firmware's rule (a Kit with one drum). The GUI's slice view shows the markers on the waveform, the count, the points' transposes, and auditions each slice through its drum.
 - If H1 rules the slicer out, E58 and G35 close as `wontfix`.
 
@@ -770,7 +773,7 @@ F tickets are PRs to gismya/deluge-generative. E and G tickets are PRs to this r
 | H2 | #200 | HITL: try the Starting sounds with the user, and revise the templates' ranges and the playability rules | §8.4 | G25, E50 |
 | H3 | #201 | HITL: the hardware check: send a preset to a real Deluge and load it there | §7.3 | G27, E61 |
 
-42 tickets: 22 E, 16 G, 1 F, 3 H. G29 waits for E49 so its roll step runs against the real Engine. If E49 is parked, the orchestrator removes that blocking link and G29 leaves the roll step out.
+42 tickets: 22 E, 16 G, 1 F (F9, dropped 2026-12-10), 3 H. G29 waits for E49 so its roll step runs against the real Engine. If E49 is parked, the orchestrator removes that blocking link and G29 leaves the roll step out.
 
 ## 19. Running unattended
 
