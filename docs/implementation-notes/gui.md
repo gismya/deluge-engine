@@ -145,6 +145,14 @@ test. The protocol's generated Dart names are in [protocol-serve.md](protocol-se
 - **`Scrollable.ensureVisible` scrolls every scrollable above the target,** `FillOrScroll` included: when the pad
   view's least height passed the 1100 × 720 window, revealing the pad-selected row scrolled the whole screen. Keep a
   view's `FillOrScroll.minHeight` under the space the goldens' sizes give it. (G28)
+- **The recovery copy is no way to keep a sound as it is now:** the Engine sends `SoundXml` about 1 s after an edit,
+  and `markSaved` deletes the copy. Use `EditorModel.currentXml`. The fake sends the copy at once, so a test needs
+  `FakeBackend.delaySoundXml` (and `holdGetSoundXml` for a slow reply) to see the gap. (G25)
+- **A `SoundXml`'s seq is 0 until the sound's first edit:** the Engine resets it on every OpenSound and restart, while
+  the GUI's `editSeq` never resets, so a reopened edited sound's copy never reaches `editSeq`. `currentXml` takes the
+  first `SoundXml` once every edit before it has its reply instead. (G25)
+- **The fake's rolls draw inside its own small ranges,** so a test that edits a rolled Setting to make the sound Edited
+  must pick a value outside them (the filter's 12–40, `FakeEditor._rollDraws`). (G25)
 
 ## The app bundle and the integration test
 

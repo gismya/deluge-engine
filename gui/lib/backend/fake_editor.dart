@@ -21,21 +21,30 @@ class FakeEditor {
   int _lastSeq = 0;
   int _rollNumber = 4120;
 
-  /// The fake templates of Starting sounds, as `Templates` sends them.
+  /// The templates of Starting sounds, as E50's `Templates` sends them: in
+  /// spec-v2 §8.1's order, Blank first, each with the areas its ranges draw
+  /// in (§8.5; from `templates/*.ranges.json`).
   static final List<pb.TemplateInfo> templates = [
-    for (final (id, name) in const [
-      ('bass', 'Bass'),
-      ('lead', 'Lead'),
-      ('pad', 'Pad'),
-      ('pluck', 'Pluck'),
-      ('keys', 'Keys'),
-      ('fm-bell', 'FM bell'),
+    for (final (id, name, areas) in const [
+      ('blank', 'Blank', ['oscillators', 'filter', 'envelopes']),
+      ('bass', 'Bass', ['oscillators', 'filter', 'envelopes', 'modulation']),
+      ('lead', 'Lead', _allAreas),
+      ('pad', 'Pad', _allAreas),
+      ('pluck', 'Pluck', _allAreas),
+      ('keys', 'Keys', ['oscillators', 'envelopes', 'modulation', 'fx']),
+      ('bell', 'Bell', ['oscillators', 'envelopes', 'modulation', 'fx']),
+      ('texture', 'Texture/Drone', _allAreas),
+      ('fx', 'FX/Noise', _allAreas),
     ])
-      pb.TemplateInfo(
-        id: id,
-        name: name,
-        areas: const ['oscillators', 'filter', 'envelopes', 'modulation', 'fx'],
-      ),
+      pb.TemplateInfo(id: id, name: name, areas: areas),
+  ];
+
+  static const List<String> _allAreas = [
+    'oscillators',
+    'filter',
+    'envelopes',
+    'modulation',
+    'fx',
   ];
 
   /// Cables every sound the fake opens holds beyond its own, as read from
@@ -115,7 +124,7 @@ class FakeEditor {
           ),
         ];
       case pb.ToEngine_Kind.roll:
-        return [pb.FromEngine(rollDone: _roll(msg.roll))];
+        return [roll(msg.roll)];
       default:
         return const [];
     }
@@ -779,15 +788,20 @@ class FakeEditor {
   /// The fake's own file form, not the firmware's: every Setting as an
   /// attribute by its name, and each cable as a `patchCable` element. It
   /// reads back through [_readXml], so a recovery copy reopens the same.
-  String _xml() {
+  String _xml() => _xmlOf(_values, _cables);
+
+  static String _xmlOf(
+    Map<String, pb.Value> values,
+    List<pb.PatchCable> cableList,
+  ) {
     // The Not saved values never reach the file or the recovery copy
     // (spec-v2 §15).
     final attrs = [
-      for (final e in _values.entries)
+      for (final e in values.entries)
         if (!isNotSavedName(e.key)) '${e.key}="${_esc(valueText(e.value))}"',
     ];
     final cables = [
-      for (final c in _cables)
+      for (final c in cableList)
         '  <patchCable source="${_esc(c.cable.source)}" '
             'destination="${_esc(c.cable.destination)}" '
             '${c.hasDepthOf() ? 'depthOf="${_esc(c.depthOf)}" ' : ''}'
@@ -813,7 +827,7 @@ class FakeEditor {
     for (final m in _attr.allMatches(tag)) m.group(1)!: _unesc(m.group(2)!),
   };
 
-  /// Takes the values [_xml] wrote (a roll's XML holds only `mode`).
+  /// Takes the values [_xml] wrote.
   void _readXml(String xml) {
     final sound = RegExp(r'<sound\b[^>]*>').firstMatch(xml);
     if (sound == null) return;
@@ -838,16 +852,42 @@ class FakeEditor {
     }
   }
 
-  pb.RollDone _roll(pb.Roll roll) {
+  /// Answers a `Roll` once [FakeBackend] has checked the card (spec-v2
+  /// §8.3, §8.5, §10.5): a whole roll's XML, or an area roll's edit of the
+  /// open sound. The draws are the fake's own, from the Roll number, so the
+  /// same number gives the same sound.
+  pb.FromEngine roll(pb.Roll roll) {
+    pb.FromEngine failed(String error) => pb.FromEngine(
+      rollFailed: pb.RollFailed(id: roll.id, error: error),
+    );
+    final template = templates
+        .where((t) => t.id == roll.templateId)
+        .firstOrNull;
+    // E50's refusals (spec-v2 §10.5), in serve's order.
+    if (template == null) {
+      return failed("unknown template '${roll.templateId}'");
+    }
+    if (roll.hasArea()) {
+      if (!_allAreas.contains(roll.area)) {
+        return failed(
+          "unknown area '${roll.area}': oscillators, filter, envelopes, "
+          'modulation or fx',
+        );
+      }
+      if (!template.areas.contains(roll.area)) {
+        return failed(
+          "the template '${template.id}' draws nothing in the ${roll.area} "
+          'area',
+        );
+      }
+      if (!_open) return failed('no sound is open in the editor');
+    }
     final number = roll.hasRollNumber() ? roll.rollNumber : _rollNumber++;
     final done = pb.RollDone(
       id: roll.id,
       templateId: roll.templateId,
       rollNumber: number,
-      xml:
-          '<?xml version="1.0" encoding="UTF-8"?>\n'
-          '<sound mode="${roll.templateId == 'fm-bell' ? 'fm' : 'subtractive'}"/>\n',
-      draws: 12,
+      draws: 1 + number % 3,
       metrics: pb.RollMetrics(
         peakDbfs: -6.0,
         rmsDbfs: -18.0,
@@ -855,17 +895,131 @@ class FakeEditor {
         tailRmsDbfs: -70.0,
       ),
     );
-    if (roll.hasArea() && _open) {
-      final s = settingNamed('defaultParams.lpfFrequency')!;
-      done.areaEdit = pb.Edit(
-        settings: [
-          pb.SettingValue(
-            name: s.name,
-            value: numberValue(storedNumber(s, 10 + number % 30)),
-          ),
-        ],
+    if (roll.hasArea()) {
+      // The area's Settings, and the cable edits that turn the sound's
+      // cables into the rolled ones (spec-v2 §8.5). The XML is the sound
+      // with the edit, as the Engine's.
+      final edit = _areaEdit(roll.area, number, _text('mode') == 'fm');
+      done.areaEdit = edit;
+      final values = Map.of(_values);
+      for (final sv in edit.settings) {
+        values[sv.name] = sv.value;
+      }
+      done.xml = _xmlOf(values, _withCables(_cables, edit.cables));
+    } else {
+      final fm = roll.templateId == 'bell';
+      final values = _defaults(fm: fm);
+      var cables = _defaultCables();
+      for (final area in template.areas) {
+        final edit = _areaEdit(area, number, fm);
+        for (final sv in edit.settings) {
+          values[sv.name] = sv.value;
+        }
+        cables = _withCables(cables, edit.cables);
+      }
+      done.xml = _xmlOf(values, cables);
+    }
+    return pb.FromEngine(rollDone: done);
+  }
+
+  /// What the fake's rolls draw in each area: a Setting and its display
+  /// range. An FM sound's oscillators are its modulators.
+  static const Map<String, List<(String, int, int)>> _rollDraws = {
+    'oscillators': [
+      ('defaultParams.oscAVolume', 30, 50),
+      ('defaultParams.oscBVolume', 0, 40),
+    ],
+    'oscillators-fm': [
+      ('defaultParams.modulator1Amount', 10, 40),
+      ('defaultParams.modulator2Amount', 0, 30),
+    ],
+    'filter': [
+      ('defaultParams.lpfFrequency', 12, 40),
+      ('defaultParams.lpfResonance', 0, 25),
+    ],
+    'envelopes': [
+      ('defaultParams.envelope1.attack', 0, 20),
+      ('defaultParams.envelope1.release', 5, 35),
+      ('defaultParams.envelope2.decay', 10, 40),
+    ],
+    'modulation': [('defaultParams.lfo1Rate', 10, 40)],
+    'fx': [
+      ('defaultParams.reverbAmount', 0, 25),
+      ('defaultParams.delayFeedback', 0, 20),
+    ],
+  };
+
+  /// Area [area] drawn again from Roll number [number] over [_cables]: the
+  /// modulation keeps one envelope 2 cable to the filter and deletes the
+  /// other envelope and LFO cables.
+  pb.Edit _areaEdit(String area, int number, bool fm) {
+    final edit = pb.Edit();
+    final draws =
+        _rollDraws[area == 'oscillators' && fm ? 'oscillators-fm' : area];
+    for (final (name, lo, hi) in draws ?? const <(String, int, int)>[]) {
+      final s = settingNamed(name)!;
+      edit.settings.add(
+        pb.SettingValue(
+          name: name,
+          value: numberValue(storedNumber(s, _draw(number, name, lo, hi))),
+        ),
       );
     }
-    return done;
+    if (area == 'modulation') {
+      final rolled = _cable(
+        'envelope2',
+        'defaultParams.lpfFrequency',
+        _draw(number, 'envelope2', 5, 30) * 100,
+        '',
+      );
+      edit.cables.add(rolled);
+      for (final c in _open ? _cables : _defaultCables()) {
+        final source = c.cable.source;
+        final same =
+            source == rolled.cable.source &&
+            c.cable.destination == rolled.cable.destination &&
+            !c.hasDepthOf();
+        if (same ||
+            !(source.startsWith('lfo') || source.startsWith('envelope'))) {
+          continue;
+        }
+        edit.cables.add(c.deepCopy()..amount = Int64.ZERO);
+      }
+    }
+    return edit;
+  }
+
+  /// [cables] with cable [edits] applied: amount 0 deletes.
+  static List<pb.PatchCable> _withCables(
+    List<pb.PatchCable> cables,
+    List<pb.PatchCable> edits,
+  ) {
+    bool same(pb.PatchCable a, pb.PatchCable b) =>
+        a.cable.source == b.cable.source &&
+        a.cable.destination == b.cable.destination &&
+        a.hasDepthOf() == b.hasDepthOf() &&
+        a.depthOf == b.depthOf;
+    final out = [for (final c in cables) c.deepCopy()];
+    for (final e in edits) {
+      final i = out.indexWhere((c) => same(c, e));
+      if (e.amount == 0) {
+        if (i >= 0) out.removeAt(i);
+      } else if (i >= 0) {
+        out[i].amount = e.amount;
+      } else {
+        out.add(e.deepCopy()..polarity = 'unipolar');
+      }
+    }
+    return out;
+  }
+
+  /// A display value in [lo, hi] for [name], from Roll number [number].
+  static int _draw(int number, String name, int lo, int hi) {
+    var h = number & 0xffffffff;
+    for (final c in name.codeUnits) {
+      h = (h * 31 + c) & 0x7fffffff;
+    }
+    h = (h * 1103515245 + 12345) & 0x7fffffff;
+    return lo + h % (hi - lo + 1);
   }
 }

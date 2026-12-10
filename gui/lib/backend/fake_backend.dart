@@ -84,6 +84,69 @@ class FakeBackend extends Backend {
   /// Lets held render [id] finish.
   void releaseRender(String id) => _heldRenders.remove(id)?.complete();
 
+  /// When `true`, a `Roll` waits until [releaseRoll], so a test can send
+  /// another while it runs (spec-v2 §10.5).
+  bool holdRolls = false;
+  pb.Roll? _heldRoll;
+
+  /// The id of the roll [holdRolls] holds, or null.
+  String? get heldRollId => _heldRoll?.id;
+
+  /// Lets the held roll finish.
+  void releaseRoll() {
+    final roll = _heldRoll;
+    _heldRoll = null;
+    if (roll != null) _emit(_rollReply(roll));
+  }
+
+  /// When `true`, the `SoundXml` the Engine sends about 1 s after an edit
+  /// doesn't come (it is still due): only `GetSoundXml` gets one. When
+  /// `false`, the fake sends it right after the edit's reply.
+  bool delaySoundXml = false;
+
+  /// When `true`, `GetSoundXml`'s reply (the sound as it was when asked)
+  /// waits until [releaseSoundXml], as behind a slow job in serve's queue.
+  bool holdGetSoundXml = false;
+  final List<pb.FromEngine> _heldSoundXml = [];
+
+  /// How many `GetSoundXml` replies wait.
+  int get heldSoundXmlCount => _heldSoundXml.length;
+
+  /// Sends the oldest held `GetSoundXml` reply.
+  void releaseSoundXml() {
+    if (_heldSoundXml.isNotEmpty) _emit(_heldSoundXml.removeAt(0));
+  }
+
+  /// When `true`, `Edit`s and the `GetSoundXml`s after them wait, in order,
+  /// until [releaseEdits], as behind a slow job in serve's queue.
+  bool holdEdits = false;
+  final List<pb.ToEngine> _heldEditorQueue = [];
+
+  /// Applies the held `Edit`s and `GetSoundXml`s in order, and stops holding.
+  Future<void> releaseEdits() async {
+    holdEdits = false;
+    final queue = List.of(_heldEditorQueue);
+    _heldEditorQueue.clear();
+    _releasing = true;
+    try {
+      for (final m in queue) {
+        await send(m);
+      }
+    } finally {
+      _releasing = false;
+    }
+  }
+
+  /// [releaseEdits] sends what [sentMessages] already holds.
+  bool _releasing = false;
+
+  /// When set, `GetSoundXml` answers `ErrorReply{get_sound_xml}` with it.
+  String? failGetSoundXml;
+
+  /// When set, the next `Roll` answers with this `RollFailed` (its id
+  /// replaced by the request's) instead of `RollDone`.
+  pb.RollFailed? nextRollFailure;
+
   /// Warnings every `RenderDone` carries, as `gen_sound_missing` gives them.
   final List<String> renderWarnings = <String>[];
 
@@ -215,6 +278,10 @@ class FakeBackend extends Backend {
 
   Future<void> _connect({required bool isRestart, bool planned = false}) async {
     _sessionCard = null;
+    // A roll in flight gets no reply across a restart (spec-v2 §10.5).
+    _heldRoll = null;
+    _heldSoundXml.clear();
+    _heldEditorQueue.clear();
     _setStatus(
       isRestart ? BackendStatus.restarting : BackendStatus.starting,
       isRestart: isRestart,
@@ -440,11 +507,18 @@ class FakeBackend extends Backend {
 
   @override
   Future<void> send(pb.ToEngine message) async {
+    if (holdEdits &&
+        (message.hasEdit() || message.hasGetSoundXml()) &&
+        status == BackendStatus.running) {
+      sentMessages.add(message);
+      _heldEditorQueue.add(message);
+      return;
+    }
     if (_disposed) return;
     if (_status != BackendStatus.running) {
       throw StateError('FakeBackend is not running (status: $_status)');
     }
-    sentMessages.add(message);
+    if (!_releasing) sentMessages.add(message);
 
     switch (message.whichKind()) {
       case pb.ToEngine_Kind.setCard:
@@ -574,7 +648,18 @@ class FakeBackend extends Backend {
       case pb.ToEngine_Kind.edit:
         _editorCommand(message, 'edit', Capabilities.editor);
       case pb.ToEngine_Kind.getSoundXml:
-        _editorCommand(message, 'get_sound_xml', Capabilities.editor);
+        final failure = failGetSoundXml;
+        if (failure != null && hasCapability(Capabilities.editor)) {
+          _emit(
+            pb.FromEngine(
+              error: pb.ErrorReply(command: 'get_sound_xml', message: failure),
+            ),
+          );
+        } else if (holdGetSoundXml && hasCapability(Capabilities.editor)) {
+          _heldSoundXml.addAll(editor.handle(message));
+        } else {
+          _editorCommand(message, 'get_sound_xml', Capabilities.editor);
+        }
       case pb.ToEngine_Kind.saveSound:
         if (!hasCapability(Capabilities.save)) {
           _emitUnimplemented('save_sound');
@@ -598,7 +683,11 @@ class FakeBackend extends Backend {
           deluge.cancel(message.cancelSend.id);
         }
       case pb.ToEngine_Kind.roll:
-        _editorCommand(message, 'roll', Capabilities.roll);
+        if (!hasCapability(Capabilities.roll)) {
+          _emitUnimplemented('roll');
+        } else {
+          _roll(message.roll);
+        }
       case pb.ToEngine_Kind.notSet:
         _emit(
           pb.FromEngine(
@@ -622,6 +711,7 @@ class FakeBackend extends Backend {
       _emit(reply);
       final changed = reply.soundChanged;
       if (reply.hasSoundChanged() &&
+          !delaySoundXml &&
           (changed.changes.isNotEmpty || changed.cableChanges.isNotEmpty)) {
         // The Engine sends the recovery copy about 1 s after the last edit
         // (spec-v2 §5.7); the fake sends it at once.
@@ -632,6 +722,45 @@ class FakeBackend extends Backend {
         }
       }
     }
+  }
+
+  /// Rolls as serve does (spec-v2 §10.5): every Roll gets one `RollDone` or
+  /// `RollFailed` with its id. A new Roll cancels the one running, whose
+  /// "cancelled" comes once the old worker has gone: after the new Roll's
+  /// own reply, as it may from serve.
+  void _roll(pb.Roll roll) {
+    final cancelled = _heldRoll;
+    _heldRoll = null;
+    if (_sessionCard == null) {
+      _emit(
+        pb.FromEngine(
+          rollFailed: pb.RollFailed(
+            id: roll.id,
+            error: 'no card: send SetCard first',
+          ),
+        ),
+      );
+    } else if (holdRolls) {
+      _heldRoll = roll;
+    } else {
+      _emit(_rollReply(roll));
+    }
+    if (cancelled != null) {
+      _emit(
+        pb.FromEngine(
+          rollFailed: pb.RollFailed(id: cancelled.id, error: 'cancelled'),
+        ),
+      );
+    }
+  }
+
+  pb.FromEngine _rollReply(pb.Roll roll) {
+    final failure = nextRollFailure;
+    if (failure != null) {
+      nextRollFailure = null;
+      return pb.FromEngine(rollFailed: failure.deepCopy()..id = roll.id);
+    }
+    return editor.roll(roll);
   }
 
   /// Saves as the Engine does (spec-v2 §6.1, E45): checks the path, refuses
