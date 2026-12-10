@@ -20,36 +20,65 @@ const int _maxChips = 12;
 const double kKnobDragSpan = 200;
 
 /// The detail pane (spec-v2 §11.3): the selected module, its drawn shape,
-/// one row per Setting, then what it hides and why (§11.4). It keeps which
-/// knob is selected: a tap on a knob selects it, and the selected knob's
-/// row shows the bar that sets it.
+/// one row per Setting, then what it hides and why (§11.4). A tap on a knob
+/// selects its Setting ([EditorModel.selected]), and the selected knob's
+/// row shows the bar that sets it. In a pane under [kCompactPane] wide (the
+/// pad view's) each row puts its name above its control; with [reveal], a
+/// newly selected row scrolls into view (a pad selects a Setting the pane
+/// may not show yet).
 class DetailPane extends StatefulWidget {
-  const DetailPane({super.key, required this.editor});
+  const DetailPane({super.key, required this.editor, this.reveal = false});
 
   final EditorModel editor;
+  final bool reveal;
 
   @override
   State<DetailPane> createState() => _DetailPaneState();
 }
 
-class _DetailPaneState extends State<DetailPane> {
-  /// The selected knob's Setting name, in [_selectedIn].
-  String? _selected;
+/// A pane narrower than this lays each row out in two lines.
+const double kCompactPane = 480;
 
-  /// The module and the sound [_selected] was selected in: another module or
-  /// another sound clears it.
-  (String, int)? _selectedIn;
+class _DetailPaneState extends State<DetailPane> {
+  /// The selection last scrolled into view.
+  String? _revealed;
+
+  void _revealSoon(String? name) {
+    if (!widget.reveal || name == _revealed) return;
+    _revealed = name;
+    if (name == null) return;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      final row = _rowKeys[name]?.currentContext;
+      if (row == null || !row.mounted) return;
+      unawaited(
+        Scrollable.ensureVisible(
+          row,
+          alignmentPolicy: ScrollPositionAlignmentPolicy.keepVisibleAtEnd,
+        ),
+      );
+      unawaited(
+        Scrollable.ensureVisible(
+          row,
+          alignmentPolicy: ScrollPositionAlignmentPolicy.keepVisibleAtStart,
+        ),
+      );
+    });
+  }
+
+  final Map<String, GlobalKey> _rowKeys = {};
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context) => LayoutBuilder(
+    builder: (context, box) => _build(context, box.maxWidth < kCompactPane),
+  );
+
+  Widget _build(BuildContext context, bool compact) {
     final t = AppTokens.of(context);
     final e = widget.editor;
     final m = moduleNamed(e.module) ?? editorModules.first;
-    final place = (m.key, e.soundGeneration);
-    if (_selectedIn != place) {
-      _selected = null;
-      _selectedIn = place;
-    }
+    final selected = e.selected;
+    _revealSoon(selected);
     if (m.key == patchCablesModule) return PatchCablesPane(editor: e);
     final source = sourceOfModule(m.key);
     final shape = moduleShape(e, m);
@@ -67,12 +96,16 @@ class _DetailPaneState extends State<DetailPane> {
       }
       lastSection = section;
       rows.add(
-        SettingRow(
-          key: ValueKey('setting-${s.name}'),
-          editor: e,
-          setting: s,
-          selected: _selected == s.name,
-          onSelect: () => setState(() => _selected = s.name),
+        KeyedSubtree(
+          key: _rowKeys.putIfAbsent(s.name, GlobalKey.new),
+          child: SettingRow(
+            key: ValueKey('setting-${s.name}'),
+            editor: e,
+            setting: s,
+            compact: compact,
+            selected: selected == s.name,
+            onSelect: () => e.selectSetting(s.name),
+          ),
         ),
       );
     }
@@ -83,7 +116,14 @@ class _DetailPaneState extends State<DetailPane> {
       color: t.bg0,
       child: ListView(
         primary: false,
-        padding: const EdgeInsets.fromLTRB(20, 16, 20, 32),
+        // Every row built, so a selected one can scroll into view.
+        scrollCacheExtent: const ScrollCacheExtent.pixels(4000),
+        padding: EdgeInsets.fromLTRB(
+          compact ? 16 : 20,
+          16,
+          compact ? 16 : 20,
+          32,
+        ),
         children: [
           Row(
             children: [
@@ -164,11 +204,15 @@ class SettingRow extends StatelessWidget {
     required this.setting,
     this.selected = false,
     this.onSelect,
+    this.compact = false,
   });
 
   final EditorModel editor;
   final CatalogueSetting setting;
   final bool selected;
+
+  /// The name above the control, for a narrow pane.
+  final bool compact;
 
   /// A tap (or a drag) on the knob.
   final VoidCallback? onSelect;
@@ -185,8 +229,9 @@ class SettingRow extends StatelessWidget {
     final into = e.cablesInto(s.name);
     final target = patchTargetOf(s);
 
+    final indent = compact ? 0.0 : (narrow ? 132.0 : 172.0);
     final name = SizedBox(
-      width: narrow ? 120 : 160,
+      width: compact ? null : (narrow ? 120 : 160),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         mainAxisSize: MainAxisSize.min,
@@ -219,23 +264,33 @@ class SettingRow extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Row(
-            children: [
-              name,
-              const SizedBox(width: 12),
-              Expanded(
-                child: Align(alignment: Alignment.centerLeft, child: control),
-              ),
-              const SizedBox(width: 8),
-              if (target != null && !greyed)
-                CableButton(editor: e, setting: s)
-              else
-                const SizedBox(width: 48),
-            ],
-          ),
+          if (compact) ...[
+            Row(
+              children: [
+                Expanded(child: name),
+                if (target != null && !greyed)
+                  CableButton(editor: e, setting: s),
+              ],
+            ),
+            Align(alignment: Alignment.centerLeft, child: control),
+          ] else
+            Row(
+              children: [
+                name,
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Align(alignment: Alignment.centerLeft, child: control),
+                ),
+                const SizedBox(width: 8),
+                if (target != null && !greyed)
+                  CableButton(editor: e, setting: s)
+                else
+                  const SizedBox(width: 48),
+              ],
+            ),
           for (final c in into)
             Padding(
-              padding: EdgeInsets.only(left: narrow ? 132 : 172, right: 56),
+              padding: EdgeInsets.only(left: indent, right: compact ? 0 : 56),
               child: CableItem(
                 key: ValueKey('row-cable-${keyOf(c)}'),
                 editor: e,
@@ -245,7 +300,7 @@ class SettingRow extends StatelessWidget {
             ),
           if (target != null && e.patchingInto == s.name)
             Padding(
-              padding: EdgeInsets.only(left: narrow ? 132 : 172, right: 56),
+              padding: EdgeInsets.only(left: indent, right: compact ? 0 : 56),
               child: SourcePicker(editor: e, setting: s, destination: target),
             ),
         ],

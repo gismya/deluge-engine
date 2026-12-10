@@ -1,0 +1,510 @@
+import 'dart:async';
+
+import 'package:deluge_engine_gui/catalogue/cables.dart';
+import 'package:deluge_engine_gui/catalogue/catalogue.g.dart';
+import 'package:deluge_engine_gui/catalogue/values.dart';
+import 'package:deluge_engine_gui/editor/controls.dart';
+import 'package:deluge_engine_gui/editor/module_list.dart';
+import 'package:deluge_engine_gui/editor/modules.dart';
+import 'package:deluge_engine_gui/editor/pads.dart';
+import 'package:deluge_engine_gui/model/editor_model.dart';
+import 'package:deluge_engine_gui/ui/ui.dart';
+import 'package:material_ui/material_ui.dart';
+
+/// The column heads' height.
+const double _headHeight = 20;
+
+/// The gaps between pads (inside each pad's hit area).
+const double _gapX = 4;
+const double _gapY = 2;
+
+/// A column's least width: a 44 dp pad and its gap.
+const double _minColumn = 44 + _gapX;
+
+/// The gap before the two mod-source columns.
+const double _sourceGap = 12;
+
+/// The pad view's height when it doesn't fill the screen (under 900 dp,
+/// above the detail pane): 48 dp per row.
+const double kPadViewHeight =
+    kEditorHeaderHeight + 1 + 4 + _headHeight + 8 * 48 + 2;
+
+/// The least height of the grid beside the pane, before the screen scrolls:
+/// 42 dp pads. 1100 × 720 gives the rows 46 dp each (44 dp pads).
+const double kPadViewMinHeight =
+    kEditorHeaderHeight + 1 + 4 + _headHeight + 8 * (42 + _gapY) + 2;
+
+/// The pad grid view (spec-v2 §11.6): the Deluge's 16 × 8 shortcut grid at
+/// its firmware places, over the same detail pane as the module list. A pad
+/// selects its Setting; a second tap on the selected pad shows its second
+/// layer. With [sources], the two mod-source columns follow: select a
+/// Setting, then tap a source to patch a cable into it, as on the Deluge.
+/// Pads the sound doesn't use are greyed, and a tap says why in the
+/// header.
+class PadView extends StatefulWidget {
+  const PadView({super.key, required this.editor, this.sources = true});
+
+  final EditorModel editor;
+  final bool sources;
+
+  @override
+  State<PadView> createState() => _PadViewState();
+}
+
+class _PadViewState extends State<PadView> {
+  /// The columns showing their second layer.
+  final Set<int> _layer2 = {};
+
+  /// The source pads (x, y) showing their second layer.
+  final Set<(int, int)> _sourceLayer2 = {};
+
+  /// What the last tap said, or null for the summary.
+  String? _note;
+
+  /// The cable the last source tap made, while it may be taken back.
+  String? _made;
+
+  EditorModel get _e => widget.editor;
+
+  CatalogueSetting? get _selected {
+    final name = _e.selected;
+    return name == null ? null : settingNamed(name);
+  }
+
+  /// Column [x]'s layer: the selected Setting's, if it is on that column's
+  /// layered pads, else the last one tapped.
+  int _layerOf(int x) {
+    final p = _selected?.pad;
+    if (p != null && p.x == x && hasSecondLayer(x, p.y)) return p.layer;
+    return _layer2.contains(x) ? 2 : 1;
+  }
+
+  /// The Setting pad ([x], [y]) shows now.
+  CatalogueSetting? _settingAt(int x, int y) {
+    final layer = hasSecondLayer(x, y) ? _layerOf(x) : 1;
+    return padSettingAt(x, y, layer);
+  }
+
+  int _sourceLayerOf(int x, int y) {
+    if (!sourceHasSecondLayer(x, y)) return 1;
+    final editing = _e.editingCable;
+    if (editing != null) {
+      final (source, _, _) = parseCableKey(editing);
+      if (source == padSourceAt(x, y, 2)) return 2;
+      if (source == padSourceAt(x, y, 1)) return 1;
+    }
+    return _sourceLayer2.contains((x, y)) ? 2 : 1;
+  }
+
+  String _path(CatalogueSetting s) => s.menuPath.join(' › ');
+
+  void _tapSetting(int x, int y) {
+    var s = _settingAt(x, y);
+    if (s == null) return;
+    final layered = hasSecondLayer(x, y);
+    if (layered && _e.selected == s.name) {
+      final layer = 3 - _layerOf(x);
+      layer == 2 ? _layer2.add(x) : _layer2.remove(x);
+      s = padSettingAt(x, y, layer)!;
+    } else if (layered) {
+      _layerOf(x) == 2 ? _layer2.add(x) : _layer2.remove(x);
+    }
+    final String note;
+    if (s.notInPreset) {
+      final whose = s.name.startsWith('song.')
+          ? "the Song's reverb, not this sound's"
+          : "the clip's, not this sound's";
+      note =
+          '${_path(s)}: $whose. It isn\'t in the preset, so the editor '
+          'leaves it out.';
+    } else {
+      _e.selectSetting(s.name, module: moduleFor(s.name)?.key);
+      final why = _e.hidden[s.name];
+      if (why != null) {
+        note =
+            '${_path(s)}: greyed. $why. The Deluge greys this pad too; it '
+            'keeps its value.';
+      } else if (layered) {
+        final other = padSettingAt(x, y, 3 - _layerOf(x))!;
+        note = '${_path(s)}  ·  Tap it again for ${_path(other)}';
+      } else {
+        note = _path(s);
+      }
+    }
+    _made = null;
+    setState(() => _note = note);
+  }
+
+  void _tapSource(int x, int y) {
+    final s = _selected;
+    if (s == null) {
+      setState(
+        () => _note =
+            'Select a Setting first: tap its pad, then a source to patch a '
+            'cable into it.',
+      );
+      return;
+    }
+    final target = patchTargetOf(s);
+    if (target == null) {
+      setState(() => _note = "${_path(s)} can't take a cable.");
+      return;
+    }
+    var layer = _sourceLayerOf(x, y);
+    var source = padSourceAt(x, y, layer)!;
+    if (sourceHasSecondLayer(x, y) &&
+        _e.editingCable == cableKey(source, target)) {
+      // A second tap: the pad's other layer, as on the Deluge. The cable the
+      // first tap made goes again if it wasn't touched.
+      final made = _made;
+      if (made == cableKey(source, target) &&
+          _e.cableAmount(made!) == kNewCableAmount) {
+        unawaited(_e.deleteCable(made));
+      }
+      layer = 3 - layer;
+      layer == 2 ? _sourceLayer2.add((x, y)) : _sourceLayer2.remove((x, y));
+      source = padSourceAt(x, y, layer)!;
+    }
+    final key = cableKey(source, target);
+    final String note;
+    if (!_e.sourcesInto(target).contains(source)) {
+      final why = _e.cableRefusal(key) ?? "the Deluge doesn't allow it";
+      note = "Can't patch ${sourceLabel(source)} to ${_path(s)}: $why.";
+      _made = null;
+    } else if (_e.cableNamed(key) != null) {
+      if (_e.editingCable != key) _e.editCable(key);
+      note = '${sourceLabel(source)} → ${_path(s)}';
+      _made = null;
+    } else {
+      unawaited(_e.makeCable(source, target));
+      note =
+          '${sourceLabel(source)} → ${_path(s)}: a new cable. Set its amount '
+          'in the pane.';
+      _made = key;
+    }
+    setState(() => _note = note);
+  }
+
+  int _greyedCount() {
+    var n = 0;
+    for (var x = 0; x < 16; x++) {
+      for (var y = 0; y < 8; y++) {
+        final s = _settingAt(x, y);
+        if (s != null && (s.notInPreset || _e.hidden.containsKey(s.name))) {
+          n++;
+        }
+      }
+    }
+    return n;
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final t = AppTokens.of(context);
+    final cols = widget.sources ? 18 : 16;
+    Widget row(Widget Function(int x) cell) => Row(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        for (var x = 0; x < cols; x++) ...[
+          if (x == 16) const SizedBox(width: _sourceGap),
+          Expanded(child: cell(x)),
+        ],
+      ],
+    );
+    return Container(
+      color: t.bg1,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          SizedBox(
+            height: kEditorHeaderHeight,
+            child: Padding(
+              padding: const EdgeInsets.only(left: 8, right: 4),
+              child: Row(
+                children: [
+                  EditorViewToggle(editor: _e),
+                  const SizedBox(width: 16),
+                  Expanded(
+                    child: Text(
+                      _note ??
+                          '${modeName(_e)}  ·  ${_greyedCount()} pads greyed',
+                      key: const ValueKey('pad-note'),
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                      style: t.cap,
+                    ),
+                  ),
+                  ShowHiddenButton(editor: _e),
+                ],
+              ),
+            ),
+          ),
+          const Hr(),
+          Expanded(
+            child: LayoutBuilder(
+              builder: (context, box) {
+                final grid = Padding(
+                  padding: const EdgeInsets.fromLTRB(12, 4, 8, 2),
+                  child: Column(
+                    children: [
+                      SizedBox(height: _headHeight, child: row(_head)),
+                      for (var y = 7; y >= 0; y--)
+                        Expanded(
+                          child: row(
+                            (x) => x < 16 ? _pad(context, x, y) : _source(x, y),
+                          ),
+                        ),
+                    ],
+                  ),
+                );
+                // Pads keep 44 dp: a grid that can't fit scrolls sideways.
+                final least =
+                    20 + cols * _minColumn + (widget.sources ? _sourceGap : 0);
+                if (box.maxWidth >= least) return grid;
+                return SingleChildScrollView(
+                  key: const ValueKey('pad-grid-scroll'),
+                  primary: false,
+                  scrollDirection: Axis.horizontal,
+                  child: SizedBox(
+                    width: least,
+                    height: box.maxHeight,
+                    child: grid,
+                  ),
+                );
+              },
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _head(int x) {
+    final t = AppTokens.of(context);
+    final fm = _e.value('mode')?.text == 'fm';
+    final text = x >= 16
+        ? (x == 16 ? 'Mod' : 'sources')
+        : padColumnHead(x, layer: _layerOf(x), fm: fm);
+    return Padding(
+      padding: const EdgeInsets.only(right: _gapX),
+      child: Text(
+        text,
+        maxLines: 2,
+        overflow: TextOverflow.clip,
+        style: t.label.copyWith(
+          fontSize: 9,
+          letterSpacing: 0.2,
+          height: 1.15,
+          color: x >= 16 ? t.accent : t.text3,
+        ),
+      ),
+    );
+  }
+
+  Widget _pad(BuildContext context, int x, int y) {
+    final t = AppTokens.of(context);
+    final s = _settingAt(x, y);
+    if (s == null) return const _EmptyPad();
+    final e = _e;
+    final hue = padHue(x, y) ?? t.text3;
+    final selected = e.selected;
+    final on =
+        selected != null &&
+        padSettingsAt(x, y, s.pad!.layer).any((p) => p.name == selected);
+    final layered = hasSecondLayer(x, y);
+    return _PadBox(
+      key: ValueKey('pad-$x-$y'),
+      dimKey: ValueKey('pad-dim-$x-$y'),
+      hue: hue,
+      label: padLabel(s),
+      labelKey: ValueKey('pad-label-$x-$y'),
+      value: shownValue(e, s),
+      on: on,
+      dim: s.notInPreset || e.hidden.containsKey(s.name),
+      layer: layered ? _layerOf(x) : null,
+      dots: [for (final c in e.cablesInto(s.name)) sourceColor(c.cable.source)],
+      onTap: () => _tapSetting(x, y),
+    );
+  }
+
+  Widget _source(int col, int y) {
+    final x = col - 16 + kSourceColumn;
+    final source = padSourceAt(x, y, _sourceLayerOf(x, y));
+    if (source == null) return const _EmptyPad();
+    final e = _e;
+    final s = _selected;
+    final target = s == null ? null : patchTargetOf(s);
+    final key = target == null ? null : cableKey(source, target);
+    final feeds = key != null && e.cableNamed(key) != null;
+    final can = target != null && e.sourcesInto(target).contains(source);
+    return _PadBox(
+      key: ValueKey('pad-source-$x-$y'),
+      dimKey: ValueKey('pad-source-dim-$x-$y'),
+      hue: sourceColor(source),
+      label: padSourceLabel(source),
+      value: feeds ? formatCableAmount(e.cableAmount(key)) : '',
+      on: key != null && e.editingCable == key,
+      lit: feeds,
+      dim: !can && !feeds,
+      layer: sourceHasSecondLayer(x, y) ? _sourceLayerOf(x, y) : null,
+      onTap: () => _tapSource(x, y),
+    );
+  }
+}
+
+class _EmptyPad extends StatelessWidget {
+  const _EmptyPad();
+
+  @override
+  Widget build(BuildContext context) {
+    final t = AppTokens.of(context);
+    return Padding(
+      padding: const EdgeInsets.only(right: _gapX, bottom: _gapY),
+      child: DecoratedBox(
+        decoration: BoxDecoration(
+          borderRadius: BorderRadius.circular(6),
+          border: Border.all(color: t.line.withValues(alpha: 0.5)),
+        ),
+      ),
+    );
+  }
+}
+
+/// One pad: its colour stripe, short name, layer, value and cable dots.
+class _PadBox extends StatelessWidget {
+  const _PadBox({
+    super.key,
+    required this.dimKey,
+    required this.hue,
+    required this.label,
+    required this.value,
+    required this.on,
+    required this.dim,
+    required this.onTap,
+    this.labelKey,
+    this.layer,
+    this.dots = const [],
+    this.lit = false,
+  });
+
+  final Key dimKey;
+  final Color hue;
+  final String label;
+  final Key? labelKey;
+  final String value;
+  final bool on;
+  final bool dim;
+  final bool lit;
+  final int? layer;
+  final List<Color> dots;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final t = AppTokens.of(context);
+    return Opacity(
+      key: dimKey,
+      opacity: dim ? 0.3 : 1,
+      child: HoverBox(
+        onTap: onTap,
+        builder: (_, hovered) => Padding(
+          padding: const EdgeInsets.only(right: _gapX, bottom: _gapY),
+          child: Container(
+            clipBehavior: Clip.antiAlias,
+            decoration: BoxDecoration(
+              color: on
+                  ? t.accentSoft
+                  : (lit
+                        ? hue.withValues(alpha: 0.16)
+                        : (hovered ? t.bg2 : t.bg1)),
+              borderRadius: BorderRadius.circular(6),
+              border: Border.all(
+                color: on
+                    ? t.accent
+                    : (lit ? hue.withValues(alpha: 0.6) : t.line),
+              ),
+            ),
+            child: Stack(
+              children: [
+                Positioned(
+                  left: 0,
+                  top: 0,
+                  bottom: 0,
+                  width: 3,
+                  child: ColoredBox(
+                    color: dim ? t.bg3 : hue.withValues(alpha: 0.8),
+                  ),
+                ),
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(7, 4, 4, 3),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Row(
+                        children: [
+                          Expanded(
+                            child: FittedBox(
+                              fit: BoxFit.scaleDown,
+                              alignment: Alignment.centerLeft,
+                              child: Text(
+                                label,
+                                key: labelKey,
+                                maxLines: 1,
+                                style: t.cap.copyWith(
+                                  fontSize: 11,
+                                  color: on ? t.text : t.text2,
+                                  fontWeight: FontWeight.w600,
+                                ),
+                              ),
+                            ),
+                          ),
+                          if (layer != null)
+                            Text(
+                              '$layer',
+                              style: t.label.copyWith(
+                                fontSize: 9,
+                                color: layer == 2
+                                    ? t.warn
+                                    : t.text3.withValues(alpha: 0.7),
+                              ),
+                            ),
+                        ],
+                      ),
+                      const Spacer(),
+                      Row(
+                        children: [
+                          Expanded(
+                            child: Text(
+                              value,
+                              maxLines: 1,
+                              overflow: TextOverflow.clip,
+                              softWrap: false,
+                              style: t.numSmall.copyWith(
+                                fontSize: 11,
+                                color: t.text3,
+                              ),
+                            ),
+                          ),
+                          for (final c in dots.take(3))
+                            Container(
+                              width: 5,
+                              height: 5,
+                              margin: const EdgeInsets.only(left: 2),
+                              decoration: BoxDecoration(
+                                color: c,
+                                shape: BoxShape.circle,
+                              ),
+                            ),
+                        ],
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}

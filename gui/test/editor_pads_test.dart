@@ -1,0 +1,282 @@
+import 'package:deluge_engine_gui/catalogue/cables.dart';
+import 'package:deluge_engine_gui/catalogue/catalogue.g.dart';
+import 'package:deluge_engine_gui/catalogue/values.dart';
+import 'package:deluge_engine_gui/editor/pads.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:material_ui/material_ui.dart';
+
+import 'editor_helper.dart';
+
+/// The pad grid view (spec-v2 §11.6): the Deluge's 16 × 8 shortcut grid
+/// from the catalogue's `pad` data, over the same detail pane.
+
+const _nightBass = 'SYNTHS/Night Bass 2.XML';
+
+Finder _key(String k) => find.byKey(ValueKey(k));
+
+String _note(WidgetTester tester) =>
+    tester.widget<Text>(_key('pad-note')).data ?? '';
+
+/// The editor on Night Bass 2 in the pad view.
+Future<EditorEnv> _pads(
+  WidgetTester tester, {
+  Size size = const Size(1440, 900),
+}) async {
+  final env = await pumpEditor(tester, size: size, open: _nightBass);
+  await env.tap(find.text('Pads'));
+  return env;
+}
+
+void main() {
+  group('pad places', () {
+    test('a pad holds the Setting the firmware puts there', () {
+      expect(padSettingAt(8, 7, 1)?.name, 'defaultParams.lpfFrequency');
+      expect(padSettingAt(8, 3, 2)?.name, 'defaultParams.envelope3.attack');
+      expect(padSettingAt(7, 1, 2)?.name, 'maxVoices');
+      // Transpose and Cents share one item: the pad edits the transpose.
+      expect(padSettingAt(2, 1, 1)?.name, 'osc1.transpose');
+      expect(padSettingAt(4, 6, 1), isNull);
+      // Only some pads have a second layer; the others show their first.
+      expect(padSettingAt(8, 7, 2), isNull);
+    });
+
+    test('the two mod-source columns hold the sources at their places', () {
+      expect(padSourceAt(14, 5, 1), 'lfo1');
+      expect(padSourceAt(14, 5, 2), 'lfo3');
+      expect(padSourceAt(15, 6, 2), 'envelope4');
+      expect(padSourceAt(15, 1, 1), 'velocity');
+      expect(padSourceAt(14, 0, 1), isNull);
+    });
+
+    test('second layers', () {
+      expect(hasSecondLayer(8, 0), isTrue);
+      expect(hasSecondLayer(7, 5), isTrue);
+      expect(hasSecondLayer(8, 7), isFalse);
+      expect(sourceHasSecondLayer(14, 6), isTrue);
+      expect(sourceHasSecondLayer(15, 1), isFalse);
+    });
+
+    test('no two Settings share a pad but a transpose and its cents (a pin '
+        'move that adds one fails here)', () {
+      final at = <String, List<String>>{};
+      for (final s in catalogueSettings) {
+        final p = s.pad;
+        if (p == null) continue;
+        at.putIfAbsent('${p.x},${p.y},${p.layer}', () => []).add(s.name);
+      }
+      for (final names in at.values) {
+        if (names.length == 1) continue;
+        expect(names, hasLength(2), reason: '$names');
+        expect(names.map((n) => settingNamed(n)!.display).toSet(), {
+          'semitones',
+          'cents',
+        }, reason: '$names');
+      }
+      for (final s in patchSources) {
+        final p = s.pad!;
+        expect(p.x, inInclusiveRange(14, 15), reason: s.name);
+      }
+    });
+
+    test('every pad has a short label', () {
+      for (final s in catalogueSettings) {
+        if (s.pad == null) continue;
+        final label = padLabel(s);
+        expect(label, isNotEmpty, reason: s.name);
+        expect(label.length, lessThanOrEqualTo(8), reason: '${s.name}: $label');
+      }
+    });
+  });
+
+  group('selection', () {
+    testWidgets('selecting a Setting opens its module; another module or '
+        'another sound clears it', (tester) async {
+      final env = await pumpEditor(tester, open: _nightBass);
+      final e = env.model.editor;
+      e.selectSetting('defaultParams.envelope2.decay', module: 'Envelope 2');
+      expect(e.module, 'Envelope 2');
+      expect(e.selected, 'defaultParams.envelope2.decay');
+      e.selectModule('Envelope 2');
+      expect(e.selected, 'defaultParams.envelope2.decay');
+      e.selectModule('Filters');
+      expect(e.selected, isNull);
+      e.selectSetting('defaultParams.lpfFrequency', module: 'Filters');
+      await env.open(_nightBass);
+      expect(e.selected, isNull);
+    });
+  });
+
+  group('the pad view', () {
+    testWidgets('Modules | Pads switches the view', (tester) async {
+      final env = await pumpEditor(tester, open: _nightBass);
+      expect(_key('pad-8-7'), findsNothing);
+      await env.tap(find.text('Pads'));
+      expect(_key('pad-8-7'), findsOneWidget);
+      expect(_key('editor-module-Filters'), findsNothing);
+      await env.tap(find.text('Modules'));
+      expect(_key('pad-8-7'), findsNothing);
+      expect(_key('editor-module-Filters'), findsOneWidget);
+    });
+
+    testWidgets('a pad selects its Setting in the detail pane', (tester) async {
+      final env = await _pads(tester);
+      final e = env.model.editor;
+      await env.tap(_key('pad-9-2'));
+      expect(e.selected, 'defaultParams.envelope2.decay');
+      expect(e.module, 'Envelope 2');
+      // The same detail pane: the Setting's row is selected, its bar shows.
+      expect(_key('bar-defaultParams.envelope2.decay'), findsOneWidget);
+      // The bar edits it, as in the module view.
+      final before = e.value('defaultParams.envelope2.decay')!.number;
+      await env.tap(
+        find.descendant(
+          of: _key('bar-defaultParams.envelope2.decay'),
+          matching: find.byTooltip('Up one'),
+        ),
+      );
+      expect(e.value('defaultParams.envelope2.decay')!.number, isNot(before));
+    });
+
+    testWidgets('a second tap on a pad with a second layer shows it', (
+      tester,
+    ) async {
+      final env = await _pads(tester);
+      final e = env.model.editor;
+      await env.tap(_key('pad-8-3'));
+      expect(e.selected, 'defaultParams.envelope1.attack');
+      expect(find.text('Env 1 · LPF'), findsOneWidget);
+      await env.tap(_key('pad-8-3'));
+      expect(e.selected, 'defaultParams.envelope3.attack');
+      expect(e.module, 'Envelope 3');
+      // The whole column shows its second layer, as its head says.
+      expect(find.text('Env 3 · LPF'), findsOneWidget);
+      expect(
+        tester.widget<Text>(_key('pad-label-8-0')).data,
+        padLabel(settingNamed('defaultParams.envelope3.release')!),
+      );
+      await env.tap(_key('pad-8-3'));
+      expect(e.selected, 'defaultParams.envelope1.attack');
+      expect(find.text('Env 1 · LPF'), findsOneWidget);
+    });
+
+    testWidgets('a pad the sound doesn\'t use is greyed and a tap says why', (
+      tester,
+    ) async {
+      final env = await _pads(tester);
+      final e = env.model.editor;
+      // Subtractive: the FM modulators are hidden.
+      const name = 'defaultParams.modulator1Feedback';
+      expect(e.hidden.containsKey(name), isTrue);
+      expect(tester.widget<Opacity>(_key('pad-dim-4-5')).opacity, lessThan(1));
+      expect(tester.widget<Opacity>(_key('pad-dim-8-7')).opacity, 1);
+      await env.tap(_key('pad-4-5'));
+      expect(_note(tester), contains(e.hidden[name]!));
+      expect(_note(tester), contains('The Deluge greys this pad too'));
+    });
+
+    testWidgets('a pad not in the preset is greyed and says why', (
+      tester,
+    ) async {
+      final env = await _pads(tester);
+      final e = env.model.editor;
+      await env.tap(_key('pad-8-7'));
+      expect(tester.widget<Opacity>(_key('pad-dim-13-7')).opacity, lessThan(1));
+      await env.tap(_key('pad-13-7'));
+      expect(_note(tester), contains("the Song's reverb"));
+      // It isn't in the editor, so the selection stays.
+      expect(e.selected, 'defaultParams.lpfFrequency');
+    });
+
+    testWidgets('select a Setting, then tap a source: a cable', (tester) async {
+      final env = await _pads(tester);
+      final e = env.model.editor;
+      const pan = 'defaultParams.pan';
+      expect(e.cablesInto(pan), isEmpty);
+      await env.tap(_key('pad-6-3'));
+      expect(e.selected, pan);
+      await env.tap(_key('pad-source-14-5'));
+      final key = cableKey('lfo1', pan);
+      expect(e.cableNamed(key)?.amount.toInt(), kNewCableAmount);
+      // The pane opens the new cable's amount and polarity.
+      expect(e.editingCable, key);
+      expect(_key('cable-bar-$key'), findsOneWidget);
+      // The source pad lights and shows its amount.
+      expect(
+        find.descendant(
+          of: _key('pad-source-14-5'),
+          matching: find.text(formatCableAmount(kNewCableAmount)),
+        ),
+        findsOneWidget,
+      );
+    });
+
+    testWidgets('a second tap on LFO 1 patches LFO 3 instead, taking back '
+        'the untouched LFO 1 cable', (tester) async {
+      final env = await _pads(tester);
+      final e = env.model.editor;
+      const pan = 'defaultParams.pan';
+      await env.tap(_key('pad-6-3'));
+      await env.tap(_key('pad-source-14-5'));
+      expect(e.cableNamed(cableKey('lfo1', pan)), isNotNull);
+      await env.tap(_key('pad-source-14-5'));
+      expect(e.cableNamed(cableKey('lfo1', pan)), isNull);
+      expect(e.cableNamed(cableKey('lfo3', pan)), isNotNull);
+      expect(e.editingCable, cableKey('lfo3', pan));
+      expect(
+        find.descendant(
+          of: _key('pad-source-14-5'),
+          matching: find.text('LFO 3'),
+        ),
+        findsOneWidget,
+      );
+    });
+
+    testWidgets('a source with a cable already opens it', (tester) async {
+      final env = await _pads(tester);
+      final e = env.model.editor;
+      const freq = 'defaultParams.lpfFrequency';
+      final into = e.cablesInto(freq);
+      expect(into, isNotEmpty);
+      final source = into.first.cable.source;
+      final place = patchSources.firstWhere((s) => s.name == source).pad!;
+      final before = e.cables.length;
+      await env.tap(_key('pad-8-7'));
+      await env.tap(_key('pad-source-${place.x}-${place.y}'));
+      expect(e.cables.length, before);
+      expect(e.editingCable, cableKey(source, freq));
+    });
+
+    testWidgets('a source that may not patch to the Setting says why', (
+      tester,
+    ) async {
+      final env = await _pads(tester);
+      final e = env.model.editor;
+      // Nothing selected yet.
+      await env.tap(_key('pad-source-14-5'));
+      expect(_note(tester), contains('Select a Setting first'));
+      // A choice takes no cable.
+      await env.tap(_key('pad-8-5'));
+      await env.tap(_key('pad-source-14-5'));
+      expect(_note(tester), contains("can't take a cable"));
+      expect(e.editingCable, isNull);
+    });
+
+    testWidgets('under 1240 dp the source columns leave the grid', (
+      tester,
+    ) async {
+      await _pads(tester, size: const Size(1100, 720));
+      expect(_key('pad-8-7'), findsOneWidget);
+      expect(_key('pad-source-14-5'), findsNothing);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('under 900 dp the pane goes below the grid', (tester) async {
+      final env = await _pads(tester, size: const Size(800, 1280));
+      await env.tap(_key('pad-8-7'));
+      final pad = tester.getRect(_key('pad-8-7'));
+      final bar = tester.getRect(_key('bar-defaultParams.lpfFrequency'));
+      expect(bar.top, greaterThan(pad.bottom));
+      expect(tester.takeException(), isNull);
+    });
+  });
+}

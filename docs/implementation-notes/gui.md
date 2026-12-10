@@ -134,6 +134,9 @@ test. The protocol's generated Dart names are in [protocol-serve.md](protocol-se
 - **A failed `SoundOpened` can be the Engine's own** (the sound didn't load again after a live Piece) and can arrive
   while a user's open waits (StopPiece, then OpenSound). `_onOpened` tells them apart by the echoed name and source
   path, not by whether an open is pending. (#228)
+- **`Scrollable.ensureVisible` scrolls every scrollable above the target,** `FillOrScroll` included: when the pad
+  view's least height passed the 1100 × 720 window, revealing the pad-selected row scrolled the whole screen. Keep a
+  view's `FillOrScroll.minHeight` under the space the goldens' sizes give it. (G28)
 
 ## The app bundle and the integration test
 

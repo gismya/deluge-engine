@@ -234,9 +234,36 @@ class EditorModel extends ChangeNotifier {
     _notify();
   }
 
+  /// Opens module [key]. Another module clears the selected Setting.
   void selectModule(String key) {
     if (_module == key) return;
     _module = key;
+    _selected = null;
+    _notify();
+  }
+
+  /// The selected Setting (its knob's bar shows in the detail pane), or
+  /// null. Another module or another sound clears it.
+  String? get selected => _selected;
+  String? _selected;
+
+  /// Selects Setting [name] (null: none), in [module] if given (a pad's
+  /// Setting opens its module).
+  void selectSetting(String? name, {String? module}) {
+    if (module != null) _module = module;
+    if (_selected == name && module == null) return;
+    _selected = name;
+    _notify();
+  }
+
+  /// Whether the pad grid shows instead of the module list (spec-v2
+  /// §11.6).
+  bool get padView => _padView;
+  bool _padView = false;
+
+  void setPadView(bool pads) {
+    if (_padView == pads) return;
+    _padView = pads;
     _notify();
   }
 
@@ -285,6 +312,7 @@ class EditorModel extends ChangeNotifier {
   /// Releases and frees the sound, and deletes its recovery copy.
   Future<void> close() async {
     _soundGeneration++;
+    _selected = null;
     _clear();
     _fromBinding = null;
     _undo.clear();
@@ -706,6 +734,7 @@ class EditorModel extends ChangeNotifier {
       // reopened recovery copy keeps the Binding it came from.
       _fromBinding = opening?.fromBinding;
       _soundGeneration++;
+      _selected = null;
       _undo.clear();
       _recoveryOpenedAt = null;
       final xml = opening?.xml;
@@ -779,6 +808,7 @@ class EditorModel extends ChangeNotifier {
     final name = _name;
     final pending = List.of(_pendingOpens);
     _soundGeneration++;
+    _selected = null;
     _clear();
     _pendingOpens.addAll(pending);
     _fromBinding = null;

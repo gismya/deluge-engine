@@ -154,6 +154,35 @@ void main() {
     });
   }
 
+  // The pad grid view (spec-v2 §11.6), as the prototype's A: LPF Frequency
+  // selected from its pad. The reviewer compares these with
+  // `a-pad-grid-*.png`.
+  for (final size in const [Size(1440, 900), Size(1100, 720)]) {
+    final tag = '${size.width.toInt()}x${size.height.toInt()}';
+    testWidgets('editor-pads-$tag', (tester) async {
+      final env = await _pumpNightBass(tester, size);
+      await env.tap(find.text('Pads'));
+      await env.tap(find.byKey(const ValueKey('pad-8-7')));
+      await expectLater(
+        find.byType(MaterialApp),
+        matchesGoldenFile('goldens/editor-pads-$tag.png'),
+      );
+    });
+  }
+
+  // A cable made on the grid: Osc 2's pulse width, then LFO 1's pad (the
+  // prototype's `a-pad-grid-patching-1440x900.png`).
+  testWidgets('editor-pads-patching-1440x900', (tester) async {
+    final env = await _pumpNightBass(tester, const Size(1440, 900));
+    await env.tap(find.text('Pads'));
+    await env.tap(find.byKey(const ValueKey('pad-3-3')));
+    await env.tap(find.byKey(const ValueKey('pad-source-14-5')));
+    await expectLater(
+      find.byType(MaterialApp),
+      matchesGoldenFile('goldens/editor-pads-patching-1440x900.png'),
+    );
+  });
+
   testWidgets('editor-empty-1440x900', (tester) async {
     await pumpEditor(tester);
     await expectLater(

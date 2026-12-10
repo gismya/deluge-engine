@@ -80,6 +80,71 @@ String moduleSummary(EditorModel e, EditorModule m) {
 int cablesInto(EditorModel e, EditorModule m) =>
     [for (final s in m.settings) ...e.cablesInto(s.name)].length;
 
+/// The height of the module list's header, and the pad view's.
+const double kEditorHeaderHeight = 52;
+
+/// **Modules | Pads** (spec-v2 §11.6): the module list or the pad grid.
+class EditorViewToggle extends StatelessWidget {
+  const EditorViewToggle({super.key, required this.editor});
+
+  final EditorModel editor;
+
+  @override
+  Widget build(BuildContext context) => SegmentedControl<bool>(
+    key: const ValueKey('editor-view'),
+    items: const {false: 'Modules', true: 'Pads'},
+    value: editor.padView,
+    compact: true,
+    onChanged: editor.setPadView,
+  );
+}
+
+/// **Show hidden** (spec-v2 §11.4): the Settings the sound doesn't use,
+/// greyed.
+class ShowHiddenButton extends StatelessWidget {
+  const ShowHiddenButton({super.key, required this.editor});
+
+  final EditorModel editor;
+
+  @override
+  Widget build(BuildContext context) {
+    final t = AppTokens.of(context);
+    final e = editor;
+    return HoverBox(
+      key: const ValueKey('editor-show-hidden'),
+      onTap: () => e.setShowHidden(!e.showHidden),
+      builder: (_, hovered) => hitBox(
+        Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 8),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(
+                e.showHidden
+                    ? Icons.visibility_rounded
+                    : Icons.visibility_off_outlined,
+                size: 18,
+                color: e.showHidden ? t.accent : t.text3,
+              ),
+              const SizedBox(width: 6),
+              Flexible(
+                child: Text(
+                  'Show hidden',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: t.small.copyWith(
+                    color: hovered || e.showHidden ? t.text : t.text2,
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
 /// The module list (spec-v2 §11.3): the groups and their modules, each with
 /// a one-line summary; the selected one opens to its first values. A module
 /// with nothing to show leaves the list with a one-line reason, until Show
@@ -99,50 +164,31 @@ class ModuleList extends StatelessWidget {
       child: Column(
         children: [
           SizedBox(
-            height: 48,
+            height: kEditorHeaderHeight,
             child: Padding(
-              padding: const EdgeInsets.only(left: 16, right: 4),
+              padding: const EdgeInsets.only(left: 8, right: 4),
               child: Row(
                 children: [
+                  EditorViewToggle(editor: e),
                   Expanded(
-                    child: Text(
-                      '${modeName(e)}  ·  $count settings hidden',
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: t.cap,
-                    ),
-                  ),
-                  HoverBox(
-                    key: const ValueKey('editor-show-hidden'),
-                    onTap: () => e.setShowHidden(!e.showHidden),
-                    builder: (_, hovered) => hitBox(
-                      Padding(
-                        padding: const EdgeInsets.symmetric(horizontal: 8),
-                        child: Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            Icon(
-                              e.showHidden
-                                  ? Icons.visibility_rounded
-                                  : Icons.visibility_off_outlined,
-                              size: 18,
-                              color: e.showHidden ? t.accent : t.text3,
-                            ),
-                            const SizedBox(width: 6),
-                            Text(
-                              'Show hidden',
-                              style: t.small.copyWith(
-                                color: hovered || e.showHidden
-                                    ? t.text
-                                    : t.text2,
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
+                    child: Align(
+                      alignment: Alignment.centerRight,
+                      child: ShowHiddenButton(editor: e),
                     ),
                   ),
                 ],
+              ),
+            ),
+          ),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
+            child: Align(
+              alignment: Alignment.centerLeft,
+              child: Text(
+                '${modeName(e)}  ·  $count settings hidden',
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: t.cap,
               ),
             ),
           ),
