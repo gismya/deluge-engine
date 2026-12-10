@@ -73,6 +73,11 @@ struct State {
 	double auditionLastNoteAt = 0.0; // virtual time of its last note-on/off sent through the DIN ring
 	std::vector<Retiring> retiring;
 	std::string fxSong; // the FX song whose Song FX apply (E36); empty: the blank song's defaults
+	// The Editor sound (E42, spec-v2 §5.1), loaded from the overlay's _ENGINE/OPEN.XML, and the Setup's editor
+	// channel: 0 Auto, 1 to 16 that channel.
+	Bound editor;
+	int32_t editorRequest = 0;
+	int32_t editorBoundChannel = -1; // the channel its midiInput is set to now, 0-based; -1 none
 };
 
 State g;
@@ -280,7 +285,7 @@ void freeLinked(Instrument* instrument, InstrumentClip* clip) {
 }
 
 bool ours(const Output* output) {
-	if (output == g.audition.instrument) {
+	if (output == g.audition.instrument || output == g.editor.instrument) {
 		return true;
 	}
 	for (const Bound& b : g.bound) {
@@ -343,6 +348,9 @@ void setSetupFreezeContext() {
 	if (g.audition.instrument != nullptr) {
 		text += " audition " + std::to_string(g.auditionChannel + 1) + "=" + g.audition.path;
 	}
+	if (g.editor.instrument != nullptr) {
+		text += " editor " + std::to_string(g.editorBoundChannel + 1) + "=" + g.editor.path;
+	}
 	if (!g.fxSong.empty()) {
 		text += " fx " + g.fxSong;
 	}
@@ -381,6 +389,72 @@ void injectNote(bool on, int32_t channel, uint8_t note, uint8_t velocity) {
 	plat::injectDinMidi(msg, sizeof(msg));
 }
 
+// The editor channel (spec-v2 §5.2), 0-based: the one asked for, or Auto's highest channel the Setup doesn't name;
+// -1 when Auto finds none (all 16 bound). Reserved whether or not a sound is open, so an Audition never takes it.
+int32_t editorChannelFor(int32_t request, const bool named[kMidiChannels]) {
+	if (request >= 1 && request <= kMidiChannels) {
+		return request - 1;
+	}
+	for (int32_t c = kMidiChannels - 1; c >= 0; --c) {
+		if (!named[c]) {
+			return c;
+		}
+	}
+	return -1;
+}
+
+int32_t editorChannel() {
+	return editorChannelFor(g.editorRequest, g.requested);
+}
+
+// Auto with an empty Setup: the Editor sound plays from every external channel (the host rewrites them).
+bool editorAllChannels() {
+	if (g.editorRequest != 0) {
+		return false;
+	}
+	for (bool named : g.requested) {
+		if (named) {
+			return false;
+		}
+	}
+	return true;
+}
+
+// Audition's channel (spec-v2 §5.2): the highest that has neither a binding nor the editor.
+int32_t freeAuditionChannel() {
+	const int32_t editor = editorChannel();
+	for (int32_t c = kMidiChannels - 1; c >= 0; --c) {
+		if (!g.requested[c] && c != editor) {
+			return c;
+		}
+	}
+	return -1;
+}
+
+// Points the Editor sound's MIDI input at the editor channel. A move releases its held notes first: their note-offs
+// would come on the old channel.
+void bindEditor() {
+	if (g.editor.instrument == nullptr) {
+		g.editorBoundChannel = -1;
+		return;
+	}
+	const int32_t channel = editorChannel();
+	if (channel == g.editorBoundChannel) {
+		return;
+	}
+	if (g.editorBoundChannel != -2) { // -2: just loaded, nothing held yet
+		char modelStackMemory[MODEL_STACK_MAX_SIZE];
+		g.editor.instrument->stopAnyAuditioning(setupModelStackWithSong(modelStackMemory, currentSong));
+	}
+	if (channel >= 0) {
+		bindInput(g.editor.instrument, channel);
+	}
+	else {
+		g.editor.instrument->midiInput.clear();
+	}
+	g.editorBoundChannel = channel;
+}
+
 } // namespace
 
 namespace detail {
@@ -391,6 +465,66 @@ bool setupBusy() {
 
 int32_t auditionChannel() {
 	return g.audition.instrument != nullptr ? g.auditionChannel : -1;
+}
+
+SetupBusy::SetupBusy() : wasBusy_(g.busy) {
+	g.busy = true;
+}
+
+SetupBusy::~SetupBusy() {
+	g.busy = wasBusy_;
+}
+
+int32_t editorListenChannel() {
+	return g.editor.instrument != nullptr ? g.editorBoundChannel : -1;
+}
+
+int32_t editorRewriteChannel() {
+	return g.editor.instrument != nullptr && editorAllChannels() ? g.editorBoundChannel : -1;
+}
+
+Instrument* editorInstrument() {
+	return g.editor.instrument;
+}
+
+InstrumentClip* editorClip() {
+	return g.editor.clip;
+}
+
+bool loadEditorInstrument(Engine& engine, const std::string& path, std::string* error) {
+	enterSetupMode(engine);
+	plat::setFreezeLoadedContext(("editor " + path).c_str());
+	Instrument* fresh = loadInstrument(path, PresetKind::Synth, error);
+	InstrumentClip* clip = fresh != nullptr ? link(fresh, error) : nullptr;
+	if (clip == nullptr) {
+		setSetupFreezeContext();
+		return false;
+	}
+	// The old sound's notes are released and it goes once silent (as a binding's change does).
+	if (g.editor.instrument != nullptr) {
+		release(g.editor.instrument, g.editor.clip);
+	}
+	g.editor.instrument = fresh;
+	g.editor.clip = clip;
+	g.editor.path = path;
+	g.editor.kind = PresetKind::Synth;
+	g.editor.missing = missingSamples(fresh);
+	g.editorBoundChannel = -2; // nothing held yet
+	bindEditor();
+	// The menu items E43 drives work on the current clip (spec-v2 §5.1).
+	currentSong->setCurrentClip(clip);
+	setSetupFreezeContext();
+	return true;
+}
+
+void releaseEditorInstrument() {
+	if (g.editor.instrument == nullptr) {
+		return;
+	}
+	release(g.editor.instrument, g.editor.clip);
+	g.editor = Bound{};
+	g.editorBoundChannel = -1;
+	setSetupFreezeContext();
 }
 
 void serviceSetup() {
@@ -437,7 +571,8 @@ void serviceSetup() {
 
 } // namespace detail
 
-SetupResult Engine::setSetup(const std::vector<SetupBinding>& requested, std::string_view fxSong) {
+SetupResult Engine::setSetup(const std::vector<SetupBinding>& requested, std::string_view fxSong,
+                              int32_t editorChannelRequest) {
 	SetupResult result;
 	if (!isBooted()) {
 		result.error = "engine is not booted";
@@ -472,6 +607,16 @@ SetupResult Engine::setSetup(const std::vector<SetupBinding>& requested, std::st
 	}
 	std::sort(wanted.begin(), wanted.end(),
 	          [](const SetupBinding& a, const SetupBinding& b) { return a.channel < b.channel; });
+	// The editor channel is part of the Setup's whole state (spec-v2 §5.2): a binding on it refuses the Setup, as a
+	// channel given twice does.
+	if (editorChannelRequest < 0 || editorChannelRequest > kMidiChannels) {
+		result.error = "editor channel " + std::to_string(editorChannelRequest) + " is outside 0-16";
+		return result;
+	}
+	if (editorChannelRequest != 0 && seen[editorChannelRequest - 1]) {
+		result.error = "channel " + std::to_string(editorChannelRequest) + " is the editor's";
+		return result;
+	}
 
 	BusyScope busy;
 	enterSetupMode(*this);
@@ -488,10 +633,15 @@ SetupResult Engine::setSetup(const std::vector<SetupBinding>& requested, std::st
 			result.removed.push_back(c + 1);
 		}
 	}
-	// A channel the audition holds is the Setup's now.
-	if (g.auditionChannel >= 0 && seen[g.auditionChannel]) {
+	g.editorRequest = editorChannelRequest;
+	// A channel the audition holds is the Setup's or the editor's now.
+	if (g.auditionChannel >= 0 && (seen[g.auditionChannel] || g.auditionChannel == editorChannel())) {
 		releaseAudition();
 	}
+	// The Editor sound follows its channel; nothing else of the Setup touches it.
+	bindEditor();
+	result.editorChannel = editorChannel() + 1;
+	result.editorAllChannels = editorAllChannels();
 
 	for (const SetupBinding& b : wanted) {
 		const int32_t c = b.channel - 1;
@@ -595,15 +745,9 @@ AuditionResult Engine::audition(std::string_view pathIn, uint8_t note, uint8_t v
 	// since: moving it would strand notes it still holds on the old channel. The next different preset takes the
 	// highest free channel.
 	if (g.audition.instrument == nullptr || g.audition.path != path || g.audition.kind != kind) {
-		int32_t channel = -1;
-		for (int32_t c = kMidiChannels - 1; c >= 0; --c) {
-			if (!g.requested[c]) {
-				channel = c;
-				break;
-			}
-		}
+		const int32_t channel = freeAuditionChannel();
 		if (channel < 0) {
-			result.error = "all 16 channels are bound: no channel for the audition";
+			result.error = "all 16 channels are bound or the editor's: no channel for the audition";
 			return result;
 		}
 		releaseAudition();
@@ -667,6 +811,10 @@ bool Engine::unloadSetup(std::string_view loaded, std::string* error) {
 		if (g.audition.instrument != nullptr) {
 			all.emplace_back(g.audition.instrument, g.audition.clip);
 		}
+		// The Editor sound goes too (E42). E44 writes it out first and loads it back after the Piece (spec-v2 §5.8).
+		if (g.editor.instrument != nullptr) {
+			all.emplace_back(g.editor.instrument, g.editor.clip);
+		}
 		for (const Retiring& r : g.retiring) {
 			all.emplace_back(r.instrument, r.clip);
 		}
@@ -682,8 +830,13 @@ bool Engine::unloadSetup(std::string_view loaded, std::string* error) {
 		}
 	}
 	// Not Setup mode any more: the next setSetup or audition enters it again (it frees whatever clips the song has
-	// then, and puts session view back as the root UI). MIDI follow stays off.
+	// then, and puts session view back as the root UI). MIDI follow stays off. The editor channel is the GUI's, part
+	// of the Setup it sends again.
+	const bool hadEditor = g.editor.instrument != nullptr;
 	g = State{};
+	if (hadEditor) {
+		detail::forgetEditorSound();
+	}
 	plat::setFreezeLoadedContext(std::string(loaded).c_str());
 	return true;
 }
@@ -702,6 +855,9 @@ SetupState Engine::setupState() const {
 	}
 	s.retiring = static_cast<int32_t>(g.retiring.size());
 	s.fxSong = g.fxSong;
+	s.editorChannelRequested = g.editorRequest;
+	s.editorChannel = editorChannel() + 1;
+	s.editorAllChannels = editorAllChannels();
 	return s;
 }
 

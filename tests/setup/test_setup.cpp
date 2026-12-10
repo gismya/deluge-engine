@@ -164,34 +164,36 @@ int runEngineTests(const std::string& card, const std::string& tmp) {
 	CHECK(!engine.setSetup({{1, ""}}).ok);
 	CHECK(describe(engine.setupState().bindings) == describe(second));
 
-	// 4. The audition: the highest channel the Setup leaves free; the same preset again reuses its instrument; it is
-	// removed once its note has ended and its tail is silent.
+	// 4. The audition: the highest channel with neither a binding nor the editor (spec-v2 §5.2: the editor channel is
+	// Auto, 16 here, whether or not a sound is open); the same preset again reuses its instrument; it is removed once
+	// its note has ended and its tail is silent.
 	core::AuditionResult a = engine.audition(kSine, 48, 100, 200);
-	CHECK_MSG(a.ok && a.loaded && a.channel == 16, a.error);
-	CHECK(engine.setupState().auditionChannel == 16);
+	CHECK_MSG(a.ok && a.loaded && a.channel == 15, a.error);
+	CHECK(engine.setupState().auditionChannel == 15);
 	engine.render(nullptr, core::kSampleRate / 10);
 	a = engine.audition(kSine, 55, 100, 200);
-	CHECK_MSG(a.ok && !a.loaded && a.channel == 16, a.error);
+	CHECK_MSG(a.ok && !a.loaded && a.channel == 15, a.error);
 	renderUntil(engine, 10.0, [&] { return engine.setupState().auditionChannel == 0; });
 	CHECK(engine.setupState().auditionChannel == 0);
-	// A Setup binding 16 moves it to 15; one binding its channel takes the channel from it.
+	// A Setup binding 16 moves the editor to 15 and the audition to 14; one binding its channel takes the channel from
+	// it.
 	CHECK(engine.setSetup({{1, kDub}, {16, kSine}}).ok);
 	a = engine.audition(kDub, 50, 100, 2000);
-	CHECK_MSG(a.ok && a.channel == 15, a.error);
+	CHECK_MSG(a.ok && a.channel == 14, a.error);
 	// E12 (E11 review): the audition's channel isn't bound, so MIDI from outside on it plays nothing (spec §5: a
 	// channel with no binding is ignored), running status included. The same note on a bound channel plays.
 	engine.render(nullptr, core::kSampleRate / 10);
 	const int32_t auditionVoices = engine.voiceCount();
 	CHECK_MSG(auditionVoices > 0, std::to_string(auditionVoices));
-	CHECK(engine.midi({0x9E, 62, 100, 65, 100})); // channel 15, a second note by running status
+	CHECK(engine.midi({0x9D, 62, 100, 65, 100})); // channel 14, a second note by running status
 	engine.render(nullptr, core::kSampleRate / 10);
 	CHECK_MSG(engine.voiceCount() == auditionVoices,
 	          std::to_string(engine.voiceCount()) + " voices, the audition alone had " + std::to_string(auditionVoices));
 	CHECK(engine.midi({0x90, 62, 100}));
 	engine.render(nullptr, core::kSampleRate / 10);
 	CHECK_MSG(engine.voiceCount() > auditionVoices, std::to_string(engine.voiceCount()));
-	CHECK(engine.midi({0x8E, 62, 64, 65, 64, 0x80, 62, 64}));
-	const core::SetupResult takes = engine.setSetup({{1, kDub}, {15, kSine}, {16, kSine}});
+	CHECK(engine.midi({0x8D, 62, 64, 65, 64, 0x80, 62, 64}));
+	const core::SetupResult takes = engine.setSetup({{1, kDub}, {14, kSine}, {16, kSine}});
 	CHECK(takes.ok);
 	CHECK(engine.setupState().auditionChannel == 0);
 	CHECK(engine.audition("SYNTHS/NO SUCH.XML", 60, 100, 100).error.find("not found") != std::string::npos);
