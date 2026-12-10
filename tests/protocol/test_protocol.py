@@ -52,16 +52,16 @@ class ProtocolServeTests(unittest.TestCase):
             self.assertEqual(hello.protocol_version, 2)
             self.assertTrue(hello.engine_version, "engine_version should be non-empty")
             self.assertTrue(hello.firmware_commit, "firmware_commit should be non-empty")
-            # E15, E12, E19, E44 (editor), E45 (save); E41 adds v2 schema without advertising unimplemented v2
+            # E15, E12, E19, E44 (editor), E45 (save), E49 (roll); E41 adds v2 schema without advertising unimplemented v2
             # capabilities.
             # send_to_deluge (E61) isn't here either: EngineClient sets DELUGE_ENGINE_NO_DELUGE_MIDI, so this serve,
             # with MIDI and without --deluge-udp, has no route to a Deluge.
             self.assertEqual(list(hello.capabilities),
-                             ["pieces", "render", "setups", "audition", "play_live", "editor", "save",
+                             ["pieces", "render", "roll", "setups", "audition", "play_live", "editor", "save",
                               "try_in_piece"])
             for v2_cap in engine_client.V2_CAPABILITIES:
                 if v2_cap not in (engine_client.CAPABILITY_EDITOR, engine_client.CAPABILITY_SAVE,
-                                  engine_client.CAPABILITY_TRY_IN_PIECE):
+                                  engine_client.CAPABILITY_TRY_IN_PIECE, engine_client.CAPABILITY_ROLL):
                     self.assertNotIn(v2_cap, hello.capabilities)
 
             # E16: Devices goes out right after Hello (spec §7.4).
@@ -126,7 +126,6 @@ class ProtocolServeTests(unittest.TestCase):
                 ("edit", "send setcard first", lambda: client.edit(seq=1, settings=[("osc1.type", "saw")])),
                 ("get_sound_xml", "send setcard first", lambda: client.get_sound_xml()),
                 ("save_sound", "send setcard first", lambda: client.save_sound("SYNTHS/Out.XML", overwrite=False)),
-                ("roll", "not implemented", lambda: client.roll("r1", "pad")),
             ]
             for expected_cmd, text, invoke in commands:
                 invoke()
@@ -136,6 +135,13 @@ class ProtocolServeTests(unittest.TestCase):
                 self.assertEqual(reply.WhichOneof("kind"), "error", f"{expected_cmd} got {reply}")
                 self.assertEqual(reply.error.command, expected_cmd)
                 self.assertIn(text, reply.error.message.lower())
+
+            # E49: a Roll before a card answers RollFailed (every Roll gets RollDone or RollFailed), not ErrorReply.
+            client.roll("r1", "pad")
+            reply, _ = client.recv_until(lambda m: m.WhichOneof("kind") not in ("heartbeat", "devices"), timeout=5.0)
+            self.assertEqual(reply.WhichOneof("kind"), "roll_failed", reply)
+            self.assertEqual(reply.roll_failed.id, "r1")
+            self.assertIn("send setcard first", reply.roll_failed.error.lower())
 
             # SetSetup with editor_channel is accepted; before a card the editor listens nowhere.
             applied = client.set_setup([], editor_channel=16, timeout=5.0)

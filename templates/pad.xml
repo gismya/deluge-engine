@@ -1,0 +1,120 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<sound
+	firmwareVersion="c1.3.0"
+	earliestCompatibleFirmware="4.1.0-alpha"
+	polyphonic="poly"
+	voicePriority="1"
+	mode="subtractive"
+	modFXType="none"
+	lpfMode="24dB"
+	hpfMode="HPLadder"
+	filterRoute="H2L"
+	maxVoices="8">
+	<osc1
+		type="saw"
+		transpose="0"
+		cents="0"
+		retrigPhase="-1" />
+	<osc2
+		type="saw"
+		transpose="0"
+		cents="7"
+		retrigPhase="-1" />
+	<lfo1 type="triangle" syncLevel="0" syncType="0" />
+	<lfo2 type="triangle" syncLevel="0" syncType="0" />
+	<lfo3 type="sine" syncLevel="0" syncType="0" />
+	<lfo4 type="triangle" syncLevel="0" syncType="0" />
+	<unison num="2" detune="10" spread="20" />
+	<defaultParams
+		portamento="0x80000000"
+		oscAVolume="0x7FFFFFFF"
+		oscAPulseWidth="0x00000000"
+		oscAWavetablePosition="0x00000000"
+		oscBVolume="0x4CCCCCA8"
+		oscBPulseWidth="0x00000000"
+		oscBWavetablePosition="0x00000000"
+		noiseVolume="0x80000000"
+		volume="0x3D70A3B5"
+		pan="0x00000000"
+		lpfFrequency="0xFFFFFFE9"
+		lpfResonance="0x99999995"
+		hpfFrequency="0x80000000"
+		hpfResonance="0x80000000"
+		lfo1Rate="0xB333332A"
+		lfo2Rate="0xCCCCCCBF"
+		lfo3Rate="0x1999997E"
+		lfo4Rate="0x00000000"
+		modulator1Amount="0x80000000"
+		modulator1Feedback="0x80000000"
+		modulator2Amount="0x80000000"
+		modulator2Feedback="0x80000000"
+		carrier1Feedback="0x80000000"
+		carrier2Feedback="0x80000000"
+		modFXRate="0xCCCCCCBF"
+		modFXDepth="0xE6666654"
+		delayRate="0x00000000"
+		delayFeedback="0x80000000"
+		reverbAmount="0x99999995"
+		arpeggiatorRate="0x00000000"
+		stutterRate="0x00000000"
+		sampleRateReduction="0x80000000"
+		bitCrush="0x80000000"
+		modFXOffset="0x00000000"
+		modFXFeedback="0x00000000"
+		compressorShape="0x7FFFFFFF"
+		compressorThreshold="0x00000000"
+		lpfMorph="0x80000000"
+		hpfMorph="0x80000000"
+		waveFold="0x80000000">
+		<envelope1
+			attack="0xFFFFFFE9"
+			decay="0x1999997E"
+			sustain="0x4CCCCCA8"
+			release="0x1999997E" />
+		<envelope2
+			attack="0x0F5C28DC"
+			decay="0x1999997E"
+			sustain="0xE6666654"
+			release="0x1999997E" />
+		<envelope3
+			attack="0x00000000"
+			decay="0x00000000"
+			sustain="0x00000000"
+			release="0x00000000" />
+		<envelope4
+			attack="0x00000000"
+			decay="0x00000000"
+			sustain="0x00000000"
+			release="0x00000000" />
+		<patchCables>
+			<patchCable
+				source="velocity"
+				destination="volume"
+				polarity="unipolar"
+				amount="0x20000000" />
+			<patchCable
+				source="envelope2"
+				destination="lpfFrequency"
+				polarity="unipolar"
+				amount="0x147AE140" />
+		</patchCables>
+		<equalizer
+			bass="0x00000000"
+			treble="0x00000000"
+			bassFrequency="0x00000000"
+			trebleFrequency="0x00000000" />
+	</defaultParams>
+	<arpeggiator
+		mode="off"
+		syncLevel="7"
+		numOctaves="2"
+		syncType="0"
+		arpMode="off"
+		noteMode="up"
+		octaveMode="up" />
+	<delay
+		pingPong="1"
+		analog="0"
+		syncLevel="7"
+		syncType="0" />
+</sound>

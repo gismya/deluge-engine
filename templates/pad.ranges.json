@@ -1,0 +1,38 @@
+{
+  "id": "pad",
+  "name": "Pad",
+  "base": "pad.xml",
+  "fixed": ["defaultParams.volume", "mode", "polyphonic", "maxVoices", "voicePriority",
+            "arpeggiator.arpMode", "arpeggiator.noteMode", "arpeggiator.octaveMode"],
+  "ranges": {
+    "osc1.type": {"choices": {"saw": 3, "analogSaw": 2, "triangle": 1}},
+    "osc2.type": {"choices": {"saw": 3, "analogSaw": 2, "square": 1, "triangle": 1, "sine": 1}},
+    "osc2.transpose": {"choices": {"0": 4, "12": 1, "-12": 1, "7": 1}},
+    "osc2.cents": {"display": [3, 12]},
+    "defaultParams.oscBVolume": {"display": [30, 45]},
+    "unison.num": {"choices": {"1": 2, "2": 3, "3": 2, "4": 1}},
+    "unison.detune": {"display": [5, 20]},
+    "lpfMode": {"choices": {"24dB": 3, "12dB": 2, "24dBDrive": 1}},
+    "defaultParams.lpfFrequency": {"display": [24, 34]},
+    "defaultParams.lpfResonance": {"display": [0, 15]},
+    "defaultParams.envelope1.attack": {"display": [20, 30]},
+    "defaultParams.envelope1.decay": {"display": [25, 35]},
+    "defaultParams.envelope1.sustain": {"display": [35, 45]},
+    "defaultParams.envelope1.release": {"display": [25, 33]},
+    "defaultParams.envelope2.attack": {"display": [15, 30]},
+    "defaultParams.envelope2.sustain": {"display": [10, 30]},
+    "lfo1.type": {"choices": {"sine": 1, "triangle": 1}},
+    "defaultParams.lfo1Rate": {"display": [8, 20]},
+    "modFXType": {"choices": {"none": 2, "chorus": 3, "StereoChorus": 2, "phaser": 1}},
+    "defaultParams.modFXDepth": {"display": [10, 25]},
+    "defaultParams.modFXRate": {"display": [10, 20]},
+    "defaultParams.reverbAmount": {"display": [0, 15]}
+  },
+  "cables": {"count": [0, 3], "from": [
+    {"source": "envelope2", "destination": "defaultParams.lpfFrequency", "display": [5, 20]},
+    {"source": "lfo2", "destination": "defaultParams.lpfFrequency", "display": [3, 10]},
+    {"source": "lfo1", "destination": "cable.oscBPitch", "display": [1, 2]},
+    {"source": "velocity", "destination": "defaultParams.lpfFrequency", "display": [5, 15]}
+  ]},
+  "targets": {"rms_db": -26.5, "release_s": 3.0, "caps": {"defaultParams.lpfResonance": 15}}
+}

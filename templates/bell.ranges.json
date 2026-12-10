@@ -1,0 +1,36 @@
+{
+  "id": "bell",
+  "name": "Bell",
+  "base": "bell.xml",
+  "fixed": ["defaultParams.volume", "mode", "polyphonic", "maxVoices", "voicePriority",
+            "arpeggiator.arpMode", "arpeggiator.noteMode", "arpeggiator.octaveMode", "lpfMode", "hpfMode"],
+  "ranges": {
+    "osc2.transpose": {"choices": {"0": 1, "12": 3, "24": 1}},
+    "osc2.cents": {"display": [-8, 8]},
+    "defaultParams.oscBVolume": {"display": [15, 30]},
+    "modulator1.transpose": {"choices": {"19": 2, "22": 3, "24": 1, "28": 2}},
+    "modulator1.cents": {"display": [-35, 35]},
+    "modulator2.transpose": {"choices": {"12": 2, "19": 1, "24": 1, "31": 1}},
+    "modulator2.cents": {"display": [-20, 20]},
+    "defaultParams.modulator1Amount": {"display": [20, 30]},
+    "defaultParams.modulator2Amount": {"display": [5, 18]},
+    "defaultParams.modulator1Feedback": {"display": [0, 8]},
+    "defaultParams.carrier1Feedback": {"display": [0, 6]},
+    "defaultParams.envelope1.attack": {"display": [0, 2]},
+    "defaultParams.envelope1.decay": {"display": [28, 34]},
+    "defaultParams.envelope1.release": {"display": [25, 31]},
+    "defaultParams.envelope2.decay": {"display": [20, 30]},
+    "defaultParams.lfo1Rate": {"display": [15, 25]},
+    "modFXType": {"choices": {"none": 3, "chorus": 1}},
+    "defaultParams.modFXDepth": {"display": [5, 15]},
+    "defaultParams.reverbAmount": {"display": [0, 15]}
+  },
+  "cables": {"count": [0, 3], "from": [
+    {"source": "envelope2", "destination": "defaultParams.modulator1Amount", "display": [10, 30]},
+    {"source": "envelope2", "destination": "defaultParams.modulator2Amount", "display": [5, 20]},
+    {"source": "velocity", "destination": "defaultParams.modulator1Amount", "display": [5, 15]},
+    {"source": "lfo1", "destination": "cable.pitch", "display": [1, 2]}
+  ]},
+  "targets": {"rms_db": -22.5, "release_s": 3.0,
+              "caps": {"defaultParams.modulator1Feedback": 8, "defaultParams.carrier1Feedback": 6}}
+}

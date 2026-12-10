@@ -96,16 +96,16 @@ class Session:
 
 
 def set_card(client, folder=PACK):
-    """SetCard, then everything up to and including Genres (or a CardStatus error)."""
+    """SetCard, then everything up to and including Templates, which follows Genres (E49), or a CardStatus error."""
     client.send(pb.ToEngine(set_card=pb.SetCard(folder=str(folder))))
     seen = []
     deadline = time.monotonic() + CARD_TIMEOUT_S
     while time.monotonic() < deadline:
         msg = client.recv(timeout=deadline - time.monotonic())
         seen.append(msg)
-        if kind(msg) == "genres" or (kind(msg) == "card_status" and msg.card_status.WhichOneof("state") == "error"):
+        if kind(msg) == "templates" or (kind(msg) == "card_status" and msg.card_status.WhichOneof("state") == "error"):
             return seen
-    raise TimeoutError("no Genres after SetCard")
+    raise TimeoutError("no Templates after SetCard")
 
 
 def until_done(client, ids, timeout=RENDER_TIMEOUT_S):
@@ -146,12 +146,12 @@ class CardTest(unittest.TestCase):
         with tempfile.TemporaryDirectory(prefix="e15-card-") as tmp, Session(tmp) as client:
             # No send_to_deluge (E61): EngineClient sets DELUGE_ENGINE_NO_DELUGE_MIDI.
             self.assertEqual(list(client.hello.capabilities),
-                             ["pieces", "render", "setups", "audition", "play_live", "editor", "save",
+                             ["pieces", "render", "roll", "setups", "audition", "play_live", "editor", "save",
                               "try_in_piece"])
             seen = set_card(client)
             kinds = [kind(m) for m in seen if kind(m) not in ("heartbeat", "devices")]
-            self.assertTrue(all(k == "card_status" for k in kinds[:-3]), kinds)
-            self.assertEqual(kinds[-3:], ["card_status", "catalog", "genres"], kinds)
+            self.assertTrue(all(k == "card_status" for k in kinds[:-4]), kinds)
+            self.assertEqual(kinds[-4:], ["card_status", "catalog", "genres", "templates"], kinds)
             statuses = [m.card_status for m in seen if kind(m) == "card_status"]
             self.assertEqual(statuses[-1].WhichOneof("state"), "ready")
             # A first build reports its progress (the image is new in this cache).
@@ -159,13 +159,17 @@ class CardTest(unittest.TestCase):
             self.assertTrue(progress, "no CardStatus progress for a new card image")
             self.assertEqual(progress[-1].done, progress[-1].total)
 
-            catalog = seen[-2].catalog
+            catalog = seen[-3].catalog
             synths = {e.path: e.name for e in catalog.synths}
             self.assertEqual(synths.get("SYNTHS/GENERATIVE/GEN Dub Sub.XML"), "GEN Dub Sub")
             self.assertEqual(list(catalog.kits), [])  # pack/ has no KITS
             self.assertEqual([e.path for e in catalog.synths], sorted((e.path for e in catalog.synths), key=str.lower))
 
-            genres = {g.id: g for g in seen[-1].genres.genres}
+            # E49 (spec-v2 §10.5): Templates with Catalog and Genres, in spec-v2 §8.1's order.
+            self.assertEqual([t.id for t in seen[-1].templates.templates][:2], ["pad", "bell"])
+            self.assertEqual(seen[-1].templates.templates[0].name, "Pad")
+            self.assertIn("filter", seen[-1].templates.templates[0].areas)
+            genres = {g.id: g for g in seen[-2].genres.genres}
             self.assertIn(GENRE, genres)
             dub = genres[GENRE]
             self.assertEqual(dub.name, "DUB TECHNO")

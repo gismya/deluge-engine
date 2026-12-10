@@ -113,6 +113,11 @@ class ChangedTests(unittest.TestCase):
     def test_an_engine_suite_folder_runs_both_suites(self):
         self.assertEqual(self.steps("tests/send/test_send.py"), ["guards", "asan", "release"])
 
+    def test_the_templates_run_both_suites(self):
+        # E49: the binary embeds them (engine/roll/templates.g.inc) and the suites roll them; guards checks them.
+        self.assertEqual(self.steps("templates/pad.ranges.json"), ["guards", "asan", "release"])
+        self.assertEqual(self.steps("tools/templates.py"), ["guards", "asan", "release"])
+
     def test_the_protocol_runs_every_side_that_generates_from_it(self):
         self.assertEqual(self.steps("proto/deluge_engine.proto"), ["guards", "gui", "asan", "release", "gui-e2e"])
 

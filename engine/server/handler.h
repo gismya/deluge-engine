@@ -53,6 +53,7 @@ proto::FromEngine makeErrorReply(const std::string& command, const std::string& 
 // E12 overrides SetCard(live boot)/SetSetup/Note/Audition(preset)/SetDevices(midi)/Freeze + {"setups", "audition"}.
 // E19 overrides PlayPiece/StopPiece + "play_live".
 // E44 (LiveHandler) takes OpenSound/CloseSound/Edit/GetSoundXml + "editor".
+// E49 (PiecesHandler) takes Roll + "roll", and sends Templates after Genres.
 class RequestHandler {
 public:
 	virtual ~RequestHandler() = default;

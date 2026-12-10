@@ -234,7 +234,24 @@ target_include_directories(engine_core_obj PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/e
 target_link_libraries(engine_core_obj PRIVATE engine_platform firmware firmware_ranges)
 target_compile_options(engine_core_obj PRIVATE ${ENGINE_WARNINGS})
 
+# ---- Starting sounds (E49, spec-v2 §8): the templates built in (engine/roll/templates.g.inc, tools/templates.py),
+# drawing, the playability measurements. Pure C++ (no firmware): serve's Templates and the roll worker share it.
+add_library(engine_roll STATIC
+  engine/roll/templates.cpp
+  engine/roll/draw.cpp
+  engine/roll/metrics.cpp)
+set_target_properties(engine_roll PROPERTIES CXX_STANDARD 23)
+target_include_directories(engine_roll PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/engine")
+target_compile_options(engine_roll PRIVATE ${ENGINE_WARNINGS} ${SAN_FLAGS})
+
+add_executable(test_roll_unit tests/roll/test_roll_unit.cpp)
+set_target_properties(test_roll_unit PROPERTIES CXX_STANDARD 23)
+target_compile_options(test_roll_unit PRIVATE ${ENGINE_WARNINGS} ${SAN_FLAGS})
+target_link_libraries(test_roll_unit PRIVATE engine_roll)
+target_link_options(test_roll_unit PRIVATE ${SAN_FLAGS})
+
 add_library(engine_core STATIC
+  engine/roll/roll.cpp
   engine/core/wav.cpp
   engine/core/midi_input.cpp
   engine/core/test_script.cpp
@@ -245,7 +262,7 @@ add_library(engine_core STATIC
 set_target_properties(engine_core PROPERTIES CXX_STANDARD 23)
 target_include_directories(engine_core PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/engine")
 target_compile_options(engine_core PRIVATE ${ENGINE_WARNINGS} ${SAN_FLAGS})
-target_link_libraries(engine_core PUBLIC firmware_ranges)
+target_link_libraries(engine_core PUBLIC firmware_ranges engine_roll)
 target_link_libraries(engine_core INTERFACE
   $<TARGET_OBJECTS:engine_core_obj>
   $<TARGET_OBJECTS:engine_platform>
@@ -326,11 +343,12 @@ add_library(engine_server STATIC
   engine/server/editor_messages.cpp
   engine/server/live_handler.cpp
   engine/server/card_folder.cpp
-  engine/server/send_handler.cpp)
+  engine/server/send_handler.cpp
+  engine/server/roll_messages.cpp)
 set_target_properties(engine_server PROPERTIES CXX_STANDARD 23)
 target_include_directories(engine_server PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/engine" "${GEN}")
 target_compile_options(engine_server PRIVATE ${ENGINE_WARNINGS} ${SAN_FLAGS})
-target_link_libraries(engine_server PUBLIC engine_proto engine_pump engine_send firmware_ranges)
+target_link_libraries(engine_server PUBLIC engine_proto engine_pump engine_send engine_roll firmware_ranges)
 
 # ---- Audio output (E21, spec §3.8): the mixer, the FIFO, the null and CoreAudio backends; MIDI input (E9); the
 # Deluge's MIDI port (E61). Portable C++ except coreaudio_output.cpp and coremidi_*.cpp, the files with Apple code
@@ -435,6 +453,7 @@ add_executable(deluge-engine
   engine/cli/audio_cmd.cpp
   engine/cli/play_cmd.cpp
   engine/cli/serve_live.cpp
+  engine/cli/roll_cmd.cpp
   engine/cli/setup_cli.cpp)
 set_target_properties(deluge-engine PROPERTIES CXX_STANDARD 23)
 target_include_directories(deluge-engine PRIVATE "${GEN}")
