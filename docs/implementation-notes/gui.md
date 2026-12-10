@@ -164,3 +164,6 @@ test. The protocol's generated Dart names are in [protocol-serve.md](protocol-se
 - **"Failed to foreground app; open returned 1" in the integration test's log is harmless.** (G5, G15)
 - **The integration test pins its layout and its inputs:** a 1024 × 640 surface, `--no-midi` (a controller on the Mac
   would light pads), and a copy of the CC0 card to change cards (a symlink is the same card). (G7)
+- **The detail pane's rows are lazy and its scroll offset outlives a module change,** and selecting a Setting scrolls
+  only to a row already built. At 1024 × 640 a row below the fold has no widget to tap: the editor flow scrolls the
+  pane's `ScrollPosition` from the top until the row is built (`reveal`). (G29)

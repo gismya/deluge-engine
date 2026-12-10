@@ -31,8 +31,9 @@ piece-parity for asan, release and pointer-keys (AFTER). After a failure nothing
   release        the same for build/release (-O2)
   gui-e2e        the GUI's integration tests (gui/integration_test/): builds build/release (nothing to do after the
                  release step, which it waits for when chosen), builds the app with that Engine inside and drives
-                 the Piece flow (G5) and the Setup flow with a card change and an Engine kill (G7) on a card folder
-                 of pack/'s CC0 files, `--audio null`. It opens a window
+                 the Piece flow (G5), the Setup flow with a card change and an Engine kill (G7) and the editor flow
+                 (edit, undo, Save as, reopen, roll, recovery after an Engine kill; G29) on a card folder of pack/'s
+                 CC0 files, `--audio null`. It opens a window
   pointer-keys   the firmware's PointerKeyTests (tests/unit/pointer_keys), built natively: 64-bit, which the
                  firmware's own CI never runs (it builds its tests -m32)
   piece-parity   Piece Parity on pack/ content (E17, spec §9.3): builds the firmware's generator_render beside
