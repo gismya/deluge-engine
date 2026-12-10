@@ -423,20 +423,22 @@ class FakeEditor {
     final hiddenBefore = _hidden();
     final optionsBefore = _options();
     final before = Map<String, pb.Value>.of(_values);
-    var released = false;
+    // Any change to a cutsVoices Setting releases the voices first, even
+    // where the firmware wouldn't and even if the Setting is then refused
+    // (spec-v2 §5.5): the editor builds sounds.
+    final released = edit.settings.any(
+      (sv) =>
+          (settingNamed(sv.name)?.cutsVoices ?? false) &&
+          valueText(before[sv.name] ?? pb.Value()) != valueText(sv.value),
+    );
 
     // The first pass: the Settings that change what shows. Each is tried
-    // against what shows now, and one refused is tried again once the others
-    // have applied, so the result doesn't depend on the order the edit lists
-    // them in (spec-v2 §5.4).
+    // against what shows now, in the edit's order, and one refused is tried
+    // again once the others have applied, so a Setting another one shows
+    // applies whichever comes first. Where two can't both hold, the one that
+    // can apply first, in the edit's order, wins (spec-v2 §5.4).
     final refused = <String, String>{};
-    void applied(pb.SettingValue sv) {
-      refused.remove(sv.name);
-      if (settingNamed(sv.name)!.cutsVoices &&
-          valueText(before[sv.name] ?? pb.Value()) != valueText(sv.value)) {
-        released = true;
-      }
-    }
+    void applied(pb.SettingValue sv) => refused.remove(sv.name);
 
     var pending = [
       for (final sv in edit.settings)

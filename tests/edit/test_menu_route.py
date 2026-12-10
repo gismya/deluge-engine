@@ -62,6 +62,9 @@ def plan_values(s):
     """What the walk tries for Setting `s`: the Engine's own options for a choice, else values from its range."""
     if s["display"] == "toggle":
         return ["N:1", "N:0"]  # a Toggle item reports no options: they're fixed
+    if s["route"] in ("patched", "unpatched") and s.get("options"):
+        # A param whose menu names its values (the arp rhythm, std50_named): the catalogue's stored values.
+        return [f"N:{s['options'][i]['value']}" for i in (-1, 1)]
     if s.get("options") is not None or s["display"] == "sync" or s["value_type"] == "text":
         return ["options"]
     lo, hi = s["range"]
@@ -119,12 +122,20 @@ class EverySettingThroughItsRoute(unittest.TestCase):
         self.assertEqual(problems, [], "\n".join(problems))
         # Every Setting a preset stores was set in some synth mode, except those no synth mode shows without a
         # sample or wavetable file (E53 sets them with one).
-        hidden_everywhere = {line.split(" ", 1)[1] for line in self.lines if line.startswith("HIDDEN ")}
+        hidden_in = {}  # mode -> the Settings the walk found hidden in it
+        mode = None
+        for line in self.lines:
+            if line.startswith("MODE "):
+                mode = line.split()[1]
+                hidden_in[mode] = set()
+            elif line.startswith("HIDDEN "):
+                hidden_in[mode].add(line.split(" ", 1)[1])
         missed = sorted(n for n in self.settings if n not in set_ok)
         needs_file = {n for n in missed if "file" in (self.settings[n].get("shown_if") or "")}
         self.assertEqual([n for n in missed if n not in needs_file], [],
                          "never set: " + ", ".join(n for n in missed if n not in needs_file))
-        self.assertTrue(needs_file <= hidden_everywhere)
+        for mode, hidden in hidden_in.items():
+            self.assertEqual(sorted(needs_file - hidden), [], f"shown in {mode} but never set")
 
 
 class ShownWhen(unittest.TestCase):

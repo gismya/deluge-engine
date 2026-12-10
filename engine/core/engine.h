@@ -460,8 +460,9 @@ public:
 	bool closeSound(std::string* error = nullptr);
 	// Applies an edit (spec-v2 §5.4): first the Settings that change what shows (synth mode, oscillator types,
 	// filter modes, ...) in the order given, the refused ones tried again until a round applies none, then the other
-	// Settings in the order given, then cables, each refused or applied on its own; errors in the edit's order. A Setting that kills voices fast-releases them and waits 10 ms of
-	// virtual time first. Returns every value that changed and what the menu hides and offers now (§5.5).
+	// Settings in the order given, then cables, each refused or applied on its own; errors in the edit's order. A
+	// change to a Setting that kills voices fast-releases them and waits 10 ms of virtual time first. Returns every
+	// value that changed and what the menu hides and offers now (§5.5).
 	EditResult edit(const EditRequest& request);
 	// What the Editor sound holds now, ramp targets for params that are ramping (as edit() reports them).
 	SoundState soundState() const;

@@ -495,14 +495,6 @@ bool loadEditorInstrument(Engine& engine, const std::string& path, std::string* 
 	enterSetupMode(engine);
 	plat::setFreezeLoadedContext(("editor " + path).c_str());
 	Instrument* fresh = loadInstrument(path, PresetKind::Synth, error);
-	// Synths only (E52 adds Kits): refused here, before anything of the open sound is let go of.
-	if (fresh != nullptr && fresh->type != OutputType::SYNTH) {
-		fresh->prepareForHibernationOrDeletion();
-		currentSong->deleteOutput(fresh);
-		*error = "the editor opens Synths only";
-		setSetupFreezeContext();
-		return false;
-	}
 	InstrumentClip* clip = fresh != nullptr ? link(fresh, error) : nullptr;
 	if (clip == nullptr) {
 		setSetupFreezeContext();

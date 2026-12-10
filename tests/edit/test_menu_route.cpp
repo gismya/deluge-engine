@@ -374,7 +374,7 @@ void testKitKeepsTheOpenSound(core::Engine& engine) {
 	          "<osc1><type>sine</type></osc1>\n</sound>\n</soundSources>\n</kit>\n";
 	kit.name = "A kit";
 	const core::SoundState s = engine.openSound(kit);
-	CHECK(!s.ok);
+	CHECK_MSG(!s.ok && s.error == "the editor opens Synths only", s.error);
 	CHECK(engine.soundOpen());
 	CHECK(engine.soundState().name == "Sine Sub");
 	CHECK(engine.soundClipIsCurrent());

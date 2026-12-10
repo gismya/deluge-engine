@@ -15,9 +15,9 @@
 //
 // An edit applies in three passes (spec-v2 §5.4): first the Settings that change what the menu shows (synth mode,
 // oscillator types, filter modes, ...: the catalogue's changes_shown), the refused ones retried until a round applies
-// none, so a Setting another one shows applies whichever comes first; then the other Settings in the order given, each refused when the menu hides it
-// and the value differs; then cables. A Setting that kills voices (cuts_voices) fast-releases the sounding ones and
-// waits 10 ms of virtual time first.
+// none, so a Setting another one shows applies whichever comes first; then the other Settings in the order given,
+// each refused when the menu hides it and the value differs; then cables. When the edit changes a Setting that kills
+// voices (cuts_voices), the sounding ones are fast-released and the edit waits 10 ms of virtual time first.
 //
 // Ramps step from the host (Generative's setLiveRamp doesn't move with the transport stopped): 32 steps 2 ms of
 // virtual time apart, run from render()'s loop.
@@ -42,6 +42,7 @@
 #include "util/functions.h"
 
 #include <algorithm>
+#include <cctype>
 #include <cstring>
 #include <string>
 #include <string_view>
@@ -90,7 +91,8 @@ struct DestinationEntry {
 	{name, Route::Unpatched, static_cast<int32_t>(param), PatchSource::NONE, nullptr, false, lo, hi},
 #define CATALOGUE_CABLE(name, source, destination, item, cls, lo, hi)                                                  \
 	{name, Route::Cable, -1, source, destination, false, lo, hi},
-#define CATALOGUE_MENU(name, route, item, cls, read_only) {name, Route::Menu, -1, PatchSource::NONE, nullptr, read_only, 0, 0},
+#define CATALOGUE_MENU(name, route, item, cls, read_only)                                                              \
+	{name, Route::Menu, -1, PatchSource::NONE, nullptr, read_only, 0, 0},
 #define CATALOGUE_ITEM(name, item, cls, source, changes_shown, cuts_voices, not_in_preset, hidden_reason, via)
 #define CATALOGUE_CABLE_DESTINATION(name, param, patch_cable_name, sources)
 constexpr SettingEntry kSettings[] = {
@@ -678,11 +680,6 @@ std::string hiddenError(size_t i) {
 	       + (reason != nullptr ? std::string(" (") + reason + ")" : "");
 }
 
-// The value an edit compares with: the Setting's stored value (a ramping param's target).
-bool currentValue(const SettingEntry& e, EditValue* out) {
-	return settingValue(e, out);
-}
-
 // Settings that kill voices (spec-v2 §5.4): the sounding ones are fast-released and the change waits 10 ms of virtual
 // time, so the cut is a short release. Held notes stay silent until their next note-on.
 double gReleaseUntil = 0.0;
@@ -703,7 +700,7 @@ bool releaseVoicesFirst() {
 // hidden one is refused unless it's already at the value (spec-v2 §5.4).
 std::string tryFirst(const SettingEntry& e, const SettingValue& want) {
 	EditValue now;
-	if (currentValue(e, &now) && now == want.value) {
+	if (settingValue(e, &now) && now == want.value) {
 		return {};
 	}
 	if (!edit::menuRelevance(menuTarget())[indexOf(e)]) {
@@ -793,6 +790,23 @@ bool writeOpenFile(const std::string& bytes, std::string* error) {
 	return true;
 }
 
+// Whether a preset file's root element is <sound> (a Synth), not <kit>: the first of the two tags in the file (a
+// Kit holds <sound> rows inside <kit>; <firmwareVersion> and comments may come first).
+bool isSynthPreset(std::string_view xml) {
+	auto first = [&](std::string_view tag) {
+		for (size_t at = xml.find(tag); at != std::string_view::npos; at = xml.find(tag, at + 1)) {
+			const size_t end = at + tag.size();
+			const unsigned char next = end < xml.size() ? static_cast<unsigned char>(xml[end]) : '\0';
+			if (next == '>' || next == '/' || std::isspace(next) != 0) {
+				return at;
+			}
+		}
+		return std::string_view::npos;
+	};
+	const size_t sound = first("<sound");
+	return sound != std::string_view::npos && sound < first("<kit");
+}
+
 std::string normalisePath(std::string_view path) {
 	while (!path.empty() && path.front() == '/') {
 		path.remove_prefix(1);
@@ -878,10 +892,14 @@ SoundState Engine::openSound(const OpenSoundRequest& request) {
 			return result;
 		}
 	}
+	// Synths only (E52 adds Kits): refused before anything is loaded, so the open sound stays.
+	if (!isSynthPreset(bytes)) {
+		result.error = "the editor opens Synths only";
+		return result;
+	}
 	if (!writeOpenFile(bytes, &result.error)) {
 		return result;
 	}
-	// A Kit is refused before the open sound is let go of (setup.cpp checks the type it loaded).
 	if (!detail::loadEditorInstrument(*this, kOpenPath, &result.error)) {
 		return result;
 	}
@@ -938,7 +956,7 @@ EditResult Engine::edit(const EditRequest& request) {
 		}
 		const edit::MenuSettingInfo& info = edit::menuSetting(indexOf(*e));
 		EditValue now;
-		if (info.cutsVoices && currentValue(*e, &now) && now != s.value) {
+		if (info.cutsVoices && settingValue(*e, &now) && now != s.value) {
 			cuts = true;
 		}
 		if (info.changesShown && !info.notInPreset) {
@@ -961,7 +979,7 @@ EditResult Engine::edit(const EditRequest& request) {
 		std::string why;
 		EditValue now;
 		if (e != nullptr && !e->readOnly && !shown[indexOf(*e)] && !edit::menuSetting(indexOf(*e)).notInPreset) {
-			if (!currentValue(*e, &now) || now != s.value) {
+			if (!settingValue(*e, &now) || now != s.value) {
 				why = hiddenError(indexOf(*e));
 			}
 		}

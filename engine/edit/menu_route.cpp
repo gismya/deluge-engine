@@ -836,15 +836,15 @@ bool optionsOp(const Ctx& c, std::vector<OptionChoice>* out) {
 		const int32_t tickMagnitude = currentSong->getInputTickMagnitude();
 		for (int32_t i = 0; i < n; ++i) {
 			DEF_STACK_STRING_BUF(label, 32);
-			// The firmware's label for a level a bar or longer shifts by a negative amount
+			// The firmware's label for a level longer than a bar shifts by a negative amount
 			// (getNoteLengthNameFromMagnitude computes 1 << -magnitude before it looks at the sign: undefined, and
-			// UBSan stops the run). Those levels get no label until the firmware fixes it; their stored value is
-			// enough to name them. syncValueToString's own note length, to tell them apart:
+			// UBSan stops the run; #217). Those levels get no label until the firmware fixes it; their stored value
+			// is enough to name them. syncValueToString's own note length, to tell them apart:
 			const uint32_t noteLength = uint32_t{3} << (SYNC_LEVEL_256TH - syncValueToSyncLevel(i));
 			if (i == 0) {
 				label.append(l10n::get(l10n::String::STRING_FOR_OFF));
 			}
-			else if (getNoteMagnitudeFfromNoteLength(noteLength, tickMagnitude) < 0) {
+			else if (getNoteMagnitudeFfromNoteLength(noteLength, tickMagnitude) <= 0) {
 				syncValueToString(i, label, tickMagnitude);
 			}
 			out->push_back({Codec<C>::fromMenu(c, i), std::string(label.c_str())});
