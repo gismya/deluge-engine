@@ -44,6 +44,7 @@ public:
 		int failWriteWithErr = 0; // non-zero FRESULT returned on write
 		bool failDelete = false;
 		bool dropClose = false;
+		bool dropWriteOpenReply = false; // `open` with write: 1 creates the file but never replies
 		bool useJsonReplyForSession = false; // firmware uses 0x04/msgId 0; test both
 	};
 
@@ -168,6 +169,9 @@ public:
 				const uint32_t fid = nextFid++;
 				files[path].clear();
 				openFiles[fid] = OpenFile{path, true, {}, true};
+				if (faults.dropWriteOpenReply) {
+					return true;
+				}
 				const std::string body =
 				    "{\"^open\": {\n\"fid\": " + std::to_string(fid) + ",\n\"size\": 0,\n\"err\": 0}}";
 				replies.push_back(makeReply(snd::kCmdJsonReply, msgId, body));
@@ -509,6 +513,38 @@ void testDeleteFailureIsReportedWithNamedFresult() {
 	CHECK(res.error.find("failed to remove partial file") != std::string::npos);
 }
 
+// A write `open` whose replies never come may still have created the file on the Deluge: remove it, since the clash
+// check found nothing there.
+void testUnansweredWriteOpenDeletesCreatedFile() {
+	MockDelugeLink mock;
+	mock.faults.dropWriteOpenReply = true;
+
+	std::vector<uint8_t> payload(100, 0x66);
+	snd::SendOptions opts;
+	opts.timeout = std::chrono::milliseconds(20);
+	const auto res = snd::sendBytes(mock, "SYNTHS/OpenTimeout.XML", payload.data(), payload.size(), opts);
+	CHECK(res.status == snd::SendStatus::Error);
+	CHECK(mock.deleteCalls == 1);
+	CHECK(mock.files.find("/SYNTHS/OpenTimeout.XML") == mock.files.end());
+	CHECK(res.error.find("open for write failed") != std::string::npos);
+	CHECK(res.error.find("partial file removed") != std::string::npos);
+}
+
+// With Replace the file may have been the user's own before the send: an unanswered write `open` leaves it alone.
+void testUnansweredWriteOpenWithReplaceDeletesNothing() {
+	MockDelugeLink mock;
+	mock.files["/SYNTHS/Kept.XML"] = {1, 2, 3};
+	mock.faults.dropWriteOpenReply = true;
+
+	std::vector<uint8_t> payload(100, 0x67);
+	snd::SendOptions opts;
+	opts.onClash = snd::ClashPolicy::Replace;
+	opts.timeout = std::chrono::milliseconds(20);
+	const auto res = snd::sendBytes(mock, "SYNTHS/Kept.XML", payload.data(), payload.size(), opts);
+	CHECK(res.status == snd::SendStatus::Error);
+	CHECK(mock.deleteCalls == 0);
+}
+
 void testClashPoliciesFailAskReplaceKeepBoth() {
 	MockDelugeLink mock;
 	const std::vector<uint8_t> orig = {'O', 'L', 'D'};
@@ -753,6 +789,8 @@ int main() {
 	testDoubleTimeoutClosesAndDeletesPartialFile();
 	testDeleteFailureIsReportedWithNamedFresult();
 	testClashPoliciesFailAskReplaceKeepBoth();
+	testUnansweredWriteOpenDeletesCreatedFile();
+	testUnansweredWriteOpenWithReplaceDeletesNothing();
 	testCancelStopsAndDeletesPartialFile();
 	testUdpLinkLoopbackAndRealtimeStrip();
 	testEmptyFileAndSessionMsgIdWraparound();

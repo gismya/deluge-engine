@@ -371,6 +371,12 @@ class SendIntegrationTests(unittest.TestCase):
         )
         self.assertEqual(r_both.returncode, 2)
 
+        r_unknown = subprocess.run(
+            [str(self.engine), "send", "--bogus"], capture_output=True, text=True, timeout=10,
+        )
+        self.assertEqual(r_unknown.returncode, 2)
+        self.assertIn("unknown option", r_unknown.stderr)
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -37,6 +37,10 @@ int cmdSend(int argc, char** argv) {
 			printSendUsage();
 			return 0;
 		}
+		if (arg != "--card" && arg != "--path" && arg != "--port" && arg != "--deluge-udp" && arg != "--on-clash") {
+			std::fprintf(stderr, "send: unknown option: %s\n", arg.c_str());
+			return 2;
+		}
 		if (i + 1 >= argc) {
 			std::fprintf(stderr, "send: %s requires a value\n", arg.c_str());
 			return 2;
@@ -70,10 +74,6 @@ int cmdSend(int argc, char** argv) {
 				std::fprintf(stderr, "send: --on-clash must be replace, keep-both, or fail (got '%s')\n", v);
 				return 2;
 			}
-		}
-		else {
-			std::fprintf(stderr, "send: unknown option: %s\n", arg.c_str());
-			return 2;
 		}
 	}
 

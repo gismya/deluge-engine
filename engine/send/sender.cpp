@@ -260,6 +260,11 @@ SendResult sendBytes(SysexLink& link, std::string_view cardPath, const uint8_t* 
 	if (!openRep.transportOk) {
 		res.status = SendStatus::Error;
 		res.error = "open for write failed: " + openRep.error;
+		// An unanswered write `open` may still have created the file. The clash check found nothing at this path,
+		// so remove it. With Replace the file may be the user's own: leave it.
+		if (options.onClash != ClashPolicy::Replace) {
+			res.error = cleanupPartialFile(client, 0, /*closeFirst=*/false, wirePath, options.timeout, res.error);
+		}
 		return res;
 	}
 	if (openRep.err != kFrOk || openRep.fid == 0) {
