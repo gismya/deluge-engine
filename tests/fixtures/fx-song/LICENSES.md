@@ -17,6 +17,6 @@ Its Song FX are clearly not the blank song's:
 
 Because the tick magnitude is 1 and the Engine's song runs at 2, the file's sync levels only land on the right note
 length when they are converted through the song the Setup plays in and the tempo is set as BPM (see
-`docs/implementation-notes.md`, E36). Its key (F, minor), swing, instrument and empty clip (no notes: it makes no
-sound, and lets delugemu's `load song` land in clip view so `load synth` can swap the preset in) are there to show that
-none of them is taken by the Engine.
+`docs/implementation-notes/firmware-in-host.md`, E36). Its key (F, minor), swing, instrument and empty clip (no notes:
+it makes no sound, and lets delugemu's `load song` land in clip view so `load synth` can swap the preset in) are there
+to show that none of them is taken by the Engine.
