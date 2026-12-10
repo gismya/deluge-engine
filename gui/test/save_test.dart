@@ -26,8 +26,9 @@ class _Env {
     Map<int, String> bindings = const {},
     Map<String, List<String>> own = const {},
     DateTime Function()? now,
+    List<String> caps = _caps,
   }) : backend = FakeBackend(
-         capabilities: _caps,
+         capabilities: caps,
          stepDelay: Duration.zero,
          restartDelay: Duration.zero,
        ) {
@@ -209,6 +210,81 @@ void main() {
     });
   });
 
+  group('an ErrorReply for save_sound (spec-v2 §5.8, §10.1)', () {
+    test('unimplemented: the save ends, and the next one goes out', () async {
+      final env = _Env(
+        caps: _caps.where((c) => c != Capabilities.save).toList(),
+      );
+      await env.start();
+      await env.open(_richSaw);
+      await env.edit();
+      final out = await env.saving
+          .saveAs('SYNTHS', 'Mine')
+          .timeout(const Duration(seconds: 1));
+      expect(out.ok, isFalse);
+      expect(out.error, contains('not implemented'));
+      expect(env.saving.busy, isFalse);
+      expect(env.model.statusMessage, contains('save_sound'));
+      final again = await env.saving
+          .saveAs('SYNTHS', 'Mine')
+          .timeout(const Duration(seconds: 1));
+      expect(again.ok, isFalse);
+      expect(env.saves, hasLength(2));
+    });
+
+    test('a Piece playing live: refused; after Stop, Save as works', () async {
+      final env = _Env(caps: [..._caps, Capabilities.playLive]);
+      await env.start();
+      await env.open(_richSaw);
+      await env.edit();
+      await env.backend.playPiece(pb.Recipe());
+      final out = await env.saving
+          .saveAs('SYNTHS', 'Mine')
+          .timeout(const Duration(seconds: 1));
+      expect(out.ok, isFalse);
+      expect(env.saving.busy, isFalse);
+
+      await env.backend.stopPiece();
+      final again = await env.saving
+          .saveAs('SYNTHS', 'Mine')
+          .timeout(const Duration(seconds: 1));
+      expect(again.ok, isTrue);
+      expect(env.editor.sourcePath, 'SYNTHS/Mine.XML');
+    });
+
+    test("SoundSaved's path matches the waiting save without case", () async {
+      final env = _Env();
+      await env.start();
+      await env.open(_richSaw);
+      await env.edit();
+      final waiting = env.saving.saveAs('SYNTHS', 'Mine');
+      env.saving.handleSaved(pb.SoundSaved(path: 'SYNTHS/MINE.XML', ok: true));
+      final out = await waiting.timeout(const Duration(seconds: 1));
+      expect(out.ok, isTrue);
+      expect(env.saving.busy, isFalse);
+      await pumpEventQueue();
+    });
+
+    test("another command's ErrorReply doesn't end a save", () async {
+      final env = _Env();
+      await env.start();
+      await env.open(_richSaw);
+      await env.edit();
+      final waiting = env.saving.saveAs('SYNTHS', 'Mine');
+      expect(env.saving.busy, isTrue);
+      env.backend.emitEvent(
+        pb.FromEngine(
+          error: pb.ErrorReply(command: 'audition', message: 'x'),
+        ),
+      );
+      env.saving.handleSaved(pb.SoundSaved(path: 'SYNTHS/Other.XML', ok: true));
+      expect(env.saving.busy, isTrue);
+      final out = await waiting.timeout(const Duration(seconds: 1));
+      expect(out.ok, isTrue);
+      expect(out.path, 'SYNTHS/Mine.XML');
+    });
+  });
+
   group('Save (spec-v2 §6.2)', () {
     test('an own file: overwrite true to its path', () async {
       final env = _Env(
@@ -305,6 +381,48 @@ void main() {
 
   group('the window-active SetCard (spec-v2 §6.3)', () {
     test(
+      "the Engine's own refresh (after a save, §6.1 step 5) is no card change",
+      () async {
+        final env = _Env(bindings: const {1: _richSaw});
+        await env.start();
+        int setups() =>
+            env.backend.sentMessages.where((m) => m.hasSetSetup()).length;
+        final before = setups();
+        env.backend.advanceCardProgress(1, 4);
+        await pumpEventQueue();
+        expect(env.model.cardState, CardState.ready);
+        expect(env.model.statusMessage, isNot(contains('Building')));
+        env.backend.completeCardBuild();
+        await pumpEventQueue();
+        expect(env.model.cardState, CardState.ready);
+        expect(setups(), before);
+      },
+    );
+
+    test(
+      'a refresh that ends with only a Catalog blocks no later one',
+      () async {
+        var now = DateTime(2026, 12, 10, 12);
+        final env = _Env(now: () => now);
+        await env.start();
+        env.backend.holdCardBuild = true;
+        now = now.add(const Duration(seconds: 10));
+        await env.model.windowBecameActive();
+        await pumpEventQueue();
+        expect(env.setCards, hasLength(2));
+        // A newer refresh (a save's) took over: only its Catalog comes.
+        env.backend.emitEvent(pb.FromEngine(catalog: env.backend.catalog));
+        await pumpEventQueue();
+
+        env.backend.holdCardBuild = false;
+        now = now.add(const Duration(seconds: 10));
+        await env.model.windowBecameActive();
+        await pumpEventQueue();
+        expect(env.setCards, hasLength(3));
+      },
+    );
+
+    test(
       'same folder, at most once every 10 s; the Catalog shows new files',
       () async {
         var now = DateTime(2026, 12, 10, 12);
@@ -313,6 +431,12 @@ void main() {
         expect(env.setCards, hasLength(1));
         env.backend.addCardFile('SYNTHS/AGENT/Rolled.XML');
 
+        // Right after the card came: its Catalog is new.
+        await env.model.windowBecameActive();
+        await pumpEventQueue();
+        expect(env.setCards, hasLength(1));
+
+        now = now.add(const Duration(seconds: 10));
         await env.model.windowBecameActive();
         await pumpEventQueue();
         expect(env.setCards, hasLength(2));

@@ -175,6 +175,24 @@ void main() {
     },
   );
 
+  testWidgets(
+    "at 640 × 560 the pads have no room: the Audition panel's Edit opens "
+    'the selected channel',
+    (tester) async {
+      final env = await pumpEditor(
+        tester,
+        size: const Size(640, 560),
+        mode: AppMode.setup,
+      );
+      expect(_key('setup-pad-edit-1'), findsNothing);
+      await env.tap(_key('setup-audition-edit'));
+      await tester.pumpAndSettle();
+      expect(env.model.mode, AppMode.editor);
+      expect(env.model.editor.fromBinding?.channel, 1);
+      expect(env.model.editor.sourcePath, _acidArp);
+    },
+  );
+
   testWidgets('Edit asks before it drops unsaved edits', (tester) async {
     final env = await pumpEditor(tester, open: _richSaw);
     await _edit(env);
@@ -195,8 +213,10 @@ void main() {
   testWidgets('the window becoming active sends the same card again', (
     tester,
   ) async {
-    final env = await pumpEditor(tester);
+    var now = DateTime(2026, 12, 10, 12);
+    final env = await pumpEditor(tester, now: () => now);
     final before = env.sent(pb.ToEngine_Kind.setCard).length;
+    now = now.add(AppModel.cardRefreshInterval);
     tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
     tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
     await env.settle();
@@ -204,6 +224,28 @@ void main() {
     expect(cards, hasLength(before + 1));
     expect(cards.last.setCard.folder, editorTestCard);
     expect(env.model.cardState, CardState.ready);
+  });
+
+  testWidgets('the Save as dialog follows a new Catalog', (tester) async {
+    final env = await pumpEditor(tester, open: _richSaw);
+    await _edit(env);
+    await _openSaveAs(env);
+    await tester.enterText(
+      find.descendant(
+        of: _key('save-as-name'),
+        matching: find.byType(TextField),
+      ),
+      'Agent Bass',
+    );
+    await tester.pump();
+    expect(_enabled(tester, 'save-as-ok'), isTrue);
+
+    // An agent's file reaches the Catalog while the dialog is open.
+    env.backend.addCardFile('SYNTHS/Agent Bass.XML');
+    env.backend.emitEvent(pb.FromEngine(catalog: env.backend.catalog));
+    await env.settle();
+    expect(_enabled(tester, 'save-as-ok'), isFalse);
+    expect(_key('save-as-suggestion'), findsOneWidget);
   });
 
   testWidgets('the Save as dialog fits the 640 × 560 window', (tester) async {

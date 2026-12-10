@@ -211,7 +211,28 @@ class SetupPads extends StatelessWidget {
                     if (sound == null)
                       Text('Empty', style: t.title.copyWith(color: t.text3))
                     else
-                      SoundName(sound, style: t.title, showNumber: false),
+                      Row(
+                        children: [
+                          Flexible(
+                            child: SoundName(
+                              sound,
+                              style: t.title,
+                              showNumber: false,
+                            ),
+                          ),
+                          // Edit (spec-v2 §11.2), here too: a small pad has
+                          // no room for its own Edit button.
+                          if (padEditable(model, channel))
+                            AppIconButton(
+                              Icons.tune_rounded,
+                              key: const ValueKey('setup-audition-edit'),
+                              tooltip: 'Edit a copy in the editor',
+                              onTap: () => unawaited(
+                                editSetupPad(context, model, channel),
+                              ),
+                            ),
+                        ],
+                      ),
                     const Spacer(),
                     Text(
                       _hint(sound),
@@ -266,6 +287,13 @@ class ChannelPad extends StatelessWidget {
 
   /// Pads narrower than this drop the Synth/Kit tag.
   static const double _tagWidth = 132;
+
+  /// Pads narrower than this have no Edit button of their own; the Audition
+  /// panel's Edit takes the selected channel's (spec-v2 §11.2). A full-height
+  /// pad's buttons share their line with the activity light only; a shorter
+  /// pad's share it with the header.
+  static const double _editWidthFull = 150;
+  static const double _editWidth = 180;
 
   Widget _content(
     AppTokens t,
@@ -385,58 +413,62 @@ class ChannelPad extends StatelessWidget {
     final selected = model.selectedChannel == channel;
     final path = model.setupBindings[channel];
     final error = model.channelErrors[channel];
-    // Edit (spec-v2 §11.2): a Synth, with the editor. Kits come with §13.
-    final editable =
-        path != null &&
-        soundKind(path) == 'Synth' &&
-        model.hasCapability(Capabilities.editor);
-
-    Widget pad(BoxConstraints content) => HoverBox(
-      onTap: () => model.selectChannel(channel),
-      builder: (_, hovered) => Container(
-        decoration: BoxDecoration(
-          color: selected
-              ? t.accentSoft
-              : path == null
-              ? (hovered ? t.bg1 : Colors.transparent)
-              : (hovered ? t.bg2 : t.bg1),
-          borderRadius: BorderRadius.circular(10),
-          border: Border.all(
-            color: error != null ? t.err : (selected ? t.accent : t.line),
-            width: _border,
+    Widget pad(BoxConstraints content) {
+      // Edit beside the clear button when the header keeps its room.
+      final editable =
+          padEditable(model, channel) &&
+          content.maxWidth >=
+              (content.maxHeight >= _fullHeight ? _editWidthFull : _editWidth);
+      return HoverBox(
+        onTap: () => model.selectChannel(channel),
+        builder: (_, hovered) => Container(
+          decoration: BoxDecoration(
+            color: selected
+                ? t.accentSoft
+                : path == null
+                ? (hovered ? t.bg1 : Colors.transparent)
+                : (hovered ? t.bg2 : t.bg1),
+            borderRadius: BorderRadius.circular(10),
+            border: Border.all(
+              color: error != null ? t.err : (selected ? t.accent : t.line),
+              width: _border,
+            ),
+          ),
+          child: Stack(
+            children: [
+              Positioned.fill(
+                child: _content(t, content, selected, path, error, editable),
+              ),
+              if (path != null)
+                Positioned(
+                  right: 2,
+                  bottom: 2,
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      if (editable)
+                        AppIconButton(
+                          Icons.tune_rounded,
+                          key: ValueKey('setup-pad-edit-$channel'),
+                          tooltip: 'Edit a copy in the editor',
+                          onTap: () =>
+                              unawaited(editSetupPad(context, model, channel)),
+                        ),
+                      AppIconButton(
+                        Icons.backspace_outlined,
+                        key: ValueKey('setup-pad-clear-$channel'),
+                        tooltip: 'Clear channel $channel',
+                        onTap: () => unawaited(model.setBinding(channel, null)),
+                      ),
+                    ],
+                  ),
+                ),
+            ],
           ),
         ),
-        child: Stack(
-          children: [
-            Positioned.fill(child: _content(t, content, selected, path, error, editable)),
-            if (path != null)
-              Positioned(
-                right: 2,
-                bottom: 2,
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    if (editable)
-                      AppIconButton(
-                        Icons.tune_rounded,
-                        key: ValueKey('setup-pad-edit-$channel'),
-                        tooltip: 'Edit a copy in the editor',
-                        onTap: () =>
-                            unawaited(editSetupPad(context, model, channel)),
-                      ),
-                    AppIconButton(
-                      Icons.backspace_outlined,
-                      key: ValueKey('setup-pad-clear-$channel'),
-                      tooltip: 'Clear channel $channel',
-                      onTap: () => unawaited(model.setBinding(channel, null)),
-                    ),
-                  ],
-                ),
-              ),
-          ],
-        ),
-      ),
-    );
+      );
+    }
+
     return LayoutBuilder(
       builder: (context, box) {
         // The content sits inside the pad's border.
@@ -502,4 +534,13 @@ class _ActivityLightState extends State<ActivityLight>
       height: 10,
     ),
   );
+}
+
+/// Whether channel [channel]'s preset can be opened in the editor with Edit
+/// (spec-v2 §11.2): a Synth, with the editor. Kits come with §13.
+bool padEditable(AppModel model, int channel) {
+  final path = model.setupBindings[channel];
+  return path != null &&
+      soundKind(path) == 'Synth' &&
+      model.hasCapability(Capabilities.editor);
 }

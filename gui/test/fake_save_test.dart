@@ -12,7 +12,11 @@ void main() {
 
   setUp(() async {
     backend = FakeBackend(
-      capabilities: const [Capabilities.editor, Capabilities.save],
+      capabilities: const [
+        Capabilities.editor,
+        Capabilities.save,
+        Capabilities.playLive,
+      ],
       stepDelay: Duration.zero,
     );
     got = [];
@@ -96,11 +100,34 @@ void main() {
     },
   );
 
-  test('with no sound open: refused', () async {
+  List<pb.ErrorReply> errors() => [
+    for (final m in got)
+      if (m.hasError()) m.error,
+  ];
+
+  test('with no sound open: ErrorReply{save_sound}', () async {
     await backend.closeSound();
     await backend.saveSound(path: 'SYNTHS/New.XML');
     await pumpEventQueue();
-    expect(saved().single.ok, isFalse);
+    expect(saved(), isEmpty);
+    expect(errors().single.command, 'save_sound');
     expect(catalogs(), isEmpty);
   });
+
+  test(
+    'while a Piece plays live: ErrorReply{save_sound} (spec-v2 §5.8)',
+    () async {
+      await backend.playPiece(pb.Recipe());
+      await backend.saveSound(path: 'SYNTHS/New.XML');
+      await pumpEventQueue();
+      expect(saved(), isEmpty);
+      expect(errors().single.command, 'save_sound');
+
+      got.clear();
+      await backend.stopPiece();
+      await backend.saveSound(path: 'SYNTHS/New.XML');
+      await pumpEventQueue();
+      expect(saved().single.ok, isTrue);
+    },
+  );
 }

@@ -113,10 +113,17 @@ class _SaveAsDialogState extends State<SaveAsDialog> {
     final d = _saving.defaultSaveAs();
     _folder = d.folder;
     _name = TextEditingController(text: d.name);
+    // A new Catalog (a refresh, an agent's file) changes what is taken.
+    widget.model.addListener(_onModel);
+  }
+
+  void _onModel() {
+    if (mounted) setState(() {});
   }
 
   @override
   void dispose() {
+    widget.model.removeListener(_onModel);
     _name.dispose();
     super.dispose();
   }

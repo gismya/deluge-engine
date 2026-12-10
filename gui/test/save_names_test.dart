@@ -149,6 +149,13 @@ void main() {
       expect(check('a/b').message, isNotEmpty);
     });
 
+    test('a folder part ending in a dot or a space is invalid', () {
+      expect(isSynthFolder('SYNTHS/MINE'), isTrue);
+      expect(isSynthFolder('SYNTHS/MINE.'), isFalse);
+      expect(isSynthFolder('SYNTHS/MINE '), isFalse);
+      expect(isSynthFolder('SYNTHS/ MINE'), isTrue);
+    });
+
     test('a folder outside SYNTHS/ is invalid', () {
       expect(check('X', folder: 'KITS').verdict, SaveAsVerdict.invalid);
       expect(

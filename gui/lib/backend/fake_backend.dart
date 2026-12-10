@@ -132,6 +132,10 @@ class FakeBackend extends Backend {
   Timer? _restartTimer;
   bool _disposed = false;
   int _voices = 0;
+
+  /// A Piece plays live (`PlayPiece` until `StopPiece`): editor saves are
+  /// refused (spec-v2 §5.8).
+  bool _pieceLive = false;
   String? _playingWavPath;
   double _playingPositionS = 0.0;
 
@@ -183,6 +187,7 @@ class FakeBackend extends Backend {
     _cancelledRenders.clear();
     // The Engine keeps nothing across a restart (spec-v2 §5.1).
     editor.reset();
+    _pieceLive = false;
     _versionMismatchMessage = null;
     _errorMessage = null;
     await _connect(isRestart: true);
@@ -347,6 +352,7 @@ class FakeBackend extends Backend {
     _cancelledRenders.clear();
     // The Engine keeps nothing across a restart (spec-v2 §5.1).
     editor.reset();
+    _pieceLive = false;
     _setStatus(BackendStatus.restarting, planned: true);
     if (restartDelay == Duration.zero) {
       await _connect(isRestart: true, planned: true);
@@ -373,6 +379,7 @@ class FakeBackend extends Backend {
     _cancelledRenders.clear();
     // The Engine keeps nothing across a restart (spec-v2 §5.1).
     editor.reset();
+    _pieceLive = false;
 
     final info = FreezeInfo(
       code: code,
@@ -513,10 +520,12 @@ class FakeBackend extends Backend {
             ),
           );
         } else {
+          _pieceLive = true;
           _voices = 9;
           _emitHeartbeat();
         }
       case pb.ToEngine_Kind.stopPiece:
+        _pieceLive = false;
         _voices = 0;
         _emitHeartbeat();
       case pb.ToEngine_Kind.shutdown:
@@ -578,8 +587,16 @@ class FakeBackend extends Backend {
     pb.FromEngine reply(String error) => pb.FromEngine(
       soundSaved: pb.SoundSaved(path: path, ok: error.isEmpty, error: error),
     );
-    if (!editor.isOpen) {
-      _emit(reply('no sound is open'));
+    // Refused outright, as the Engine's: no `SoundSaved` (spec-v2 §5.8).
+    final refused = _pieceLive
+        ? 'a Piece plays live: stop it to save'
+        : (!editor.isOpen ? 'no sound is open' : null);
+    if (refused != null) {
+      _emit(
+        pb.FromEngine(
+          error: pb.ErrorReply(command: 'save_sound', message: refused),
+        ),
+      );
       return;
     }
     final folder = folderOfPath(path);
@@ -848,6 +865,7 @@ class FakeBackend extends Backend {
     _cancelledRenders.clear();
     // The Engine keeps nothing across a restart (spec-v2 §5.1).
     editor.reset();
+    _pieceLive = false;
     _setStatus(BackendStatus.stopped);
   }
 

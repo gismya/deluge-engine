@@ -79,14 +79,20 @@ String folderOfPath(String path) {
   return i < 0 ? '' : path.substring(0, i);
 }
 
-/// Whether [folder] is `SYNTHS` or under it, with no `..` (spec-v2 §6.1).
+/// Whether [folder] is `SYNTHS` or under it, with no `..` (spec-v2 §6.1) and
+/// no part ending in a dot or a space, which FAT would drop.
 bool isSynthFolder(String folder) {
   final parts = folder.split('/');
   if (parts.first.toUpperCase() != kSynthsFolder) return false;
   return parts
       .skip(1)
       .every(
-        (p) => p.isNotEmpty && p != '..' && p != '.' && !_refused.hasMatch(p),
+        (p) =>
+            p.trim().isNotEmpty &&
+            // `..`, `.` and FAT's dropped trailing dots and spaces.
+            !p.endsWith('.') &&
+            !p.endsWith(' ') &&
+            !_refused.hasMatch(p),
       );
 }
 

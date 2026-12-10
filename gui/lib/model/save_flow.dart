@@ -152,7 +152,12 @@ class SoundSaving extends ChangeNotifier {
 
   /// Takes the Engine's `SoundSaved`.
   void handleSaved(pb.SoundSaved s) {
-    if (_waiting == null || s.path != _waitingPath) return;
+    // One save waits at a time; the Engine may write the path's case its own
+    // way.
+    if (_waiting == null ||
+        s.path.toUpperCase() != _waitingPath.toUpperCase()) {
+      return;
+    }
     if (!s.ok) {
       _app.showStatus(
         s.error == 'exists'
@@ -192,6 +197,15 @@ class SoundSaving extends ChangeNotifier {
 
   /// "Use in Setup channel N?": no. It isn't asked again for this sound.
   void declineSetup() => _editor.setFromBinding(null);
+
+  /// The Engine refused the save outright (`ErrorReply{save_sound}`): a Piece
+  /// plays live (spec-v2 §5.8), the command isn't implemented (§10.1), or no
+  /// sound is open. The waiting save ends with [message]; AppModel has shown
+  /// it in the status line.
+  void failed(String message) {
+    if (_waiting == null) return;
+    _finish(SaveOutcome(path: _waitingPath, error: message));
+  }
 
   /// The Engine went away: a save waiting for its reply gets none.
   void abandon() {

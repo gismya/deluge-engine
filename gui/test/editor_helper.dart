@@ -72,6 +72,7 @@ Future<EditorEnv> pumpEditor(
   String? open,
   List<String> ownFiles = const [],
   AppMode mode = AppMode.editor,
+  DateTime Function()? now,
 }) async {
   tester.view.physicalSize = size;
   tester.view.devicePixelRatio = 1;
@@ -91,6 +92,7 @@ Future<EditorEnv> pumpEditor(
         ownFiles: OwnFiles.fromJson({editorTestCard: ownFiles}),
       ),
     ),
+    now: now,
   )..setMode(mode);
   await tester.pumpWidget(DelugeEngineApp(model: model, ownsModel: true));
   final env = EditorEnv(tester, backend, model);

@@ -72,6 +72,10 @@ class AppModel extends ChangeNotifier {
   /// change, so the card stays ready and the Setup isn't sent again.
   bool _cardRefreshing = false;
 
+  /// A CardStatus now is a refresh, not a card change.
+  bool get _cardRefreshQuiet =>
+      _cardRefreshing || _cardState == CardState.ready;
+
   /// Where the Render files live (spec §6.5). In memory unless given.
   final RenderFiles renderFiles;
   final Random _random;
@@ -564,12 +568,15 @@ class AppModel extends ChangeNotifier {
       case pb.FromEngine_Kind.cardStatus:
         final cs = msg.cardStatus;
         switch (cs.whichState()) {
-          case pb.CardStatus_State.progress when _cardRefreshing:
-            // A refresh of the card the Engine plays: no card change.
+          // While the card is ready, a CardStatus is a refresh of the same
+          // folder (the window-active SetCard, or the Engine's own after a
+          // save, spec-v2 §6.1 step 5): no card change. A new card sets the
+          // card to building before its SetCard goes out.
+          case pb.CardStatus_State.progress when _cardRefreshQuiet:
             break;
-          case pb.CardStatus_State.ready when _cardRefreshing:
+          case pb.CardStatus_State.ready when _cardRefreshQuiet:
             _cardRefreshing = false;
-          case pb.CardStatus_State.error when _cardRefreshing:
+          case pb.CardStatus_State.error when _cardRefreshQuiet:
             // The live Engine plays on with the image it booted on.
             _cardRefreshing = false;
             _lastError = "Couldn't refresh the card: ${cs.error.text}";
@@ -584,6 +591,9 @@ class AppModel extends ChangeNotifier {
                 : 'Building card image…';
           case pb.CardStatus_State.ready:
             _cardState = CardState.ready;
+            // The card's Catalog is new: the window-active SetCard waits
+            // its interval from here.
+            _lastCardRefresh = _now();
             _cardError = null;
             _statusMessage = 'Engine ready';
             // With the editor, always: SetupApplied says where it plays.
@@ -603,6 +613,9 @@ class AppModel extends ChangeNotifier {
         }
       case pb.FromEngine_Kind.catalog:
         _catalog = msg.catalog;
+        // A refresh ends with its Catalog, even one a newer refresh cut
+        // short (its ready never came).
+        _cardRefreshing = false;
       case pb.FromEngine_Kind.genres:
         _genres = List<pb.GenreInfo>.unmodifiable(msg.genres.genres);
         if (_genreId == null && _genres.isNotEmpty) {
@@ -685,6 +698,7 @@ class AppModel extends ChangeNotifier {
         _lastError = '${msg.error.command}: ${msg.error.message}';
         _statusMessage = _lastError!;
         if (msg.error.command == 'audition') _endAudition();
+        if (msg.error.command == 'save_sound') saving.failed(msg.error.message);
         editor.handleEvent(msg);
         if (msg.error.command == 'play') _playingWavPath = null;
         if (msg.error.command == 'play_piece') _livePlaying = false;

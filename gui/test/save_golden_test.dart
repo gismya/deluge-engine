@@ -1,4 +1,5 @@
 import 'package:deluge_engine_gui/catalogue/values.dart';
+import 'package:deluge_engine_gui/model/app_model.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -61,6 +62,19 @@ void main() {
       await expectLater(
         find.byType(MaterialApp),
         matchesGoldenFile('goldens/save-as-refused-$tag.png'),
+      );
+    });
+  }
+
+  // Edit on a Setup pad (spec-v2 §11.2): Synth pads with the editor; the
+  // Kit on channel 10 has none.
+  for (final size in const [Size(1100, 720), Size(640, 560)]) {
+    final tag = '${size.width.toInt()}x${size.height.toInt()}';
+    testWidgets('setup-edit-$tag', (tester) async {
+      await pumpEditor(tester, size: size, mode: AppMode.setup);
+      await expectLater(
+        find.byType(MaterialApp),
+        matchesGoldenFile('goldens/setup-edit-$tag.png'),
       );
     });
   }
