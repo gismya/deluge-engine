@@ -9,11 +9,11 @@
  },
  "engine": {
   "balance_db": 0.001,
-  "envelope_db": 0.981,
-  "f0_cents": 0.002642,
-  "level_db": 0.006,
+  "envelope_db": 0.962,
+  "f0_cents": 0.001321,
+  "level_db": 0.012,
   "release_ratio": 0.0,
-  "spectrum_db": 1.277
+  "spectrum_db": 0.624
  },
  "features": {
   "frames": 396900,

@@ -1,0 +1,27 @@
+{
+  "id": "bass",
+  "name": "Bass",
+  "base": "bass.xml",
+  "fixed": ["defaultParams.volume", "mode", "polyphonic", "maxVoices", "voicePriority", "arpeggiator.arpMode", "arpeggiator.noteMode", "arpeggiator.octaveMode", "unison.num"],
+  "ranges": {
+    "osc1.type": {"choices": {"saw": 3, "analogSaw": 2}},
+    "osc2.type": {"choices": {"square": 2, "saw": 2, "sine": 2, "triangle": 1}},
+    "osc2.transpose": {"choices": {"-12": 3, "0": 2}},
+    "osc2.cents": {"display": [-6, 6]},
+    "defaultParams.oscBVolume": {"display": [20, 40]},
+    "lpfMode": {"choices": {"24dB": 3, "12dB": 2, "24dBDrive": 1}},
+    "defaultParams.lpfFrequency": {"display": [20, 30]},
+    "defaultParams.lpfResonance": {"display": [0, 15]},
+    "defaultParams.envelope1.decay": {"display": [20, 30]},
+    "defaultParams.envelope1.sustain": {"display": [30, 45]},
+    "defaultParams.envelope1.release": {"display": [5, 14]},
+    "defaultParams.envelope2.decay": {"display": [15, 26]},
+    "defaultParams.envelope2.sustain": {"display": [0, 12]}
+  },
+  "cables": {"count": [1, 3], "from": [
+    {"source": "envelope2", "destination": "defaultParams.lpfFrequency", "display": [10, 30]},
+    {"source": "velocity", "destination": "defaultParams.lpfFrequency", "display": [5, 15]},
+    {"source": "note", "destination": "defaultParams.lpfFrequency", "display": [4, 10]}
+  ]},
+  "targets": {"rms_db": -28, "release_s": 1.5, "caps": {"defaultParams.lpfResonance": 15}}
+}

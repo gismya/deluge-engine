@@ -133,8 +133,9 @@ std::string jsonNumber(double d) {
 	return buf;
 }
 
-// --json (spec-v2 §8.3 step 5): the template, the Roll number, the draws it took, the drawn values and the metrics.
-std::string resultJson(const roll::Template& t, uint32_t rollNumber, const roll::RollResult& r) {
+// --json (spec-v2 §8.3 step 5): the template, the Roll number, the draws it took, the drawn values and the metrics;
+// for an area roll the area and its edit (`area_edit`, as RollDone's: Settings by name, cables with amount 0 deleted).
+std::string resultJson(const roll::Template& t, uint32_t rollNumber, const std::string& area, const roll::RollResult& r) {
 	std::string out = "{\"template\": " + jsonString(t.id) + ", \"roll_number\": " + std::to_string(rollNumber)
 	                  + ", \"ok\": " + (r.ok ? "true" : "false") + ", \"draws\": " + std::to_string(r.draws);
 	if (!r.ok) {
@@ -153,7 +154,29 @@ std::string resultJson(const roll::Template& t, uint32_t rollNumber, const roll:
 		out += (first ? "" : ", ") + jsonString(rule) + ": " + std::to_string(n);
 		first = false;
 	}
-	out += "}, \"settings\": [";
+	out += "}";
+	if (!area.empty()) {
+		out += ", \"area\": " + jsonString(area);
+		if (r.ok) {
+			out += ", \"area_edit\": {\"settings\": [";
+			bool firstEdit = true;
+			for (const core::SettingValue& s : r.areaEdit.settings) {
+				out += std::string(firstEdit ? "" : ", ") + "{\"name\": " + jsonString(s.name)
+				       + ", \"value\": " + jsonValue(s.value) + "}";
+				firstEdit = false;
+			}
+			out += "], \"cables\": [";
+			firstEdit = true;
+			for (const core::CableValue& c : r.areaEdit.cables) {
+				out += std::string(firstEdit ? "" : ", ") + "{\"source\": " + jsonString(c.cable.source)
+				       + ", \"destination\": " + jsonString(c.cable.destination)
+				       + ", \"amount\": " + std::to_string(c.amount) + "}";
+				firstEdit = false;
+			}
+			out += "]}";
+		}
+	}
+	out += ", \"settings\": [";
 	first = true;
 	for (const roll::DrawnSetting& s : r.draw.settings) {
 		out += std::string(first ? "" : ", ") + "{\"name\": " + jsonString(s.name) + ", \"area\": "
@@ -188,6 +211,25 @@ bool writeFile(const std::string& path, const std::string& bytes, std::string* e
 	return true;
 }
 
+bool readFile(const std::string& path, std::string* bytes, std::string* error) {
+	std::FILE* f = std::fopen(path.c_str(), "rb");
+	if (f == nullptr) {
+		*error = "cannot read --base " + path + ": " + std::strerror(errno);
+		return false;
+	}
+	char buf[65536];
+	size_t n = 0;
+	while ((n = std::fread(buf, 1, sizeof buf, f)) > 0) {
+		bytes->append(buf, n);
+	}
+	const bool ok = std::ferror(f) == 0;
+	std::fclose(f);
+	if (!ok) {
+		*error = "cannot read --base " + path;
+	}
+	return ok;
+}
+
 bool parseRollNumber(const char* s, uint32_t* out) {
 	if (s == nullptr || *s == '\0' || *s == '-' || *s == '+') {
 		return false;
@@ -206,13 +248,16 @@ bool parseRollNumber(const char* s, uint32_t* out) {
 
 void printRollUsage() {
 	std::fprintf(stderr,
-	             "  deluge-engine roll --card FOLDER --template ID [--roll N] --out FILE.XML [--json]\n"
-	             "                     [--card-cache DIR] [--frames ID] [--audio null]\n"
+	             "  deluge-engine roll --card FOLDER --template ID [--roll N] [--area A --base FILE] --out FILE.XML\n"
+	             "                     [--json] [--card-cache DIR] [--frames ID] [--audio null]\n"
 	             "      a Starting sound from a built-in template (spec-v2 8.3): its ranges drawn through the editor,\n"
 	             "      the playability rules checked on a render, drawn again on a failure (at most 20 draws).\n"
 	             "      --roll N: the Roll number (0..4294967295; without it a random one, reported). --out: a host\n"
 	             "      path outside the card folder. --json: the template, Roll number, draws, values and metrics on\n"
 	             "      stdout. --frames ID: a roll worker for serve (RollDone or RollFailed as a frame; --out optional).\n"
+	             "      --area A --base FILE: an area roll (spec-v2 8.5): only area A (oscillators, filter, envelopes,\n"
+	             "      modulation or fx) drawn again on the preset FILE, the rest kept; --json and RollDone give the edit\n"
+	             "      that makes it from FILE (area_edit).\n"
 	             "      Templates: ");
 	bool first = true;
 	for (const roll::Template& t : roll::templates()) {
@@ -230,6 +275,8 @@ int cmdRoll(int argc, char** argv) {
 	std::string templateId;
 	std::string outPath;
 	std::string frameId;
+	std::string area;
+	std::string basePath;
 	bool json = false;
 	bool haveRoll = false;
 	uint32_t rollNumber = 0;
@@ -249,7 +296,8 @@ int cmdRoll(int argc, char** argv) {
 		};
 		const bool valued = arg == "--card" || arg == "--card-cache" || arg == "--template" || arg == "--out"
 		                    || arg == "--frames" || arg == "--roll" || arg == "--test-freeze-at"
-		                    || arg == "--test-stall-at" || arg == "--test-fail-rule" || arg == "--audio";
+		                    || arg == "--test-stall-at" || arg == "--test-fail-rule" || arg == "--audio"
+		                    || arg == "--area" || arg == "--base";
 		const char* v = valued ? value() : nullptr;
 		if (valued && v == nullptr) {
 			return 2;
@@ -268,6 +316,12 @@ int cmdRoll(int argc, char** argv) {
 		}
 		else if (arg == "--frames") {
 			frameId = v;
+		}
+		else if (arg == "--area") {
+			area = v;
+		}
+		else if (arg == "--base") {
+			basePath = v;
 		}
 		else if (arg == "--roll") {
 			if (!parseRollNumber(v, &rollNumber)) {
@@ -333,6 +387,23 @@ int cmdRoll(int argc, char** argv) {
 	if (outPath.empty() && !frames) {
 		return usage("--out FILE.XML is required");
 	}
+	if (area.empty() != basePath.empty()) {
+		return usage("--area and --base go together: an area roll draws area A again on the preset FILE");
+	}
+	std::string baseXml;
+	if (!area.empty()) {
+		const std::string problem = roll::areaProblem(*tmpl, area);
+		if (!problem.empty()) {
+			return usage(problem);
+		}
+		std::string readError;
+		if (!readFile(basePath, &baseXml, &readError)) {
+			return usage(readError);
+		}
+		if (baseXml.empty()) {
+			return usage("--base " + basePath + " is empty");
+		}
+	}
 	if (!outPath.empty()) {
 		std::string resolveError;
 		if (insideFolder(cardFolder, outPath, &resolveError)) {
@@ -345,7 +416,8 @@ int cmdRoll(int argc, char** argv) {
 	if (!haveRoll) {
 		rollNumber = std::random_device{}();
 	}
-	std::fprintf(stderr, "roll: template %s, Roll number %" PRIu32 "\n", tmpl->id, rollNumber);
+	std::fprintf(stderr, "roll: template %s, Roll number %" PRIu32 "%s%s\n", tmpl->id, rollNumber,
+	             area.empty() ? "" : ", area ", area.c_str());
 
 	// JSON goes to the real stdout; the firmware's prints go to stderr from here on.
 	int jsonFd = -1;
@@ -380,6 +452,8 @@ int cmdRoll(int argc, char** argv) {
 	options.tmpl = tmpl;
 	options.rollNumber = rollNumber;
 	options.testFailRule = failRule;
+	options.area = area;
+	options.baseXml = std::move(baseXml);
 	options.onProgress = [&engine, freezeAt, stallAt] {
 		if (stallAt >= 0.0 && engine.virtualSeconds() >= stallAt) {
 			std::fprintf(stderr, "roll: --test-stall-at: stalling at %.3f s virtual\n", engine.virtualSeconds());
@@ -416,7 +490,7 @@ int cmdRoll(int argc, char** argv) {
 	             result.ok ? "passed" : "failed", result.draws, result.metrics.peakDbfs, result.metrics.rmsDbfs,
 	             result.metrics.minNoteRmsDbfs, result.metrics.tailRmsDbfs);
 	if (jsonFd >= 0) {
-		const std::string text = resultJson(*tmpl, rollNumber, result);
+		const std::string text = resultJson(*tmpl, rollNumber, area, result);
 		if (::write(jsonFd, text.data(), text.size()) != static_cast<ssize_t>(text.size())) {
 			std::fprintf(stderr, "roll: writing the JSON failed\n");
 		}
@@ -436,7 +510,8 @@ int cmdRoll(int argc, char** argv) {
 		std::fprintf(stderr, "roll: wrote %s (%zu bytes)\n", outPath.c_str(), result.xml.size());
 	}
 	if (frames) {
-		gFrames.send(server::rollDoneMessage(frameId, tmpl->id, rollNumber, result.xml, result.draws, result.metrics));
+		gFrames.send(server::rollDoneMessage(frameId, tmpl->id, rollNumber, result.xml, result.draws, result.metrics,
+		                                     area.empty() ? nullptr : &result.areaEdit));
 	}
 	return 0;
 }

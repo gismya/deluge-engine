@@ -303,6 +303,11 @@ int cmdServe(int argc, char** argv) {
 		restart = true; // the protocol or the live thread; read after runServer returns
 		deluge::engine::server::requestServerStop();
 	};
+	// Area rolls (E50): the live Engine writes the Editor sound, the PiecesHandler runs the worker on it.
+	liveConfig.roll = [&piecesHandler](const deluge::engine::proto::Roll& msg, const std::string& baseXml,
+	                                   deluge::engine::server::MessageSender& sender) {
+		piecesHandler.roll(msg, baseXml, sender);
+	};
 	deluge::engine::server::LiveHandler liveHandler(live, std::move(liveConfig), playerHandler);
 
 	// Send to a Deluge (E61, spec-v2 §7.1): over UDP to a fake Deluge with --deluge-udp (CoreMIDI off for it), else

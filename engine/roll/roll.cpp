@@ -63,6 +63,39 @@ RollResult rollSound(core::Engine& engine, const RollOptions& options) {
 		result.error = "a roll needs at least one draw";
 		return result;
 	}
+	const bool areaRoll = !options.area.empty();
+	std::string baseXml = areaRoll ? options.baseXml : std::string(t.baseXml);
+	if (areaRoll) {
+		result.error = areaProblem(t, options.area);
+		if (result.error.empty() && baseXml.empty()) {
+			result.error = "an area roll needs the sound it rolls as its base";
+		}
+		if (!result.error.empty()) {
+			return result;
+		}
+	}
+	if (baseXml.empty()) {
+		// Blank (spec-v2 §8.2): the firmware's new synth is the base. Its bytes, as the overlay writer writes them,
+		// are what every draw opens.
+		const core::SoundState blank = engine.openBlankSynth(t.name);
+		if (!blank.ok) {
+			result.error = "the new synth didn't open: " + blank.error;
+			return result;
+		}
+		std::string names;
+		for (const std::string& name : baseOutOfRange(t, blank.values)) {
+			names += (names.empty() ? "" : ", ") + name;
+		}
+		if (!names.empty()) {
+			result.error = "the new synth holds a value the template can't draw (the template is wrong): " + names;
+			return result;
+		}
+		std::string error;
+		if (!engine.writeSound(kRollOverlayPath, &baseXml, &error)) {
+			result.error = "the overlay writer failed on the new synth: " + error;
+			return result;
+		}
+	}
 
 	for (uint32_t draw = 1; draw <= options.maxDraws; ++draw) {
 		if (draw > 1) {
@@ -70,7 +103,7 @@ RollResult rollSound(core::Engine& engine, const RollOptions& options) {
 		}
 		result.draws = draw;
 		core::OpenSoundRequest base;
-		base.xml = std::string(t.baseXml);
+		base.xml = baseXml;
 		base.name = t.name;
 		const core::SoundState opened = engine.openSound(base);
 		if (!opened.ok) {
@@ -78,6 +111,9 @@ RollResult rollSound(core::Engine& engine, const RollOptions& options) {
 			return result;
 		}
 		result.draw = drawSound(t, rng);
+		if (areaRoll) {
+			result.draw = onlyArea(result.draw, options.area);
+		}
 		const core::EditResult edited = engine.edit(editFor(result.draw, opened.cables));
 		if (!edited.ok) {
 			result.error = "the Engine didn't apply the draw: " + edited.error;
@@ -90,7 +126,9 @@ RollResult rollSound(core::Engine& engine, const RollOptions& options) {
 			auto it = std::find_if(result.draw.settings.begin(), result.draw.settings.end(),
 			                       [&](const DrawnSetting& s) { return s.name == e.name; });
 			if (!hidden || it == result.draw.settings.end()) {
-				result.error = "the Engine refused a drawn value (the template is wrong): " + describe(e);
+				result.error = std::string(areaRoll ? "the sound refused a drawn value (it may not suit the template): "
+				                                    : "the Engine refused a drawn value (the template is wrong): ")
+				               + describe(e);
 				return result;
 			}
 			it->applied = false;
@@ -123,6 +161,9 @@ RollResult rollSound(core::Engine& engine, const RollOptions& options) {
 		result.tries.push_back(DrawTry{result.draw, result.metrics, failed});
 		if (failed.empty()) {
 			result.ok = true;
+			if (areaRoll) {
+				result.areaEdit = areaEdit(result.draw, opened.cables);
+			}
 			return result;
 		}
 		for (const std::string& rule : failed) {

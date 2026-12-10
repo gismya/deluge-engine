@@ -32,6 +32,7 @@ struct RangeEntry {
 	const char* name;
 	const char* area;
 	std::span<const Choice> choices;
+	bool span; // a display range (every value between its ends), not a list of choices
 };
 
 // A cable a draw may make: source as the file writes it, destination by its protocol name (spec-v2 §5.3), and the
@@ -52,7 +53,7 @@ struct Cap {
 struct Template {
 	const char* id;
 	const char* name;
-	std::string_view baseXml;
+	std::string_view baseXml; // empty: the firmware's own new synth (Sound::setupAsBlankSynth; Blank, spec-v2 §8.2)
 	std::span<const RangeEntry> ranges; // drawn in this order
 	std::span<const CableEntry> cables;
 	uint32_t cableMin;
@@ -70,5 +71,8 @@ std::span<const Template> templates();
 const Template* findTemplate(std::string_view id);
 // The areas the template draws in, in kAreas' order.
 std::vector<std::string> templateAreas(const Template& t);
+// Why an area roll of `area` can't run with `t` (spec-v2 §8.5): an unknown area, or one the template draws nothing in.
+// Empty when it can.
+std::string areaProblem(const Template& t, std::string_view area);
 
 } // namespace deluge::engine::roll

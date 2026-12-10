@@ -353,7 +353,8 @@ def known_entry(result):
 KNOWN_SETS = {
     PACK_REFS: (KNOWN_FAILURES, "pack/ synths", "E7 and E23"),
     DX7_REFS: (DX7_KNOWN, "DX7 test card's synths (tests/fixtures/dx7-card)", "E20"),
-    SAVED_REFS: (SAVED_KNOWN, "saved, edited pack/ synths (tests/fixtures/saved-card, E46)", "E46"),
+    SAVED_REFS: (SAVED_KNOWN, "saved, edited pack/ synths and one roll per template (tests/fixtures/saved-card, "
+                              "E46, E50)", "E46 and E50"),
     SONGFX_REFS: (SONGFX_KNOWN, "pack/ synths with a reverb or delay send (song FX, E18: rendered with a 4 s tail)",
                   "E18"),
     SONGFX_FX_REFS: (SONGFX_FX_KNOWN,

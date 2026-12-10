@@ -1,0 +1,39 @@
+{
+  "id": "texture",
+  "name": "Texture/Drone",
+  "base": "texture.xml",
+  "fixed": ["defaultParams.volume", "mode", "polyphonic", "maxVoices", "voicePriority", "arpeggiator.arpMode", "arpeggiator.noteMode", "arpeggiator.octaveMode", "lpfMode"],
+  "ranges": {
+    "osc1.type": {"choices": {"saw": 3, "analogSaw": 2, "triangle": 1}},
+    "osc2.type": {"choices": {"saw": 2, "sine": 1, "triangle": 2, "square": 1}},
+    "osc2.transpose": {"choices": {"7": 2, "12": 2, "0": 1, "-12": 1, "19": 1}},
+    "osc2.cents": {"display": [5, 20]},
+    "defaultParams.oscBVolume": {"display": [30, 45]},
+    "defaultParams.noiseVolume": {"display": [0, 15]},
+    "unison.num": {"choices": {"2": 1, "3": 2, "4": 1}},
+    "unison.detune": {"display": [10, 30]},
+    "defaultParams.lpfFrequency": {"display": [22, 32]},
+    "defaultParams.lpfResonance": {"display": [5, 14]},
+    "defaultParams.envelope1.attack": {"display": [18, 28]},
+    "defaultParams.envelope1.decay": {"display": [25, 35]},
+    "defaultParams.envelope1.sustain": {"display": [40, 50]},
+    "defaultParams.envelope1.release": {"display": [26, 33]},
+    "defaultParams.envelope2.attack": {"display": [15, 30]},
+    "defaultParams.envelope2.sustain": {"display": [15, 40]},
+    "lfo1.type": {"choices": {"sine": 2, "triangle": 2, "rwalk": 1}},
+    "defaultParams.lfo1Rate": {"display": [4, 14]},
+    "lfo2.type": {"choices": {"sine": 1, "triangle": 1}},
+    "defaultParams.lfo2Rate": {"display": [3, 12]},
+    "modFXType": {"choices": {"chorus": 2, "StereoChorus": 2, "none": 1}},
+    "defaultParams.modFXDepth": {"display": [15, 30]},
+    "defaultParams.modFXRate": {"display": [5, 15]},
+    "defaultParams.reverbAmount": {"display": [10, 25]}
+  },
+  "cables": {"count": [1, 3], "from": [
+    {"source": "lfo1", "destination": "defaultParams.lpfFrequency", "display": [4, 14]},
+    {"source": "lfo2", "destination": "cable.oscBPitch", "display": [1, 2]},
+    {"source": "lfo2", "destination": "defaultParams.pan", "display": [5, 20]},
+    {"source": "envelope2", "destination": "defaultParams.lpfFrequency", "display": [5, 20]}
+  ]},
+  "targets": {"rms_db": -24, "release_s": 4.0, "caps": {"defaultParams.lpfResonance": 14}}
+}

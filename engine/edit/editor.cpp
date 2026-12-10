@@ -925,6 +925,30 @@ SoundState Engine::openSound(const OpenSoundRequest& request) {
 	return stateNow(true);
 }
 
+SoundState Engine::openBlankSynth(const std::string& name) {
+	SoundState result;
+	if (!isBooted()) {
+		result.error = "engine is not booted";
+		return result;
+	}
+	if (detail::setupBusy()) {
+		result.error = "busy: a Setup change or audition is running";
+		return result;
+	}
+	if (sdRoutineLock) {
+		result.error = "busy: the card routine is running";
+		return result;
+	}
+	detail::SetupBusy busy;
+	if (!detail::loadBlankEditorInstrument(*this, &result.error)) {
+		return result;
+	}
+	gEditor = EditorSound{};
+	gEditor.open = true;
+	gEditor.name = name;
+	return stateNow(true);
+}
+
 bool Engine::closeSound(std::string* error) {
 	auto refuse = [error](const char* why) {
 		if (error != nullptr) {

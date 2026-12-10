@@ -80,4 +80,70 @@ core::EditRequest editFor(const Draw& draw, const std::vector<core::CableValue>&
 	return e;
 }
 
+Draw onlyArea(const Draw& draw, std::string_view area) {
+	Draw out;
+	for (const DrawnSetting& s : draw.settings) {
+		if (s.area == area) {
+			out.settings.push_back(s);
+		}
+	}
+	if (area == kCableArea) {
+		out.cables = draw.cables;
+		out.notPicked = draw.notPicked;
+	}
+	return out;
+}
+
+core::EditRequest areaEdit(const Draw& draw, const std::vector<core::CableValue>& current) {
+	core::EditRequest e = editFor(draw, current);
+	e.drag = false;
+	e.settings.clear();
+	for (const DrawnSetting& s : draw.settings) {
+		if (s.applied) {
+			e.settings.push_back(core::SettingValue{s.name, s.value});
+		}
+	}
+	return e;
+}
+
+std::vector<std::string> baseOutOfRange(const Template& t, const std::vector<core::SettingValue>& values) {
+	std::vector<std::string> out;
+	auto find = [&](std::string_view name) -> const core::EditValue* {
+		for (const core::SettingValue& v : values) {
+			if (v.name == name) {
+				return &v.value;
+			}
+		}
+		return nullptr;
+	};
+	for (const RangeEntry& r : t.ranges) {
+		const core::EditValue* have = find(r.name);
+		bool ok = false;
+		if (have != nullptr && !r.choices.empty()) {
+			if (have->isText || r.choices.front().value.isText) {
+				ok = std::any_of(r.choices.begin(), r.choices.end(),
+				                 [&](const Choice& c) { return editValue(c.value) == *have; });
+			}
+			else {
+				// A choice list holds exact values; a display range every stored value between its ends (the menu
+				// shows a value between two steps as one of them).
+				const auto [lo, hi] = std::minmax_element(r.choices.begin(), r.choices.end(), [](const Choice& a, const Choice& b) {
+					return a.value.number < b.value.number;
+				});
+				ok = std::any_of(r.choices.begin(), r.choices.end(),
+				                 [&](const Choice& c) { return c.value.number == have->number; })
+				     || (r.span && have->number >= lo->value.number && have->number <= hi->value.number);
+			}
+		}
+		if (!ok) {
+			out.emplace_back(r.name);
+		}
+	}
+	const core::EditValue* arp = find("arpeggiator.arpMode");
+	if (arp == nullptr || *arp != core::EditValue::ofText("off")) {
+		out.emplace_back("arpeggiator.arpMode");
+	}
+	return out;
+}
+
 } // namespace deluge::engine::roll

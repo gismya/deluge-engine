@@ -19,22 +19,33 @@ proto::FromEngine templatesMessage() {
 	return out;
 }
 
+std::string rollRequestProblem(const proto::Roll& msg) {
+	const roll::Template* t = roll::findTemplate(msg.template_id());
+	if (t == nullptr) {
+		return "unknown template '" + msg.template_id() + "'";
+	}
+	return msg.has_area() ? roll::areaProblem(*t, msg.area()) : std::string{};
+}
+
 bool rollWorkerArgs(const proto::Roll& msg, uint32_t rollNumber, const RollWorkerSetup& setup,
                     std::vector<std::string>* args, std::string* error) {
-	if (msg.has_area()) {
-		*error = "area rolls aren't built yet (E50): roll the whole sound";
-		return false;
-	}
-	if (roll::findTemplate(msg.template_id()) == nullptr) {
-		*error = "unknown template '" + msg.template_id() + "'";
+	*error = rollRequestProblem(msg);
+	if (!error->empty()) {
 		return false;
 	}
 	if (setup.cardFolder.empty()) {
 		*error = "no card: send SetCard first";
 		return false;
 	}
+	if (msg.has_area() && setup.basePath.empty()) {
+		*error = kNoEditorSound;
+		return false;
+	}
 	*args = {"roll", "--card", setup.cardFolder, "--template", msg.template_id(), "--roll", std::to_string(rollNumber),
 	         "--frames", msg.id()};
+	if (msg.has_area()) {
+		args->insert(args->end(), {"--area", msg.area(), "--base", setup.basePath});
+	}
 	if (!setup.cardCacheDir.empty()) {
 		args->insert(args->end(), {"--card-cache", setup.cardCacheDir});
 	}
@@ -43,7 +54,8 @@ bool rollWorkerArgs(const proto::Roll& msg, uint32_t rollNumber, const RollWorke
 }
 
 proto::FromEngine rollDoneMessage(const std::string& id, const std::string& templateId, uint32_t rollNumber,
-                                  const std::string& xml, uint32_t draws, const roll::Metrics& metrics) {
+                                  const std::string& xml, uint32_t draws, const roll::Metrics& metrics,
+                                  const core::EditRequest* areaEdit) {
 	proto::FromEngine out;
 	proto::RollDone* done = out.mutable_roll_done();
 	done->set_id(id);
@@ -56,6 +68,30 @@ proto::FromEngine rollDoneMessage(const std::string& id, const std::string& temp
 	m->set_rms_dbfs(metrics.rmsDbfs);
 	m->set_min_note_rms_dbfs(metrics.minNoteRmsDbfs);
 	m->set_tail_rms_dbfs(metrics.tailRmsDbfs);
+	if (areaEdit != nullptr) {
+		proto::Edit* edit = done->mutable_area_edit();
+		edit->set_drag(areaEdit->drag);
+		for (const core::SettingValue& s : areaEdit->settings) {
+			proto::SettingValue* v = edit->add_settings();
+			v->set_name(s.name);
+			if (s.value.isText) {
+				v->mutable_value()->set_text(s.value.text);
+			}
+			else {
+				v->mutable_value()->set_number(s.value.number);
+			}
+		}
+		for (const core::CableValue& c : areaEdit->cables) {
+			proto::PatchCable* cable = edit->add_cables();
+			cable->mutable_cable()->set_source(c.cable.source);
+			cable->mutable_cable()->set_destination(c.cable.destination);
+			if (!c.cable.depthOf.empty()) {
+				cable->set_depth_of(c.cable.depthOf);
+			}
+			cable->set_amount(c.amount);
+			cable->set_polarity(c.polarity);
+		}
+	}
 	return out;
 }
 

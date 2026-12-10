@@ -67,8 +67,8 @@ class ResaveGateTest(unittest.TestCase):
 
     def test_the_saved_card_reloads_the_same(self):
         fixture = saved.card_synths(tier.SAVED_CARD)
-        self.assertEqual(fixture, [saved.FIXTURE_PATH])
-        self.assert_passes(self.gate(tier.SAVED_CARD, fixture), 1)
+        self.assertEqual(fixture, saved.fixture_paths())  # the edited synth and one roll per template (E50)
+        self.assert_passes(self.gate(tier.SAVED_CARD, fixture), len(fixture))
 
     def test_a_changed_byte_in_a_real_save_fails(self):
         r = self.gate(self.card, [SOUND_PRESETS[0]])[0]
@@ -98,7 +98,8 @@ class ResaveGateTest(unittest.TestCase):
                            cwd=ROOT, capture_output=True, text=True, timeout=CLI_TIMEOUT_S, env=env)
         self.assertEqual(r.returncode, 0, r.stdout[-3000:] + r.stderr[-3000:])
         self.assertRegex(r.stdout, rf"every CC0 pack/ synth: {len(self.synths)} of {len(self.synths)} pass")
-        self.assertIn("the saved card (tests/fixtures/saved-card): 1 of 1 pass", r.stdout)
+        n = len(saved.fixture_paths())
+        self.assertIn(f"the saved card (tests/fixtures/saved-card): {n} of {n} pass", r.stdout)
         self.assertIn("notePattern", (self.dir / "report" / "report.md").read_text())
 
 

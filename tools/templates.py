@@ -26,6 +26,9 @@ card, spec-v2 §2): a base preset `<id>.xml` and a ranges table `<id>.ranges.jso
 - Names are the catalogue's Setting names (catalogue/sound-menu.json, spec-v2 §5.3). Values are the Deluge's display
   units, as its menu shows them (the catalogue's `display` scaling): 0..50 for a knob, the option's stored string for
   a choice. A cable's `display` is the menu's -50..50 (whole numbers; the menu shows them as 50.00).
+- `base`: the base preset, `<id>.xml` next to the table. Left out, the base is the firmware's own new synth
+  (Sound::setupAsBlankSynth, spec-v2 §8.2: Blank); this check can't read its values, so the Engine checks at roll
+  time that it holds every ranged Setting at a value its range can draw.
 - `fixed`: what the roll keeps from the base. It must hold REQUIRED_FIXED (spec-v2 §8.2: volume, the synth mode,
   voice mode and polyphony, the arp's stored fields) and nothing in `ranges`.
 - `ranges`: each entry is drawn, in the table's order: `choices` (a weight per value; numbers written as strings) or
@@ -316,19 +319,23 @@ class Checker:
             raise TemplateError(f"{where}: id must be the file's name before .ranges.json, lower case")
         if not isinstance(t.get("name"), str) or not t["name"]:
             raise TemplateError(f"{where}: name is missing")
-        base = path.parent / str(t.get("base"))
-        if t.get("base") != f"{tid}.xml" or not base.is_file():
-            raise TemplateError(f"{where}: base must be {tid}.xml, next to it")
-        xml = base.read_text(encoding="utf-8")
-        problem = comment_problem(xml)
-        if problem:
-            raise TemplateError(f"{base.name}: {problem}")
-        if f'){XML_DELIMITER}"' in xml:
-            raise TemplateError(f"{base.name}: holds the generated table's raw-string end")
-        try:
-            sound = parse_base(xml)
-        except ET.ParseError as e:
-            raise TemplateError(f"{base.name}: doesn't parse: {e}") from None
+        if "base" in t:
+            base = path.parent / str(t["base"])
+            if t["base"] != f"{tid}.xml" or not base.is_file():
+                raise TemplateError(f"{where}: base must be {tid}.xml, next to it (or left out: the firmware's new synth)")
+            xml = base.read_text(encoding="utf-8")
+            problem = comment_problem(xml)
+            if problem:
+                raise TemplateError(f"{base.name}: {problem}")
+            if f'){XML_DELIMITER}"' in xml:
+                raise TemplateError(f"{base.name}: holds the generated table's raw-string end")
+            try:
+                sound = parse_base(xml)
+            except ET.ParseError as e:
+                raise TemplateError(f"{base.name}: doesn't parse: {e}") from None
+        else:
+            # The firmware's new synth (setupAsBlankSynth): its values are checked by the Engine when it rolls.
+            base, xml, sound = Path(f"setupAsBlankSynth ({tid})"), "", None
 
         fixed = t.get("fixed")
         if not isinstance(fixed, list):
@@ -339,8 +346,8 @@ class Checker:
         missing = [n for n in REQUIRED_FIXED if n not in fixed]
         if missing:
             raise TemplateError(f"{where}: fixed must hold {missing} (spec-v2 §8.2)")
-        arp = sound.find("arpeggiator")
-        if arp is None or arp.get("arpMode") != "off":
+        arp = sound.find("arpeggiator") if sound is not None else None
+        if sound is not None and (arp is None or arp.get("arpMode") != "off"):
             raise TemplateError(f"{base.name}: the arp must be off (<arpeggiator arpMode=\"off\" ...>)")
 
         ranges = t.get("ranges")
@@ -355,8 +362,9 @@ class Checker:
                 raise TemplateError(f"{w}: a range is an object")
             s = self.setting(name, w)
             candidates = self.candidates(s, spec, w)
-            self.base_in_range(sound, s, spec, candidates, f"{base.name}: {name}")
-            out_ranges.append((name, self.area(s, spec, w), candidates))
+            if sound is not None:
+                self.base_in_range(sound, s, spec, candidates, f"{base.name}: {name}")
+            out_ranges.append((name, self.area(s, spec, w), candidates, "display" in spec))
 
         cables = t.get("cables", {"count": [0, 0], "from": []})
         if not isinstance(cables, dict) or set(cables) != {"count", "from"} or not isinstance(cables["from"], list):
@@ -397,7 +405,7 @@ class Checker:
             if type(shown) is not int or allowed is None or not allowed[0] <= shown <= allowed[1]:
                 raise TemplateError(f"{w}: {shown!r} is outside the range {allowed}")
             cap = stored_number(s, shown)
-            have = base_value(sound, name)
+            have = base_value(sound, name) if sound is not None else None
             if isinstance(have, int) and have > cap:
                 raise TemplateError(f"{base.name}: {name} is {shown_number(s, have)}, above its cap {shown}")
             out_caps.append((name, cap, str(shown)))
@@ -454,14 +462,15 @@ def generate(templates):
         p = "k_" + t["id"]
         out.append(f"// ---- {t['id']}: {t['name']}")
         out.append(f"constexpr std::string_view {p}_xml = R\"{XML_DELIMITER}({t['xml']}){XML_DELIMITER}\";")
-        for i, (_, _, cands) in enumerate(t["ranges"]):
+        for i, (_, _, cands, _) in enumerate(t["ranges"]):
             out += c_array("Choice", f"{p}_r{i}",
                            [f"{{{c_string(shown)}, {c_value(stored)}, {w}}}" for shown, stored, w in cands])
         for i, (_, _, amounts) in enumerate(t["cables"]):
             out += c_array("Choice", f"{p}_c{i}",
                            [f"{{{c_string(shown)}, {c_value(stored)}, {w}}}" for shown, stored, w in amounts])
         out += c_array("RangeEntry", f"{p}_ranges",
-                       [f"{{{c_string(n)}, {c_string(a)}, {p}_r{i}}}" for i, (n, a, _) in enumerate(t["ranges"])])
+                       [f"{{{c_string(n)}, {c_string(a)}, {p}_r{i}, {'true' if span else 'false'}}}"
+                        for i, (n, a, _, span) in enumerate(t["ranges"])])
         out += c_array("CableEntry", f"{p}_cables",
                        [f"{{{c_string(s)}, {c_string(d)}, {p}_c{i}}}" for i, (s, d, _) in enumerate(t["cables"])])
         out += c_array("Cap", f"{p}_caps",

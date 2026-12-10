@@ -2,8 +2,8 @@
 against the metric References stored in parity/references/pack/ (numbers only; no delugemu), the DX7 test card's
 (tests/fixtures/dx7-card, E20) against parity/references/dx7/, the pack/ synths with a reverb or delay send with
 a 4 s tail (song FX, E18) against parity/references/songfx/, the same send synths under the CC0 fixture FX song
-(E37, #132) against parity/references/songfx-fx/, and the saved card's edited, saved pack/ synth (E46,
-tests/fixtures/saved-card) against parity/references/saved/. CC0 content only.
+(E37, #132) against parity/references/songfx-fx/, and the saved card's edited, saved pack/ synth (E46) and one roll
+per Starting-sound template (E50, tests/fixtures/saved-card) against parity/references/saved/. CC0 content only.
 It fails on a regression: a preset that does worse than when its Reference was stored, a metric over tolerance that
 parity/known-failures.json doesn't name for it, or a named one now larger than listed. A known failure stays failed
 in the report (listed for E7), at its tolerance.

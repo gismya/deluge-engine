@@ -166,9 +166,10 @@ class CardTest(unittest.TestCase):
             self.assertEqual([e.path for e in catalog.synths], sorted((e.path for e in catalog.synths), key=str.lower))
 
             # E49 (spec-v2 §10.5): Templates with Catalog and Genres, in spec-v2 §8.1's order.
-            self.assertEqual([t.id for t in seen[-1].templates.templates][:2], ["pad", "bell"])
-            self.assertEqual(seen[-1].templates.templates[0].name, "Pad")
-            self.assertIn("filter", seen[-1].templates.templates[0].areas)
+            self.assertEqual([t.id for t in seen[-1].templates.templates],
+                             ["bass", "lead", "pad", "pluck", "keys", "bell", "texture", "fx", "blank"])
+            self.assertEqual(seen[-1].templates.templates[2].name, "Pad")
+            self.assertIn("filter", seen[-1].templates.templates[2].areas)
             genres = {g.id: g for g in seen[-2].genres.genres}
             self.assertIn(GENRE, genres)
             dub = genres[GENRE]

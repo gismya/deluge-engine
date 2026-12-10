@@ -10,6 +10,10 @@ against the new text. This stores a hash of each function's text and fails on an
 
 The host init list lives in engine/platform/host_startup.cpp (bootFirmware).
 Seam S5 (splitting deluge_main) removes the list and this guard.
+
+The same guard covers other small host copies (spec-v2 §2): `--source FILE --hashes JSON --function NAME ... --host
+PATH` checks the functions a copy follows, with the copy's own hashes file, and names the copy in its message.
+check.py's guards step runs it for each (BLANK_SYNTH below: Blank's new synth, E50).
 """
 
 import argparse
@@ -25,6 +29,10 @@ SOURCE = ROOT / "firmware/src/deluge/deluge.cpp"
 HASHES = ROOT / "engine/platform/startup_hashes.json"
 FUNCTIONS = ("deluge_main", "registerTasks")
 HOST_INIT = "engine/platform/host_startup.cpp"
+# Blank's new synth (E50): engine/core/setup.cpp's newBlankSynth follows InstrumentClipMinder::createNewInstrument.
+BLANK_SYNTH = {"source": "src/deluge/model/clip/instrument_clip_minder.cpp",
+               "hashes": "engine/roll/blank_synth_hashes.json", "functions": ["createNewInstrument"],
+               "host": "engine/core/setup.cpp (newBlankSynth)"}
 
 
 class GuardError(Exception):
@@ -67,10 +75,13 @@ def main(argv=None):
     ap.add_argument("--source", type=Path, default=SOURCE)
     ap.add_argument("--hashes", type=Path, default=HASHES)
     ap.add_argument("--update", action="store_true")
+    ap.add_argument("--function", action="append", help="a function the copy follows (default: the startup ones)")
+    ap.add_argument("--host", default=HOST_INIT, help="the host copy, for the message")
     a = ap.parse_args(argv)
+    functions = a.function or FUNCTIONS
     try:
         text = a.source.read_text()
-        now = {name: digest(function_text(text, name)) for name in FUNCTIONS}
+        now = {name: digest(function_text(text, name)) for name in functions}
     except (OSError, GuardError) as e:
         print(f"startup_guard: {e}", file=sys.stderr)
         return 1
@@ -79,11 +90,14 @@ def main(argv=None):
         print(f"startup_guard: stored hashes in {a.hashes}")
         return 0
     stored = json.loads(a.hashes.read_text()) if a.hashes.exists() else {}
-    changed = [name for name in FUNCTIONS if stored.get(name) != now[name]]
+    changed = [name for name in functions if stored.get(name) != now[name]]
     if changed:
-        print(f"startup_guard: {', '.join(changed)} changed in {a.source} since the host init list was checked "
-              f"(at firmware {stored.get('checked_at_firmware', '?')}). Compare the host init list ({HOST_INIT}) "
-              "with the new text, fix it, then run tools/startup_guard.py --update.", file=sys.stderr)
+        update = "tools/startup_guard.py --update" if a.function is None else \
+            f"tools/startup_guard.py --source {a.source} --hashes {a.hashes} " + \
+            " ".join(f"--function {f}" for f in functions) + f" --host '{a.host}' --update"
+        print(f"startup_guard: {', '.join(changed)} changed in {a.source} since the host copy was checked "
+              f"(at firmware {stored.get('checked_at_firmware', '?')}). Compare the host copy ({a.host}) "
+              f"with the new text, fix it, then run {update}.", file=sys.stderr)
         return 1
     return 0
 

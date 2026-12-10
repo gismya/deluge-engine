@@ -28,12 +28,40 @@ class TheRepoTemplates(unittest.TestCase):
     def test_check_passes_and_the_table_is_current(self):
         r = run_tool("--check")
         self.assertEqual(r.returncode, 0, r.stderr)
-        self.assertIn("pad", r.stdout)
-        self.assertIn("bell", r.stdout)
+        self.assertIn("9 ok", r.stdout)
 
-    def test_pad_and_bell_in_the_spec_order(self):
+    def test_the_nine_in_the_spec_order(self):
+        """spec-v2 §8.1's table, in its order (Templates keeps it)."""
         ids = [t["id"] for t in templates.check_all()]
-        self.assertEqual(ids[:2], ["pad", "bell"])
+        self.assertEqual(ids, ["bass", "lead", "pad", "pluck", "keys", "bell", "texture", "fx", "blank"])
+
+    def test_blank_has_no_base_file(self):
+        """spec-v2 §8.2: Blank's base is the firmware's setupAsBlankSynth, so the table holds no XML for it."""
+        self.assertNotIn("base", json.loads((ROOT / "templates/blank.ranges.json").read_text()))
+        self.assertFalse((ROOT / "templates/blank.xml").exists())
+        blank = next(t for t in templates.check_all() if t["id"] == "blank")
+        self.assertEqual(blank["xml"], "")
+        self.assertIn('k_blank_xml = R"deluge_xml()deluge_xml";', templates.generate(templates.check_all()))
+
+    def test_every_template_keeps_its_character(self):
+        """spec-v2 §8.2: Pluck keeps a zero sustain (fixed, and 0 in its base); Pad keeps a slow attack."""
+        pluck = json.loads((ROOT / "templates/pluck.ranges.json").read_text())
+        self.assertIn("defaultParams.envelope1.sustain", pluck["fixed"])
+        sound = templates.parse_base((ROOT / "templates/pluck.xml").read_text())
+        self.assertEqual(templates.base_value(sound, "defaultParams.envelope1.sustain"), -2**31)
+
+    def test_only_built_in_waves(self):
+        """spec-v2 §8.1: sine, triangle, square, saw and their analog versions; nothing else in a base or a range."""
+        waves = {"sine", "triangle", "square", "analogSquare", "saw", "analogSaw"}
+        for path in templates.template_paths():
+            t = json.loads(path.read_text())
+            for name in ("osc1.type", "osc2.type"):
+                if name in t["ranges"]:
+                    self.assertLessEqual(set(t["ranges"][name]["choices"]), waves, f"{path.name} {name}")
+            if "base" in t:
+                sound = templates.parse_base((path.parent / t["base"]).read_text())
+                for name in ("osc1.type", "osc2.type"):
+                    self.assertIn(templates.base_value(sound, name), waves, f"{t['base']} {name}")
 
     def test_every_template_fixes_what_the_spec_fixes(self):
         for path in templates.template_paths():
@@ -47,7 +75,8 @@ class TheRepoTemplates(unittest.TestCase):
         self.assertIn("CC0", text)
         for path in templates.template_paths():
             self.assertIn(path.name, text)
-            self.assertIn(path.name.replace(".ranges.json", ".xml"), text)
+            if "base" in json.loads(path.read_text()):
+                self.assertIn(path.name.replace(".ranges.json", ".xml"), text)
 
 
 class TheCheckFails(unittest.TestCase):
@@ -74,6 +103,20 @@ class TheCheckFails(unittest.TestCase):
         self.assertIn(expect, r.stderr)
         with self.assertRaises(templates.TemplateError):
             templates.check_all(self.dir)
+
+    def edit(self, tid, change):
+        path = self.dir / f"{tid}.ranges.json"
+        t = json.loads(path.read_text())
+        change(t)
+        path.write_text(json.dumps(t))
+
+    def test_a_table_without_a_base_still_has_its_ranges_checked(self):
+        self.edit("blank", lambda t: t["ranges"].update({"defaultParams.lpfFrequency": {"display": [40, 60]}}))
+        self.check("blank.ranges.json: ranges.defaultParams.lpfFrequency: display [40, 60] is outside")
+
+    def test_a_base_that_names_another_file(self):
+        self.edit("blank", lambda t: t.update({"base": "pad.xml"}))
+        self.check("base must be blank.xml")
 
     def test_an_unknown_name(self):
         self.edit_pad(lambda t: t["ranges"].update({"defaultParams.noSuchKnob": {"display": [0, 10]}}))

@@ -7,6 +7,7 @@
 
 #include <cmath>
 #include <cstdio>
+#include <iterator>
 #include <set>
 #include <string>
 #include <vector>
@@ -39,9 +40,14 @@ void testSplitMix64() {
 }
 
 void testTemplates() {
-	CHECK(roll::templates().size() >= 2);
-	CHECK(std::string(roll::templates()[0].id) == "pad");
-	CHECK(std::string(roll::templates()[1].id) == "bell");
+	// spec-v2 §8.1's nine, in its order.
+	const char* const order[] = {"bass", "lead", "pad", "pluck", "keys", "bell", "texture", "fx", "blank"};
+	CHECK(roll::templates().size() == std::size(order));
+	for (size_t i = 0; i < std::size(order) && i < roll::templates().size(); ++i) {
+		CHECK(std::string(roll::templates()[i].id) == order[i]);
+	}
+	// Blank has no base file: the Engine starts it from the firmware's new synth (spec-v2 §8.2).
+	CHECK(roll::findTemplate("blank") != nullptr && roll::findTemplate("blank")->baseXml.empty());
 	const roll::Template* pad = roll::findTemplate("pad");
 	CHECK(pad != nullptr && std::string(pad->name) == "Pad");
 	CHECK(roll::findTemplate("harp") == nullptr);
@@ -157,6 +163,71 @@ void testMeasureAndRules() {
 	      == std::vector<std::string>{std::string("cap ") + cap.name});
 }
 
+void testAreas() {
+	const roll::Template& pad = *roll::findTemplate("pad");
+	const roll::Template& bell = *roll::findTemplate("bell");
+	CHECK(roll::areaProblem(pad, "filter").empty());
+	CHECK(roll::areaProblem(pad, "modulation").empty());
+	CHECK(roll::areaProblem(pad, "lfo") == "unknown area 'lfo': oscillators, filter, envelopes, modulation or fx");
+	CHECK(roll::areaProblem(bell, "filter") == "the template 'bell' draws nothing in the filter area");
+
+	// onlyArea keeps the area's Settings (values from the whole stream) and the cables only for modulation.
+	for (const char* area : {"oscillators", "filter", "envelopes", "modulation", "fx"}) {
+		roll::SplitMix64 r1(5), r2(5);
+		const roll::Draw whole = roll::drawSound(pad, r1);
+		const roll::Draw part = roll::onlyArea(roll::drawSound(pad, r2), area);
+		size_t n = 0;
+		for (const roll::DrawnSetting& s : whole.settings) {
+			if (s.area == area) {
+				CHECK(n < part.settings.size() && part.settings[n].name == s.name && part.settings[n].value == s.value);
+				++n;
+			}
+		}
+		CHECK(n == part.settings.size());
+		const bool cables = std::string(area) == "modulation";
+		CHECK(part.cables.size() == (cables ? whole.cables.size() : 0));
+		CHECK(part.notPicked.size() == (cables ? whole.notPicked.size() : 0));
+	}
+
+	// areaEdit: not a drag; the Settings that applied (a hidden one kept the sound's value); editFor's cables.
+	roll::Draw d;
+	d.settings.push_back({"modFXType", "fx", "none", core::EditValue::ofText("none")});
+	d.settings.push_back({"defaultParams.modFXDepth", "fx", "12", core::EditValue::ofNumber(5), false});
+	d.notPicked.push_back(core::CableId{"envelope2", "defaultParams.lpfFrequency", ""});
+	const std::vector<core::CableValue> current = {{core::CableId{"envelope2", "defaultParams.lpfFrequency", ""}, 5, "unipolar"}};
+	const core::EditRequest e = roll::areaEdit(d, current);
+	CHECK(!e.drag);
+	CHECK(e.settings.size() == 1 && e.settings[0].name == "modFXType");
+	CHECK(e.cables.size() == 1 && e.cables[0].amount == 0);
+
+	// baseOutOfRange: a choice not among the choices, a number outside a display range's span, the arp on.
+	std::vector<core::SettingValue> values;
+	for (const roll::RangeEntry& r : pad.ranges) {
+		const roll::Choice& c = r.choices[r.choices.size() / 2];
+		values.push_back({r.name, c.value.isText ? core::EditValue::ofText(c.value.text)
+		                                          : core::EditValue::ofNumber(c.value.number + (r.span ? 1 : 0))});
+	}
+	values.push_back({"arpeggiator.arpMode", core::EditValue::ofText("off")});
+	CHECK(roll::baseOutOfRange(pad, values).empty());
+	std::vector<core::SettingValue> bad = values;
+	for (core::SettingValue& v : bad) {
+		if (v.name == "osc1.type") {
+			v.value = core::EditValue::ofText("sine");
+		}
+		if (v.name == "defaultParams.lpfFrequency") {
+			v.value = core::EditValue::ofNumber(2147483647);
+		}
+		if (v.name == "osc2.transpose") {
+			v.value = core::EditValue::ofNumber(5); // between two choices: not one of them
+		}
+		if (v.name == "arpeggiator.arpMode") {
+			v.value = core::EditValue::ofText("arp");
+		}
+	}
+	CHECK((roll::baseOutOfRange(pad, bad)
+	       == std::vector<std::string>{"osc1.type", "osc2.transpose", "defaultParams.lpfFrequency", "arpeggiator.arpMode"}));
+}
+
 } // namespace
 
 int main() {
@@ -165,6 +236,7 @@ int main() {
 	testDraw();
 	testScript();
 	testMeasureAndRules();
+	testAreas();
 	std::fprintf(stderr, "roll unit tests: %d failure(s)\n", gFailures);
 	return gFailures == 0 ? 0 : 1;
 }
