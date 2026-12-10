@@ -176,7 +176,11 @@ Edits run on the engine thread, through the v1 command queue (v1 §3.8), one at 
   2. else the Setting ships `read_only`: marked in the catalogue, shown greyed in the GUI, and listed for the user in the handoff and the state file.
 
   Never copy an item's `writeCurrentValue` body into this repo. Never park E43 over an item: it lands with the rest.
-- **Order inside one edit:** Settings that change what shows (synth mode, oscillator types, filter modes) first, then the other Settings in the order given, then cables. So an undo that restores a synth mode and the values it reset works in one step.
+- **Order inside one edit:** Settings that change what shows first, then the other Settings in the order given, then cables. So an undo that restores a synth mode and the values it reset works in one step.
+  - **Which Settings change what shows** is the catalogue's `changes_shown`: every Setting another Setting's "shown when" reads (synth mode, oscillator types, filter modes, Mod-FX type, arp mode, polyphony, stutter direction). E43 checks "shown when" against the firmware's `isRelevant()`, so the list follows the firmware.
+  - **The first pass** tries them in the order given against what shows now, then tries the refused ones again, until a round applies none. A Setting another one shows applies whichever the edit lists first.
+  - **Two Settings that can't both hold** (a Sample oscillator hides the synth mode, and ring mod offers no Sample: `{osc1.type: sample, mode: ringmod}`): the one that can apply first, in the edit's order, wins, and the other is refused. The edit's order decides, but a Setting listed first that is hidden at the start loses to one listed later that applies. A reply lists its changes in catalogue order, so an undo built from it in that order puts the synth mode before the values it reset.
+  - Errors come back in the edit's order.
 - **Ramps.** An edit marked `drag` applies at once: a drag is already many small steps. Any other change to a param (a typed value, an undo, an area roll) steps from the current value to the new one in 32 host steps 2 ms apart (about 64 ms of virtual time). A cable amount ramps the same way between two non-zero amounts. Making a cable and deleting one (amount 0) apply at once, since a ramp can't pass through 0 without deleting the cable. A new edit to the same param replaces its ramp. Fields and enums don't ramp. Generative's `setLiveRamp` isn't used: it doesn't move with the transport stopped.
 - **Settings that kill voices** (`cuts_voices`): the Engine calls `Sound::fastReleaseAllVoices`, waits 10 ms of virtual time, then applies. Held notes stay silent until their next note-on. They aren't retriggered.
 - Unison count and filter mode apply as they are. They step a sounding voice, as the Deluge's own knob does (edit-findings §2).
@@ -188,6 +192,7 @@ Edits run on the engine thread, through the v1 command queue (v1 §3.8), one at 
 - **Visibility comes from the firmware.** The Engine calls each menu item's `isRelevant()` on the Editor sound, as the Deluge's menu does, and sends the list of hidden Settings, each with the catalogue's `hidden_reason`, whenever the list changes. The catalogue's "shown when" is only documentation and a test (§4.3).
 - **Options come from the firmware too.** For each choice Setting the Engine sends the options its item's `getOptions()` offers now, as stored strings with their labels, whenever they change. Ring mod offers fewer oscillator types; the oscillator type list drops DX7 where DX7 isn't allowed. The GUI never keeps menu indices.
 - A sample Setting shows only with a sample loaded, as on the Deluge.
+- The Engine releases the voices for any change to a `cuts_voices` Setting, even where the firmware wouldn't; the editor builds sounds, and how a change between options sounds while a note is held doesn't matter (user, 2026-12-10).
 
 ### 5.6 Threads and rates
 

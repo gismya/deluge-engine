@@ -228,7 +228,7 @@ target_compile_options(engine_platform PRIVATE ${ENGINE_WARNINGS})
 # firmware compile flags or macros.
 add_library(engine_core_obj OBJECT engine/core/engine.cpp engine/core/perform_state.cpp
   engine/core/piece_notes.cpp engine/core/setup.cpp
-  engine/core/fx_song.cpp engine/edit/editor.cpp)
+  engine/core/fx_song.cpp engine/edit/editor.cpp engine/edit/menu_route.cpp)
 set_target_properties(engine_core_obj PROPERTIES CXX_STANDARD 23 CXX_EXTENSIONS ON)
 target_include_directories(engine_core_obj PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/engine")
 target_link_libraries(engine_core_obj PRIVATE engine_platform firmware firmware_ranges)
@@ -386,6 +386,13 @@ set_target_properties(test_editor PROPERTIES CXX_STANDARD 23)
 target_compile_options(test_editor PRIVATE ${ENGINE_WARNINGS} ${SAN_FLAGS})
 target_link_libraries(test_editor PRIVATE engine_core)
 target_link_options(test_editor PRIVATE -Wl,-dead_strip ${SAN_FLAGS})
+
+# The menu route (E43): Settings that aren't params, the first pass, hidden Settings and options from the firmware.
+add_executable(test_menu_route tests/edit/test_menu_route.cpp)
+set_target_properties(test_menu_route PROPERTIES CXX_STANDARD 23)
+target_compile_options(test_menu_route PRIVATE ${ENGINE_WARNINGS} ${SAN_FLAGS})
+target_link_libraries(test_menu_route PRIVATE engine_core)
+target_link_options(test_menu_route PRIVATE -Wl,-dead_strip ${SAN_FLAGS})
 
 # Setups (E11): the Engine API with the pump's command queue.
 add_executable(test_setup tests/setup/test_setup.cpp)
