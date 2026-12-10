@@ -30,8 +30,10 @@ final Map<String, CatalogueSetting> _byName = {
 /// The catalogue's Setting called [name], or null.
 CatalogueSetting? settingNamed(String name) => _byName[name];
 
-/// How [s] scales: the items not in the preset hold the menu's own value.
-String _kind(CatalogueSetting s) => s.notInPreset ? 'int' : s.display;
+/// How [s] scales: the items not in the preset hold the menu's own value, and
+/// `std50_named` (Rhythm) scales as `std50`.
+String _kind(CatalogueSetting s) =>
+    s.notInPreset ? 'int' : (s.display == 'std50_named' ? 'std50' : s.display);
 
 /// What the Deluge's menu shows for [stored].
 int shownNumber(CatalogueSetting s, int stored) {
@@ -135,8 +137,20 @@ String formatNumber(CatalogueSetting s, int stored) {
     case 'phase':
     case 'midi_channel':
       return v < 0 || (s.display == 'midi_channel' && v == 0) ? 'Off' : '$v';
+    case 'std50_named':
+      return _namedStep(s, v) ?? '$v';
   }
   return '$v';
+}
+
+/// A `std50_named` Setting's label for shown step [v]: the option whose
+/// value is that step's stored value.
+String? _namedStep(CatalogueSetting s, int v) {
+  final stored = storedNumber(s, v);
+  for (final o in s.options ?? const <CatalogueOption>[]) {
+    if (o.value == stored) return o.label;
+  }
+  return null;
 }
 
 /// A cable's stored [amount] as the Deluge shows it, -50.00 to +50.00.

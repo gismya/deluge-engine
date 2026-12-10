@@ -148,6 +148,34 @@ class Rules(unittest.TestCase):
         for name in ("sidechain.attack", "sidechain.release"):
             self.assertEqual(setting(name)["display_range"], [0, 50])
 
+    def test_arp_rhythm_holds_the_stored_param_and_names_its_pattern(self):
+        # arpeggiator/rhythm.h: an UnpatchedParam, so the menu's 0..50 is computeCurrentValueForStandardMenuItem of
+        # the stored int32 (the arp reads it the same way, arpeggiator.cpp), and it shows
+        # arpRhythmPatternNames[value] (arpeggiator_rhythms.h).
+        s = setting("defaultParams.rhythm")
+        self.assertEqual(s["range"], [-2**31, 2**31 - 1])
+        self.assertEqual(s["display"], "std50_named")
+        self.assertEqual(s["display_range"], [0, 50])
+        self.assertEqual(s["value_type"], "number")
+        opts = s["options"]
+        self.assertEqual(len(opts), 51)
+        # computeFinalValueForStandardMenuItem: 0 -> INT32_MIN, 50 -> INT32_MAX, else i * 85899345 - 2^31.
+        self.assertEqual(opts[0], {"value": -2**31, "label": "None"})
+        self.assertEqual(opts[1], {"value": 85899345 - 2**31, "label": "0--"})
+        self.assertEqual(opts[3], {"value": 3 * 85899345 - 2**31, "label": "0-0"})
+        self.assertEqual(opts[24]["label"], "0-----")
+        self.assertEqual(opts[50]["value"], 2**31 - 1)
+        self.assertEqual(len({o["label"] for o in opts}), 51)
+        for i, o in enumerate(opts):  # each stored value shows as its own index
+            self.assertEqual(((o["value"] + 2**31) * 50 + 2**31) >> 32, i, o)
+
+    def test_a_param_setting_is_scaled_as_the_menu_scales_it(self):
+        # A PatchedParam or UnpatchedParam menu item shows computeCurrentValueFor...MenuItem of the stored int32,
+        # never the stored value itself: `int` would show raw int32s and store menu indexes (#210).
+        for e in catalogue()["settings"]:
+            if e["stored_in"] in ("patched", "unpatched"):
+                self.assertIn(e["display"], ("std50", "half50", "pan25", "std50_named"), e["name"])
+
     def test_the_items_not_in_the_preset_hold_menu_values(self):
         out = [e for e in catalogue()["settings"] if e["not_in_preset"]]
         for e in out:
