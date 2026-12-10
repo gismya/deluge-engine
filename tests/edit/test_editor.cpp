@@ -10,6 +10,7 @@
 #include "core/test_script.h"
 #include "edit/edit_line.h"
 
+#include <chrono>
 #include <cmath>
 #include <cstdio>
 #include <cstring>
@@ -284,6 +285,18 @@ void testOpenAndEdit(core::Engine& engine) {
 	r = engine.edit(settings({num("defaultParams.lpfFrequency", 0x50000000)}, true));
 	CHECK(!engine.rampsRunning() && live(engine, "defaultParams.lpfFrequency") == 0x50000000);
 	CHECK(changeOf(r, "defaultParams.lpfFrequency") != nullptr);
+
+	// Spec-v2 §5.6: reading every Setting and cable after an edit is meant to stay well under a millisecond. Printed
+	// for the record (wall time depends on the machine and the sanitizers), not checked.
+	{
+		const auto t0 = std::chrono::steady_clock::now();
+		constexpr int kReads = 100;
+		for (int i = 0; i < kReads; ++i) {
+			(void)engine.soundState();
+		}
+		const double us = std::chrono::duration<double, std::micro>(std::chrono::steady_clock::now() - t0).count();
+		std::fprintf(stderr, "a full read of the sound: %.1f us\n", us / kReads);
+	}
 
 	// An unpatched param (dragged): the report and the value.
 	r = engine.edit(settings({num("defaultParams.equalizer.bass", 0x20000000)}, true));
