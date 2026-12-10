@@ -21,17 +21,37 @@ const _caps = [
 const _card = '/cards/test';
 const _richSaw = 'SYNTHS/000 Rich Saw Bass.XML';
 
+/// A FakeBackend that can hold back `SoundXml`, as the Engine does for about
+/// 1 s after an edit (spec-v2 §5.7).
+class _SlowXmlBackend extends FakeBackend {
+  _SlowXmlBackend()
+    : super(
+        capabilities: _caps,
+        stepDelay: Duration.zero,
+        restartDelay: Duration.zero,
+      );
+
+  bool holdXml = false;
+
+  @override
+  Stream<pb.FromEngine> get events =>
+      super.events.where((m) => !(holdXml && m.hasSoundXml()));
+}
+
 class _Env {
   _Env({
     Map<int, String> bindings = const {},
     Map<String, List<String>> own = const {},
     DateTime Function()? now,
     List<String> caps = _caps,
-  }) : backend = FakeBackend(
-         capabilities: caps,
-         stepDelay: Duration.zero,
-         restartDelay: Duration.zero,
-       ) {
+    FakeBackend? using,
+  }) : backend =
+           using ??
+           FakeBackend(
+             capabilities: caps,
+             stepDelay: Duration.zero,
+             restartDelay: Duration.zero,
+           ) {
     store = MemoryStateStore(
       initial: AppDocumentState(
         cardFolder: _card,
@@ -539,6 +559,55 @@ void main() {
       expect(env.saves.last.overwrite, isTrue);
     });
 
+    test('Save before the edit\'s SoundXml: the stale copy goes, and a '
+        'restart reopens the saved file itself', () async {
+      final backend = _SlowXmlBackend();
+      final env = _Env(
+        using: backend,
+        own: {
+          _card: [_richSaw],
+        },
+      );
+      await env.start();
+      await env.open(_richSaw);
+      await env.edit();
+      expect(env.model.recoveryFiles.read(), isNotNull);
+
+      // The last edit's SoundXml hasn't come when Save lands.
+      backend.holdXml = true;
+      await env.edit();
+      final out = await env.saving.save();
+      expect(out.ok, isTrue);
+      expect(env.model.recoveryFiles.read(), isNull);
+
+      env.backend.sentMessages.clear();
+      await restart(env);
+      final reopen = env.backend.sentMessages
+          .lastWhere((m) => m.hasOpenSound())
+          .openSound;
+      expect(reopen.hasXml(), isFalse);
+      expect(reopen.path, _richSaw);
+      expect(env.editor.isOpen, isTrue);
+      expect(env.editor.edited, isFalse);
+    });
+
+    test('after Save as and another edit, the record is edited, at the new '
+        'path', () async {
+      final env = _Env();
+      await env.start();
+      await env.open(_richSaw);
+      await env.edit();
+      final out = await env.saving.saveAs('SYNTHS', 'Mine');
+      expect(out.ok, isTrue);
+      await env.edit();
+      await pumpEventQueue();
+      final record = env.store.saved!.editorRecovery!;
+      expect(record.sourcePath, 'SYNTHS/Mine.XML');
+      expect(record.name, 'Mine');
+      expect(record.edited, isTrue);
+      expect(env.model.recoveryFiles.read(), isNotNull);
+    });
+
     test(
       'a sound from a Setup pad keeps its Binding across a restart',
       () async {
@@ -613,23 +682,41 @@ void main() {
       expect(env.model.delugeSend.sent, isFalse);
     });
 
-    test('a save while a send is under way: that send ends without "Sent"',
-        () async {
+    test('a failed save leaves "Sent" alone', () async {
       final env = _Env(caps: caps, own: own);
       await env.start();
       await env.open(_richSaw);
-      await env.edit();
-      env.backend.deluge.hold = true;
-      final sending = env.model.delugeSend.send();
+      await env.model.delugeSend.send();
       await pumpEventQueue();
-      expect(env.model.delugeSend.busy, isTrue);
+      expect(env.model.delugeSend.sent, isTrue);
 
-      final out = await env.saving.save();
-      expect(out.ok, isTrue);
-      env.backend.deluge.release();
-      await sending;
-      await pumpEventQueue();
-      expect(env.model.delugeSend.sent, isFalse);
+      await env.edit();
+      // An agent's file the Catalog doesn't list yet: the Engine says exists.
+      env.backend.addCardFile('SYNTHS/Agent Bass.XML');
+      final out = await env.saving.saveAs('SYNTHS', 'Agent Bass');
+      expect(out.ok, isFalse);
+      expect(env.model.delugeSend.sent, isTrue);
     });
+
+    test(
+      'a save while a send is under way: that send ends without "Sent"',
+      () async {
+        final env = _Env(caps: caps, own: own);
+        await env.start();
+        await env.open(_richSaw);
+        await env.edit();
+        env.backend.deluge.hold = true;
+        final sending = env.model.delugeSend.send();
+        await pumpEventQueue();
+        expect(env.model.delugeSend.busy, isTrue);
+
+        final out = await env.saving.save();
+        expect(out.ok, isTrue);
+        env.backend.deluge.release();
+        await sending;
+        await pumpEventQueue();
+        expect(env.model.delugeSend.sent, isFalse);
+      },
+    );
   });
 }

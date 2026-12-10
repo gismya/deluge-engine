@@ -201,6 +201,12 @@ test. The protocol's generated Dart names are in [protocol-serve.md](protocol-se
   and `edited` to false, so a restart or a launch reopens the saved file unedited, and Save then writes that file.
   `fromBinding` (the Setup pad a sound came from) isn't cleared by `_clear()`, which a reopen calls: only `close()` and
   a user open set it. It isn't in the record, so a quit forgets it. (G24)
+- **A save deletes the recovery copy's XML.** It is the last `SoundXml`, which comes about 1 s after an edit, so it can
+  be older than the save: `markSaved` deletes it, and a restart or a launch opens the saved file itself until the next
+  edit's `SoundXml` writes a new copy. (G24)
+- **Known limit: a save the Engine wrote but never answered isn't an own file.** If the Engine writes the file and
+  restarts before `SoundSaved`, the file doesn't join the own-files list, and a later Save as to that name is refused
+  as a file the app didn't save (Save as to another name still works). (G24)
 - **A save ends Send to Deluge's "Sent".** The Deluge holds the file as it was before the save, so
   `SoundSaving.handleSaved` calls `DelugeSend.fileSaved()`; a send under way when the save lands doesn't show as Sent
   either (its file changed under it). (G24)

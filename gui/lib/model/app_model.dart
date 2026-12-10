@@ -84,6 +84,7 @@ class AppModel extends ChangeNotifier {
   /// A CardStatus now is a refresh, not a card change.
   bool get _cardRefreshQuiet =>
       _cardRefreshing || _cardState == CardState.ready;
+
   /// Send to Deluge (spec-v2 §7, §11.11).
   late final DelugeSend delugeSend = DelugeSend(
     backend: backend,

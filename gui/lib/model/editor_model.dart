@@ -825,10 +825,14 @@ class EditorModel extends ChangeNotifier {
     _sourcePath = path;
     _name = shortSoundName(path);
     _edited = false;
-    // The recovery copy is the saved file's now: a restart or a launch
-    // reopens it under the file's name and path, not as unsaved edits.
+    // The record is the saved file's now: a restart or a launch reopens it
+    // under the file's name and path, not as unsaved edits. The copy's XML
+    // goes: it is the last SoundXml, which comes about 1 s after an edit and
+    // can be older than the save, so the file itself is opened instead. The
+    // next edit's SoundXml writes a new copy.
     final r = _recovery;
     if (r != null) {
+      recoveryFiles.delete();
       _setRecovery(r.copyWith(name: _name, sourcePath: path, edited: false));
     }
     _notify();
