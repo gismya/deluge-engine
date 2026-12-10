@@ -1,5 +1,6 @@
 import 'package:deluge_engine_gui/backend/backend.dart';
 import 'package:deluge_engine_gui/backend/fake_backend.dart';
+import 'package:deluge_engine_gui/catalogue/values.dart';
 import 'package:deluge_engine_gui/model/app_model.dart';
 import 'package:deluge_engine_gui/model/send_flow.dart';
 import 'package:deluge_engine_gui/model/state_store.dart';
@@ -18,14 +19,52 @@ const _caps = [
 
 const _nightBass = 'SYNTHS/Night Bass 2.XML';
 
-class _Env {
-  _Env({List<String> delugePorts = const ['Deluge Port 1']})
-    : backend = FakeBackend(
+/// A FakeBackend whose SendToDeluge fails before it reaches the Engine
+/// ([throwOnSend]), or whose ASK sends get a `SendClash` naming the path as
+/// the Engine normalises it ([normalisedClash]: no leading slash, other case).
+class _OddBackend extends FakeBackend {
+  _OddBackend({this.throwOnSend = false, this.normalisedClash = false})
+    : super(
         capabilities: _caps,
         stepDelay: Duration.zero,
         restartDelay: Duration.zero,
-        delugePorts: delugePorts,
-      ) {
+      );
+
+  final bool throwOnSend;
+  final bool normalisedClash;
+
+  @override
+  Future<void> send(pb.ToEngine message) async {
+    if (message.hasSendToDeluge()) {
+      final s = message.sendToDeluge;
+      if (throwOnSend) {
+        sentMessages.add(message);
+        throw StateError('the Engine is gone');
+      }
+      if (normalisedClash && s.onClash == pb.SendToDeluge_OnClash.ASK) {
+        sentMessages.add(message);
+        emitEvent(
+          pb.FromEngine(
+            sendClash: pb.SendClash(id: s.id, path: 'synths/night bass 2.xml'),
+          ),
+        );
+        return;
+      }
+    }
+    return super.send(message);
+  }
+}
+
+class _Env {
+  _Env({List<String> delugePorts = const ['Deluge Port 1'], FakeBackend? using})
+    : backend =
+          using ??
+          FakeBackend(
+            capabilities: _caps,
+            stepDelay: Duration.zero,
+            restartDelay: Duration.zero,
+            delugePorts: delugePorts,
+          ) {
     model = AppModel(
       backend: backend,
       store: MemoryStateStore(
@@ -134,7 +173,7 @@ void main() {
         expect(env.send.sent, isFalse);
 
         final kept = await env.send.send(
-          path: clash.path,
+          resend: clash,
           onClash: pb.SendToDeluge_OnClash.KEEP_BOTH,
         );
         expect(kept.end, SendEnd.sent);
@@ -143,6 +182,50 @@ void main() {
         expect(env.sends.last.path, _nightBass);
       },
     );
+
+    test('a request that fails to go out shows in the status line', () async {
+      final env = _Env(using: _OddBackend(throwOnSend: true));
+      addTearDown(env.model.dispose);
+      await env.start();
+      final out = await env.send.send();
+      expect(out.end, SendEnd.failed);
+      expect(env.send.busy, isFalse);
+      const line =
+          "Couldn't send $_nightBass to the Deluge: Bad state: the Engine is "
+          'gone';
+      expect(env.model.statusMessage, line);
+      expect(env.model.lastError, line);
+    });
+
+    test('the resend after a clash asks for the first send\'s path, with its '
+        'unsaved-edits note', () async {
+      final env = _Env(using: _OddBackend(normalisedClash: true));
+      addTearDown(env.model.dispose);
+      await env.start();
+      final e = env.model.editor;
+      final freq = settingNamed('defaultParams.lpfFrequency')!;
+      await e.setValue(freq.name, numberValue(storedNumber(freq, 18)));
+      await pumpEventQueue();
+      expect(e.edited, isTrue);
+
+      final clash = await env.send.send();
+      expect(clash.end, SendEnd.clash);
+      expect(clash.path, _nightBass);
+      expect(clash.withoutEdits, isTrue);
+
+      final out = await env.send.send(
+        resend: clash,
+        onClash: pb.SendToDeluge_OnClash.REPLACE,
+      );
+      expect(env.sends.map((s) => s.path), [_nightBass, _nightBass]);
+      expect(out.end, SendEnd.sent);
+      expect(out.withoutEdits, isTrue);
+      expect(
+        env.model.statusMessage,
+        'Sent the saved file $_nightBass, without the unsaved edits. '
+        '$kSentNote',
+      );
+    });
 
     test('an Engine restart abandons the send under way and "Sent"', () async {
       final env = _Env();

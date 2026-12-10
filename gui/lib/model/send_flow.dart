@@ -36,6 +36,7 @@ class SendOutcome {
     this.path = '',
     this.delugePath = '',
     this.error = '',
+    this.withoutEdits = false,
   });
 
   final SendEnd end;
@@ -46,6 +47,9 @@ class SendOutcome {
   /// Where the file landed on the Deluge (Keep both may rename it).
   final String delugePath;
   final String error;
+
+  /// The send went out without the sound's unsaved edits (the saved file).
+  final bool withoutEdits;
 }
 
 /// Send to Deluge (spec-v2 §7, §11.11): sends the Editor sound's saved file
@@ -99,18 +103,19 @@ class DelugeSend extends ChangeNotifier {
   String get sentTo => _sentTo;
 
   /// Sends the open sound's file. With unsaved edits it sends the saved file
-  /// and says so (spec-v2 §11.11). [path] resends a clash's file with the
-  /// user's answer in [onClash]. Completes when the Engine answers.
+  /// and says so (spec-v2 §11.11). [resend] resends a clash's file with the
+  /// user's answer in [onClash]: the path the first send asked for, and its
+  /// unsaved-edits note. Completes when the Engine answers.
   Future<SendOutcome> send({
-    String? path,
+    SendOutcome? resend,
     pb.SendToDeluge_OnClash onClash = pb.SendToDeluge_OnClash.ASK,
   }) async {
-    final file = path ?? editor.sourcePath;
+    final file = resend?.path ?? editor.sourcePath;
     if (busy || file.isEmpty) return SendOutcome(SendEnd.refused, path: file);
     final id = 'send-${++_next}';
     _id = id;
     _path = file;
-    _withoutEdits = editor.edited && file == editor.sourcePath;
+    _withoutEdits = resend?.withoutEdits ?? editor.edited;
     _done = 0;
     _total = 0;
     final waiting = _waiting = Completer<SendOutcome>();
@@ -124,7 +129,8 @@ class DelugeSend extends ChangeNotifier {
     try {
       await backend.sendToDeluge(id: id, path: file, onClash: onClash);
     } catch (e) {
-      _end(SendOutcome(SendEnd.failed, path: file, error: '$e'));
+      // The request never reached the Engine: say so, as for its errors.
+      failed('$e');
     }
     return waiting.future;
   }
@@ -142,7 +148,11 @@ class DelugeSend extends ChangeNotifier {
         final c = msg.sendClash;
         if (c.id != _id) return;
         _status('${c.path} is already on the Deluge');
-        _end(SendOutcome(SendEnd.clash, path: c.path));
+        // The resend asks for the same path as this send, not the Engine's
+        // normalised one.
+        _end(
+          SendOutcome(SendEnd.clash, path: _path, withoutEdits: _withoutEdits),
+        );
       case pb.FromEngine_Kind.sendDone:
         final d = msg.sendDone;
         if (d.id != _id) return;
@@ -153,7 +163,14 @@ class DelugeSend extends ChangeNotifier {
               ? 'the saved file $_sentTo, without the unsaved edits'
               : _sentTo;
           _status('Sent $what. $kSentNote');
-          _end(SendOutcome(SendEnd.sent, path: _path, delugePath: _sentTo));
+          _end(
+            SendOutcome(
+              SendEnd.sent,
+              path: _path,
+              delugePath: _sentTo,
+              withoutEdits: _withoutEdits,
+            ),
+          );
         } else {
           final error = d.error.isNotEmpty ? d.error : 'the send failed';
           failed(error);
@@ -168,7 +185,14 @@ class DelugeSend extends ChangeNotifier {
   void failed(String error) {
     if (!busy) return;
     _status("Couldn't send $_path to the Deluge: $error", error: true);
-    _end(SendOutcome(SendEnd.failed, path: _path, error: error));
+    _end(
+      SendOutcome(
+        SendEnd.failed,
+        path: _path,
+        error: error,
+        withoutEdits: _withoutEdits,
+      ),
+    );
   }
 
   /// The user cancelled a clash's question: nothing was sent.

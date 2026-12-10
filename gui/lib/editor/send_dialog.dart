@@ -21,7 +21,7 @@ Future<void> sendToDeluge(BuildContext context, AppModel model) async {
     send.notSent(first.path);
     return;
   }
-  await send.send(path: first.path, onClash: answer);
+  await send.send(resend: first, onClash: answer);
 }
 
 /// "`<path>` is already on the Deluge": Replace, Keep both or Cancel
