@@ -986,8 +986,8 @@ void testEditRepliesOnePerEditInOrder() {
 	size_t firstChanged = from;
 	CHECK(rig.sender.waitFor(epb::FromEngine::kSoundChanged, &msg, &firstChanged));
 	CHECK(openedAt < firstChanged);
-	CHECK(rig.sender.waitFor(epb::FromEngine::kError, &msg, &at, 10s,
-	                         [](const epb::FromEngine& m) { return m.error().message().find("busy") != std::string::npos; }));
+	auto busy = [](const epb::FromEngine& m) { return m.error().message().find("busy") != std::string::npos; };
+	CHECK(rig.sender.waitFor(epb::FromEngine::kError, &msg, &at, 10s, busy));
 	CHECK(msg.error().command() == "edit");
 
 	// Hundreds waiting at once: none dropped.

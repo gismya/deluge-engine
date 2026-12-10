@@ -652,7 +652,8 @@ void testOverlayWriter(core::Engine& engine) {
 	}
 	const size_t sectorsAfterAll = deluge::engine::platform::writeOverlaySectorCount();
 	CHECK_MSG(sectorsAfterAll == sectorsAfterFew,
-	          std::to_string(sectorsAfterFew) + " sectors after 5 writes, " + std::to_string(sectorsAfterAll) + " after 1000");
+	          std::to_string(sectorsAfterFew) + " sectors after 5 writes, " + std::to_string(sectorsAfterAll)
+	              + " after 1000");
 	CHECK(engine.closeSound(&error));
 }
 

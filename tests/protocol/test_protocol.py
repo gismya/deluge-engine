@@ -55,7 +55,8 @@ class ProtocolServeTests(unittest.TestCase):
             # E15, E12, E19; E41 adds v2 schema without advertising unimplemented v2 capabilities. send_to_deluge
             # (E61) isn't here either: EngineClient sets DELUGE_ENGINE_NO_DELUGE_MIDI, so this serve, with MIDI and
             # without --deluge-udp, has no route to a Deluge.
-            self.assertEqual(list(hello.capabilities), ["pieces", "render", "setups", "audition", "play_live", "editor"])
+            self.assertEqual(list(hello.capabilities),
+                             ["pieces", "render", "setups", "audition", "play_live", "editor"])
             for v2_cap in engine_client.V2_CAPABILITIES:
                 self.assertNotIn(v2_cap, hello.capabilities)
 
