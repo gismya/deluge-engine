@@ -73,6 +73,7 @@ Future<EditorEnv> pumpEditor(
   List<String> ownFiles = const [],
   AppMode mode = AppMode.editor,
   DateTime Function()? now,
+  pb.Genres? genres,
 }) async {
   tester.view.physicalSize = size;
   tester.view.devicePixelRatio = 1;
@@ -81,6 +82,7 @@ Future<EditorEnv> pumpEditor(
     capabilities: capabilities,
     stepDelay: Duration.zero,
     restartDelay: Duration.zero,
+    genres: genres,
   );
   final model = AppModel(
     backend: backend,
