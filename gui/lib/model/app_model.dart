@@ -594,6 +594,16 @@ class AppModel extends ChangeNotifier {
         // The Piece couldn't leave Perform and plays on (spec §6.6): Stop live
         // again, so the user can try once more.
         if (msg.error.command == 'stop_piece') _livePlaying = true;
+      case pb.FromEngine_Kind.soundOpened:
+      case pb.FromEngine_Kind.soundChanged:
+      case pb.FromEngine_Kind.soundXml:
+      case pb.FromEngine_Kind.soundSaved:
+      case pb.FromEngine_Kind.sendProgress:
+      case pb.FromEngine_Kind.sendClash:
+      case pb.FromEngine_Kind.sendDone:
+      case pb.FromEngine_Kind.templates:
+      case pb.FromEngine_Kind.rollDone:
+      case pb.FromEngine_Kind.rollFailed:
       case pb.FromEngine_Kind.notSet:
         break;
     }

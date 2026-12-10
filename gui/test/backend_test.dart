@@ -8,6 +8,7 @@ import 'package:deluge_engine_gui/backend/fake_backend.dart';
 import 'package:deluge_engine_gui/backend/framing.dart';
 import 'package:deluge_engine_gui/backend/restart_policy.dart';
 import 'package:deluge_engine_gui/proto/engine.pb.dart' as pb;
+import 'package:fixnum/fixnum.dart' show Int64;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:path/path.dart' as p;
 
@@ -1252,5 +1253,124 @@ os._exit(0)
         expect(runPids(), hasLength(6));
       },
     );
+  });
+
+  group('Protocol v2 schema and FakeBackend unimplemented commands (E41)', () {
+    test('PROTOCOL_VERSION_CURRENT is 2 and v2 messages round-trip', () {
+      expect(pb.ProtocolVersion.PROTOCOL_VERSION_CURRENT.value, 2);
+
+      // Value oneof: number vs text
+      final numVal = pb.Value.fromBuffer(
+        pb.Value(number: Int64(-2147483648)).writeToBuffer(),
+      );
+      expect(numVal.whichKind(), pb.Value_Kind.number);
+      expect(numVal.number, Int64(-2147483648));
+
+      final txtVal = pb.Value.fromBuffer(
+        pb.Value(text: 'analogSaw').writeToBuffer(),
+      );
+      expect(txtVal.whichKind(), pb.Value_Kind.text);
+      expect(txtVal.text, 'analogSaw');
+
+      // SoundPick oneof: path, xml, editor
+      final pickPath = pb.SoundPick.fromBuffer(
+        pb.SoundPick(part: 1, path: 'SYNTHS/A.XML').writeToBuffer(),
+      );
+      expect(pickPath.whichSound(), pb.SoundPick_Sound.path);
+      expect(pickPath.path, 'SYNTHS/A.XML');
+
+      final pickXml = pb.SoundPick.fromBuffer(
+        pb.SoundPick(
+          part: 2,
+          xml: pb.SoundPickXml(name: 'Lead', xml: '<sound/>'),
+        ).writeToBuffer(),
+      );
+      expect(pickXml.whichSound(), pb.SoundPick_Sound.xml);
+      expect(pickXml.xml.name, 'Lead');
+
+      final pickEd = pb.SoundPick.fromBuffer(
+        pb.SoundPick(part: 3, editor: pb.SoundPickEditor()).writeToBuffer(),
+      );
+      expect(pickEd.whichSound(), pb.SoundPick_Sound.editor);
+
+      // SoundChanged oldValue / newValue and RollDone templateId
+      final changed = pb.FromEngine.fromBuffer(
+        pb.FromEngine(
+          soundChanged: pb.SoundChanged(
+            seq: Int64(7),
+            changes: [
+              pb.SettingChange(
+                name: 'osc1.type',
+                oldValue: pb.Value(text: 'square'),
+                newValue: pb.Value(text: 'saw'),
+              ),
+            ],
+            hiddenChanged: true,
+            voicesReleased: true,
+          ),
+        ).writeToBuffer(),
+      );
+      expect(changed.whichKind(), pb.FromEngine_Kind.soundChanged);
+      expect(changed.soundChanged.changes.single.oldValue.text, 'square');
+      expect(changed.soundChanged.changes.single.newValue.text, 'saw');
+
+      final rollDone = pb.FromEngine.fromBuffer(
+        pb.FromEngine(
+          rollDone: pb.RollDone(
+            id: 'r1',
+            templateId: 'pad',
+            rollNumber: 42,
+            xml: '<sound/>',
+            draws: 2,
+            metrics: pb.RollMetrics(
+              peakDbfs: -2.5,
+              rmsDbfs: -18.0,
+              minNoteRmsDbfs: -22.0,
+              tailRmsDbfs: -70.0,
+            ),
+          ),
+        ).writeToBuffer(),
+      );
+      expect(rollDone.whichKind(), pb.FromEngine_Kind.rollDone);
+      expect(rollDone.rollDone.templateId, 'pad');
+      expect(rollDone.rollDone.metrics.peakDbfs, -2.5);
+    });
+
+    test('FakeBackend replies ErrorReply for unimplemented v2 commands', () async {
+      final backend = FakeBackend();
+      addTearDown(backend.dispose);
+      final errors = <pb.ErrorReply>[];
+      backend.events.listen((e) {
+        if (e.whichKind() == pb.FromEngine_Kind.error) {
+          errors.add(e.error);
+        }
+      });
+      await backend.start();
+      expect(backend.hello?.protocolVersion, 2);
+
+      await backend.openSound(pb.OpenSound(path: 'SYNTHS/A.XML', name: 'A'));
+      await backend.closeSound();
+      await backend.editSound(pb.Edit(seq: Int64(1)));
+      await backend.getSoundXml();
+      await backend.saveSound(path: 'SYNTHS/Out.XML');
+      await backend.sendToDeluge(id: 's1', path: 'SYNTHS/Out.XML');
+      await backend.cancelSend('s1');
+      await backend.roll(pb.Roll(id: 'r1', templateId: 'pad'));
+      await Future<void>.delayed(const Duration(milliseconds: 20));
+
+      expect(
+        errors.map((e) => e.command).toList(),
+        [
+          'open_sound',
+          'close_sound',
+          'edit',
+          'get_sound_xml',
+          'save_sound',
+          'send_to_deluge',
+          'cancel_send',
+          'roll',
+        ],
+      );
+    });
   });
 }

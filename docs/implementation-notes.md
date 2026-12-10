@@ -520,3 +520,7 @@ Scanned all 502 compiled firmware TUs (`src/deluge`, `src/OSLikeStuff`, `src/fat
 - **`linearInterpolation` is written only for Linear.** Sinc is the attribute left out (the reader's default), so the option values are 1 (Linear) and 0 (Sinc, absent), not the menu's index.
 - **A class's hash covers its base classes.** `class_hashes` follows `: public Base` through `gui/menu_item` (to `MenuItem`), so a change to `Integer`, `Selection` or `Decimal` fails `--check` as a changed class. The firmware commit isn't in the tables: a pin move that touches nothing the generator reads leaves them as they are.
 
+## E41: protocol v2 (`proto/engine.proto`, spec-v2 §10)
+
+- **Avoid C++ and Dart keywords in proto field names.** `SettingChange` uses `old_value` / `new_value` (not `old` / `new`, which become `new_()` in C++ and `new_3` in Dart), and `Roll` / `RollDone` use `template_id` (not `template`, which becomes `template_()` in C++). After running `tools/gen_proto.py`, grep `gui/lib/proto/engine.pb.dart` for `_[0-9]+\b` to verify no new field was silently renamed by `protoc-gen-dart` (only v1's `freeze_9` has a tag suffix).
+- **Refuse unimplemented `SoundPick` oneof arms explicitly.** Moving `SoundPick.path` (tag 3) into `oneof sound` with `xml` (4) and `editor` (5) is wire-compatible, and `pick.path()` returns `""` when `xml` or `editor` is set. `pieceRequestFromRecipe()` checks `pick.has_xml() || pick.has_editor()` and returns an error until E47 implements them so they are not silently dropped as empty paths.
