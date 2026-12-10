@@ -173,15 +173,20 @@ void main() {
       expect(env.editor.isOpen, isFalse);
     });
 
-    test('an Engine restart forgets the sound', () async {
-      final env = _Env();
-      await env.start();
-      await env.editor.open(path: nightBass);
-      await pumpEventQueue();
-      await env.backend.simulateFreeze();
-      await pumpEventQueue();
-      expect(env.editor.isOpen, isFalse);
-    });
+    test(
+      'after an Engine restart the sound opens again (spec-v2 §5.7)',
+      () async {
+        final env = _Env();
+        await env.start();
+        await env.editor.open(path: nightBass);
+        await pumpEventQueue();
+        await env.backend.simulateFreeze();
+        await pumpEventQueue();
+        expect(env.backend.editor.isOpen, isTrue);
+        expect(env.editor.isOpen, isTrue);
+        expect(env.editor.name, 'Night Bass 2');
+      },
+    );
 
     test('drags are sent at most 60 a second, combining the ones between', () {
       fakeAsync((async) {

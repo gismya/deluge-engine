@@ -36,7 +36,8 @@ Out of scope for v2: §16.
 v1 §2 holds, with these changes and additions:
 
 - **Merging in this repo** (changes v1 §2): the agent may merge its own PRs when a review pass found nothing it must fix and the local checks passed on its final head with current `main` merged in (AGENTS.md → Checks). **Changed 2026-12-10 (user):** there is no CI; the user removed the macOS runner because the tests run locally anyway. **A PR that only changes documentation** (Markdown under `docs/`, `GLOSSARY.md`, `README.md`, `AGENTS.md`, skill text) needs only `python3 tools/check.py --only guards` (it confirms the PR holds no WAV, image or build output).
-- **Firmware seams** follow v1 §2 and §4 unchanged. v2's seams are in §4.4. Never copy firmware code into this repo, not even to avoid a seam: the slicer (§13.6) is the known case.
+- **Firmware seams** follow v1 §2 and §4. v2's seams are in §4.4.
+- **The small-copy rule** (changed 2026-12-10, user; changes v1 §2's "never a copy or a rewrite"): when the firmware has no function the Engine can call, host code may repeat a small part of it, tens of lines (up to about 100 per feature, across the functions it follows), instead of a seam. It follows the firmware's calls and constants exactly, names the function and firmware commit it follows in a comment, and a text-hash guard covers each function it follows: the startup guard's pattern (v1 §3.4, `tools/startup_guard.py`), run by `check.py`'s `guards` step with `--source` under `--firmware-dir`, with a hashes file holding `checked_at_firmware` and an `--update` mode. A pin move that changes a hashed function fails the guard, and that PR brings the copy up to date before `--update`. A bigger copy, or a firmware change worth having for itself (a bug fix, 64-bit hygiene), stays a seam. The slicer (§13.6) and the song-level read (#135, closed; its guard is #224) are cases.
 - **Writing to the card folder** (new): the Engine writes there only to save a sound (§6), to bring a sample in (§13.3), and for agents (§14). It writes a new file, or overwrites an own file (§6.2). It never deletes a file in the card folder, and it never writes into a card image: images change only by the v1 §3.6 refresh.
 - **Starting-sound templates are CC0 data written by hand in this repo.** Never derive one from a factory preset, a factory sample or any file on the factory card.
 - **Test content** stays v1's: CI uses `pack/` and fixtures the repo generates, including the templates and sounds rolled from them.
@@ -47,7 +48,7 @@ v1 §2 holds, with these changes and additions:
 | v1 section | Change | Here |
 |---|---|---|
 | §1 Goals | v2's goals | §1 |
-| §2 Standing rules | the local-check merge gate (no CI); writes to the card folder | §2 |
+| §2 Standing rules | the local-check merge gate (no CI); the small-copy rule ("never a copy or a rewrite" gives way to small guarded copies); writes to the card folder | §2 |
 | §3.1 Processes | the live Engine also runs the Editor sound and a Deluge sender; render workers also roll Starting sounds | §5, §7, §8.3 |
 | §3.3 Repo layout | adds `catalogue/` (the catalogue), `templates/` (the Starting-sound templates), `engine/edit/` and `engine/roll/` (C++), `skills/` (the agent skill) | §4.1, §8.2, §14.3 |
 | §3.5 Platform layer | Apple-only code: the CoreMIDI backend gains an output and a Deluge source | §7.1 |
@@ -121,10 +122,11 @@ v2 needs none for the Synth editor. The spike drove every edit and the writer wi
 
 | # | Seam | Why | When |
 |---|---|---|---|
-| S8 | `Slicer::sliceIntoKit`: the UI-free part of `doSlice` as a public function that `doSlice` calls | the slicer without copying `doSlice` (§13.6) | only if H1 keeps the slicer. Likely changes the Release build, so the user merges it (v1 §2). Ticket F9. |
 | S9 | a public read-only accessor for `Submenu::items` | to reach a menu item the Engine can't name through `extern` (§5.4) | only if E42 or E43 finds such an item. Release unchanged (an unused inline member). |
 
-**A seam found during a ticket** (S9, a `.syx` loader for §13.4, any other): the implementer reports it in the handoff and the PR. The orchestrator cuts the F ticket. The E ticket lands without the item that needs the seam, and a follow-up ticket, blocked by the F ticket, adds it. A ticket never waits on a seam it found.
+S8 (`Slicer::sliceIntoKit`, ticket F9) is dropped: the user chose host code for the slicer on 2026-12-10 (§13.6).
+
+**A seam found during a ticket** (S9, a `.syx` loader for §13.4, any other): if the small-copy rule (§2) covers it, the implementer writes the copy with its guard in the same ticket and names it in the handoff. Otherwise the implementer reports it in the handoff and the PR. The orchestrator cuts the F ticket. The E ticket lands without the item that needs the seam, and a follow-up ticket, blocked by the F ticket, adds it. A ticket never waits on a seam it found.
 
 ## 5. The editor in the Engine
 
@@ -173,9 +175,10 @@ Edits run on the engine thread, through the v1 command queue (v1 §3.8), one at 
 - If an item can't be declared `extern` (a `static` or an unnamed namespace), seam S9 (§4.4).
 - **When the menu route doesn't work for an item** (it needs UI state, or its value type can't be set through `setValue`), in this order:
   1. the public firmware setter the item itself calls (`Sound::setSynthMode`, `Source::setOscType`), as the spike did (edit-findings §2), with the same kill and patching calls around it. The handoff names the item and the setter.
-  2. else the Setting ships `read_only`: marked in the catalogue, shown greyed in the GUI, and listed for the user in the handoff and the state file.
+  2. else a copy of the item's `writeCurrentValue` body under the small-copy rule (§2), with its guard. The handoff names the item.
+  3. else the Setting ships `read_only`: marked in the catalogue, shown greyed in the GUI, and listed for the user in the handoff and the state file.
 
-  Never copy an item's `writeCurrentValue` body into this repo. Never park E43 over an item: it lands with the rest.
+  Never park E43 over an item: it lands with the rest.
 - **Order inside one edit:** Settings that change what shows first, then the other Settings in the order given, then cables. So an undo that restores a synth mode and the values it reset works in one step.
   - **Which Settings change what shows** is the catalogue's `changes_shown`: every Setting another Setting's "shown when" reads (synth mode, oscillator types, filter modes, Mod-FX type, arp mode, polyphony, stutter direction). E43 checks "shown when" against the firmware's `isRelevant()`, so the list follows the firmware.
   - **The first pass** tries them in the order given against what shows now, then tries the refused ones again, until a round applies none. A Setting another one shows applies whichever the edit lists first.
@@ -426,6 +429,8 @@ GUI to Engine:
 
 A `value` is `oneof {int64 number, string text}`. A `cable` is `{source, destination}`: the source as the file writes it, the destination by its protocol name from the catalogue (§5.3). A cable's `polarity` is `bipolar` or `unipolar`. In an `Edit`, an empty `polarity` keeps the cable's own, and a cable the edit makes gets the firmware's default for its source (`PatchCable::getDefaultPolarity`), so a drag sends only the amount. Sources without a polarity (`x`, `y`) ignore it, as the Deluge's menu does (E42).
 
+**Every `Edit` gets exactly one reply,** `SoundChanged{seq}` or `ErrorReply{edit}`, in the order the Edits came. A refusal of a whole edit (no sound open, busy with a Setup change or audition, a Piece playing live) is `ErrorReply{edit}`, decided on the engine thread in queue order. Edits are never dropped. The GUI's undo relies on it (§11.7): an undo waits until every edit before it has its reply.
+
 Engine to GUI:
 
 | Message | Fields |
@@ -601,7 +606,7 @@ This work comes last, after the Synth editor, Starting sounds and sending. **It 
 
 - A wavetable oscillator takes a file from the card (`osc1.fileName`) and the wave index Setting.
 - A DX7 oscillator loads a patch from a `.syx` bank: `ListDx7Bank{path}` → `Dx7Bank{path, names[]}` with the 32 voice names, `LoadDx7Patch{osc, path, index}` sets the oscillator's `dx7patch`. Then the editor edits what the Deluge's DX7 menu edits, named `osc<n>.dx7patch.<byte>` with the catalogue's DX7 names (E54 completes the catalogue's DX7 subtree, which #145 only summarised).
-- Use the firmware's own `.syx` reader. If it's tied to the UI, that's a seam found during a ticket (§4.4); never copy it.
+- Use the firmware's own `.syx` reader. If it's tied to the UI, the small-copy rule (§2) applies if the part needed is small; otherwise it's a seam found during a ticket (§4.4).
 
 ### 13.5 Sending with samples
 
@@ -612,9 +617,13 @@ This work comes last, after the Synth editor, Starting sounds and sending. **It 
 ### 13.6 The slicer (if H1 keeps it)
 
 - The firmware's slicer cuts one WAV into the drums of a single-drum Kit: region mode makes 2 to 256 equal slices, manual mode up to 64 points with a transpose each. A sliced Kit is an ordinary Kit file, so Kit Parity and sending cover it unchanged (#156).
-- **The route is seam S8** (F9): `doSlice`'s UI-free part as a public function. Host code that repeats `doSlice` is forbidden (`AGENTS.md`, v1 §2), so it isn't a fallback. S8 likely changes the Release build, so the user merges it, and E58 waits for the pin to take it.
+- **The route is host code** (changed 2026-12-10, user): no firmware seam, under the small-copy rule (§2). `Slicer::doSlice` is private and tied to the sample browser, so E58 makes the same stock calls on the Editor Kit, about 60 lines, following the firmware's code exactly rather than redesigning it:
+  - **Region mode:** `doSlice`'s steps 2 to 6 in `research/slicer-size.md` (on branch `research/slicer-size`, 2df5ce7; its line numbers are at pin `775637caf`): osc 1 to sample, the fades for slices of 90 ms or more, a `SoundDrum` per slice with its zone, `assignDrumsToNoteRows`. The repeat mode is ONCE under 2002 ms per slice, else the firmware's own `FlashStorage::defaultSliceMode` (read the variable; don't hard-code CUT). `SampleHolder::loadFile` replaces the browser claim. The firmware's region mode kills voices only when `doSlice` changes the osc type; the Engine may also kill the first drum's voices first, as a host addition the code marks as one.
+  - **Manual mode:** the manual-points block of `Slicer::buttonAction` (the firmware's own `firstDrum->killAllVoices()`, `numClips = numManualSlice`, `doSlice()`, then each drum's start, end and transpose from the points, the last end at `lengthInSamples`). Take the 64-point limit from `MAX_MANUAL_SLICES`. Keep the firmware's quirk: the fades and the ONCE or default repeat mode come from `doSlice`'s equal division into `numManualSlice` parts, not from each point's real length. Host rules for `SliceSample`'s points (the firmware's UI doesn't enforce all of these; they keep every slice non-empty): sorted ascending, each start from 0 (the first may be above 0) to below `lengthInSamples`, transposes clamped to ±24 as `verticalEncoderAction` does; two equal points are refused.
+  - The host code names the firmware commit it follows in a comment.
+- **A tripwire for pin moves,** like the startup guard (v1 §3.4): `tools/startup_guard.py` (or a sibling) also hashes the text of `Slicer::doSlice` and `Slicer::buttonAction` in `slicer.cpp`, stored with `checked_at_firmware` in a hashes file beside the host code, and run by `check.py`'s `guards` step with `--source` under `--firmware-dir`, so a check against `generative`'s tip trips it too. A pin move that changes either function fails it; that PR brings the host code up to date, then runs `--update`.
 - `SliceSample{path, count | points[]{start, transpose}}` runs on the Editor Kit, under the firmware's rule (a Kit with one drum). The GUI's slice view shows the markers on the waveform, the count, the points' transposes, and auditions each slice through its drum.
-- If H1 rules the slicer out, F9, E58 and G35 close as `wontfix`.
+- If H1 rules the slicer out, E58 and G35 close as `wontfix`.
 
 ### 13.7 Starting sounds for Kits, wavetables and DX7
 
@@ -712,7 +721,7 @@ When several tickets are free, take the one earliest in this list. The dependenc
 6. **Starting sounds:** E49, E50, G25. Then G29, the end-to-end test of the whole editor flow. Then H2 is the user's.
 7. **The pad grid view:** G28.
 8. **The stretch goal:** E51, G30.
-9. **Kits and samples,** once H1's docs PR has merged: E52, G31, E53, G32, E54, G33, E55, G34, E56, E57. Then the slicer if H1 keeps it: F9, E58, G35.
+9. **Kits and samples,** once H1's docs PR has merged: E52, G31, E53, G32, E54, G33, E55, G34, E56, E57. Then the slicer if H1 keeps it: E58, G35.
 10. **Agent access:** E59, E60. After everything else, as the user asked: E59 waits for the Kits templates and Kit Parity (E56, E57), so **agent access waits for H1 by design.**
 
 The GUI is a second track. It builds against `FakeBackend` from the day the v2 schema lands (E41), so it never waits for the Engine. Run one Engine ticket and one GUI ticket at a time when both are free.
@@ -744,8 +753,8 @@ F tickets are PRs to gismya/deluge-generative. E and G tickets are PRs to this r
 | E55 | #176 | Sending with samples: only the missing ones, the size clash, Cancel | §13.5 | E53, E61 |
 | E56 | #177 | Kit, wavetable and DX7 templates | §13.7 | E50, E53, E54 |
 | E57 | #178 | Kit Parity for saved Kits | §13.8 | E46, E52 |
-| F9 | #179 | S8: `Slicer::sliceIntoKit`, UI-free (likely changes Release: the user merges it) | §4.4, §13.6 | H1 |
-| E58 | #180 | The slicer: `SliceSample` on the Editor Kit | §13.6 | F9, E53 |
+| F9 | #179 | ~~S8: `Slicer::sliceIntoKit`~~ dropped 2026-12-10 (`wontfix`): the slicer is host code | §13.6 | |
+| E58 | #180 | The slicer: `SliceSample` on the Editor Kit | §13.6 | E53, H1 |
 | E59 | #181 | Agent access: the CLI verbs for Synths and Kits, `roll`'s agent form among them, and their CI script | §14.1, §14.2, §14.4 | E45, E50, E56, E57 |
 | E60 | #182 | Agent access: the skill, for Synths and Kits | §14.3 | E59 |
 | G20 | #183 | GUI: the Editor screen, preset bar, play strip, module list and detail rows from the catalogue, options, hidden Settings and Show hidden, the fake editor | §11.1-§11.4, §11.12 | E40, E41 |
@@ -768,7 +777,7 @@ F tickets are PRs to gismya/deluge-generative. E and G tickets are PRs to this r
 | H2 | #200 | HITL: try the Starting sounds with the user, and revise the templates' ranges and the playability rules | §8.4 | G25, E50 |
 | H3 | #201 | HITL: the hardware check: send a preset to a real Deluge and load it there | §7.3 | G27, E61 |
 
-42 tickets: 22 E, 16 G, 1 F, 3 H. G29 waits for E49 so its roll step runs against the real Engine. If E49 is parked, the orchestrator removes that blocking link and G29 leaves the roll step out.
+42 tickets: 22 E, 16 G, 1 F (F9, dropped 2026-12-10), 3 H. G29 waits for E49 so its roll step runs against the real Engine. If E49 is parked, the orchestrator removes that blocking link and G29 leaves the roll step out.
 
 ## 19. Running unattended
 
@@ -778,9 +787,8 @@ v1 §14 holds: the run never stops as a whole, no design question should need th
 - **Docs-only PRs** merge after their review pass once `--only guards` passed, under §2's conditions.
 - **The playability rules are drafts.** Narrow a template's ranges instead of changing a rule; note it for H2 (§8.4).
 - **A menu item the menu route can't set** takes §5.4's fallback order, and at worst ships `read_only`. It never parks E43.
-- **A seam found during a ticket** follows §4.4: the ticket lands without that item.
+- **A seam found during a ticket** follows §4.4: a small copy under §2's rule lands in the ticket; otherwise the ticket lands without that item.
 - **A new message** follows v1 §7.6: add it, raise `protocol_version`, write it into §10 in the same PR, name it in the handoff.
-- **Park a ticket** also when the slicer's seam (F9) shows a `sizediff` change: it waits for the user with `ready-for-human`, and E58 and G35 wait behind it.
 
 **Highest risks,** in the order the tickets meet them:
 1. **Menu items driven without the UI.** `soundEditor` state left over from one item can leak into the next. Set each item up fresh, and test every item in every synth mode under the sanitizers (E43). §5.4's fallback order handles an item that won't take the menu route.
