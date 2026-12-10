@@ -56,6 +56,12 @@ void main() {
   testWidgets(
     'choose the card, render A, change a pick, render B, play A/B, survive an Engine kill',
     (tester) async {
+      // First: the guard variable reached this app, so the Engines it starts have no route to a real Deluge (E61).
+      expect(
+        Platform.environment['DELUGE_ENGINE_NO_DELUGE_MIDI'],
+        '1',
+        reason: 'run through tools/check.py, or set DELUGE_ENGINE_NO_DELUGE_MIDI=1',
+      );
       expect(
         _card,
         isNotEmpty,
@@ -232,12 +238,7 @@ void main() {
       // Play the Piece live (E19): the Engine unloads the Setup and plays it in Perform, so its voices rise. Playing
       // a Render stops it (StopPiece first), and the Engine loads the Setup again.
       expect(model.hasCapability('play_live'), isTrue);
-      // No route to a Deluge (E61): the guard variable reached this app, and so the Engine it started.
-      expect(
-        Platform.environment['DELUGE_ENGINE_NO_DELUGE_MIDI'],
-        '1',
-        reason: 'run through tools/check.py, or set DELUGE_ENGINE_NO_DELUGE_MIDI=1',
-      );
+      // No route to a Deluge (E61): checked at the top that the guard variable reached this app.
       expect(model.hasCapability('send_to_deluge'), isFalse);
       expect(model.voices, 0);
       await tap(byKey('piece-live'));

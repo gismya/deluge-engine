@@ -3,8 +3,10 @@ against the fake Deluge (`deluge-engine probe --din-udp ... --pace 0 --audio nul
 
     DELUGE_ENGINE_BUILD=build/release python3 -m unittest discover -v -s tests/send -t .
 
-Every test uses `--deluge-udp` only (never CoreMIDI, never a real Deluge), runs the fake with `--audio null` and a
-timeout, and uses the CC0 card built by `tools/cc0_card.py` (never raw `firmware/pack/`).
+Every test that sends uses `--deluge-udp` (never CoreMIDI, never a real Deluge), runs the fake with `--audio null` and
+a timeout, and uses the CC0 card built by `tools/cc0_card.py` (never raw `firmware/pack/`). The guard probes in test_06
+run `send` without `--deluge-udp`, under DELUGE_ENGINE_NO_DELUGE_MIDI and with a card folder that doesn't exist, so even
+an Engine without the guard reads no file and sends nothing.
 """
 
 import json
@@ -517,12 +519,16 @@ class SendIntegrationTests(unittest.TestCase):
 
     def test_06_cli_refuses_coremidi_under_the_guard_and_conflicting_flags(self):
         # E61: DELUGE_ENGINE_NO_DELUGE_MIDI (tools/check.py sets it; set here too, for a run by hand) leaves `send` no
-        # CoreMIDI route: with --port or without, it exits 2 naming the variable before CoreMIDI is touched. A wrong
-        # port name is tested through the link itself (tests/pump/test_deluge_midi.cpp's loopback).
+        # CoreMIDI route: with --port (a name no port has) or without, it exits 2 naming the variable before CoreMIDI
+        # is touched. The card folder doesn't exist, so an Engine without the guard (a stale build, a broken guard)
+        # fails reading it before any SysEx goes out (sender.cpp checks the folder first). A wrong port name is
+        # tested through the link itself (tests/pump/test_deluge_midi.cpp's loopback).
         guarded = dict(os.environ, DELUGE_ENGINE_NO_DELUGE_MIDI="1")
+        no_card = self.dir / f"no-such-card-{uuid.uuid4().hex}"
+        self.assertFalse(no_card.exists())
         for port in (["--port", f"E61 no such port {uuid.uuid4().hex}"], []):
             r = subprocess.run(
-                [str(self.engine), "send", "--card", str(self.sender_card), "--path", self.new_path, *port],
+                [str(self.engine), "send", "--card", str(no_card), "--path", self.new_path, *port],
                 capture_output=True, text=True, timeout=30, env=guarded,
             )
             self.assertEqual(r.returncode, 2, r.stderr)

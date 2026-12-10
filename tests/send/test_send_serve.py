@@ -4,9 +4,11 @@ null`).
 
     DELUGE_ENGINE_BUILD=build/release python3 -m unittest -v tests/send/test_send_serve.py
 
-Every serve here runs with `--deluge-udp` and `--no-midi` (never CoreMIDI, never a real Deluge: DelugEmu's "Deluge
-Port 1" may be on this Mac) and `--audio null`; every Engine run has a timeout. CC0 content only: the card built by
-`tools/cc0_card.py`.
+Every serve that sends runs with `--deluge-udp` and `--no-midi` (never CoreMIDI, never a real Deluge: DelugEmu's
+"Deluge Port 1" may be on this Mac). `test_no_coremidi_route_under_the_guard` runs without `--no-midi` and without
+`--deluge-udp`, under DELUGE_ENGINE_NO_DELUGE_MIDI (EngineClient sets it), to see the guard leave it no route; it only
+reads MIDI input, and it sends SendToDeluge only after seeing the capability missing. Every serve runs with `--audio
+null`; every Engine run has a timeout. CC0 content only: the card built by `tools/cc0_card.py`.
 """
 
 import os
