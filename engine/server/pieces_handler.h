@@ -46,7 +46,7 @@ public:
 	explicit PiecesHandler(PiecesConfig config);
 	~PiecesHandler() override;
 
-	std::vector<std::string> capabilities() const override { return {"pieces", "render"}; }
+	std::vector<std::string> capabilities() const override { return {capabilities::kPieces, capabilities::kRender}; }
 	// The current card folder (`serve --card`, then each SetCard): what an Audition's path is relative to.
 	std::string cardFolder();
 	void handle(const proto::ToEngine& msg, MessageSender& sender) override;
