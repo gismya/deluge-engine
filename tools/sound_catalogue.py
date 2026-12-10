@@ -48,18 +48,31 @@ catalogue/sound-menu.json, the schema (schema 1):
     differs from the name's last part; `cable`: `{source, destination}` for a cable row (destination is a protocol
     name from `cable_destinations`); `stores`: the file values a compound Setting stands for.
   - `value_type`: `number` (an integer, as the file stores it) or `text` (the file's string, or a compound text).
-  - `range`: `[min, max]` of the stored value where it's a plain integer range; `display`: the Deluge's scaling
-    (`std50`, `half50`, `pan25`, `cable`, `semitones`, `cents`, `int`, `enum`, `toggle`, `sync`, `phase`,
-    `rate_table`, `knob128`, `text`); `display_range`; `display_map`: stored value → shown value where the menu shows
-    another (Max Voices: 127 → 0).
+  - `range`: `[min, max]` of the stored value where it's a plain integer range (a `display_map` key is a stored
+    value too, even outside it); `display_range`: `[min, max]` of the value the menu shows; `display_map`: stored
+    value → shown value where the menu shows another (Max Voices: 127 → 0). `display`, the Deluge's scaling from
+    stored to shown:
+    - `std50`: int32 → 0..50; `half50`: 0..INT32_MAX → 0..50; `pan25`: int32 → -25..25; `cable`: the cable amount
+      → -5000..5000; `semitones`, `cents`, `int`: as stored; `enum`, `toggle`: an option; `text`: a string;
+    - `knob128`: stored >> 24 (0..128; the menu writes its 128 as 127 << 24, Blend as ONE_Q31);
+    - `phase`: stored / 11930464 degrees, with 0xFFFFFFFF (off) shown as -1. The stored range is unsigned 32-bit
+      and doesn't fit an int32_t; the file writes the same 32 bits as a signed number;
+    - `midi_channel`: stored + 1, with 255 (off) shown as 0;
+    - `rate_table`: the index of the table entry nearest stored >> shift (the note names the table and shift);
+    - `sync`: a compound text (below), or an index into the sync options the Engine reports.
   - `options`: `[{value, label}]` for choices: `value` is what the file stores. Missing where the firmware builds
     them at run time (syncs); the Engine reports the options of the moment anyway (§5.5).
   - `shown`, `hidden_reason`: when the item shows (a reading of isRelevant()) and why it's hidden otherwise.
   - `route`: `patched`, `unpatched`, `cable`, `menu`, `loop_point` (E53) or `dx7` (E54); `read_only` and
     `read_only_reason` for a Setting no route sets yet.
-  - `roll_area`: `oscillators`, `filter`, `envelopes`, `modulation`, `fx` or null (§8.5); `cuts_voices` (§4.2);
+  - `roll_area`: `oscillators`, `filter`, `envelopes`, `modulation`, `fx` (§8.5), or null: no area roll draws it.
+    The null ones are what §8.2 fixes (volume, synth mode, voice mode and polyphony, the arp), the rest of Master,
+    Voice, Arpeggiator, Randomizer and MIDI, and the items not in the preset. `modulation` is the LFOs and every
+    cable row (ducking too); unison is `oscillators`. `cuts_voices` (§4.2);
     `pad`: `{x, y, layer}` on the shortcut grid (x 0-15 from the left, y 0-7 from the bottom, layer 1 or 2);
     `not_in_preset`; `note`: why the item is odd, where it is.
+  - The 15 items not in the preset (`song.*`, `clip.*`) are never saved, so they follow one rule: their value is the
+    menu's own value, a number; `range` equals `display_range`, and options are the menu's indexes.
 - `not_settings[]`: menu items that are not Settings, `{var, class, menu_path, reason}`.
 - `cable_destinations[]`: every destination a cable can have, `{name, targets: [{param, patch_cable_name,
   sources, refused}], setting}`. A cable `source → name` means the target whose `sources` holds the source; `refused`
@@ -71,7 +84,9 @@ catalogue/sound-menu.json, the schema (schema 1):
   fileStringToParam).
 - `patch_sources[]`: `{name, id, scope, pad}`; `patched_params[]`, `unpatched_params[]`: every param with its file
   and cable names and the Settings that use it.
-- `firmware_commit`, `input_hashes`, `class_hashes`: what --check compares; `menus_includes`: the headers
+- `input_hashes`, `class_hashes`: what --check compares (a class's hash covers its base classes under
+  gui/menu_item too). The firmware commit isn't written: a pin move that changes nothing the generator reads
+  leaves the tables alone. `menus_includes`: the headers
   menus.cpp includes, in its order, which the C++ table's declarations include (the firmware's headers aren't
   self-contained).
 """
@@ -83,7 +98,6 @@ import hashlib
 import json
 import os
 import re
-import subprocess
 import sys
 from pathlib import Path
 
@@ -97,6 +111,7 @@ PARAMS_NS = "deluge::modulation::params"
 
 INT32_MIN, INT32_MAX = -(2**31), 2**31 - 1
 CABLE_MAX = (5000 * 922337203685477) >> 32  # patch_cable_strength.cpp: menu 5000 -> the stored amount
+PHASE_STEP, PHASE_OFF = 11930464, 0xFFFFFFFF  # osc/retrigger_phase.h: degrees * PHASE_STEP; off
 
 # --------------------------------------------------------------------------------------------------------------
 # Hand-kept class table.
@@ -182,9 +197,11 @@ CLASSES: dict[str, dict] = {
                  "GlideProbability"]},
     # Compressor
     "audio_compressor::CompParam": dict(kind=U, display="half50", shown="always"),
-    **{f"audio_compressor::{c}": dict(kind="mca", names=[f"audioCompressor.{x}"], display="knob128", range=[0, 128],
-                                      shown="always",
-                                      note="a knob position 0..128 (kMaxKnobPos), shown in ms, ratio, Hz or %")
+    **{f"audio_compressor::{c}": dict(kind="mca", names=[f"audioCompressor.{x}"], display="knob128",
+                                      range=[0, INT32_MAX], display_range=[0, 128], shown="always",
+                                      note="the knob position << 24; the menu shows stored >> 24 (0..128, "
+                                           "kMaxKnobPos) as ms, ratio, Hz or %, and writes its 128 as 127 << 24 "
+                                           "(Blend: as ONE_Q31)")
        for c, x in [("Attack", "attack"), ("Release", "release"), ("Ratio", "ratio"), ("SideHPF", "compHPF"),
                     ("Blend", "compBlend")]},
     # Filters
@@ -209,7 +226,7 @@ CLASSES: dict[str, dict] = {
     "reverb::Width": dict(kind="song", names=["song.reverb.width"], display="int", range=[0, 50], shown="always",
                           note="labelled Diffusion for the Mutable and Digital models"),
     "reverb::Model": dict(kind="song", names=["song.reverb.model"], display="enum", shown="always"),
-    "reverb::Pan": dict(kind="song", names=["song.reverb.pan"], display="pan25", shown="always"),
+    "reverb::Pan": dict(kind="song", names=["song.reverb.pan"], display="pan25", range=[-25, 25], shown="always"),
     "reverb::HPF": dict(kind="song", names=["song.reverb.hpf"], display="int", range=[0, 50],
                         shown="reverb model is Mutable or Digital", hidden="Only the Mutable and Digital reverbs"),
     "reverb::LPF": dict(kind="song", names=["song.reverb.lpf"], display="int", range=[0, 50],
@@ -221,9 +238,11 @@ CLASSES: dict[str, dict] = {
                                      hidden="The reverb's sidechain volume is Auto"),
     # The Sound's sidechain, and (constructed with forReverb) the Song reverb's: see REVERB_SIDECHAIN.
     "sidechain::Attack": dict(kind="mca", names=["sidechain.attack"], display="rate_table", shown="always",
-                              note="the menu's 0..50 indexes attackRateTable; the file stores the table value"),
+                              note="the file stores attackRateTable[i] << 2; the menu shows i, 0..50, the table entry "
+                                   "nearest the stored value"),
     "sidechain::Release": dict(kind="mca", names=["sidechain.release"], display="rate_table", shown="always",
-                               note="the menu's 0..50 indexes releaseRateTable; the file stores the table value"),
+                               note="the file stores releaseRateTable[i] << 3; the menu shows i, 0..50, the table "
+                                    "entry nearest the stored value"),
     "sidechain::Sync": sync("sidechain", "mca", note=SYNC_NOTE + "; the sidechain offers the first 10 options only"),
     "sidechain::Shape": dict(kind=U, display="std50", shown="always"),
     "sidechain::Send": dict(kind="sound", not_setting="Kit only (E52)"),
@@ -268,11 +287,14 @@ CLASSES: dict[str, dict] = {
                             hidden="This oscillator type has no pulse width"),
     "osc::source::Feedback": dict(kind=P, display="std50", shown="FM, or the oscillator is DX7",
                                   hidden="Only FM and DX7 oscillators have feedback"),
-    "osc::RetriggerPhase": dict(kind="sound", names=["{part}{n}.retrigPhase"], display="phase", range=[-1, 360],
+    "osc::RetriggerPhase": dict(kind="sound", names=["{part}{n}.retrigPhase"], display="phase", range=[0, 360 * PHASE_STEP],
+                                display_range=[-1, 360], display_map={str(PHASE_OFF): -1},
                                 shown="oscillator: not a Sample unless FM; a Wavetable needs a file. Modulator: FM only",
                                 hidden="Not used by this oscillator",
-                                note="the menu's degrees; the file stores degrees * 11930464 as an unsigned 32-bit "
-                                     "value, off as 0xFFFFFFFF"),
+                                note="an unsigned 32-bit value: degrees * 11930464, off as 0xFFFFFFFF; the menu shows "
+                                     "stored / 11930464, and off as -1. The range doesn't fit an int32_t: the file "
+                                     "writes the same 32 bits as a signed number (off as -1, past 180 degrees "
+                                     "negative)"),
     "sample::Reverse": dict(kind="source", names=["osc{n}.reversed"], display="toggle",
                             shown="Subtractive, a Sample with a file loaded", hidden="Only a Sample oscillator"),
     "sample::Repeat": dict(kind="source", names=["osc{n}.loopMode"], display="enum", shown="Subtractive, a Sample with "
@@ -283,9 +305,11 @@ CLASSES: dict[str, dict] = {
     "sample::PitchSpeed": dict(kind="source", names=["osc{n}.timeStretchEnable"], display="enum",
                                shown="Subtractive, a Sample with a file loaded", hidden="Only a Sample oscillator"),
     "sample::Interpolation": dict(kind="source", names=["osc{n}.linearInterpolation"], display="enum",
-                                  options_class="AudioInterpolation",
+                                  options_class="AudioInterpolation", values=[1, 0],
                                   shown="Subtractive, a Sample with a file loaded, or an Input",
-                                  hidden="Only a Sample or Input oscillator"),
+                                  hidden="Only a Sample or Input oscillator",
+                                  note="the file writes linearInterpolation=\"1\" for Linear and leaves it out for "
+                                       "Sinc: 0 means the attribute is absent"),
     "sample::Start": dict(kind="source", names=["osc{n}.zone.startSamplePos"], route="loop_point", display="int",
                           read_only="a LoopPoint item: the Engine sets it on the SampleHolder (E53)",
                           shown="Subtractive, a Sample with a file loaded", hidden="Only a Sample oscillator",
@@ -332,9 +356,13 @@ CLASSES: dict[str, dict] = {
     "bend_range::PerFinger": dict(kind="clip", names=["clip.bendRangeMPE"], display="int", range=[0, 96],
                                   shown="always"),
     "PatchCables": dict(kind="cable", not_setting="the mod matrix: lists the sound's cables (the Patch cables module)"),
-    "sequence::Direction": dict(kind="clip", names=["clip.sequenceDirection"], display="enum", shown="always"),
-    "midi::sound::OutputMidiChannel": dict(kind="sound", names=["midiOutput.channel"], display="int", range=[0, 16],
-                                           shown="always", note="0 = Off"),
+    "sequence::Direction": dict(kind="clip", names=["clip.sequenceDirection"], display="enum", options_drop=["None"],
+                                shown="always", note="None is offered for a Kit's note row only"),
+    "midi::sound::OutputMidiChannel": dict(kind="sound", names=["midiOutput.channel"], display="midi_channel",
+                                           range=[0, 15], display_range=[0, 16], display_map={"255": 0},
+                                           shown="always",
+                                           note="the file stores 0..15, and 255 (MIDI_CHANNEL_NONE) for off; the "
+                                                "menu shows stored + 1, and off as 0"),
     "midi::sound::OutputMidiNoteForDrum": dict(kind="sound", not_setting="Kit row only (E52)"),
     # Actions
     "menu_item::EditName": dict(kind="action", not_setting="an action: renames the track or clip"),
@@ -356,7 +384,6 @@ REVERB_SIDECHAIN = {
     "reverbSidechainReleaseMenu": "song.reverb.compressor.release",
     "reverbSidechainSyncMenu": "song.reverb.compressor.sync",
 }
-SONG_SYNC_STORES = ["song.reverb.compressor.syncLevel"]
 
 CONTAINER_CLASSES = {
     "Submenu", "menu_item::Submenu", "HorizontalMenu", "HorizontalMenuGroup", "submenu::ActualSource",
@@ -586,6 +613,43 @@ def find_class_files(fw: Firmware, cls: str) -> list[str]:
     for f in files:
         fw.text(f)
     return files
+
+
+def base_class_files(fw: Firmware, cls: str, files: list[str], seen: set | None = None) -> list[str]:
+    """The headers (and .cpp files) of a menu-item class's base classes under gui/menu_item, all the way up, so a
+    change to a base class (Integer, Selection, ...) shows as a changed class."""
+    seen = set() if seen is None else seen
+    if not files:
+        return []
+    name = cls.split("::")[-1]
+    m = re.search(r"\bclass\s+(?:\[\[[^\]]*\]\]\s*)?" + re.escape(name) + r"\b(?:\s+final)?\s*:([^{;]*)\{",
+                  fw.code(files[0]))
+    if not m:
+        return []
+    root = fw.root / "src/deluge/gui/menu_item"
+    out = []
+    for base in re.findall(r"(?:public|protected|private)\s+([\w:]+)", m.group(1)):
+        simple = base.split("::")[-1]
+        want = "/".join(p for p in base.split("::")[:-1] if p not in ("deluge", "gui", "menu_item"))
+        pat = re.compile(r"\bclass\s+(?:\[\[[^\]]*\]\]\s*)?" + re.escape(simple) + r"\b[^;{]*\{")
+        cands = [p for p in sorted(root.rglob("*.h")) if pat.search(p.read_text(errors="replace"))
+                 and not (simple == name and str(p.relative_to(fw.root)) == files[0])]
+        if not cands:
+            continue  # not a menu item (a mixin from elsewhere)
+        here = (fw.root / files[0]).parent
+        pick = ([p for p in cands if want and str(p.parent.relative_to(root)).endswith(want)]
+                or [p for p in cands if not want and p.parent == here]
+                or [p for p in cands if p.parent == root] or cands)[0]
+        rel = str(pick.relative_to(fw.root))
+        if (rel, simple) in seen:
+            continue
+        seen.add((rel, simple))
+        bfiles = [rel] + ([str(pick.with_suffix(".cpp").relative_to(fw.root))]
+                          if pick.with_suffix(".cpp").exists() else [])
+        for f in bfiles:
+            fw.text(f)
+        out += bfiles + base_class_files(fw, simple, bfiles, seen)
+    return list(dict.fromkeys(out))
 
 
 def class_namespace(fw: Firmware, header: str, cls: str) -> str:
@@ -1031,10 +1095,11 @@ class Builder:
                 name = REVERB_SIDECHAIN[var]
                 e = dict(base, name=name, stored_in="song", value_type="number", display=spec["display"])
                 if name.endswith(".sync"):
-                    e.update(value_type="text", stores=SONG_SYNC_STORES,
-                             note="the Song reverb's sidechain sync; the song file stores only its syncLevel")
+                    e.update(range=[0, self.sync_menu_size(cls) - 1],
+                             note="the menu's index into the sync options the Engine reports (the sidechain's "
+                                  "first 10); the song file stores only the syncLevel")
                 else:
-                    e["note"] = spec["note"].replace("the file", "the song file")
+                    e.update(range=[0, 50], note="the menu's 0..50; the song file stores the rate table's value")
                 e.update(shown="reverb sidechain volume is not Auto",
                          hidden_reason="The reverb's sidechain volume is Auto")
                 entries.append(e)
@@ -1046,7 +1111,11 @@ class Builder:
                     raise SystemExit(f"{var}: {param} isn't written by the preset writer")
                 e = dict(base, name=name, stored_in=kind, param=param, value_type="number", display=spec["display"])
                 cn = self.cable_name.get(param)
-                if kind == P and cn and cn != name.split(".")[-1]:
+                if name == VOLUME_SETTING:
+                    # The menu never makes a cable to its own param: see reroute().
+                    e["note"] = ("patching Volume makes a cable to volume (LOCAL_VOLUME) or, from the compressor, "
+                                 "volumePostReverbSend: the menu's reroute; cable_destinations has both")
+                elif kind == P and cn and cn != name.split(".")[-1]:
                     e["patch_cable_name"] = cn
                 entries.append(e)
                 if kind == P:
@@ -1083,19 +1152,29 @@ class Builder:
                 for key in ("range", "display_range", "display_map"):
                     if spec.get(key) is not None and key not in e:
                         e[key] = spec[key]
+                if e["display"] == "rate_table" and "range" not in e:
+                    e["range"], e["display_range"] = self.rate_table_range(cls), [0, 50]
                 self.fill_range(e)
                 if spec.get("note") and "note" not in e:
                     note = spec["note"].replace("{n}", str(idx))
                     e["note"] = note.replace("{A}", "AB"[idx - 1]) if "{A}" in note else note
                 e["not_in_preset"] = e["stored_in"] in ("song", "clip")
+                if e["not_in_preset"]:
+                    # Never saved, so the menu's own value: one rule for all of them.
+                    e["value_type"] = "number"
+                    e.pop("stores", None)
+                    if e.get("options"):
+                        e["range"] = [e["options"][0]["value"], e["options"][-1]["value"]]
+                    e["display_range"] = e["range"]
                 e["cuts_voices"] = bool(spec.get("cuts_voices"))
                 e["pad"] = pads.get(var)
                 e["roll_area"] = self.roll_area(e)
                 if e["stored_in"] not in (P, U, "cable") and not e["not_in_preset"]:
+                    # Every tag on the path and the attribute must be a string the writer writes.
                     for part in (e.get("stores") or [e["name"]]):
-                        attr = part.split(".")[-1]
-                        if f'"{attr}"' not in writer_text:
-                            bad_names.append(f"{e['name']} ({attr})")
+                        for tag in part.split("."):
+                            if f'"{tag}"' not in writer_text:
+                                bad_names.append(f"{e['name']} ({tag})")
                 key = e["name"] or f"cable:{var}"
                 if key in settings:
                     settings[key]["menu_paths"].append(it["path"])
@@ -1147,18 +1226,13 @@ class Builder:
         class_hashes = {}
         for c in used:
             files = self.class_files.get(c) or find_class_files(fw, c)
+            files = files + [f for f in base_class_files(fw, c, files) if f not in files]
             class_hashes[c] = dict(files=files, sha256=fw.sha(files))
         class_file_set = {f for h in class_hashes.values() for f in h["files"]}
-        try:
-            commit = subprocess.run(["git", "-C", str(fw.root), "rev-parse", "HEAD"], capture_output=True,
-                                    text=True).stdout.strip()
-        except OSError:
-            commit = ""
         cat = dict(
             about="The settings catalogue (spec-v2 §4), generated by tools/sound_catalogue.py from the firmware; "
                   "its docstring has the schema. Do not edit by hand.",
             schema=SCHEMA,
-            firmware_commit=commit,
             counts=dict(settings=len(out_settings), not_in_preset=sum(e["not_in_preset"] for e in out_settings),
                         read_only=sum(bool(e.get("read_only")) for e in out_settings),
                         not_settings=len(not_settings), cable_destinations=len(destinations),
@@ -1222,12 +1296,28 @@ class Builder:
         if e["not_in_preset"]:
             return None
         if e["stored_in"] == "cable":
-            return "modulation" if e["cable"]["source"].startswith("lfo") else "fx"
-        section = e["menu_path"][0]
-        area = MENU_SECTIONS_AREA.get(section)
-        if e["name"] == "defaultParams.noiseVolume":
-            area = "oscillators"
-        return area
+            return "modulation"  # §8.5: modulation is the LFOs and the cables, so ducking too
+        if e["name"] == "defaultParams.noiseVolume" or e["name"].startswith("unison."):
+            return "oscillators"  # §8.2: unison and detune are timbre
+        return MENU_SECTIONS_AREA.get(e["menu_path"][0])
+
+    def rate_table_range(self, cls: str) -> list[int]:
+        """The stored range of a rate_table item: the table's min and max, shifted as the item writes them."""
+        text = "".join(self.fw.code(f) for f in self.class_info(cls)["files"])
+        m = re.search(r"(\w+RateTable)\[this->getValue\(\)\]\s*<<\s*(\d+)", text)
+        if not m:
+            raise SystemExit(f"{cls}: no rate table write found")
+        tables = self.fw.code("src/deluge/util/lookuptables/lookuptables.cpp")
+        t = re.search(r"\b" + m.group(1) + r"\s*\[\s*\d+\s*\]\s*=\s*\{([^}]*)\}", tables)
+        vals = [int(v) for v in re.findall(r"-?\d+", t.group(1))]
+        return [min(vals) << int(m.group(2)), max(vals) << int(m.group(2))]
+
+    def sync_menu_size(self, cls: str) -> int:
+        text = "".join(self.fw.code(f) for f in self.class_info(cls)["files"])
+        m = re.search(r"size_t\s+size\(\)\s*override\s*\{\s*return\s+(\d+)", text)
+        if not m:
+            raise SystemExit(f"{cls}: no size() found")
+        return int(m.group(1))
 
     def reroute(self, source: str, param: str) -> str:
         """The menu's Volume reroute (patch_cable_strength/regular.cpp): a cable made on Volume goes to
@@ -1300,8 +1390,9 @@ class Builder:
                         "reads as a cable to UNPATCHED_START + UNPATCHED_PORTAMENTO. readPatchCablesFromFile keeps it. "
                         "patchCableIsUsable asks maySourcePatchToParam, which refuses a local source (the param is "
                         "above FIRST_GLOBAL) but allows a global one (lfo1, lfo3, compressor): the patcher then treats "
-                        "the cable as one to a global param past the end of the patched set. A likely firmware bug: "
-                        "docs/upstream-candidates.md.",
+                        "the cable as one to a global param past the end of the patched set. A likely firmware bug, "
+                        "tracked in gismya/deluge-engine#205; its fix belongs in the firmware fork's "
+                        "docs/upstream-candidates.md (gismya/deluge-generative).",
                 sources_kept_usable=["lfo1", "lfo3", "compressor"],
                 firmware=["modulation/params/param.cpp fileStringToParamConst",
                           "modulation/patch/patch_cable_set.cpp readPatchCablesFromFile, patchCableIsUsable"]),
@@ -1345,8 +1436,7 @@ def dart_val(v) -> str:
 
 def render_dart(cat: dict) -> str:
     lines = [
-        "// GENERATED by tools/sound_catalogue.py from the firmware "
-        f"({cat['firmware_commit'][:9]}). Do not edit by hand: regenerate.",
+        "// GENERATED by tools/sound_catalogue.py from the firmware. Do not edit by hand: regenerate.",
         "// The settings catalogue (spec-v2 §4); catalogue/sound-menu.json has the same data and the generator's",
         "// docstring its schema.",
         "// ignore_for_file: lines_longer_than_80_chars",
@@ -1384,6 +1474,8 @@ def render_dart(cat: dict) -> str:
         "    this.max,",
         "    this.displayMin,",
         "    this.displayMax,",
+        "    this.displayMap,",
+        "    this.stores,",
         "    this.options,",
         "    this.shown = 'always',",
         "    this.hiddenReason,",
@@ -1409,6 +1501,10 @@ def render_dart(cat: dict) -> str:
         "  final int? max;",
         "  final int? displayMin;",
         "  final int? displayMax;",
+        "  /// Stored value -> shown value where the menu shows another (Max Voices: 127 -> 0).",
+        "  final Map<int, int>? displayMap;",
+        "  /// The file values a compound Setting stands for (a sync: its syncType and syncLevel).",
+        "  final List<String>? stores;",
         "  final List<CatalogueOption>? options;",
         "  final String shown;",
         "  final String? hiddenReason;",
@@ -1465,6 +1561,10 @@ def render_dart(cat: dict) -> str:
             "displayMax": (e.get("display_range") or [None, None])[1],
         }
         args += [f"{k}: {dart_val(v)}" for k, v in opt.items() if v is not None]
+        if e.get("display_map"):
+            args.append("displayMap: {" + ", ".join(f"{int(k)}: {v}" for k, v in e["display_map"].items()) + "}")
+        if e.get("stores"):
+            args.append("stores: [" + ", ".join(dart_str(x) for x in e["stores"]) + "]")
         if e.get("options"):
             args.append("options: [" + ", ".join(f"CatalogueOption({dart_val(o['value'])}, {dart_str(o['label'])})"
                                                  for o in e["options"]) + "]")
@@ -1527,8 +1627,7 @@ def render_inc(cat: dict) -> str:
             table.append(f"CATALOGUE_CABLE_DESTINATION({json.dumps(d['name'])}, {PARAMS_NS}::{t['param']}, "
                          f"{json.dumps(t['patch_cable_name'])}, {bits})")
     out = [
-        "// GENERATED by tools/sound_catalogue.py from the firmware "
-        f"({cat['firmware_commit'][:9]}). Do not edit by hand: regenerate.",
+        "// GENERATED by tools/sound_catalogue.py from the firmware. Do not edit by hand: regenerate.",
         "// The Engine's table of the settings catalogue (spec-v2 §4.1, §5.4). Two parts:",
         "//",
         "// - With CATALOGUE_DECLARATIONS defined: the class headers and an `extern` declaration of every menu-item",

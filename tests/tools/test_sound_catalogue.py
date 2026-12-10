@@ -110,6 +110,64 @@ class Rules(unittest.TestCase):
         self.assertEqual(s["display_map"], {"127": 0})
         self.assertEqual(s["range"][1], 127)
 
+    def test_compressor_knobs_hold_the_stored_knob_position(self):
+        # The file stores the knob position << 24 (compressor_values.h, RMSFeedbackCompressor::getAttack()).
+        for x in ("attack", "release", "ratio", "compHPF", "compBlend"):
+            s = setting(f"audioCompressor.{x}")
+            self.assertEqual(s["range"], [0, 2**31 - 1], x)
+            self.assertEqual(s["display"], "knob128", x)
+            self.assertEqual(s["display_range"], [0, 128], x)
+
+    def test_retrigger_phase_holds_the_stored_phase(self):
+        # The menu's degrees * 11930464 as an unsigned 32-bit value, off as 0xFFFFFFFF (osc/retrigger_phase.h).
+        for name in ("osc1.retrigPhase", "osc2.retrigPhase", "modulator1.retrigPhase", "modulator2.retrigPhase"):
+            s = setting(name)
+            self.assertEqual(s["range"], [0, 360 * 11930464], name)
+            self.assertGreater(s["range"][1], 2**31 - 1)  # doesn't fit an int32_t
+            self.assertEqual(s["display"], "phase", name)
+            self.assertEqual(s["display_range"], [-1, 360], name)
+            self.assertEqual(s["display_map"], {str(0xFFFFFFFF): -1}, name)
+
+    def test_midi_channel_holds_the_stored_channel(self):
+        # The file stores 0..15, 255 for off (sound.cpp, midi/sound/channel.h).
+        s = setting("midiOutput.channel")
+        self.assertEqual(s["range"], [0, 15])
+        self.assertEqual(s["display"], "midi_channel")
+        self.assertEqual(s["display_range"], [0, 16])
+        self.assertEqual(s["display_map"], {"255": 0})
+
+    def test_rate_table_settings_hold_the_table_values(self):
+        # attackRateTable[i] << 2 and releaseRateTable[i] << 3 (sidechain/attack.h, release.h, lookuptables.cpp).
+        self.assertEqual(setting("sidechain.attack")["range"], [64 << 2, 262144 << 2])
+        self.assertEqual(setting("sidechain.release")["range"], [32 << 3, 32691 << 3])
+        for name in ("sidechain.attack", "sidechain.release"):
+            self.assertEqual(setting(name)["display_range"], [0, 50])
+
+    def test_the_items_not_in_the_preset_hold_menu_values(self):
+        out = [e for e in catalogue()["settings"] if e["not_in_preset"]]
+        for e in out:
+            self.assertEqual(e["value_type"], "number", e["name"])
+            self.assertEqual(e["range"], e["display_range"], e["name"])
+            self.assertNotIn("stores", e, e["name"])
+        self.assertEqual(setting("song.reverb.pan")["range"], [-25, 25])
+        self.assertEqual(setting("song.reverb.compressor.attack")["range"], [0, 50])
+        self.assertEqual(setting("song.reverb.compressor.sync")["range"], [0, 9])
+        # A Synth clip never offers None (sequence/direction.h adds it for a note row only).
+        self.assertEqual(setting("clip.sequenceDirection")["options"],
+                         [{"value": 0, "label": "Forward"}, {"value": 1, "label": "Reversed"},
+                          {"value": 2, "label": "Ping-Pong"}])
+
+    def test_writer_names_are_checked_along_the_tag_path(self):
+        spec = sound_catalogue.CLASSES["unison::Detune"]
+        old = spec["names"]
+        spec["names"] = ["lfo9.detune"]  # `detune` is written, but under `unison`, and nothing writes `lfo9`
+        try:
+            with self.assertRaises(SystemExit) as cm:
+                sound_catalogue.build(FIRMWARE)
+            self.assertIn("lfo9.detune", str(cm.exception))
+        finally:
+            spec["names"] = old
+
     def test_settings_are_named_by_their_place_in_the_preset(self):
         # Spec §5.3's examples.
         for name in ["osc1.type", "defaultParams.lpfFrequency", "defaultParams.envelope1.attack", "lpfMode",
@@ -138,6 +196,9 @@ class Rules(unittest.TestCase):
         self.assertEqual(setting("defaultParams.oscAPulseWidth")["patch_cable_name"], "oscAPhaseWidth")
         self.assertEqual(setting("defaultParams.envelope1.attack")["patch_cable_name"], "env1Attack")
         self.assertNotIn("patch_cable_name", setting("defaultParams.lpfFrequency"))
+        # The menu reroutes a Volume cable to volume or volumePostReverbSend, never volumePostFX.
+        self.assertNotIn("patch_cable_name", setting("defaultParams.volume"))
+        self.assertIn("volumePostReverbSend", setting("defaultParams.volume")["note"])
         differ = [p for p in catalogue()["patched_params"]
                   if p["file_name"] and p["patch_cable_name"] != p["file_name"].split(".")[-1]]
         self.assertEqual(len(differ), 27)  # spec-v2 §5.3
@@ -154,6 +215,15 @@ class Rules(unittest.TestCase):
         self.assertEqual(setting("defaultParams.envelope3.attack")["roll_area"], "envelopes")
         self.assertEqual(setting("osc1.type")["roll_area"], "oscillators")
         self.assertEqual(setting("defaultParams.delayRate")["roll_area"], "fx")
+        # §8.2: unison is timbre; §8.5: modulation is LFOs and cables, so the cable rows (ducking too).
+        for name in ("unison.num", "unison.detune", "unison.spread"):
+            self.assertEqual(setting(name)["roll_area"], "oscillators", name)
+        for e in catalogue()["settings"]:
+            if e["stored_in"] == "cable":
+                self.assertEqual(e["roll_area"], "modulation", e["name"])
+        # null: no area roll draws it; §8.2 fixes these.
+        for name in ("defaultParams.volume", "mode", "polyphonic", "maxVoices", "arpeggiator.arpMode"):
+            self.assertIsNone(setting(name)["roll_area"], name)
 
     def test_every_setting_has_a_route_and_menu_item(self):
         for e in catalogue()["settings"]:
@@ -175,9 +245,11 @@ class Gaps(unittest.TestCase):
         self.assertIn("grainFX", [o["value"] for o in opts])
 
     def test_interpolation_options(self):
+        # sound.cpp writes linearInterpolation="1" for Linear and leaves it out for Sinc (the reader's default).
         for osc in (1, 2):
-            self.assertEqual([o["label"] for o in setting(f"osc{osc}.linearInterpolation")["options"]],
-                             ["Linear", "Sinc"])
+            s = setting(f"osc{osc}.linearInterpolation")
+            self.assertEqual(s["options"], [{"value": 1, "label": "Linear"}, {"value": 0, "label": "Sinc"}])
+            self.assertIn("absent", s["note"])
 
     def test_filter_modes_in_their_own_order(self):
         lpf = setting("lpfMode")["options"]
@@ -325,6 +397,21 @@ class Tables(unittest.TestCase):
             r = run_tool("--check", "--firmware-dir", fw, "--out-dir", out)
             self.assertEqual(r.returncode, 1)
             self.assertIn("changed class: voice::VoiceCount", r.stdout)
+
+    def test_check_fails_when_a_base_class_changes(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            fw, out = self.generated_copy(tmp)
+            with open(fw / "src/deluge/gui/menu_item/integer.h", "a") as f:
+                f.write("\n// a pin move\n")
+            r = run_tool("--check", "--firmware-dir", fw, "--out-dir", out)
+            self.assertEqual(r.returncode, 1)
+            self.assertIn("changed class: voice::VoiceCount", r.stdout)
+
+    def test_a_pin_move_alone_leaves_the_tables_alone(self):
+        # The firmware commit isn't written into the tables: only what was read counts.
+        self.assertNotIn("firmware_commit", catalogue())
+        for rel in (sound_catalogue.OUT_DART, sound_catalogue.OUT_INC, sound_catalogue.OUT_JSON):
+            self.assertNotIn("from the firmware (", (ROOT / rel).read_text(), rel)
 
     def test_check_fails_when_a_generated_file_is_edited_by_hand(self):
         for rel in (sound_catalogue.OUT_DART, sound_catalogue.OUT_INC, sound_catalogue.OUT_JSON):

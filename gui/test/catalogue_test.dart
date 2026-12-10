@@ -23,4 +23,12 @@ void main() {
     expect([volume.pad!.x, volume.pad!.y, volume.pad!.layer], [6, 0, 1]);
     expect(patchSources.firstWhere((s) => s.name == 'lfo1').global, isTrue);
   });
+
+  test('a Setting keeps its display map and stored parts', () {
+    final maxVoices = catalogueSettings.firstWhere((s) => s.name == 'maxVoices');
+    expect(maxVoices.displayMap, {127: 0});
+    final arpSync = catalogueSettings.firstWhere((s) => s.name == 'arpeggiator.sync');
+    expect(arpSync.stores, ['arpeggiator.syncType', 'arpeggiator.syncLevel']);
+    expect(catalogueSettings.firstWhere((s) => s.name == 'osc1.type').displayMap, isNull);
+  });
 }
