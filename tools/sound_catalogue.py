@@ -1525,10 +1525,23 @@ def render_dart(cat: dict) -> str:
         "",
         "/// One firmware param a cable destination name stands for, and the sources it stands for it from.",
         "class CableTarget {",
-        "  const CableTarget(this.param, this.patchCableName, this.sources);",
+        "  const CableTarget(this.param, this.patchCableName, this.sources, {this.refused = const []});",
         "  final String param;",
         "  final String patchCableName;",
         "  final List<String> sources;",
+        "",
+        "  /// The sources the firmware refuses here whatever the sound's state (Sound::maySourcePatchToParam).",
+        "  final List<String> refused;",
+        "}",
+        "",
+        "/// A cable the firmware refuses only in some state of the sound (Sound::maySourcePatchToParam):",
+        "/// [sources] to [params] (null: all) while [firmware]'s condition holds.",
+        "class CableStateRule {",
+        "  const CableStateRule(this.sources, this.params, this.when, this.firmware);",
+        "  final List<String>? sources;",
+        "  final List<String>? params;",
+        "  final String when;",
+        "  final String firmware;",
         "}",
         "",
         "/// A cable destination's protocol name (spec-v2 §5.3).",
@@ -1593,9 +1606,19 @@ def render_dart(cat: dict) -> str:
     lines += ["];", "", "/// Every cable destination's protocol name.", "const cableDestinations = <CableDestination>["]
     for d in cat["cable_destinations"]:
         targets = ", ".join(f"CableTarget({dart_str(t['param'])}, {dart_str(t['patch_cable_name'])}, ["
-                            + ", ".join(dart_str(s) for s in t["sources"]) + "])" for t in d["targets"])
+                            + ", ".join(dart_str(s) for s in t["sources"]) + "]"
+                            + (", refused: [" + ", ".join(dart_str(s) for s in t["refused"]) + "]"
+                               if t["refused"] else "") + ")" for t in d["targets"])
         setting = f", setting: {dart_str(d['setting'])}" if d.get("setting") else ""
         lines.append(f"  CableDestination({dart_str(d['name'])}, [{targets}]{setting}),")
+    def names(v):
+        return "null" if v == "all" else "[" + ", ".join(dart_str(x) for x in v) + "]"
+
+    lines += ["];", "", "/// The cables the firmware refuses in some states of the sound.",
+              "const cableStateRules = <CableStateRule>["]
+    for r in cat["cable_rules"]["when"]:
+        lines.append(f"  CableStateRule({names(r['sources'])}, {names(r['params'])}, {dart_str(r['when'])}, "
+                     f"{dart_str(r['firmware'])}),")
     lines += ["];", "", "/// The patch-cable sources, in the firmware's order.", "const patchSources = <CatalogueSource>["]
     for s in cat["patch_sources"]:
         lines.append(f"  CatalogueSource({dart_str(s['name'])}, {dart_val(s['scope'] == 'global')}, "
