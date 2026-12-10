@@ -65,7 +65,7 @@ E23, E37) for what was tried on each known failure.
 - **Self-variation never turns a fail into a listen** (spec §9.5). A preset whose calibration Reference is missing, or
   whose second window size didn't render, never passes. (E6, E35)
 - **The calibration twin's lead-in is 537 ms, not 500,** so it has its own cache entry and the aligner finds its onsets
-  37 ms later. Make Song FX twins with `driver.twin(preset)`. (E6, E7, E18)
+  37 ms later. Make Song FX twins with `driver.twin(preset)`, or the twin gets the plain script and cache key. (E6, E7, E18)
 - **One baseline serves ASan and release:** their renders differ by ~2e-6 of full scale and give identical metrics.
   (E6, E35)
 - **`store` refuses to make a baseline worse** unless named with `--accept-worse PRESET`; "not stored before" counts as
@@ -89,7 +89,8 @@ E23, E37) for what was tried on each known failure.
 - **DX7 presets with key sync off fail** on random operator phases (see [firmware-in-host.md](firmware-in-host.md)).
   (E20)
 - **Presets stored worse at v10 were a new draw:** script v10 re-drew every Reference and the Engine's sound code
-  didn't change (GEN Fall's f0 moved 0.3 to 20 cents with the start sample alone). (E23)
+  didn't change (GEN Fall's f0 moved 0.3 to 20 cents with the start sample alone). GEN Impact's release rise is not explained by
+  the draw: it was outside self-variation and the window spread, a known failure since v8. (E23)
 
 ## Song FX Parity, presets (`tools/parity/songfx.py`, `python3 -m tools.parity songfx`)
 

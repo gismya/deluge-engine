@@ -47,7 +47,8 @@ is in [piece-parity.md](piece-parity.md); serve's worker handling in [protocol-s
 - **A failed leave must let go of BACK.** Perform opens its leave menu from a BACK *hold*, so a held BACK makes the
   next leave's press no new press (`backHeld_`). (E27)
 - **Close the leave menu only when it is open:** in Perform a BACK *tap* cancels the newest queued action, so check
-  `Engine::contextMenuOpen()` first. (E27, E31)
+  `Engine::contextMenuOpen()` first. It reports the firmware's UI now, not after the lines still queued in the test
+  port. (E27, E31)
 - **A `leave()` that finds the Piece already out of Perform drops queued lines,** or they would press BACK in Song view
   (an undo). (E31)
 - **A PlayPiece right after a StopPiece whose leave fails leaves the old Piece playing,** so `runPlayPiece` sends
