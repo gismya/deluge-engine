@@ -308,9 +308,29 @@ bool getStringField(const JsonObject& obj, const std::string& key, std::string* 
 	return false;
 }
 
+EarlierReply earlierFrom(const JsonObject& fields) {
+	EarlierReply out;
+	int64_t v = 0;
+	out.answered = true;
+	if (getIntField(fields, "err", &v)) {
+		out.err = static_cast<int>(v);
+	}
+	if (getIntField(fields, "fid", &v) && v >= 0) {
+		out.fid = static_cast<uint32_t>(v);
+	}
+	if (getIntField(fields, "size", &v) && v >= 0) {
+		out.size = static_cast<uint32_t>(v);
+	}
+	return out;
+}
+
+// Sends one request and waits for the reply with its msgId. When `earlierMsgId` is non-zero (a retry), a reply to
+// that earlier try, which the firmware sends first, goes into `earlierOut` and the wait goes on for this try's own.
+// Anything else (other SysEx, stale replies, a matching msgId with another verb) is skipped.
 bool sendAndAwaitReply(SysexLink& link, uint8_t msgId, std::string_view reqJson, std::string_view expectedVerb,
                        const uint8_t* binary, size_t binaryLen, std::chrono::milliseconds timeout,
-                       ParsedReply& parsedOut, JsonObject& fieldsOut, bool& timedOutOut, std::string& errorOut) {
+                       ParsedReply& parsedOut, JsonObject& fieldsOut, bool& timedOutOut, std::string& errorOut,
+                       uint8_t earlierMsgId, EarlierReply& earlierOut) {
 	timedOutOut = false;
 	errorOut.clear();
 
@@ -344,25 +364,31 @@ bool sendAndAwaitReply(SysexLink& link, uint8_t msgId, std::string_view reqJson,
 			return false;
 		}
 		ParsedReply reply = parseReplyFrame(raw.data(), raw.size());
-		if (!reply.ok || reply.command != kCmdJsonReply || reply.msgId != msgId) {
-			// Ignore unrelated SysEx traffic on the bus and keep waiting until deadline.
+		const bool ours = reply.ok && reply.command == kCmdJsonReply && reply.msgId == msgId;
+		const bool earlier = reply.ok && reply.command == kCmdJsonReply && earlierMsgId != 0
+		                     && reply.msgId == earlierMsgId && !earlierOut.answered;
+		std::string verb;
+		JsonObject fields;
+		bool parsedOk = false;
+		if (ours || earlier) {
+			MiniJsonParser parser(reply.json);
+			parsedOk = parser.parseTopLevel(verb, fields);
+			if (ours && !parsedOk) {
+				errorOut = "malformed JSON in " + std::string(expectedVerb) + " reply";
+				return false;
+			}
+		}
+		if (earlier && parsedOk && verb == expectedVerb) {
+			earlierOut = earlierFrom(fields);
+		}
+		if (!ours || verb != expectedVerb) {
+			// Unrelated SysEx, a stale reply, or an earlier try's answer: keep waiting until the deadline.
 			if (std::chrono::steady_clock::now() >= deadline) {
 				timedOutOut = true;
 				errorOut = "timed out waiting for " + std::string(expectedVerb) + " reply";
 				return false;
 			}
 			continue;
-		}
-		MiniJsonParser parser(reply.json);
-		std::string verb;
-		JsonObject fields;
-		if (!parser.parseTopLevel(verb, fields)) {
-			errorOut = "malformed JSON in " + std::string(expectedVerb) + " reply";
-			return false;
-		}
-		if (verb != expectedVerb) {
-			errorOut = "unexpected reply verb '" + verb + "' (expected '" + std::string(expectedVerb) + "')";
-			return false;
 		}
 		parsedOut = std::move(reply);
 		fieldsOut = std::move(fields);
@@ -688,7 +714,8 @@ uint8_t SmSysexClient::nextMsgId() {
 	return id;
 }
 
-OpenReply SmSysexClient::openFile(std::string_view delugePath, bool forWrite, std::chrono::milliseconds timeout) {
+OpenReply SmSysexClient::openFile(std::string_view delugePath, bool forWrite, std::chrono::milliseconds timeout,
+                                   uint8_t retryOf) {
 	OpenReply out;
 	std::string reqJson = "{\"open\":{\"path\":\"" + escapeJsonString(delugePath) + "\"";
 	if (forWrite) {
@@ -698,8 +725,9 @@ OpenReply SmSysexClient::openFile(std::string_view delugePath, bool forWrite, st
 
 	ParsedReply parsed;
 	JsonObject fields;
-	if (!sendAndAwaitReply(link_, nextMsgId(), reqJson, "^open", nullptr, 0, timeout, parsed, fields, out.timedOut,
-	                       out.error)) {
+	out.msgId = nextMsgId();
+	if (!sendAndAwaitReply(link_, out.msgId, reqJson, "^open", nullptr, 0, timeout, parsed, fields, out.timedOut,
+	                       out.error, retryOf, out.earlier)) {
 		return out;
 	}
 	int64_t fid = 0;
@@ -718,14 +746,15 @@ OpenReply SmSysexClient::openFile(std::string_view delugePath, bool forWrite, st
 	return out;
 }
 
-SimpleReply SmSysexClient::closeFile(uint32_t fid, std::chrono::milliseconds timeout) {
+SimpleReply SmSysexClient::closeFile(uint32_t fid, std::chrono::milliseconds timeout, uint8_t retryOf) {
 	SimpleReply out;
 	const std::string reqJson = "{\"close\":{\"fid\":" + std::to_string(fid) + "}}";
 
 	ParsedReply parsed;
 	JsonObject fields;
-	if (!sendAndAwaitReply(link_, nextMsgId(), reqJson, "^close", nullptr, 0, timeout, parsed, fields, out.timedOut,
-	                       out.error)) {
+	out.msgId = nextMsgId();
+	if (!sendAndAwaitReply(link_, out.msgId, reqJson, "^close", nullptr, 0, timeout, parsed, fields, out.timedOut,
+	                       out.error, retryOf, out.earlier)) {
 		return out;
 	}
 	int64_t err = -1;
@@ -739,7 +768,7 @@ SimpleReply SmSysexClient::closeFile(uint32_t fid, std::chrono::milliseconds tim
 }
 
 WriteReply SmSysexClient::writeBlock(uint32_t fid, uint32_t addr, const uint8_t* data, size_t len,
-                                     std::chrono::milliseconds timeout) {
+                                     std::chrono::milliseconds timeout, uint8_t retryOf) {
 	WriteReply out;
 	const std::string reqJson = "{\"write\":{\"fid\":" + std::to_string(fid) + ",\"addr\":" + std::to_string(addr)
 	                            + ",\"size\":" + std::to_string(len) + "}}";
@@ -749,8 +778,9 @@ WriteReply SmSysexClient::writeBlock(uint32_t fid, uint32_t addr, const uint8_t*
 
 	ParsedReply parsed;
 	JsonObject fields;
-	if (!sendAndAwaitReply(link_, nextMsgId(), reqJson, "^write", ptr, len, timeout, parsed, fields, out.timedOut,
-	                       out.error)) {
+	out.msgId = nextMsgId();
+	if (!sendAndAwaitReply(link_, out.msgId, reqJson, "^write", ptr, len, timeout, parsed, fields, out.timedOut,
+	                       out.error, retryOf, out.earlier)) {
 		return out;
 	}
 	int64_t replyFid = 0;
@@ -778,8 +808,9 @@ ReadReply SmSysexClient::readBlock(uint32_t fid, uint32_t addr, uint32_t maxLen,
 
 	ParsedReply parsed;
 	JsonObject fields;
-	if (!sendAndAwaitReply(link_, nextMsgId(), reqJson, "^read", nullptr, 0, timeout, parsed, fields, out.timedOut,
-	                       out.error)) {
+	out.msgId = nextMsgId();
+	if (!sendAndAwaitReply(link_, out.msgId, reqJson, "^read", nullptr, 0, timeout, parsed, fields, out.timedOut,
+	                       out.error, 0, out.earlier)) {
 		return out;
 	}
 	int64_t replyFid = 0;
@@ -804,14 +835,16 @@ ReadReply SmSysexClient::readBlock(uint32_t fid, uint32_t addr, uint32_t maxLen,
 	return out;
 }
 
-SimpleReply SmSysexClient::deleteFile(std::string_view delugePath, std::chrono::milliseconds timeout) {
+SimpleReply SmSysexClient::deleteFile(std::string_view delugePath, std::chrono::milliseconds timeout,
+                                      uint8_t retryOf) {
 	SimpleReply out;
 	const std::string reqJson = "{\"delete\":{\"path\":\"" + escapeJsonString(delugePath) + "\"}}";
 
 	ParsedReply parsed;
 	JsonObject fields;
-	if (!sendAndAwaitReply(link_, nextMsgId(), reqJson, "^delete", nullptr, 0, timeout, parsed, fields, out.timedOut,
-	                       out.error)) {
+	out.msgId = nextMsgId();
+	if (!sendAndAwaitReply(link_, out.msgId, reqJson, "^delete", nullptr, 0, timeout, parsed, fields, out.timedOut,
+	                       out.error, retryOf, out.earlier)) {
 		return out;
 	}
 	int64_t err = -1;

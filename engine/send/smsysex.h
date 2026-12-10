@@ -85,9 +85,23 @@ struct SessionInfo {
 	std::string tag;
 };
 
+// The answer to an earlier try of the same request, taken while a retry waited for its own reply. A try that timed
+// out may still have run on the Deluge, and the firmware answers in order, so its late reply comes before the
+// retry's. `fid` and `size` are the reply's fields where the verb has them.
+struct EarlierReply {
+	bool answered = false;
+	int err = -1;
+	uint32_t fid = 0;
+	uint32_t size = 0;
+};
+
+// Every reply below records the msgId its request went out with (`msgId`, set even on a timeout) and, for a retry,
+// the earlier try's late answer (`earlier`).
 struct OpenReply {
 	bool transportOk = false;
 	bool timedOut = false;
+	uint8_t msgId = 0;
+	EarlierReply earlier;
 	uint32_t fid = 0;
 	uint32_t size = 0;
 	int err = -1;
@@ -97,6 +111,8 @@ struct OpenReply {
 struct WriteReply {
 	bool transportOk = false;
 	bool timedOut = false;
+	uint8_t msgId = 0;
+	EarlierReply earlier;
 	uint32_t fid = 0;
 	uint32_t addr = 0;
 	uint32_t size = 0;
@@ -107,6 +123,8 @@ struct WriteReply {
 struct ReadReply {
 	bool transportOk = false;
 	bool timedOut = false;
+	uint8_t msgId = 0;
+	EarlierReply earlier;
 	uint32_t fid = 0;
 	uint32_t addr = 0;
 	uint32_t size = 0;
@@ -118,6 +136,8 @@ struct ReadReply {
 struct SimpleReply {
 	bool transportOk = false;
 	bool timedOut = false;
+	uint8_t msgId = 0;
+	EarlierReply earlier;
 	int err = -1;
 	std::string error;
 };
@@ -138,12 +158,15 @@ public:
 	// Allocates the next message ID strictly inside [midMin, midMax].
 	uint8_t nextMsgId();
 
-	OpenReply openFile(std::string_view delugePath, bool forWrite, std::chrono::milliseconds timeout);
-	SimpleReply closeFile(uint32_t fid, std::chrono::milliseconds timeout);
+	// The verbs. `retryOf` is the msgId of an earlier try of the same request that timed out (0: none): while this
+	// try waits for its own reply it also takes that one's, into the reply's `earlier`.
+	OpenReply openFile(std::string_view delugePath, bool forWrite, std::chrono::milliseconds timeout,
+	                   uint8_t retryOf = 0);
+	SimpleReply closeFile(uint32_t fid, std::chrono::milliseconds timeout, uint8_t retryOf = 0);
 	WriteReply writeBlock(uint32_t fid, uint32_t addr, const uint8_t* data, size_t len,
-	                      std::chrono::milliseconds timeout);
+	                      std::chrono::milliseconds timeout, uint8_t retryOf = 0);
 	ReadReply readBlock(uint32_t fid, uint32_t addr, uint32_t maxLen, std::chrono::milliseconds timeout);
-	SimpleReply deleteFile(std::string_view delugePath, std::chrono::milliseconds timeout);
+	SimpleReply deleteFile(std::string_view delugePath, std::chrono::milliseconds timeout, uint8_t retryOf = 0);
 
 private:
 	SysexLink& link_;

@@ -45,6 +45,16 @@ public:
 		bool failDelete = false;
 		bool dropClose = false;
 		bool dropWriteOpenReply = false; // `open` with write: 1 creates the file but never replies
+		// The verb ("open_w", "open_r", "close", "write", "delete") runs, but its reply is held until the next request
+		// arrives and then sent before that request's (late: the firmware answers in order), or never sent (lost).
+		std::string lateReplyVerb;
+		int lateReplies = 0;
+		std::string lostReplyVerb;
+		int lostReplies = 0;
+		// A reply with the request's msgId but another verb, sent before the real reply.
+		bool wrongVerbSameMsgId = false;
+		// Write opens from this 0-based try on fail with FR_DENIED and create nothing (-1: never).
+		int failWriteOpenFromTry = -1;
 		bool useJsonReplyForSession = false; // firmware uses 0x04/msgId 0; test both
 	};
 
@@ -56,6 +66,7 @@ public:
 	int deleteCalls = 0;
 	int closeCalls = 0;
 	int sessionCalls = 0;
+	int writeOpenCalls = 0;
 	bool injectNoiseBeforeReply = false;
 
 	struct OpenFile {
@@ -67,6 +78,29 @@ public:
 	uint32_t nextFid = 1;
 	std::map<uint32_t, OpenFile> openFiles;
 	std::deque<std::vector<uint8_t>> replies;
+	std::deque<std::vector<uint8_t>> heldReplies;
+
+	// Queues a verb's reply, holding or dropping it as the faults say.
+	void reply(const std::string& kind, std::vector<uint8_t> frame) {
+		if (kind == faults.lateReplyVerb && faults.lateReplies > 0) {
+			--faults.lateReplies;
+			heldReplies.push_back(std::move(frame));
+			return;
+		}
+		if (kind == faults.lostReplyVerb && faults.lostReplies > 0) {
+			--faults.lostReplies;
+			return;
+		}
+		replies.push_back(std::move(frame));
+	}
+
+	int openWriteHandles() const {
+		int n = 0;
+		for (const auto& [fid, f] : openFiles) {
+			n += (f.open && f.forWrite) ? 1 : 0;
+		}
+		return n;
+	}
 
 	static std::string extractStr(const std::string& json, const std::string& key) {
 		const std::string pat = "\"" + key + "\":\"";
@@ -138,6 +172,15 @@ public:
 			bin = snd::unpack7to8(data + sep + 1, (len - 1) - (sep + 1));
 		}
 
+		// A held (late) reply goes out before anything this request causes.
+		while (!heldReplies.empty()) {
+			replies.push_back(std::move(heldReplies.front()));
+			heldReplies.pop_front();
+		}
+		if (faults.wrongVerbSameMsgId) {
+			replies.push_back(makeReply(snd::kCmdJsonReply, msgId, "{\"^ping\":{}}"));
+		}
+
 		if (injectNoiseBeforeReply) {
 			// Unrelated sysex (different msgId + non-Deluge sysex) that the client must ignore.
 			replies.push_back({0xF0, 0x7E, 0x7F, 0x06, 0x02, 0xF7});
@@ -166,6 +209,12 @@ public:
 			const int forWrite = extractInt(json, "write", 0);
 			log.push_back(std::string(forWrite ? "open_w:" : "open_r:") + path);
 			if (forWrite) {
+				const int tryIndex = writeOpenCalls++;
+				if (faults.failWriteOpenFromTry >= 0 && tryIndex >= faults.failWriteOpenFromTry) {
+					reply("open_w", makeReply(snd::kCmdJsonReply, msgId,
+					                          "{\"^open\": {\n\"fid\": 0,\n\"size\": 0,\n\"err\": 7}}"));
+					return true;
+				}
 				const uint32_t fid = nextFid++;
 				files[path].clear();
 				openFiles[fid] = OpenFile{path, true, {}, true};
@@ -174,20 +223,20 @@ public:
 				}
 				const std::string body =
 				    "{\"^open\": {\n\"fid\": " + std::to_string(fid) + ",\n\"size\": 0,\n\"err\": 0}}";
-				replies.push_back(makeReply(snd::kCmdJsonReply, msgId, body));
+				reply("open_w", makeReply(snd::kCmdJsonReply, msgId, body));
 			}
 			else {
 				auto it = files.find(path);
 				if (it == files.end()) {
 					const std::string body = "{\"^open\": {\n\"fid\": 0,\n\"size\": 0,\n\"err\": 4}}";
-					replies.push_back(makeReply(snd::kCmdJsonReply, msgId, body));
+					reply("open_r", makeReply(snd::kCmdJsonReply, msgId, body));
 				}
 				else {
 					const uint32_t fid = nextFid++;
 					openFiles[fid] = OpenFile{path, false, it->second, true};
 					const std::string body = "{\"^open\": {\n\"fid\": " + std::to_string(fid) + ",\n\"size\": "
 					                         + std::to_string(it->second.size()) + ",\n\"err\": 0}}";
-					replies.push_back(makeReply(snd::kCmdJsonReply, msgId, body));
+					reply("open_r", makeReply(snd::kCmdJsonReply, msgId, body));
 				}
 			}
 			return true;
@@ -213,7 +262,7 @@ public:
 			}
 			const std::string body =
 			    "{\"^close\": {\n\"fid\": " + std::to_string(fid) + ",\n\"err\": " + std::to_string(err) + "}}";
-			replies.push_back(makeReply(snd::kCmdJsonReply, msgId, body));
+			reply("close", makeReply(snd::kCmdJsonReply, msgId, body));
 			return true;
 		}
 
@@ -253,7 +302,7 @@ public:
 			const std::string body = "{\"^write\": {\n\"fid\": " + std::to_string(fid)
 			                         + ",\n\"addr\": " + std::to_string(addr)
 			                         + ",\n\"size\": " + std::to_string(written) + ",\n\"err\": 0}}";
-			replies.push_back(makeReply(snd::kCmdJsonReply, msgId, body));
+			reply("write", makeReply(snd::kCmdJsonReply, msgId, body));
 			return true;
 		}
 
@@ -301,7 +350,7 @@ public:
 				}
 			}
 			const std::string body = "{\"^delete\": {\n\"err\": " + std::to_string(err) + "}}";
-			replies.push_back(makeReply(snd::kCmdJsonReply, msgId, body));
+			reply("delete", makeReply(snd::kCmdJsonReply, msgId, body));
 			return true;
 		}
 
@@ -543,6 +592,139 @@ void testUnansweredWriteOpenWithReplaceDeletesNothing() {
 	const auto res = snd::sendBytes(mock, "SYNTHS/Kept.XML", payload.data(), payload.size(), opts);
 	CHECK(res.status == snd::SendStatus::Error);
 	CHECK(mock.deleteCalls == 0);
+	CHECK(res.error.find("may have emptied the file") != std::string::npos);
+}
+
+// The first close runs but its reply comes after the timeout. The retry's wait takes that late reply, so the send
+// succeeds and the file stays (the retry itself finds the handle closed: FR_INVALID_OBJECT).
+void testLateCloseReplyKeepsCompleteSend() {
+	MockDelugeLink mock;
+	mock.faults.lateReplyVerb = "close";
+	mock.faults.lateReplies = 1;
+
+	std::vector<uint8_t> payload(700, 0x31);
+	snd::SendOptions opts;
+	opts.timeout = std::chrono::milliseconds(20);
+	const auto res = snd::sendBytes(mock, "SYNTHS/LateClose.XML", payload.data(), payload.size(), opts);
+	CHECK(res.status == snd::SendStatus::Ok);
+	CHECK(mock.closeCalls == 2);
+	CHECK(mock.deleteCalls == 0);
+	CHECK(mock.files["/SYNTHS/LateClose.XML"] == payload);
+}
+
+// The first close runs and its reply is lost for good: FR_INVALID_OBJECT on the retry means it is closed.
+void testLostCloseReplyCountsAsClosed() {
+	MockDelugeLink mock;
+	mock.faults.lostReplyVerb = "close";
+	mock.faults.lostReplies = 1;
+
+	std::vector<uint8_t> payload(300, 0x32);
+	snd::SendOptions opts;
+	opts.timeout = std::chrono::milliseconds(20);
+	const auto res = snd::sendBytes(mock, "SYNTHS/LostClose.XML", payload.data(), payload.size(), opts);
+	CHECK(res.status == snd::SendStatus::Ok);
+	CHECK(mock.deleteCalls == 0);
+	CHECK(mock.files["/SYNTHS/LostClose.XML"] == payload);
+}
+
+// The first write `open` runs but its reply is late, so the retry opens a second handle. The sender closes the first
+// handle before writing a block. (The mock, like the firmware, writes a write handle's view of the file on close:
+// closing the stale handle after the blocks would empty the file.)
+void testLateWriteOpenReplyClosesExtraHandleFirst() {
+	MockDelugeLink mock;
+	mock.faults.lateReplyVerb = "open_w";
+	mock.faults.lateReplies = 1;
+
+	std::vector<uint8_t> payload(1100, 0x33);
+	snd::SendOptions opts;
+	opts.timeout = std::chrono::milliseconds(20);
+	const auto res = snd::sendBytes(mock, "SYNTHS/LateOpen.XML", payload.data(), payload.size(), opts);
+	CHECK(res.status == snd::SendStatus::Ok);
+	CHECK(mock.files["/SYNTHS/LateOpen.XML"] == payload);
+	CHECK(mock.openWriteHandles() == 0);
+	const auto firstWrite = std::find_if(mock.log.begin(), mock.log.end(),
+	                                     [](const std::string& l) { return l.rfind("write:", 0) == 0; });
+	const auto closeFirstFid = std::find(mock.log.begin(), mock.log.end(), std::string("close:1"));
+	CHECK(closeFirstFid != mock.log.end() && closeFirstFid < firstWrite);
+}
+
+// The first write of a block runs but its reply is late: the retry takes it, and the rewrite is harmless.
+void testLateWriteReplyIsTaken() {
+	MockDelugeLink mock;
+	mock.faults.lateReplyVerb = "write";
+	mock.faults.lateReplies = 1;
+
+	std::vector<uint8_t> payload(900, 0x34);
+	snd::SendOptions opts;
+	opts.timeout = std::chrono::milliseconds(20);
+	const auto res = snd::sendBytes(mock, "SYNTHS/LateWrite.XML", payload.data(), payload.size(), opts);
+	CHECK(res.status == snd::SendStatus::Ok);
+	CHECK(mock.files["/SYNTHS/LateWrite.XML"] == payload);
+}
+
+// A late reply to the clash check's read `open` leaves no read handle open.
+void testLateReadOpenReplyClosesBothHandles() {
+	MockDelugeLink mock;
+	mock.files["/SYNTHS/Probe.XML"] = {9, 9, 9};
+	mock.faults.lateReplyVerb = "open_r";
+	mock.faults.lateReplies = 1;
+
+	std::vector<uint8_t> payload(10, 0x35);
+	snd::SendOptions opts;
+	opts.timeout = std::chrono::milliseconds(20);
+	const auto res = snd::sendBytes(mock, "SYNTHS/Probe.XML", payload.data(), payload.size(), opts);
+	CHECK(res.status == snd::SendStatus::Clash);
+	for (const auto& [fid, f] : mock.openFiles) {
+		CHECK(!f.open);
+	}
+}
+
+// A reply with this request's msgId but another verb is skipped like other stale traffic.
+void testWrongVerbWithSameMsgIdIsSkipped() {
+	MockDelugeLink mock;
+	mock.faults.wrongVerbSameMsgId = true;
+
+	std::vector<uint8_t> payload(600, 0x36);
+	snd::SendOptions opts;
+	opts.timeout = std::chrono::milliseconds(20);
+	const auto res = snd::sendBytes(mock, "SYNTHS/WrongVerb.XML", payload.data(), payload.size(), opts);
+	CHECK(res.status == snd::SendStatus::Ok);
+	CHECK(mock.files["/SYNTHS/WrongVerb.XML"] == payload);
+}
+
+// Cancelled after a write `open` timed out: remove what it may have created, as for an unanswered open.
+void testCancelAfterUnansweredWriteOpenDeletesFile() {
+	MockDelugeLink mock;
+	mock.faults.dropWriteOpenReply = true;
+
+	std::vector<uint8_t> payload(100, 0x37);
+	snd::SendOptions opts;
+	opts.timeout = std::chrono::milliseconds(20);
+	opts.isCancelled = [&mock]() { return mock.writeOpenCalls > 0; };
+	const auto res = snd::sendBytes(mock, "SYNTHS/CancelOpen.XML", payload.data(), payload.size(), opts);
+	CHECK(res.status == snd::SendStatus::Cancelled);
+	CHECK(mock.writeOpenCalls == 1);
+	CHECK(mock.deleteCalls == 1);
+	CHECK(mock.files.find("/SYNTHS/CancelOpen.XML") == mock.files.end());
+}
+
+// The first write `open` ran with its reply lost, then the retry is answered with an error: still remove the file
+// the first try created.
+void testTimedOutThenFailedWriteOpenDeletesFile() {
+	MockDelugeLink mock;
+	mock.faults.lostReplyVerb = "open_w";
+	mock.faults.lostReplies = 1;
+	mock.faults.failWriteOpenFromTry = 1;
+
+	std::vector<uint8_t> payload(100, 0x38);
+	snd::SendOptions opts;
+	opts.timeout = std::chrono::milliseconds(20);
+	const auto res = snd::sendBytes(mock, "SYNTHS/OpenThenDenied.XML", payload.data(), payload.size(), opts);
+	CHECK(res.status == snd::SendStatus::Error);
+	CHECK(res.error.find("FR_DENIED") != std::string::npos);
+	CHECK(mock.deleteCalls == 1);
+	CHECK(mock.files.find("/SYNTHS/OpenThenDenied.XML") == mock.files.end());
+	CHECK(res.error.find("partial file removed") != std::string::npos);
 }
 
 void testClashPoliciesFailAskReplaceKeepBoth() {
@@ -791,6 +973,14 @@ int main() {
 	testClashPoliciesFailAskReplaceKeepBoth();
 	testUnansweredWriteOpenDeletesCreatedFile();
 	testUnansweredWriteOpenWithReplaceDeletesNothing();
+	testLateCloseReplyKeepsCompleteSend();
+	testLostCloseReplyCountsAsClosed();
+	testLateWriteOpenReplyClosesExtraHandleFirst();
+	testLateWriteReplyIsTaken();
+	testLateReadOpenReplyClosesBothHandles();
+	testWrongVerbWithSameMsgIdIsSkipped();
+	testCancelAfterUnansweredWriteOpenDeletesFile();
+	testTimedOutThenFailedWriteOpenDeletesFile();
 	testCancelStopsAndDeletesPartialFile();
 	testUdpLinkLoopbackAndRealtimeStrip();
 	testEmptyFileAndSessionMsgIdWraparound();

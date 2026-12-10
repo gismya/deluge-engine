@@ -23,40 +23,97 @@ enum class ExistsStatus {
 	Error,
 };
 
+// A retry passes the msgId of a try that timed out: that try may have run on the Deluge, and the retry's wait then
+// also takes its late reply (smsysex.h, EarlierReply).
+template <typename Reply>
+uint8_t retryOf(const Reply& first) {
+	return first.timedOut ? first.msgId : 0;
+}
+
+// Closes `fid`, retrying once. True when a try closed it: the first, the retry, or the first try's late reply. After
+// a timeout, FR_INVALID_OBJECT on the retry also counts: the first try ran and its reply was lost, so the handle is
+// already closed (the firmware keeps a closed handle's fid until the slot is reused).
+bool closeWithRetry(SmSysexClient& client, uint32_t fid, std::chrono::milliseconds timeout, std::string* detailOut) {
+	const SimpleReply first = client.closeFile(fid, timeout);
+	if (first.transportOk && first.err == kFrOk) {
+		return true;
+	}
+	const SimpleReply retry = client.closeFile(fid, timeout, retryOf(first));
+	if (retry.earlier.answered) {
+		// The first try ran: its answer is the one that counts, since the retry found the handle closed.
+		if (retry.earlier.err == kFrOk) {
+			return true;
+		}
+		*detailOut = formatFresult(retry.earlier.err);
+		return false;
+	}
+	if (retry.transportOk && (retry.err == kFrOk || (first.timedOut && retry.err == kFrInvalidObject))) {
+		return true;
+	}
+	*detailOut = !retry.transportOk ? retry.error : formatFresult(retry.err);
+	return false;
+}
+
 ExistsStatus probeExists(SmSysexClient& client, std::string_view delugePath, const SendOptions& opts,
                          std::string& errorOut) {
-	OpenReply openRep;
-	for (int attempt = 0; attempt < 2; ++attempt) {
-		openRep = client.openFile(delugePath, /*forWrite=*/false, opts.timeout);
-		if (openRep.transportOk
-		    && (openRep.err == kFrOk || openRep.err == kFrNoFile || openRep.err == kFrNoPath)) {
-			break;
+	const auto decisive = [](int err) { return err == kFrOk || err == kFrNoFile || err == kFrNoPath; };
+	// The answer that decides, and every read handle the Deluge opened, so none is left open.
+	bool answered = false;
+	int err = -1;
+	std::string transportError;
+	std::vector<uint32_t> fids;
+
+	const OpenReply first = client.openFile(delugePath, /*forWrite=*/false, opts.timeout);
+	if (first.transportOk) {
+		answered = true;
+		err = first.err;
+		if (first.err == kFrOk && first.fid != 0) {
+			fids.push_back(first.fid);
 		}
+	}
+	else {
+		transportError = first.error;
+	}
+	if (!answered || !decisive(err)) {
 		if (cancelled(opts)) {
 			errorOut = "cancelled";
 			return ExistsStatus::Error;
 		}
-	}
-	if (!openRep.transportOk) {
-		errorOut = "clash check open failed: " + openRep.error;
-		return ExistsStatus::Error;
-	}
-	if (openRep.err == kFrNoFile || openRep.err == kFrNoPath) {
-		return ExistsStatus::Missing;
-	}
-	if (openRep.err != kFrOk) {
-		errorOut = "clash check open failed: " + formatFresult(openRep.err);
-		return ExistsStatus::Error;
-	}
-
-	// File exists: close the read handle (retry once, ignore close error since probe already succeeded).
-	if (openRep.fid != 0) {
-		for (int attempt = 0; attempt < 2; ++attempt) {
-			const SimpleReply closeRep = client.closeFile(openRep.fid, opts.timeout);
-			if (closeRep.transportOk) {
-				break;
+		const OpenReply retry = client.openFile(delugePath, /*forWrite=*/false, opts.timeout, retryOf(first));
+		if (retry.earlier.answered) {
+			answered = true;
+			err = retry.earlier.err;
+			if (retry.earlier.err == kFrOk && retry.earlier.fid != 0) {
+				fids.push_back(retry.earlier.fid);
 			}
 		}
+		if (retry.transportOk) {
+			answered = true;
+			err = retry.err;
+			if (retry.err == kFrOk && retry.fid != 0) {
+				fids.push_back(retry.fid);
+			}
+		}
+		else if (!retry.earlier.answered) {
+			answered = false;
+			transportError = retry.error;
+		}
+	}
+	// Close the read handles. A failed close is no reason to stop: a read handle writes nothing when it closes.
+	for (const uint32_t fid : fids) {
+		std::string ignored;
+		(void)closeWithRetry(client, fid, opts.timeout, &ignored);
+	}
+	if (!answered) {
+		errorOut = "clash check open failed: " + transportError;
+		return ExistsStatus::Error;
+	}
+	if (err == kFrNoFile || err == kFrNoPath) {
+		return ExistsStatus::Missing;
+	}
+	if (err != kFrOk) {
+		errorOut = "clash check open failed: " + formatFresult(err);
+		return ExistsStatus::Error;
 	}
 	return ExistsStatus::Exists;
 }
@@ -64,22 +121,20 @@ ExistsStatus probeExists(SmSysexClient& client, std::string_view delugePath, con
 std::string cleanupPartialFile(SmSysexClient& client, uint32_t fid, bool closeFirst, std::string_view delugePath,
                                std::chrono::milliseconds timeout, const std::string& reason) {
 	if (closeFirst && fid != 0) {
-		for (int attempt = 0; attempt < 2; ++attempt) {
-			const SimpleReply cr = client.closeFile(fid, timeout);
-			if (cr.transportOk) {
-				break;
-			}
-		}
+		std::string ignored;
+		(void)closeWithRetry(client, fid, timeout, &ignored);
 	}
 
-	SimpleReply delRep;
-	for (int attempt = 0; attempt < 2; ++attempt) {
-		delRep = client.deleteFile(delugePath, timeout);
-		if (delRep.transportOk && (delRep.err == kFrOk || delRep.err == kFrNoFile)) {
-			return reason + "; partial file removed";
-		}
+	const auto removed = [](int err) { return err == kFrOk || err == kFrNoFile; };
+	const SimpleReply first = client.deleteFile(delugePath, timeout);
+	if (first.transportOk && removed(first.err)) {
+		return reason + "; partial file removed";
 	}
-	const std::string delDetail = !delRep.transportOk ? delRep.error : formatFresult(delRep.err);
+	const SimpleReply retry = client.deleteFile(delugePath, timeout, retryOf(first));
+	if ((retry.earlier.answered && removed(retry.earlier.err)) || (retry.transportOk && removed(retry.err))) {
+		return reason + "; partial file removed";
+	}
+	const std::string delDetail = !retry.transportOk ? retry.error : formatFresult(retry.err);
 	return reason + "; failed to remove partial file (" + delDetail + ")";
 }
 
@@ -243,41 +298,79 @@ SendResult sendBytes(SysexLink& link, std::string_view cardPath, const uint8_t* 
 		return res;
 	}
 
-	// 4. Open for writing (write: 1 creates missing directories and truncates existing files).
+	// 4. Open for writing (write: 1 creates missing directories and truncates existing files). A try that timed out
+	// may have run: it then created (or, with Replace, emptied) the file and holds a write handle on the Deluge.
 	const std::string wirePath = "/" + targetPath;
-	OpenReply openRep;
-	for (int attempt = 0; attempt < 2; ++attempt) {
-		openRep = client.openFile(wirePath, /*forWrite=*/true, options.timeout);
-		if (openRep.transportOk && openRep.err == kFrOk && openRep.fid != 0) {
-			break;
+	const bool replacing = (options.onClash == ClashPolicy::Replace);
+	// After an open that timed out: remove what it may have created, unless the file may be the user's own.
+	const auto failOpen = [&](SendStatus status, const std::string& reason) {
+		res.status = status;
+		if (!replacing) {
+			res.error = cleanupPartialFile(client, 0, /*closeFirst=*/false, wirePath, options.timeout, reason);
 		}
+		else {
+			res.error = reason + "; the open may have emptied the file on the Deluge";
+		}
+		return res;
+	};
+	uint32_t fid = 0;
+	bool openTimedOut = false;
+	std::string openReason;
+	const OpenReply first = client.openFile(wirePath, /*forWrite=*/true, options.timeout);
+	openTimedOut = first.timedOut;
+	if (first.transportOk && first.err == kFrOk && first.fid != 0) {
+		fid = first.fid;
+	}
+	else {
 		if (cancelled(options)) {
+			if (openTimedOut) {
+				return failOpen(SendStatus::Cancelled, "cancelled");
+			}
 			res.status = SendStatus::Cancelled;
 			res.error = "cancelled";
 			return res;
 		}
-	}
-	if (!openRep.transportOk) {
-		res.status = SendStatus::Error;
-		res.error = "open for write failed: " + openRep.error;
-		// An unanswered write `open` may still have created the file. The clash check found nothing at this path,
-		// so remove it. With Replace the file may be the user's own: leave it.
-		if (options.onClash != ClashPolicy::Replace) {
-			res.error = cleanupPartialFile(client, 0, /*closeFirst=*/false, wirePath, options.timeout, res.error);
+		const OpenReply retry = client.openFile(wirePath, /*forWrite=*/true, options.timeout, retryOf(first));
+		openTimedOut = openTimedOut || retry.timedOut;
+		const uint32_t lateFid =
+		    (retry.earlier.answered && retry.earlier.err == kFrOk) ? retry.earlier.fid : 0;
+		if (retry.transportOk && retry.err == kFrOk && retry.fid != 0) {
+			fid = retry.fid;
+			// Both tries opened the file. Close the first handle before writing: left open, it would write its
+			// stale directory entry (an empty file) over the sent one when the firmware recycles its slot.
+			if (lateFid != 0) {
+				std::string detail;
+				if (!closeWithRetry(client, lateFid, options.timeout, &detail)) {
+					res.status = SendStatus::Error;
+					res.error = cleanupPartialFile(client, fid, /*closeFirst=*/true, wirePath, options.timeout,
+					                               "could not close the extra handle of the first open: " + detail);
+					return res;
+				}
+			}
 		}
-		return res;
+		else if (lateFid != 0) {
+			fid = lateFid;
+		}
+		else if (!retry.transportOk) {
+			openReason = "open for write failed: " + retry.error;
+		}
+		else {
+			openReason = "open for write failed: "
+			             + (retry.err != kFrOk ? formatFresult(retry.err) : std::string("invalid fid 0"));
+		}
 	}
-	if (openRep.err != kFrOk || openRep.fid == 0) {
+	if (fid == 0) {
+		if (openTimedOut) {
+			return failOpen(SendStatus::Error, openReason);
+		}
 		res.status = SendStatus::Error;
-		res.error = "open for write failed: "
-		            + (openRep.err != kFrOk ? formatFresult(openRep.err) : std::string("invalid fid 0"));
+		res.error = openReason;
 		return res;
 	}
 
-	const uint32_t fid = openRep.fid;
 	uint64_t offset = 0;
 
-	// 5. Write blocks (512 bytes default), one request at a time, verifying reply size and retrying once on failure.
+	// 5. Write blocks (512 bytes default), one request at a time, checking each reply's size and retrying once.
 	while (offset < size) {
 		if (cancelled(options)) {
 			res.status = SendStatus::Cancelled;
@@ -286,25 +379,22 @@ SendResult sendBytes(SysexLink& link, std::string_view cardPath, const uint8_t* 
 			return res;
 		}
 		const size_t chunk = std::min<size_t>(options.blockSize, size - offset);
-		WriteReply wrep;
+		const auto describe = [&](const WriteReply& w) {
+			const std::string at = "write failed at offset " + std::to_string(offset) + ": ";
+			if (!w.transportOk) {
+				return at + w.error;
+			}
+			if (w.err != kFrOk) {
+				return at + formatFresult(w.err);
+			}
+			return "short write at offset " + std::to_string(offset) + ": wrote " + std::to_string(w.size) + " of "
+			       + std::to_string(chunk) + " bytes";
+		};
+		const WriteReply firstWrite =
+		    client.writeBlock(fid, static_cast<uint32_t>(offset), data + offset, chunk, options.timeout);
+		bool blockOk = firstWrite.transportOk && firstWrite.err == kFrOk && firstWrite.size == chunk;
 		std::string failReason;
-		bool blockOk = false;
-		for (int attempt = 0; attempt < 2; ++attempt) {
-			wrep = client.writeBlock(fid, static_cast<uint32_t>(offset), data + offset, chunk, options.timeout);
-			if (wrep.transportOk && wrep.err == kFrOk && wrep.size == chunk) {
-				blockOk = true;
-				break;
-			}
-			if (!wrep.transportOk) {
-				failReason = "write failed at offset " + std::to_string(offset) + ": " + wrep.error;
-			}
-			else if (wrep.err != kFrOk) {
-				failReason = "write failed at offset " + std::to_string(offset) + ": " + formatFresult(wrep.err);
-			}
-			else {
-				failReason = "short write at offset " + std::to_string(offset) + ": wrote " + std::to_string(wrep.size)
-				             + " of " + std::to_string(chunk) + " bytes";
-			}
+		if (!blockOk) {
 			if (cancelled(options)) {
 				res.status = SendStatus::Cancelled;
 				res.bytesSent = offset;
@@ -312,6 +402,12 @@ SendResult sendBytes(SysexLink& link, std::string_view cardPath, const uint8_t* 
 				    cleanupPartialFile(client, fid, /*closeFirst=*/true, wirePath, options.timeout, "cancelled");
 				return res;
 			}
+			// Writing the same bytes at the same offset again is harmless, so either try's success will do.
+			const WriteReply retry = client.writeBlock(fid, static_cast<uint32_t>(offset), data + offset, chunk,
+			                                           options.timeout, retryOf(firstWrite));
+			blockOk = (retry.transportOk && retry.err == kFrOk && retry.size == chunk)
+			          || (retry.earlier.answered && retry.earlier.err == kFrOk && retry.earlier.size == chunk);
+			failReason = describe(retry);
 		}
 		if (!blockOk) {
 			res.status = SendStatus::Error;
@@ -336,23 +432,18 @@ SendResult sendBytes(SysexLink& link, std::string_view cardPath, const uint8_t* 
 		return res;
 	}
 
-	// 6. Close the file (retry once on failure; delete partial file if close fails twice).
-	SimpleReply closeRep;
-	for (int attempt = 0; attempt < 2; ++attempt) {
-		closeRep = client.closeFile(fid, options.timeout);
-		if (closeRep.transportOk && closeRep.err == kFrOk) {
-			res.status = SendStatus::Ok;
-			res.bytesSent = size;
-			return res;
-		}
+	// 6. Close the file (retry once; delete the partial file if neither try closed it).
+	std::string closeDetail;
+	if (closeWithRetry(client, fid, options.timeout, &closeDetail)) {
+		res.status = SendStatus::Ok;
+		res.bytesSent = size;
+		return res;
 	}
-	const std::string closeReason =
-	    !closeRep.transportOk ? ("close failed: " + closeRep.error) : ("close failed: " + formatFresult(closeRep.err));
 	res.status = SendStatus::Error;
-	res.error = cleanupPartialFile(client, fid, /*closeFirst=*/false, wirePath, options.timeout, closeReason);
+	res.error = cleanupPartialFile(client, fid, /*closeFirst=*/false, wirePath, options.timeout,
+	                               "close failed: " + closeDetail);
 	return res;
 }
-
 SendResult sendCardFile(SysexLink& link, std::string_view cardFolder, std::string_view cardPath,
                         const SendOptions& options) {
 	SendResult res;

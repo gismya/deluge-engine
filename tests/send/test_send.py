@@ -8,6 +8,7 @@ timeout, and uses the CC0 card built by `tools/cc0_card.py` (never raw `firmware
 """
 
 import json
+import re
 import os
 import shutil
 import signal
@@ -151,6 +152,11 @@ class SmSysexUdpReader:
                     raise AssertionError(f"expected {expected_key} in {js}")
                 return js[expected_key], raw
 
+    def open_without_close(self, deluge_path):
+        """Opens a file for reading and leaves it open (to make the fake recycle its 4 smSysex file slots)."""
+        rep, _ = self._request({"open": {"path": deluge_path}}, "^open")
+        return rep
+
     def read_file(self, deluge_path):
         self.open_session()
         if not deluge_path.startswith("/"):
@@ -176,6 +182,77 @@ class SmSysexUdpReader:
         finally:
             self._request({"close": {"fid": fid}}, "^close")
         return bytes(out)
+
+
+class InOrderDelayProxy:
+    """Sits between the sender and the fake Deluge: sender -> `from_sender` -> fake's SEND port, and fake ->
+    `from_fake` -> sender. Holds the first reply that `hold(msg)` picks for `delay_s`, and every later reply behind it,
+    then sends them in order. That is a late reply as a busy Deluge gives one: the firmware answers in order."""
+
+    def __init__(self, from_sender_port, to_fake_port, from_fake_port, to_sender_port, hold, delay_s):
+        self.up_sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+        self.up_sock.bind(("127.0.0.1", from_sender_port))
+        self.down_sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+        self.down_sock.bind(("127.0.0.1", from_fake_port))
+        self.to_fake = ("127.0.0.1", to_fake_port)
+        self.to_sender = ("127.0.0.1", to_sender_port)
+        self.hold = hold
+        self.delay_s = delay_s
+        self.held_once = False
+        self.release_at = None
+        self.queue = []
+        self.buf = bytearray()
+        self.stopping = threading.Event()
+        self.threads = [threading.Thread(target=self._up, daemon=True), threading.Thread(target=self._down, daemon=True)]
+        for t in self.threads:
+            t.start()
+
+    def _up(self):
+        self.up_sock.settimeout(0.05)
+        while not self.stopping.is_set():
+            try:
+                data, _ = self.up_sock.recvfrom(65536)
+            except (TimeoutError, OSError):
+                continue
+            self.down_sock.sendto(data, self.to_fake)
+
+    def _flush_due(self):
+        if self.release_at is not None and time.monotonic() >= self.release_at:
+            for msg in self.queue:
+                self.up_sock.sendto(msg, self.to_sender)
+            self.queue.clear()
+            self.release_at = None
+
+    def _down(self):
+        self.down_sock.settimeout(0.05)
+        while not self.stopping.is_set():
+            self._flush_due()
+            try:
+                data, _ = self.down_sock.recvfrom(65536)
+            except (TimeoutError, OSError):
+                continue
+            self.buf += bytes(b for b in data if b < 0xF8)
+            while True:
+                start = self.buf.find(0xF0)
+                stop = self.buf.find(0xF7, start) if start >= 0 else -1
+                if stop < 0:
+                    break
+                msg = bytes(self.buf[start : stop + 1])
+                del self.buf[: stop + 1]
+                if not self.held_once and self.hold(msg):
+                    self.held_once = True
+                    self.release_at = time.monotonic() + self.delay_s
+                if self.release_at is not None:
+                    self.queue.append(msg)
+                else:
+                    self.up_sock.sendto(msg, self.to_sender)
+
+    def close(self):
+        self.stopping.set()
+        for t in self.threads:
+            t.join(timeout=2)
+        self.up_sock.close()
+        self.down_sock.close()
 
 
 class FakeDeluge:
@@ -270,14 +347,29 @@ class SendIntegrationTests(unittest.TestCase):
         # 2. The existing preset path holding a DIFFERENT CC0 preset's bytes (to test fail/keep-both/replace).
         cls.new_path = "SYNTHS/SENT/GEN Upload Test.XML"
         cls.new_bytes = (cls.fake_card / cls.other_preset).read_bytes()
-        (cls.sender_card / cls.new_path).parent.mkdir(parents=True, exist_ok=True)
-        (cls.sender_card / cls.new_path).write_bytes(cls.new_bytes)
+        cls._put(cls.sender_card, cls.new_path, cls.new_bytes)
 
+        # Each clash test has its own path, present on both cards with different bytes, so no test depends on another.
         cls.orig_existing_bytes = (cls.fake_card / cls.existing_preset).read_bytes()
         cls.alt_bytes = (cls.fake_card / cls.other_preset).read_bytes()
         assert cls.orig_existing_bytes != cls.alt_bytes
-        (cls.sender_card / cls.existing_preset).parent.mkdir(parents=True, exist_ok=True)
-        (cls.sender_card / cls.existing_preset).write_bytes(cls.alt_bytes)
+        cls.clash_paths = {name: f"SYNTHS/E48/CLASH {name}.XML" for name in ("FAIL", "KEEP", "REPLACE")}
+        for path in cls.clash_paths.values():
+            cls._put(cls.fake_card, path, cls.orig_existing_bytes)
+            cls._put(cls.sender_card, path, cls.alt_bytes)
+
+        # A binary payload: every byte value, odd length (SysEx 7-in-8 packing ends in a partial group).
+        cls.binary_path = "SAMPLES/E48/ALL BYTES.WAV"
+        cls.binary_bytes = bytes(range(256)) * 9 + bytes((i * 151 + 7) & 0xFF for i in range(1001))
+        assert len(cls.binary_bytes) % 2 == 1 and set(cls.binary_bytes) == set(range(256))
+        cls._put(cls.sender_card, cls.binary_path, cls.binary_bytes)
+
+        # Files for the late-reply tests, sent through InOrderDelayProxy (a few blocks each).
+        cls.late_close_path = "SYNTHS/E48/LATE CLOSE.XML"
+        cls.late_open_path = "SYNTHS/E48/LATE OPEN.XML"
+        cls._put(cls.sender_card, cls.late_close_path, cls.new_bytes)
+        cls._put(cls.sender_card, cls.late_open_path, cls.new_bytes)
+        cls.filler_paths = ["/" + p for p in synths[:4]]
 
         cls.listen_port = free_udp_port()
         cls.send_port = free_udp_port()
@@ -286,6 +378,11 @@ class SendIntegrationTests(unittest.TestCase):
 
         cls.fake = FakeDeluge(cls.engine, cls.fake_card, cls.cache, cls.listen_port, cls.send_port, pace=0)
         cls.fake.start()
+
+    @staticmethod
+    def _put(card, path, data):
+        (card / path).parent.mkdir(parents=True, exist_ok=True)
+        (card / path).write_bytes(data)
 
     @classmethod
     def tearDownClass(cls):
@@ -306,6 +403,24 @@ class SendIntegrationTests(unittest.TestCase):
         finally:
             reader.close()
 
+    def _send_through_late_proxy(self, path, hold):
+        """Sends `path` with the fake's first reply that `hold` picks held for 2.5 s (the sender waits 2 s)."""
+        sender_listen = free_udp_port()
+        proxy_port = free_udp_port()
+        while proxy_port == sender_listen:
+            proxy_port = free_udp_port()
+        proxy = InOrderDelayProxy(from_sender_port=proxy_port, to_fake_port=self.send_port,
+                                  from_fake_port=self.listen_port, to_sender_port=sender_listen,
+                                  hold=hold, delay_s=2.5)
+        try:
+            r = self._run_send(self.sender_card, path, udp=f"{sender_listen}:{proxy_port}")
+            held = proxy.held_once
+            time.sleep(0.6)  # let the held replies drain before the proxy goes
+        finally:
+            proxy.close()
+        self.assertTrue(held, "the proxy never held a reply")
+        return r
+
     def test_01_send_new_preset_and_read_back_identical_bytes(self):
         r = self._run_send(self.sender_card, self.new_path)
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
@@ -314,33 +429,35 @@ class SendIntegrationTests(unittest.TestCase):
         self.assertEqual(got, self.new_bytes)
 
     def test_02_clash_fail_default_refuses_and_preserves_original(self):
-        r = self._run_send(self.sender_card, self.existing_preset)
+        path = self.clash_paths["FAIL"]
+        r = self._run_send(self.sender_card, path)
         self.assertNotEqual(r.returncode, 0, "default --on-clash fail must refuse an existing file")
         self.assertIn("exists", r.stderr.lower())
-        got = self._read_from_fake(self.existing_preset)
-        self.assertEqual(got, self.orig_existing_bytes)
+        self.assertEqual(self._read_from_fake(path), self.orig_existing_bytes)
 
     def test_03_clash_keep_both_writes_numbered_copies(self):
-        stem, ext = os.path.splitext(self.existing_preset)
+        path = self.clash_paths["KEEP"]
+        stem, ext = os.path.splitext(path)
         expected_2 = f"{stem} 2{ext}"
         expected_3 = f"{stem} 3{ext}"
 
-        r2 = self._run_send(self.sender_card, self.existing_preset, "--on-clash", "keep-both")
+        r2 = self._run_send(self.sender_card, path, "--on-clash", "keep-both")
         self.assertEqual(r2.returncode, 0, r2.stdout + r2.stderr)
         self.assertIn(expected_2, r2.stdout)
         self.assertEqual(self._read_from_fake(expected_2), self.alt_bytes)
-        self.assertEqual(self._read_from_fake(self.existing_preset), self.orig_existing_bytes)
+        self.assertEqual(self._read_from_fake(path), self.orig_existing_bytes)
 
-        r3 = self._run_send(self.sender_card, self.existing_preset, "--on-clash", "keep-both")
+        r3 = self._run_send(self.sender_card, path, "--on-clash", "keep-both")
         self.assertEqual(r3.returncode, 0, r3.stdout + r3.stderr)
         self.assertIn(expected_3, r3.stdout)
         self.assertEqual(self._read_from_fake(expected_3), self.alt_bytes)
 
     def test_04_clash_replace_overwrites_existing_file(self):
-        r = self._run_send(self.sender_card, self.existing_preset, "--on-clash", "replace")
+        path = self.clash_paths["REPLACE"]
+        r = self._run_send(self.sender_card, path, "--on-clash", "replace")
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
-        self.assertIn(self.existing_preset, r.stdout)
-        self.assertEqual(self._read_from_fake(self.existing_preset), self.alt_bytes)
+        self.assertIn(path, r.stdout)
+        self.assertEqual(self._read_from_fake(path), self.alt_bytes)
 
     def test_05_no_reply_fails_with_no_file_api_within_timeout(self):
         dead_listen = free_udp_port()
@@ -354,6 +471,35 @@ class SendIntegrationTests(unittest.TestCase):
         self.assertIn("no file API: the Deluge needs community firmware 1.3.0 or later", r.stderr)
         self.assertGreaterEqual(elapsed, 1.5)
         self.assertLess(elapsed, 10.0)
+
+    def test_07_binary_payload_with_every_byte_value_reads_back_identical(self):
+        r = self._run_send(self.sender_card, self.binary_path)
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertEqual(self._read_from_fake(self.binary_path), self.binary_bytes)
+
+    def test_08_late_close_reply_keeps_the_sent_file(self):
+        # The firmware closes the file, but its ^close reply comes after the sender's 2 s timeout.
+        r = self._send_through_late_proxy(self.late_close_path, hold=lambda msg: b"^close" in msg)
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertEqual(self._read_from_fake(self.late_close_path), self.new_bytes)
+
+    def test_09_late_write_open_reply_leaves_no_handle_to_empty_the_file(self):
+        # The firmware opens the file for writing, but its ^open reply comes late, so the sender retries and gets a
+        # second handle. Filling the fake's 4 file slots afterwards recycles any handle left open: a leaked write
+        # handle would then write its stale directory entry (an empty file) over the sent one.
+        def write_open_reply(msg):
+            return b"^open" in msg and re.search(rb'"err":\s*0\b', msg) is not None and b'"size": 0' in msg
+
+        r = self._send_through_late_proxy(self.late_open_path, hold=write_open_reply)
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        reader = SmSysexUdpReader(self.listen_port, self.send_port)
+        try:
+            reader.open_session()
+            for path in self.filler_paths:
+                self.assertEqual(reader.open_without_close(path).get("err"), 0, path)
+        finally:
+            reader.close()
+        self.assertEqual(self._read_from_fake(self.late_open_path), self.new_bytes)
 
     def test_06_cli_rejects_coremidi_port_and_conflicting_flags(self):
         r_port = subprocess.run(
