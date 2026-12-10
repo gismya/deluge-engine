@@ -476,6 +476,7 @@ class Checker:
             self.env["PATH"] = str(Path(self.ninja).parent) + os.pathsep + self.env.get("PATH", "")
         self._proto_python = None
         self._proto_lock = threading.Lock()
+        self.engine_build_lock = threading.Lock()
 
     def require_cmake(self):
         if not self.cmake:
@@ -615,10 +616,14 @@ class Checker:
 
     def engine(self, name, cmake_args):
         build_dir = ROOT / "build" / name
-        run([self.require_cmake(), "-S", ROOT, "-B", build_dir, *self.generator(),
-             f"-DDELUGE_FIRMWARE_DIR={self.firmware_dir}", *cmake_args],
-            f"{name}-configure.log", CONFIGURE_TIMEOUT_S, env=self.env)
-        run(self.build_command(build_dir), f"{name}-build.log", BUILD_TIMEOUT_S, env=self.env)
+        # asan and release share one FetchContent folder (build/_deps, CMakeLists.txt), which every configure
+        # rewrites, and ninja reconfigures during a build when a CMakeLists changed: two at once fail. So their
+        # configures and builds take turns (each build uses every core anyway); their test folders run side by side.
+        with self.engine_build_lock:
+            run([self.require_cmake(), "-S", ROOT, "-B", build_dir, *self.generator(),
+                 f"-DDELUGE_FIRMWARE_DIR={self.firmware_dir}", *cmake_args],
+                f"{name}-configure.log", CONFIGURE_TIMEOUT_S, env=self.env)
+            run(self.build_command(build_dir), f"{name}-build.log", BUILD_TIMEOUT_S, env=self.env)
         self.check_includes(build_dir)
         env = dict(self.env, DELUGE_ENGINE_BUILD=str(build_dir))
         self.run_test_folders(name, [f for f in test_folders() if f.step == "engine"], env)
