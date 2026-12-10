@@ -34,17 +34,14 @@ Part of the [implementation notes](../implementation-notes.md): the settings cat
   .cables, …)` held past the statement dangles). (E42)
 - **Pick ramp targets in tests away from the ramp's own steps.** A second edit to the value the first ramp has reached
   is no change, so no ramp starts, which reads like a ramp that ended early. (E42)
-- **A loaded preset's arp `notePattern` is random:** `ArpeggiatorSettings::cloneFrom` doesn't copy it into the clip,
-  whose constructor drew a random one, so write → open → write isn't byte-identical (in a fresh process too, E46).
-  Compare saved XML with `notePattern` masked; a firmware fix candidate. (E44, E46)
 
 ## Starting sounds (`engine/roll/`, `templates/`)
 
 - **A preset with no `<patchCables>` element reads with the firmware's default cables** (aftertouch → volume, y →
   lpfFrequency): a template's base file lists its own cables, or every roll carries those two. (E49)
-- **A roll's bytes repeat only from a fresh process:** each load draws a new arp `notePattern` (see above), so a second
-  roll in the same Engine differs there. `deluge-engine roll` and serve's roll worker each roll in a process of their
-  own, and the same-bytes test compares two processes. (E49)
+- **A roll's bytes repeat only from a fresh process:** the templates have no arp `notePattern`, so each load draws a
+  new random one (and the save keeps it), and a second roll in the same Engine differs there. `deluge-engine roll` and
+  serve's roll worker each roll in a process of their own, and the same-bytes test compares two processes. (E49)
 - **Tune a template on its level spread, not its mean:** the RMS rule is ±3 dB, so a range that moves the level a lot
   (Pad's filter cutoff below display 22, a square oscillator) fails most draws whatever `rms_db` says. The `roll: draw
   N` lines on stderr give each draw's values and metrics; narrow what moves the level, then set `rms_db` to the mean.
