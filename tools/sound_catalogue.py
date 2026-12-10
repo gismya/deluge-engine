@@ -1,0 +1,1617 @@
+#!/usr/bin/env python3
+"""Generate the settings catalogue (spec-v2 §4) from the firmware source.
+
+    python3 tools/sound_catalogue.py                  write the three tables
+    python3 tools/sound_catalogue.py --check          exit 1 if a firmware input or a class changed, or the tables are stale
+    python3 tools/sound_catalogue.py --firmware-dir DIR --out-dir DIR    read another checkout / write elsewhere (tests)
+
+It writes, under --out-dir (the repo by default), three committed files:
+
+- catalogue/sound-menu.json        the catalogue (schema below);
+- gui/lib/catalogue/catalogue.g.dart  the GUI's table (G20);
+- engine/edit/catalogue.g.inc      the Engine's table (E42, E43): each name with its route, the param ID or the
+                                   menu-item global declared `extern` with its class, so the compiler checks both.
+
+What it reads (under the firmware checkout; nothing is copied into this repo, the tables are data):
+
+- the menu items and their child lists: src/deluge/gui/ui/menus.cpp, src/deluge/gui/menu_item/generate/g_menus.inc,
+  and the three DX7 items in gui/menu_item/dx/*.cpp; the shortcut pads: paramShortcutsForSounds and
+  paramShortcutsForSoundsSecondLayer (menus.cpp), modSourceShortcuts and modSourceShortcutsSecondLayer
+  (gui/ui/sound_editor.cpp);
+- display names: src/deluge/gui/l10n/english.json; option labels: each class's getOptions();
+- param IDs: the enums in modulation/params/param.h; `<patchCable>` names: paramNameForFileConst() in param.cpp;
+  preset names of params: the writeParamAsAttribute() calls in Sound::writeParamsToFile and ModControllableAudio;
+- stored strings of enums: the *ToString functions and EnumStringMaps (util/functions.cpp, filter_config.cpp,
+  global_effectable.cpp getModNames);
+- which cables the firmware refuses: Sound::maySourcePatchToParam (processing/sound/sound.cpp), the Volume reroute
+  in gui/menu_item/patch_cable_strength/regular.cpp, and readPatchCablesFromFile (patch_cable_set.cpp);
+- the preset writers (sound.cpp, mod_controllable_audio.cpp, arpeggiator.cpp), to check every field name is one the
+  writer writes.
+
+What is hand-kept: CLASSES below, one entry per menu-item class: where the class stores its value, the Setting names
+it gives, range and display scaling, "shown when" (a reading of isRelevant(), checked against the firmware by E43),
+and the hidden reason. Every class the Synth tree reaches must have an entry or the run fails. Each class's source is
+hashed, as is every other file read, so --check fails after a pin move that touches any of them: re-read the classes
+it names, update CLASSES, regenerate, review the diff. The cable rules are hand-read too (CABLE_RULE_TEXT): the run
+fails when maySourcePatchToParam has a case or a condition the table doesn't know.
+
+catalogue/sound-menu.json, the schema (schema 1):
+
+- `settings[]`: every Setting (spec-v2 §4.2), one value the preset file stores, in menu order:
+  - `name`: the Setting's name (§5.3): its path below `<sound>`, dot-separated. Compound Settings and the items not in
+    the preset have names of their own (below).
+  - `label`, `menu_path` (list of menu names from the root), `menu_paths` (all the paths, when the menu reaches the
+    item twice), `menu_item` `{var, class, namespace, decl}`: the firmware global and its C++ class.
+  - `stored_in`: `patched`, `unpatched` (params), `cable` (a fixed cable shown as a row), `sound`, `source`, `mca`
+    (ModControllableAudio), `arp` (ArpeggiatorSettings), `dx7`, `song`, `clip` (the last two: not in the preset).
+  - `param`: the param's enum name for params; `patch_cable_name`: the `<patchCable>` destination name where it
+    differs from the name's last part; `cable`: `{source, destination}` for a cable row (destination is a protocol
+    name from `cable_destinations`); `stores`: the file values a compound Setting stands for.
+  - `value_type`: `number` (an integer, as the file stores it) or `text` (the file's string, or a compound text).
+  - `range`: `[min, max]` of the stored value where it's a plain integer range; `display`: the Deluge's scaling
+    (`std50`, `half50`, `pan25`, `cable`, `semitones`, `cents`, `int`, `enum`, `toggle`, `sync`, `phase`,
+    `rate_table`, `knob128`, `text`); `display_range`; `display_map`: stored value → shown value where the menu shows
+    another (Max Voices: 127 → 0).
+  - `options`: `[{value, label}]` for choices: `value` is what the file stores. Missing where the firmware builds
+    them at run time (syncs); the Engine reports the options of the moment anyway (§5.5).
+  - `shown`, `hidden_reason`: when the item shows (a reading of isRelevant()) and why it's hidden otherwise.
+  - `route`: `patched`, `unpatched`, `cable`, `menu`, `loop_point` (E53) or `dx7` (E54); `read_only` and
+    `read_only_reason` for a Setting no route sets yet.
+  - `roll_area`: `oscillators`, `filter`, `envelopes`, `modulation`, `fx` or null (§8.5); `cuts_voices` (§4.2);
+    `pad`: `{x, y, layer}` on the shortcut grid (x 0-15 from the left, y 0-7 from the bottom, layer 1 or 2);
+    `not_in_preset`; `note`: why the item is odd, where it is.
+- `not_settings[]`: menu items that are not Settings, `{var, class, menu_path, reason}`.
+- `cable_destinations[]`: every destination a cable can have, `{name, targets: [{param, patch_cable_name,
+  sources, refused}], setting}`. A cable `source → name` means the target whose `sources` holds the source; `refused`
+  are the sources the firmware never lets an edit patch there (`cable_rules.always`; a file may still hold such a
+  cable). No two destinations share a name, and each (source, param) pair has one name. `setting`: the Setting whose
+  menu item makes the cable, if one does.
+- `cable_rules`: what the firmware refuses (§5.3): `always` (pairs refused whatever the sound's state), `when`
+  (refused in some states), `dropped_on_read`, `menu_reroute`, and `unpatched_destinations` (the finding on
+  fileStringToParam).
+- `patch_sources[]`: `{name, id, scope, pad}`; `patched_params[]`, `unpatched_params[]`: every param with its file
+  and cable names and the Settings that use it.
+- `firmware_commit`, `input_hashes`, `class_hashes`: what --check compares; `menus_includes`: the headers
+  menus.cpp includes, in its order, which the C++ table's declarations include (the firmware's headers aren't
+  self-contained).
+"""
+
+from __future__ import annotations
+
+import argparse
+import hashlib
+import json
+import os
+import re
+import subprocess
+import sys
+from pathlib import Path
+
+REPO = Path(__file__).resolve().parent.parent
+SCHEMA = 1
+OUT_JSON = "catalogue/sound-menu.json"
+OUT_DART = "gui/lib/catalogue/catalogue.g.dart"
+OUT_INC = "engine/edit/catalogue.g.inc"
+MENU_NS = "deluge::gui::menu_item"
+PARAMS_NS = "deluge::modulation::params"
+
+INT32_MIN, INT32_MAX = -(2**31), 2**31 - 1
+CABLE_MAX = (5000 * 922337203685477) >> 32  # patch_cable_strength.cpp: menu 5000 -> the stored amount
+
+# --------------------------------------------------------------------------------------------------------------
+# Hand-kept class table.
+#
+# kind:     patched, unpatched (params: the name and ID come from the firmware), cable (a fixed cable shown as a row),
+#           sound, source, mca, arp (fields), song, clip (not in the preset), dx7, action, other (MIDI/CV only)
+# names:    the Setting names the item gives, with {n} for its index (osc/modulator/source 1-2, envelope/lfo 1-4).
+#           Two names: two Settings sharing the item (§4.2). Fields only; params take theirs from the writer.
+# compound: a text value made of several stored values; `stores` lists them.
+# display:  see the module docstring. range: of the stored value. options/values: see `enum_*` below.
+# shown:    when isRelevant() lets the item show for a Synth. hidden: the hidden_reason, for a Setting not always shown.
+# not_setting: the item isn't a Setting, and why.
+# --------------------------------------------------------------------------------------------------------------
+P = "patched"
+U = "unpatched"
+SYNC_NOTE = ("one text Setting `<syncType>:<syncLevel>` with the file's values: syncType 0 even, 10 triplet, 19 dotted;"
+             " syncLevel 0 off, else the file's absolute level (Song::convertSyncLevelFromInternalValueToFileValue)")
+
+
+def sync(prefix, kind, *, stores=None, shown="always", hidden=None, note=SYNC_NOTE):
+    return dict(kind=kind, names=[f"{prefix}.sync"], compound=True, value_type="text", display="sync",
+                stores=stores or [f"{prefix}.syncType", f"{prefix}.syncLevel"], shown=shown, hidden=hidden, note=note)
+
+
+CLASSES: dict[str, dict] = {
+    # Master
+    "SynthModeSelection": dict(kind="sound", names=["mode"], display="enum", enum_fn="synthModeToString",
+                               enum_type="SynthMode", cuts_voices=True,
+                               shown="both oscillators are Sine..Wavetable (not Sample, DX7 or Input)",
+                               hidden="A Sample, DX7 or Input oscillator fixes the synth mode"),
+    "patched_param::Integer": dict(kind=P, display="std50", shown="always"),
+    "patched_param::IntegerNonFM": dict(kind=P, display="std50", shown="synthMode != FM",
+                                        hidden="FM doesn't use noise"),
+    "patched_param::Pan": dict(kind=P, display="pan25", shown="always"),
+    "MasterTranspose": dict(kind="sound", names=["transpose", "cents"], display="cents", shown="always",
+                            note="two Settings, transpose (semitones) and cents; patching it cables to cable.pitch"),
+    "patch_cable_strength::Fixed": dict(kind="cable", display="cable", shown="always"),
+    "sidechain::VolumeShortcut": dict(kind="cable", display="cable", shown="always"),
+    # Arpeggiator
+    "arpeggiator::Mode": dict(kind="arp", names=["arpeggiator.arpMode"], display="enum", enum_fn="arpModeToString",
+                              enum_type="ArpMode", shown="always",
+                              note="the file also writes arpeggiator.mode, an old-format copy the reader uses only "
+                                   "when arpMode is missing"),
+    "arpeggiator::PresetMode": dict(kind="arp", not_setting="the arp Preset: a shortcut that sets arpeggiator.arpMode, "
+                                                            "noteMode and octaveMode, which are Settings (§4.2)"),
+    "arpeggiator::ArpUnpatchedParam": dict(kind=U, display="std50", shown="always"),
+    "arpeggiator::Sync": sync("arpeggiator", "arp"),
+    "arpeggiator::Rate": dict(kind=P, display="std50", shown="always"),
+    "arpeggiator::KitRate": dict(kind=U, not_setting="Kit affect-entire only (E52)"),
+    "arpeggiator::Octaves": dict(kind="arp", names=["arpeggiator.numOctaves"], display="int", range=[1, 8],
+                                 shown="always"),
+    "arpeggiator::StepRepeat": dict(kind="arp", names=["arpeggiator.stepRepeat"], display="int", range=[1, 8],
+                                    shown="always"),
+    "arpeggiator::OctaveMode": dict(kind="arp", names=["arpeggiator.octaveMode"], display="enum",
+                                    enum_fn="arpOctaveModeToString", enum_type="ArpOctaveMode", shown="always"),
+    "arpeggiator::NoteMode": dict(kind="arp", names=["arpeggiator.noteMode"], display="enum",
+                                  enum_fn="arpNoteModeToString", enum_type="ArpNoteMode", shown="not a Kit row"),
+    "arpeggiator::NoteModeForDrums": dict(kind="arp", not_setting="Kit row only (E52)"),
+    "arpeggiator::ChordType": dict(kind="arp", not_setting="Kit row only (E52)"),
+    "arpeggiator::Rhythm": dict(kind=U, display="int", display_range=[0, 50], shown="always",
+                                note="the stored param maps to a rhythm pattern; the menu shows its name"),
+    "arpeggiator::SequenceLength": dict(kind=U, display="std50", shown="always"),
+    "arpeggiator::ArpMpeVelocity": dict(kind="arp", names=["arpeggiator.mpeVelocity"], display="enum",
+                                        enum_fn="arpMpeModSourceToString", enum_type="ArpMpeModSource",
+                                        shown="always"),
+    "arpeggiator::IncludeInKitArp": dict(kind="arp", not_setting="Kit row only (E52)"),
+    **{f"arpeggiator::midi_cv::{c}": dict(kind="other", not_setting="MIDI/CV clips and non-audio drums only")
+       for c in ["Gate", "Rhythm", "SequenceLength", "Rate"]},
+    # Randomizer
+    "randomizer::RandomizerLock": dict(kind="arp", names=["arpeggiator.randomizerLock"], display="toggle",
+                                       shown="always"),
+    "randomizer::RandomizerUnpatchedParam": dict(kind=U, display="std50",
+                                                 shown="Velocity spread, Note and Reverse probability: always; "
+                                                       "the rest: arp on",
+                                                 hidden="Only does something with the arpeggiator on"),
+    "randomizer::RandomizerSoundOnlyUnpatchedParam": dict(kind=U, display="std50", shown="arp on",
+                                                          hidden="Only does something with the arpeggiator on"),
+    "randomizer::RandomizerNonKitSoundUnpatchedParam": dict(kind=U, display="std50", shown="arp on, not in a Kit",
+                                                            hidden="Only does something with the arpeggiator on"),
+    **{f"randomizer::midi_cv::{c}": dict(kind="other", not_setting="MIDI/CV clips and MIDI drum rows only")
+       for c in ["SpreadGate", "SpreadOctave", "SpreadVelocity", "RatchetAmount", "RatchetProbability",
+                 "ChordPolyphony", "ChordProbability", "NoteProbability", "SwapProbability", "BassProbability",
+                 "GlideProbability"]},
+    # Compressor
+    "audio_compressor::CompParam": dict(kind=U, display="half50", shown="always"),
+    **{f"audio_compressor::{c}": dict(kind="mca", names=[f"audioCompressor.{x}"], display="knob128", range=[0, 128],
+                                      shown="always",
+                                      note="a knob position 0..128 (kMaxKnobPos), shown in ms, ratio, Hz or %")
+       for c, x in [("Attack", "attack"), ("Release", "release"), ("Ratio", "ratio"), ("SideHPF", "compHPF"),
+                    ("Blend", "compBlend")]},
+    # Filters
+    "filter::FilterModeSelection": dict(kind="mca", names=["{slot}Mode"], display="enum", enum_fn="lpfTypeToString",
+                                        enum_type="FilterMode", shown="always"),
+    "filter::FilterParam": dict(kind=P, display="std50", shown="the filter's mode != Off",
+                                hidden="The filter is off",
+                                note=None),
+    "FilterRouting": dict(kind="mca", names=["filterRoute"], display="enum", enum_fn="filterRouteToString",
+                          enum_type="FilterRoute", shown="always"),
+    # FX
+    "eq::EqUnpatchedParam": dict(kind=U, display="std50", shown="always"),
+    "delay::Amount": dict(kind=P, display="std50", shown="always"),
+    "delay::PingPong": dict(kind="mca", names=["delay.pingPong"], display="toggle", shown="always"),
+    "delay::Analog": dict(kind="mca", names=["delay.analog"], display="enum", shown="always"),
+    "delay::Sync": sync("delay", "mca"),
+    "reverb::Amount": dict(kind=P, display="std50", shown="always"),
+    "reverb::RoomSize": dict(kind="song", names=["song.reverb.roomSize"], display="int", range=[0, 50],
+                             shown="always"),
+    "reverb::Damping": dict(kind="song", names=["song.reverb.dampening"], display="int", range=[0, 50],
+                            shown="always"),
+    "reverb::Width": dict(kind="song", names=["song.reverb.width"], display="int", range=[0, 50], shown="always",
+                          note="labelled Diffusion for the Mutable and Digital models"),
+    "reverb::Model": dict(kind="song", names=["song.reverb.model"], display="enum", shown="always"),
+    "reverb::Pan": dict(kind="song", names=["song.reverb.pan"], display="pan25", shown="always"),
+    "reverb::HPF": dict(kind="song", names=["song.reverb.hpf"], display="int", range=[0, 50],
+                        shown="reverb model is Mutable or Digital", hidden="Only the Mutable and Digital reverbs"),
+    "reverb::LPF": dict(kind="song", names=["song.reverb.lpf"], display="int", range=[0, 50],
+                        shown="reverb model is Mutable or Digital", hidden="Only the Mutable and Digital reverbs"),
+    "reverb::sidechain::Volume": dict(kind="song", names=["song.reverb.compressor.volume"], display="int",
+                                      range=[-1, 50], shown="always", note="-1 = Auto"),
+    "reverb::sidechain::Shape": dict(kind="song", names=["song.reverb.compressor.shape"], display="int",
+                                     range=[0, 50], shown="reverb sidechain volume is not Auto",
+                                     hidden="The reverb's sidechain volume is Auto"),
+    # The Sound's sidechain, and (constructed with forReverb) the Song reverb's: see REVERB_SIDECHAIN.
+    "sidechain::Attack": dict(kind="mca", names=["sidechain.attack"], display="rate_table", shown="always",
+                              note="the menu's 0..50 indexes attackRateTable; the file stores the table value"),
+    "sidechain::Release": dict(kind="mca", names=["sidechain.release"], display="rate_table", shown="always",
+                               note="the menu's 0..50 indexes releaseRateTable; the file stores the table value"),
+    "sidechain::Sync": sync("sidechain", "mca", note=SYNC_NOTE + "; the sidechain offers the first 10 options only"),
+    "sidechain::Shape": dict(kind=U, display="std50", shown="always"),
+    "sidechain::Send": dict(kind="sound", not_setting="Kit only (E52)"),
+    "stutter::Rate": dict(kind=U, param="UNPATCHED_STUTTER_RATE", display="std50", shown="always",
+                          note="shown as a note length when Quantize is on"),
+    "stutter::StutterDirection": dict(kind="mca", names=["stutter.direction"], compound=True, value_type="text",
+                                      display="enum", stores=["stutter.reverse", "stutter.pingPong"],
+                                      values=["0:0", "1:0", "0:1", "1:1"], options_skip=1, shown="always",
+                                      note="one text Setting `<reverse>:<pingPong>`; the menu's first option, Use "
+                                           "Song Settings (useSongStutter), isn't in the preset file"),
+    "stutter::QuantizedStutter": dict(kind="mca", names=["stutter.quantized"], display="toggle", shown="always"),
+    "mod_fx::Type": dict(kind="mca", names=["modFXType"], display="enum", enum_fn="fxTypeToString",
+                         enum_type="ModFXType", options_fn="getModNames", shown="always"),
+    "mod_fx::Depth_Patched": dict(kind=P, display="std50",
+                                  shown="mod FX is Chorus, Stereo chorus, Grain, Phaser, Warble or Dimension",
+                                  hidden="This Mod-FX type has no depth"),
+    "mod_fx::Rate": dict(kind=P, display="std50", shown="mod FX != None", hidden="Mod-FX is off"),
+    "mod_fx::Feedback": dict(kind=U, display="std50", shown="mod FX is Flanger, Phaser, Grain or Warble",
+                             hidden="This Mod-FX type has no feedback"),
+    "mod_fx::Offset": dict(kind=U, display="std50", shown="mod FX is Chorus, Stereo chorus, Grain, Warble or Dimension",
+                           hidden="This Mod-FX type has no offset"),
+    "fx::Clipping": dict(kind="mca", names=["clippingAmount"], display="int", range=[0, 15], shown="always",
+                         note="0 = Off; the file leaves it out at 0"),
+    "UnpatchedParam": dict(kind=U, display="std50", shown="always"),
+    # Oscillators
+    "osc::Type": dict(kind="source", names=["osc{n}.type"], display="enum", enum_fn="oscTypeToString",
+                      enum_type="OscType", cuts_voices=True, shown="synthMode != FM", options_drop=["Input"],
+                      hidden="FM doesn't use the oscillator type",
+                      note="Ringmod offers Sine..Wavetable only; else also Sample, DX7 and Input. A change to or from "
+                           "Sample, Wavetable, DX7 or Input kills the voices. With no input plugged in the menu shows one Input "
+                           "option for the three"),
+    "FileSelector": dict(kind="action", not_setting="the file browser: an action (the sample or wavetable file is "
+                                                    "loaded with it)"),
+    "sample::Transpose": dict(kind="source", names=["osc{n}.transpose", "osc{n}.cents"], display="cents",
+                              shown="always; a Sample or Wavetable needs a file loaded",
+                              hidden="A Sample or Wavetable oscillator needs a file",
+                              note="two Settings, transpose and cents. A Sample oscillator's item writes the selected "
+                                   "multisample range's transpose and cents. Patching it cables to cable.osc{A}Pitch"),
+    "osc::source::WaveIndex": dict(kind=P, display="std50", shown="not FM; Wavetable with a file loaded",
+                                   hidden="Only a Wavetable oscillator with a file"),
+    "osc::PulseWidth": dict(kind=P, display="half50", shown="not FM; not Sample or Input; a Wavetable needs a file",
+                            hidden="This oscillator type has no pulse width"),
+    "osc::source::Feedback": dict(kind=P, display="std50", shown="FM, or the oscillator is DX7",
+                                  hidden="Only FM and DX7 oscillators have feedback"),
+    "osc::RetriggerPhase": dict(kind="sound", names=["{part}{n}.retrigPhase"], display="phase", range=[-1, 360],
+                                shown="oscillator: not a Sample unless FM; a Wavetable needs a file. Modulator: FM only",
+                                hidden="Not used by this oscillator",
+                                note="the menu's degrees; the file stores degrees * 11930464 as an unsigned 32-bit "
+                                     "value, off as 0xFFFFFFFF"),
+    "sample::Reverse": dict(kind="source", names=["osc{n}.reversed"], display="toggle",
+                            shown="Subtractive, a Sample with a file loaded", hidden="Only a Sample oscillator"),
+    "sample::Repeat": dict(kind="source", names=["osc{n}.loopMode"], display="enum", shown="Subtractive, a Sample with "
+                                                                                          "a file loaded",
+                           hidden="Only a Sample oscillator"),
+    "sample::TimeStretch": dict(kind="source", names=["osc{n}.timeStretchAmount"], display="int", range=[-48, 48],
+                                shown="Subtractive, a Sample with a file loaded", hidden="Only a Sample oscillator"),
+    "sample::PitchSpeed": dict(kind="source", names=["osc{n}.timeStretchEnable"], display="enum",
+                               shown="Subtractive, a Sample with a file loaded", hidden="Only a Sample oscillator"),
+    "sample::Interpolation": dict(kind="source", names=["osc{n}.linearInterpolation"], display="enum",
+                                  options_class="AudioInterpolation",
+                                  shown="Subtractive, a Sample with a file loaded, or an Input",
+                                  hidden="Only a Sample or Input oscillator"),
+    "sample::Start": dict(kind="source", names=["osc{n}.zone.startSamplePos"], route="loop_point", display="int",
+                          read_only="a LoopPoint item: the Engine sets it on the SampleHolder (E53)",
+                          shown="Subtractive, a Sample with a file loaded", hidden="Only a Sample oscillator",
+                          note="the waveform editor also sets the loop start (zone.startLoopPos)"),
+    "sample::End": dict(kind="source", names=["osc{n}.zone.endSamplePos"], route="loop_point", display="int",
+                        read_only="a LoopPoint item: the Engine sets it on the SampleHolder (E53)",
+                        shown="Subtractive, a Sample with a file loaded", hidden="Only a Sample oscillator",
+                        note="the waveform editor also sets the loop end (zone.endLoopPos)"),
+    "modulator::Transpose": dict(kind="sound", names=["modulator{n}.transpose", "modulator{n}.cents"], display="cents",
+                                 shown="FM only", hidden="Only FM uses the modulators",
+                                 note="two Settings, transpose and cents; patching it cables to cable.modulator{n}Pitch"),
+    "source::patched_param::ModulatorFeedback": dict(kind=P, display="std50", shown="FM only",
+                                                     hidden="Only FM uses the modulators"),
+    "source::patched_param::ModulatorLevel": dict(kind=P, display="std50", shown="FM only",
+                                                  hidden="Only FM uses the modulators"),
+    "modulator::Destination": dict(kind="sound", names=["modulator2.toModulator1"], display="enum", shown="FM only",
+                                   hidden="Only FM uses the modulators"),
+    "osc::source::Volume": dict(kind=P, display="std50", shown="synthMode != Ringmod",
+                                hidden="Ringmod doesn't use the oscillator levels"),
+    "osc::Sync": dict(kind="sound", names=["osc2.oscillatorSync"], display="toggle",
+                      shown="not FM, and neither oscillator is a Sample",
+                      hidden="Not with FM or a Sample oscillator"),
+    # Envelopes, LFOs
+    "envelope::Segment": dict(kind=P, display="std50", shown="always"),
+    "lfo::Type": dict(kind="sound", names=["lfo{n}.type"], display="enum", enum_fn="lfoTypeToString",
+                      enum_type="LFOType", shown="always"),
+    "lfo::Sync": sync("lfo{n}", "sound"),
+    # Voice
+    "voice::Priority": dict(kind="sound", names=["voicePriority"], display="enum", shown="always"),
+    "voice::PolyphonyType": dict(kind="sound", names=["polyphonic"], display="enum", enum_fn="polyphonyModeToString",
+                                 enum_type="PolyphonyMode", options_drop=["Choke"], shown="always",
+                                 note="Choke is offered in Kits only"),
+    "voice::VoiceCount": dict(kind="sound", names=["maxVoices"], display="int", range=[1, 127], display_range=[0, 16],
+                              display_map={"127": 0}, shown="polyphony is Polyphonic",
+                              hidden="Only for polyphonic voices",
+                              note="the menu's 0 (Off, no limit) is stored as 127; 1..16 are stored as they are"),
+    "voice::Portamento": dict(kind=U, param="UNPATCHED_PORTAMENTO", display="std50", shown="always"),
+    "unison::CountToStereoSpread": dict(kind="sound", names=["unison.num"], display="int", range=[1, 8],
+                                        shown="always"),
+    "unison::Detune": dict(kind="sound", names=["unison.detune"], display="int", range=[0, 50], shown="always"),
+    "unison::StereoSpread": dict(kind="sound", names=["unison.spread"], display="int", range=[0, 50], shown="always"),
+    # Bend, mod matrix, misc
+    "bend_range::Main": dict(kind="clip", names=["clip.bendRange"], display="int", range=[0, 96], shown="always"),
+    "bend_range::PerFinger": dict(kind="clip", names=["clip.bendRangeMPE"], display="int", range=[0, 96],
+                                  shown="always"),
+    "PatchCables": dict(kind="cable", not_setting="the mod matrix: lists the sound's cables (the Patch cables module)"),
+    "sequence::Direction": dict(kind="clip", names=["clip.sequenceDirection"], display="enum", shown="always"),
+    "midi::sound::OutputMidiChannel": dict(kind="sound", names=["midiOutput.channel"], display="int", range=[0, 16],
+                                           shown="always", note="0 = Off"),
+    "midi::sound::OutputMidiNoteForDrum": dict(kind="sound", not_setting="Kit row only (E52)"),
+    # Actions
+    "menu_item::EditName": dict(kind="action", not_setting="an action: renames the track or clip"),
+    "osc::AudioRecorder": dict(kind="action", not_setting="an action: records audio into the oscillator"),
+    "DxBrowseMenu": dict(kind="dx7", not_setting="an action: loads a DX7 voice from a .syx file (E54)"),
+    "DxGlobalParams": dict(kind="dx7", names=["osc{n}.dx7patch"], route="dx7", value_type="text", display="text",
+                           read_only="the DX7 subtree comes with E54", shown="oscillator type DX7",
+                           hidden="Only a DX7 oscillator",
+                           note="the 156 bytes of the DX7 voice as one hex string; E54 splits it into Settings"),
+    "DxEngineSelect": dict(kind="dx7", names=["osc{n}.dx7enginemode"], route="dx7", display="enum",
+                           labels=["auto", "modern", "vintage"],  # drawPixelsForOled's item names; no getOptions()
+                           read_only="the DX7 subtree comes with E54", shown="oscillator type DX7",
+                           hidden="Only a DX7 oscillator"),
+}
+
+# The Song reverb's sidechain items share their classes with the Sound's sidechain, built with forReverb (§4.3).
+REVERB_SIDECHAIN = {
+    "reverbSidechainAttackMenu": "song.reverb.compressor.attack",
+    "reverbSidechainReleaseMenu": "song.reverb.compressor.release",
+    "reverbSidechainSyncMenu": "song.reverb.compressor.sync",
+}
+SONG_SYNC_STORES = ["song.reverb.compressor.syncLevel"]
+
+CONTAINER_CLASSES = {
+    "Submenu", "menu_item::Submenu", "HorizontalMenu", "HorizontalMenuGroup", "submenu::ActualSource",
+    "submenu::Modulator", "submenu::Bend", "submenu::ModFxHorizontalMenu", "submenu::ArpMpeSubmenu", "eq::EqMenu",
+    "envelope::EnvelopeMenu", "submenu::PolyMonoConversion", "midi::device_definition::DeviceDefinitionSubmenu",
+}
+# Items declared outside menus.cpp / g_menus.inc: var -> (class, file, namespace).
+EXTRA_DECLS = {
+    "dxBrowseMenu": ("DxBrowseMenu", "src/deluge/gui/menu_item/dx/browse.cpp", MENU_NS),
+    "dxGlobalParams": ("DxGlobalParams", "src/deluge/gui/menu_item/dx/global_params.cpp", MENU_NS),
+    "dxEngineSelect": ("DxEngineSelect", "src/deluge/gui/menu_item/dx/engine_select.cpp", MENU_NS),
+}
+# Navigation that isn't a child list: choosing DX7 as the oscillator type opens dxMenu (osc/type.h).
+EXTRA_CHILDREN = {"osc0TypeMenu": ["dxMenu"], "osc1TypeMenu": ["dxMenu"]}
+# Classes whose constructor's last integer is a source / envelope / modulator index added to the param id.
+OFFSET_CLASSES = {
+    "osc::source::Volume", "osc::source::WaveIndex", "osc::source::Feedback", "osc::PulseWidth", "sample::Transpose",
+    "modulator::Transpose", "source::patched_param::ModulatorFeedback", "source::patched_param::ModulatorLevel",
+    "envelope::Segment",
+}
+ROOT_MENU = "soundEditorRootMenu"
+
+MENU_SECTIONS_AREA = {  # the menu's top-level section -> roll_area (§8.5); the rest has none
+    "Oscillator 1": "oscillators", "Oscillator 2": "oscillators", "FM mod 1": "oscillators",
+    "FM mod 2": "oscillators", "Osc mixer": "oscillators", "Filters": "filter", "Envelope 1": "envelopes",
+    "Envelope 2": "envelopes", "Envelope 3": "envelopes", "Envelope 4": "envelopes", "LFO 1": "modulation",
+    "LFO 2": "modulation", "LFO 3": "modulation", "LFO 4": "modulation", "FX": "fx", "Compressor": "fx",
+    "Sidechain": "fx",
+}
+ROLL_AREAS = ("oscillators", "filter", "envelopes", "modulation", "fx")
+
+# Every patched param that no single-Setting menu item makes a cable to gets a `cable.` name (§5.3):
+# cable.<its patchCable name>, except LOCAL_VOLUME, whose file name `volume` would read as defaultParams.volume.
+CABLE_NAME_OVERRIDES = {"LOCAL_VOLUME": "cable.localVolume"}
+VOLUME_SETTING = "defaultParams.volume"
+
+# The conditions in Sound::maySourcePatchToParam, as the firmware writes them (whitespace squashed), read by hand.
+# `sources`: a static condition on the source, as the set of file names it refuses; `when`: a state condition.
+CABLE_RULE_TEXT = {
+    "s == PatchSource::NOTE && isDrum()": dict(when="the sound is a Kit drum", sources_only={"note"}),
+    "p != 255 && s != PatchSource::NOT_AVAILABLE && s >= kFirstLocalSource && p >= params::FIRST_GLOBAL":
+        dict(static="a local source (envelopes, LFO 2 and 4, MPE, velocity, note, random) to a global param"),
+    "getSynthMode() == SynthMode::FM": dict(when="the synth mode is FM"),
+    "synthMode == SynthMode::FM": dict(when="the synth mode is FM"),
+    "getSynthMode() == SynthMode::RINGMOD": dict(when="the synth mode is Ringmod"),
+    "synthMode != SynthMode::FM": dict(when="the synth mode isn't FM"),
+    "lpfMode == FilterMode::OFF": dict(when="the LPF is off"),
+    "hpfMode == FilterMode::OFF": dict(when="the HPF is off"),
+    "lfoConfig[LFO1_ID].syncLevel == SYNC_LEVEL_NONE": dict(when="LFO 1 is synced", negated=True),
+    "lfoConfig[LFO3_ID].syncLevel == SYNC_LEVEL_NONE": dict(when="LFO 3 is synced", negated=True),
+    "s == PatchSource::X": dict(static_sources={"x"}),
+    "s != PatchSource::SIDECHAIN": dict(static_sources="all but compressor"),
+    "(s < PatchSource::ENVELOPE_0 || PatchSource::ENVELOPE_3 < s) && s != PatchSource::SIDECHAIN":
+        dict(static_sources={"envelope1", "envelope2", "envelope3", "envelope4", "compressor"}, negated=True),
+    "": dict(static_sources="all"),  # an unconditional `return DISALLOWED`
+}
+
+
+# --------------------------------------------------------------------------------------------------------------
+class Firmware:
+    """Reads the firmware checkout, remembering every file it read so --check can hash them."""
+
+    def __init__(self, root: Path):
+        self.root = Path(root)
+        self.read_files: set[str] = set()
+        self._cache: dict[str, str] = {}
+
+    def text(self, rel: str) -> str:
+        if rel not in self._cache:
+            self._cache[rel] = (self.root / rel).read_text(errors="replace")
+            self.read_files.add(rel)
+        return self._cache[rel]
+
+    def code(self, rel: str) -> str:
+        return strip_comments(self.text(rel))
+
+    def sha(self, files) -> str:
+        h = hashlib.sha256()
+        for f in files:
+            h.update((self.root / f).read_bytes())
+        return h.hexdigest()[:16]
+
+
+def strip_comments(text: str) -> str:
+    """Blank comments, keeping offsets and newlines."""
+    out = []
+    i, n = 0, len(text)
+    while i < n:
+        c = text[i]
+        if c == '"':
+            j = i + 1
+            while j < n and text[j] != '"':
+                j += 2 if text[j] == "\\" else 1
+            out.append(text[i:j + 1])
+            i = j + 1
+        elif c == "'" and i + 2 < n and (text[i + 2] == "'" or text[i + 1] == "\\"):
+            j = text.index("'", i + 2 if text[i + 1] != "\\" else i + 3)
+            out.append(text[i:j + 1])
+            i = j + 1
+        elif text.startswith("//", i):
+            j = text.find("\n", i)
+            j = n if j < 0 else j
+            out.append(" " * (j - i))
+            i = j
+        elif text.startswith("/*", i):
+            j = text.find("*/", i + 2)
+            j = n if j < 0 else j + 2
+            out.append(re.sub(r"[^\n]", " ", text[i:j]))
+            i = j
+        else:
+            out.append(c)
+            i += 1
+    return "".join(out)
+
+
+def balanced(text: str, start: int, open_c="{", close_c="}") -> int:
+    """Index just past the bracket matching text[start]."""
+    depth = 0
+    for k in range(start, len(text)):
+        if text[k] == open_c:
+            depth += 1
+        elif text[k] == close_c:
+            depth -= 1
+            if depth == 0:
+                return k + 1
+    raise ValueError("unbalanced")
+
+
+def function_body(text: str, signature_re: str) -> str:
+    m = re.search(signature_re + r"\s*\([^)]*\)\s*(?:const\s*)?(?:override\s*)?\{", text)
+    if not m:
+        raise SystemExit(f"function not found: {signature_re}")
+    return text[m.end():balanced(text, m.end() - 1) - 1]
+
+
+DECL_RE = re.compile(
+    r"^[ \t]*(?:PLACE_SDRAM_\w+\s+)?(?:const\s+)?(?P<cls>[A-Za-z_][\w:]*(?:<[^;{}>]*>)?)\s+(?P<var>[A-Za-z_][\w:]*)"
+    r"\s*(?:=\s*)?\{", re.M)
+SKIP_CLS = {"return", "else", "namespace", "class", "struct", "enum", "switch", "if", "for", "while", "case", "using",
+            "static"}
+
+
+def parse_decls(fw: Firmware, rel: str) -> dict[str, dict]:
+    text = fw.code(rel)
+    decls = {}
+    for m in DECL_RE.finditer(text):
+        cls, var = m.group("cls"), m.group("var")
+        if cls in SKIP_CLS:
+            continue
+        brace = m.end() - 1
+        try:
+            end = balanced(text, brace)
+        except ValueError:
+            continue
+        parts = var.split("::")
+        ns = MENU_NS + "::" + "::".join(parts[:-1]) if len(parts) > 1 else ""
+        decls[parts[-1]] = dict(cls=cls, var=parts[-1], ns=ns, args=" ".join(text[brace + 1:end - 1].split()),
+                                file=rel, line=text.count("\n", 0, m.start()) + 1)
+    return decls
+
+
+def parse_enum(text: str, name: str, values: dict[str, int]) -> list[str]:
+    m = re.search(r"enum\s+(?:class\s+)?" + name + r"\b[^{;]*\{", text)
+    if not m:
+        raise SystemExit(f"enum not found: {name}")
+    body = text[m.end():balanced(text, m.end() - 1) - 1]
+    names, prev = [], -1
+    for entry in body.split(","):
+        entry = entry.strip()
+        if not entry:
+            continue
+        if "=" in entry:
+            k, v = (s.strip() for s in entry.split("=", 1))
+            v = v.replace("util::to_underlying", "").strip("() ")
+            val = int(v, 0) if re.fullmatch(r"-?(0x)?[\da-fA-F]+", v) else values[v.split("::")[-1]]
+        else:
+            k, val = entry, prev + 1
+        values[k] = val
+        names.append(k)
+        prev = val
+    return names
+
+
+def parse_to_string(text: str, fn: str) -> dict[str, str]:
+    """enum member -> the string a `char const* fn(...)` returns for it (a switch, or an EnumStringMap)."""
+    m = re.search(r"char const\s*\*\s*" + fn + r"\s*\([^)]*\)\s*\{", text)
+    if not m:
+        return {}
+    body = text[m.end():balanced(text, m.end() - 1) - 1]
+    mm = re.search(r"return\s+[\w:]*?(\w+)\s*\(\s*\w+\s*\)\s*;", body)
+    if mm and "case" not in body:  # e.g. `return deluge::dsp::filter::filterMap(mode);`
+        mt = re.search(r"EnumStringMap<[^>]*>\s*" + mm.group(1) + r"\s*\(", text)
+        if mt:
+            table = text[mt.end():balanced(text, mt.end() - 1, "(", ")")]
+            return {k.split("::")[-1]: v for k, v in re.findall(r"\{\s*([\w:]+)\s*,\s*\"([^\"]*)\"\s*\}", table)}
+    out, pending = {}, []
+    for tok in re.finditer(r"case\s+([\w:]+)\s*:|default\s*:|return\s+\"([^\"]*)\"", body):
+        if tok.group(1):
+            pending.append(tok.group(1).split("::")[-1])
+        elif tok.group(0).startswith("default"):
+            pending.append("(default)")
+        else:
+            for p in pending:
+                out[p] = tok.group(2)
+            pending = []
+    return out
+
+
+def find_class_files(fw: Firmware, cls: str) -> list[str]:
+    """Header (and .cpp) that defines a menu-item class, picked by namespace path."""
+    name = cls.split("::")[-1]
+    ns = [p for p in cls.split("::")[:-1] if p != "menu_item"]
+    root = fw.root / "src/deluge/gui/menu_item"
+    pat = re.compile(r"\bclass\s+" + re.escape(name) + r"\b[^;{]*\{")
+    cands = [p for p in sorted(root.rglob("*.h")) if pat.search(p.read_text(errors="replace"))]
+    if len(cands) > 1:
+        want = "/".join(ns)
+        scored = [p for p in cands if str(p.parent.relative_to(root)).endswith(want)] if want else \
+            [p for p in cands if p.parent == root]
+        cands = scored or cands
+    files = []
+    for h in cands[:1]:
+        files.append(str(h.relative_to(fw.root)))
+        cpp = h.with_suffix(".cpp")
+        if cpp.exists():
+            files.append(str(cpp.relative_to(fw.root)))
+    for f in files:
+        fw.text(f)
+    return files
+
+
+def class_namespace(fw: Firmware, header: str, cls: str) -> str:
+    """The namespace the class is defined in, from the header's `namespace X {` lines before the class."""
+    text = fw.code(header)
+    m = re.search(r"\bclass\s+" + re.escape(cls.split("::")[-1]) + r"\b[^;{]*\{", text)
+    stack: list[str] = []
+    for tok in re.finditer(r"namespace\s+([\w:]+)\s*\{|\}\s*//\s*namespace", text[:m.start()]):
+        if tok.group(1):
+            stack.append(tok.group(1))
+    # Count closes properly: brace depth of each namespace opening.
+    depth_stack = []
+    depth = 0
+    k = 0
+    pre = text[:m.start()]
+    opens = {mm.end() - 1: mm.group(1) for mm in re.finditer(r"namespace\s+([\w:]+)\s*\{", pre)}
+    while k < len(pre):
+        ch = pre[k]
+        if ch == "{":
+            depth += 1
+            if k in opens:
+                depth_stack.append((depth, opens[k]))
+        elif ch == "}":
+            while depth_stack and depth_stack[-1][0] == depth:
+                depth_stack.pop()
+            depth -= 1
+        k += 1
+    return "::".join(n for _, n in depth_stack)
+
+
+def drop_short_ternaries(body: str) -> str:
+    """`shortOpt ? A : B` and `optType == OptType::SHORT ? A : B` -> `B`."""
+    cond = re.compile(r"\(?\s*(?:shortOpt|optType\s*==\s*OptType::SHORT)\s*\)?\s*\?")
+    while (m := cond.search(body)):
+        k, depth = m.end(), 0
+        while k < len(body):
+            ch = body[k]
+            if ch in "([{":
+                depth += 1
+            elif ch in ")]}":
+                depth -= 1
+            elif ch == ":" and depth == 0 and body[k - 1] != ":" and body[k + 1] != ":":
+                break
+            k += 1
+        body = body[:m.start()] + body[k + 1:]
+    return body
+
+
+def options_blocks(text: str, strings: dict[str, str]) -> list[list[str]] | None:
+    """The getOptions() labels in `text`, one list per `return {...}` block (push/emplace_back appended)."""
+    m = re.search(r"getOptions\s*\([^)]*\)\s*(?:const\s*)?(?:override\s*)?(?:final\s*)?\{", text)
+    if not m:
+        return None
+    body = text[m.end():balanced(text, m.end() - 1) - 1]
+    body = re.sub(r"if\s*\(\s*(?:shortOpt|optType\s*==\s*OptType::SHORT)\s*\)\s*\{", "if_short{", body)
+    while "if_short{" in body:
+        i = body.index("if_short{")
+        body = body[:i] + body[balanced(body, i + len("if_short")):]
+    body = drop_short_ternaries(body)
+    blocks, cur = [], None
+    for tok in re.finditer(r"return\s*\{|return\s+\w+|(?:emplace_back|push_back)\s*\(|(STRING_FOR_\w+)", body):
+        t = tok.group(0)
+        if t.startswith("return"):
+            cur = []
+            blocks.append(cur)
+        elif t.startswith(("emplace_back", "push_back")):
+            if cur is None:
+                cur = []
+                blocks.append(cur)
+        else:
+            if cur is None:
+                cur = []
+                blocks.append(cur)
+            cur.append(strings.get(t, t))
+    return [b for b in blocks if b] or None
+
+
+# --------------------------------------------------------------------------------------------------------------
+class Builder:
+    def __init__(self, fw_dir: Path):
+        self.fw = Firmware(fw_dir)
+        fw = self.fw
+        self.strings = json.loads(fw.text("src/deluge/gui/l10n/english.json"))["strings"]
+        self.decls: dict[str, dict] = {}
+        for rel in ["src/deluge/gui/ui/menus.cpp", "src/deluge/gui/menu_item/generate/g_menus.inc"]:
+            self.decls.update(parse_decls(fw, rel))
+        for var, (cls, rel, ns) in EXTRA_DECLS.items():
+            text = fw.code(rel)
+            m = re.search(re.escape(cls) + r"\s+" + var + r"\s*\{([^}]*)\}", text)
+            if not m:
+                raise SystemExit(f"{var} not found in {rel}")
+            self.decls[var] = dict(cls=cls, var=var, ns=ns, args=m.group(1), file=rel,
+                                   line=text[:m.start()].count("\n") + 1)
+        # Params.
+        ptext = fw.code("src/deluge/modulation/params/param.h")
+        self.pvals: dict[str, int] = {}
+        local = parse_enum(ptext, "Local", self.pvals)
+        glob = parse_enum(ptext, "Global", self.pvals)
+        ushared = parse_enum(ptext, "UnpatchedShared", self.pvals)
+        usound = parse_enum(ptext, "UnpatchedSound", self.pvals)
+        self.first_global = self.pvals["FIRST_GLOBAL"]
+        self.patched_by_id = {self.pvals[n]: n for n in local + glob
+                              if not n.startswith(("FIRST_", "LOCAL_LAST", "GLOBAL_NONE"))}
+        self.patched_names = set(self.patched_by_id.values())
+        self.unpatched_names = [n for n in ushared + usound if not n.startswith("UNPATCHED_FIRST")
+                                and n not in ("UNPATCHED_LAST_ARP_PARAM", "UNPATCHED_NUM_SHARED",
+                                              "UNPATCHED_SOUND_MAX_NUM")]
+        pcpp = fw.code("src/deluge/modulation/params/param.cpp")
+        body = function_body(pcpp, r"paramNameForFileConst")
+        self.cable_name: dict[str, str] = {}
+        for mm in re.finditer(r"case\s+(\w+)\s*:((?:(?!case\s).)*?)return\s+\"(\w+)\"", body, re.S):
+            self.cable_name.setdefault(mm.group(1), mm.group(3))
+        self.xml_name: dict[str, str] = {}
+        for rel, fns in [("src/deluge/processing/sound/sound.cpp", ["Sound::writeParamsToFile"]),
+                         ("src/deluge/model/mod_controllable/mod_controllable_audio.cpp",
+                          ["ModControllableAudio::writeParamAttributesToFile",
+                           "ModControllableAudio::writeParamTagsToFile"])]:
+            text = fw.code(rel)
+            for fn in fns:
+                b = function_body(text, r"void\s+" + re.escape(fn))
+                tag = None
+                for mm in re.finditer(r"writeOpeningTag(?:Beginning)?\(\"(\w+)\"|writeParamAsAttribute\(\s*writer\s*,"
+                                      r"\s*\"(\w+)\"\s*,\s*params::(\w+)", b):
+                    if mm.group(1):
+                        tag = mm.group(1)
+                    else:
+                        path = ["defaultParams"] + ([tag] if tag and tag != "defaultParams" else []) + [mm.group(2)]
+                        self.xml_name.setdefault(mm.group(3), ".".join(path))
+        # Enums and their stored strings.
+        self.ftext = (fw.code("src/deluge/util/functions.cpp")
+                      + fw.code("src/deluge/model/mod_controllable/filters/filter_config.cpp"))
+        dtext = fw.code("src/definitions_cxx.hpp")
+        self.svals: dict[str, int] = {}
+        self.sources = [s for s in parse_enum(dtext, "PatchSource", self.svals) if s not in ("NONE", "SOON",
+                                                                                             "NOT_AVAILABLE")]
+        self.src_name = parse_to_string(self.ftext, "sourceToString")
+        self.local_sources = {self.src_name[s] for s in self.sources if self.svals[s] >= self.svals["ENVELOPE_0"]}
+        self.all_sources = [self.src_name[s] for s in self.sources]
+        self.enum_headers = dtext + fw.code("src/deluge/model/mod_controllable/filters/filter_config.h")
+        self.class_files: dict[str, list[str]] = {}
+
+    # ---- the tree
+    def walk(self):
+        """Depth-first over the Synth menu: (var, decl, path names, osc index for the shared DX7 menu)."""
+        out = []
+        missing_decls = []
+
+        def rec(var, path, seen, osc):
+            d = self.decls.get(var)
+            if d is None:
+                missing_decls.append(" > ".join(path + [var]))
+                return
+            args = d["args"]
+            toks = re.findall(r"STRING_FOR_\w+", args)
+            name = self.strings.get(toks[0], toks[0]) if toks else var
+            if "*" in name:
+                idx = re.findall(r"(?<![\w.])(\d)(?![\w.])", args)
+                if idx:
+                    name = name.replace("*", str(int(idx[-1]) + 1))
+            here = path + [name]
+            refs = re.findall(r"&([\w:]+)", args)
+            for a in re.findall(r"\b(child\d+|dxMenuItems)\b", args):
+                refs += re.findall(r"&([\w:]+)", self.decls[a]["args"])
+            refs = [r.split("::")[-1] for r in refs]
+            cls = d["cls"]
+            if cls in CONTAINER_CLASSES or (refs and cls not in CLASSES):
+                if var in seen:
+                    return
+                for r in refs:
+                    rec(r, here, seen | {var}, osc)
+                return
+            out.append(dict(var=var, decl=d, path=here[1:], osc=osc))
+            for r in EXTRA_CHILDREN.get(var, []):
+                rec(r, here, seen | {var}, int(re.search(r"\d", var).group()) + 1)
+
+        rec(ROOT_MENU, [], set(), None)
+        if missing_decls:
+            raise SystemExit("menu items whose declaration wasn't found (a static or an unnamed namespace? that is "
+                             "seam S9, spec-v2 §4.4):\n  " + "\n  ".join(missing_decls))
+        return out
+
+    def class_info(self, cls: str) -> dict:
+        if cls not in self.class_files:
+            extra = [v for v in EXTRA_DECLS.values() if v[0] == cls]
+            if extra:
+                header = extra[0][1].replace(".cpp", ".h")
+                self.fw.text(header)
+                self.class_files[cls] = [header, extra[0][1]]
+            else:
+                self.class_files[cls] = find_class_files(self.fw, cls)
+        files = self.class_files[cls]
+        if not files:
+            raise SystemExit(f"no header defines class {cls}")
+        ns = class_namespace(self.fw, files[0], cls)
+        return dict(files=files, ns=ns, qualified=f"{ns}::{cls.split('::')[-1]}" if ns else cls.split("::")[-1],
+                    include=files[0].removeprefix("src/deluge/"))
+
+    # ---- options
+    def enum_members(self, enum_type: str) -> list[str]:
+        vals: dict[str, int] = {}
+        return parse_enum(self.enum_headers, enum_type, vals)
+
+    def labels(self, cls: str, spec: dict) -> list[str] | None:
+        info = self.class_info(cls)
+        if spec.get("options_fn") == "getModNames":
+            text = self.fw.code("src/deluge/model/global_effectable/global_effectable.cpp")
+            body = function_body(text, r"vector<std::string_view>\s+getModNames")
+            return [self.strings.get(t, t) for t in re.findall(r"STRING_FOR_\w+", drop_short_ternaries(body))]
+        if spec.get("options_class"):
+            files = find_class_files(self.fw, spec["options_class"])
+            for f in files:
+                blocks = options_blocks(self.fw.code(f), self.strings)
+                if blocks:
+                    return blocks[0]
+            return None
+        for f in info["files"]:
+            blocks = options_blocks(self.fw.code(f), self.strings)
+            if blocks:
+                return blocks
+        return None
+
+    def options(self, item_var: str, cls: str, spec: dict) -> list[dict] | None:
+        display = spec.get("display")
+        if display == "toggle":
+            return [dict(value=0, label="Off"), dict(value=1, label="On")]
+        if display != "enum":
+            return None
+        blocks = [spec["labels"]] if spec.get("labels") else self.labels(cls, spec)
+        if blocks is None:
+            raise SystemExit(f"{cls}: no getOptions() labels found")
+        if cls == "filter::FilterModeSelection":
+            # FilterInfo (filter/info.h): the HPF item lists HPF modes from kFirstHPFMode, the LPF item LPF modes
+            # from 0; both end with Off.
+            members = self.enum_members("FilterMode")
+            stored = parse_to_string(self.ftext, "lpfTypeToString")
+            hpf_first = members.index("SVF_BAND")
+            if item_var.startswith("hpf"):
+                labels, mem = blocks[0], members[hpf_first:]
+            else:
+                labels, mem = blocks[1], members[:members.index("SVF_NOTCH") + 1] + ["OFF"]
+            if len(labels) != len(mem):
+                raise SystemExit(f"{item_var}: {len(labels)} labels for {len(mem)} filter modes")
+            return [dict(value=stored[m], label=lab) for m, lab in zip(mem, labels)]
+        labels = [lab for b in (blocks if isinstance(blocks[0], list) else [blocks]) for lab in b]
+        labels = [lab for lab in labels if lab not in spec.get("options_drop", [])]
+        if spec.get("options_skip"):
+            labels = labels[spec["options_skip"]:]
+        if spec.get("values"):
+            vals = spec["values"]
+        elif spec.get("enum_fn"):
+            stored = parse_to_string(self.ftext, spec["enum_fn"])
+            members = [m for m in self.enum_members(spec["enum_type"])
+                       if not m.startswith(("NUM_", "kNum")) and m not in ("MAX", "NONE_", "LAST")]
+            default = stored.get("(default)")
+            vals = [stored.get(m, default) for m in members[:len(labels)]]
+            if None in vals:
+                raise SystemExit(f"{cls}: no stored string for some of {members[:len(labels)]}")
+        else:
+            vals = list(range(len(labels)))
+        if len(vals) < len(labels):
+            raise SystemExit(f"{cls}: {len(labels)} labels for {len(vals)} values")
+        return [dict(value=v, label=lab) for v, lab in zip(vals, labels)]
+
+    # ---- pads
+    def pads(self):
+        fw = self.fw
+        text = fw.code("src/deluge/gui/ui/menus.cpp")
+        out: dict[str, dict] = {}
+        for layer, arr in ((1, "paramShortcutsForSounds"), (2, "paramShortcutsForSoundsSecondLayer")):
+            m = re.search(r"MenuItem\*\s*" + arr + r"\s*\[[^\]]*\]\s*\[[^\]]*\]\s*=\s*\{", text)
+            body = text[m.end():balanced(text, m.end() - 1) - 1]
+            cols = re.findall(r"\{([^{}]*)\}", body)
+            if len(cols) != 16:
+                raise SystemExit(f"{arr}: {len(cols)} columns, expected 16")
+            for x, col in enumerate(cols):
+                cells = [c.strip() for c in col.split(",") if c.strip()]
+                if len(cells) != 8:
+                    raise SystemExit(f"{arr}[{x}]: {len(cells)} pads, expected 8")
+                for y, cell in enumerate(cells):
+                    if cell.startswith("&"):
+                        out.setdefault(cell[1:].split("::")[-1], dict(x=x, y=y, layer=layer))
+        stext = fw.code("src/deluge/gui/ui/sound_editor.cpp")
+        offset = int(re.search(r"modSourceX\s*=\s*x\s*-\s*(\d+)", stext).group(1))
+        src_pads: dict[str, dict] = {}
+        for layer, arr in ((1, "modSourceShortcuts"), (2, "modSourceShortcutsSecondLayer")):
+            m = re.search(r"PatchSource\s+" + arr + r"\s*\[2\]\s*\[8\]\s*=\s*\{", stext)
+            body = stext[m.end():balanced(stext, m.end() - 1) - 1]
+            for i, col in enumerate(re.findall(r"\{([^{}]*)\}", body)):
+                for y, cell in enumerate(re.findall(r"PatchSource::(\w+)", col)):
+                    if cell in self.src_name:
+                        src_pads.setdefault(self.src_name[cell], dict(x=offset + i, y=y, layer=layer))
+        return out, src_pads
+
+    # ---- cables
+    def cable_rules(self):
+        """Sound::maySourcePatchToParam's refusals, by param: {param: [(condition text, kind)]}."""
+        text = self.fw.code("src/deluge/processing/sound/sound.cpp")
+        body = function_body(text, r"PatchCableAcceptance\s+Sound::maySourcePatchToParam")
+        squash = lambda s: re.sub(r"\s+", " ", s).strip()  # noqa: E731
+        sw = body.index("switch (p)")
+        pre = body[:sw]
+        unknown = []
+        always: list[dict] = []
+        when: list[dict] = []
+        for cond in re.findall(r"if\s*\((.*?)\)\s*\{\s*return\s+PatchCableAcceptance::DISALLOWED", pre, re.S):
+            c = squash(cond)
+            rule = CABLE_RULE_TEXT.get(c)
+            if rule is None:
+                unknown.append(c)
+            elif "static" in rule:
+                always.append(dict(sources=sorted(self.local_sources), params="global", why=rule["static"],
+                                   firmware=c))
+            else:
+                when.append(dict(sources=sorted(rule["sources_only"]), params="all", when=rule["when"], firmware=c))
+        sbody = body[body.index("{", sw) + 1:balanced(body, body.index("{", sw)) - 1]
+        # Segments: each `case X:` label, and the code up to the next label. Code runs on through labels (fallthrough)
+        # until a top-level return or break.
+        parts = re.split(r"(case\s+params::\w+\s*:)", sbody)
+        segs: list[tuple[list[str], str]] = []
+        labels: list[str] = []
+        for part in parts:
+            m = re.fullmatch(r"case\s+params::(\w+)\s*:", part.strip())
+            if m:
+                labels.append(m.group(1))
+                continue
+            if labels:
+                segs.append((labels, part))
+                labels = []
+        per_param: dict[str, list[dict]] = {}
+        for i, (labs, _) in enumerate(segs):
+            code = ""
+            for _, seg in segs[i:]:
+                code += seg
+                if re.search(r"(^|\n)\s*(return\b[^;]*;|break\s*;)\s*$", seg.rstrip() + "\n", re.S) or \
+                        re.search(r"^\s*(return|break)\b", seg.strip().splitlines()[-1] if seg.strip() else ""):
+                    break
+            found = []
+            for cond in re.findall(r"if\s*\((.*?)\)\s*\{\s*return\s+PatchCableAcceptance::DISALLOWED", code, re.S):
+                found.append((squash(cond), False))
+            for cond, a, b in re.findall(r"return\s*\((.*?)\)\s*\?\s*PatchCableAcceptance::(\w+)\s*:\s*"
+                                         r"PatchCableAcceptance::(\w+)\s*;", code, re.S):
+                c = squash(cond)
+                if b == "DISALLOWED":
+                    found.append((c, True))
+                elif a == "DISALLOWED":
+                    found.append((c, False))
+            # `return PatchCableAcceptance::DISALLOWED;` outside an if: unconditional.
+            stripped = re.sub(r"if\s*\(.*?\)\s*\{[^{}]*\}", "", code, flags=re.S)
+            if re.search(r"(?<![?:]\s)return\s+PatchCableAcceptance::DISALLOWED\s*;", stripped):
+                found.append(("", False))
+            for lab in labs:
+                per_param.setdefault(lab, []).extend(dict(cond=c, negated=n) for c, n in found)
+        for p, conds in sorted(per_param.items()):
+            for c in conds:
+                rule = CABLE_RULE_TEXT.get(c["cond"])
+                if rule is None:
+                    unknown.append(c["cond"])
+                    continue
+                if bool(rule.get("negated")) != c["negated"]:
+                    unknown.append(f"{c['cond']} (with the result the other way round)")
+                    continue
+                if "static_sources" in rule:
+                    srcs = rule["static_sources"]
+                    srcs = set(self.all_sources) if srcs == "all" else \
+                        set(self.all_sources) - {"compressor"} if srcs == "all but compressor" else srcs
+                    always.append(dict(sources=sorted(srcs, key=self.all_sources.index), params=[p],
+                                       firmware=c["cond"] or "return DISALLOWED"))
+                elif "when" in rule:
+                    when.append(dict(sources="all", params=[p], when=rule["when"], firmware=c["cond"]))
+        if unknown:
+            raise SystemExit("Sound::maySourcePatchToParam has conditions CABLE_RULE_TEXT doesn't know: "
+                             + "; ".join(sorted(set(unknown))) + "\nRead them and add them to CABLE_RULE_TEXT.")
+        # Merge the state rules that share a condition.
+        merged: dict[str, dict] = {}
+        for w in when:
+            key = (w["when"], json.dumps(w["sources"]))
+            if key in merged and w["params"] != "all":
+                merged[key]["params"] += w["params"]
+            else:
+                merged[key] = dict(w)
+        return always, list(merged.values())
+
+    def statically_refused(self, always, source: str, param: str) -> bool:
+        for r in always:
+            ps = r["params"]
+            if ps == "global":
+                if self.pvals[param] >= self.first_global and source in r["sources"]:
+                    return True
+            elif param in ps and source in r["sources"]:
+                return True
+        return False
+
+    # ---- the catalogue
+    def build(self) -> dict:
+        fw = self.fw
+        items = self.walk()
+        pads, src_pads = self.pads()
+        writer_text = (fw.code("src/deluge/processing/sound/sound.cpp")
+                       + fw.code("src/deluge/model/mod_controllable/mod_controllable_audio.cpp")
+                       + fw.code("src/deluge/modulation/arpeggiator.cpp")
+                       + fw.code("src/deluge/model/song/song.cpp")
+                       + fw.code("src/deluge/model/clip/clip.cpp")
+                       + fw.code("src/deluge/model/clip/instrument_clip.cpp"))
+        missing_cls = sorted({i["decl"]["cls"] for i in items if i["decl"]["cls"] not in CLASSES})
+        if missing_cls:
+            raise SystemExit("CLASSES has no entry for: " + ", ".join(missing_cls)
+                             + "\nRead each class under src/deluge/gui/menu_item and add it to CLASSES.")
+        always, when = self.cable_rules()
+
+        settings: dict[str, dict] = {}
+        not_settings: dict[str, dict] = {}
+        param_setting: dict[str, str] = {}  # patched param -> the single Setting whose item cables to it
+        bad_names = []
+        for it in items:
+            var, d = it["var"], it["decl"]
+            cls = d["cls"]
+            spec = CLASSES[cls]
+            info = self.class_info(cls)
+            menu_item = dict(var=var, **{"class": info["qualified"]}, namespace=d["ns"], decl=f"{d['file']}:{d['line']}")
+            if spec.get("not_setting"):
+                not_settings.setdefault(var, dict(var=var, **{"class": info["qualified"]}, menu_path=it["path"],
+                                                  reason=spec["not_setting"]))
+                continue
+            args = d["args"]
+            idx = self.index_of(var, it["osc"])
+            label = it["path"][-1]
+            kind = spec["kind"]
+            base = dict(label=label, menu_path=it["path"], menu_item=menu_item, shown=spec["shown"],
+                        hidden_reason=None if spec["shown"] == "always" else spec.get("hidden") or
+                        f"Shown when {spec['shown']}")
+            # The param the item edits (params) or patches to (fields, cables).
+            pm = re.findall(r"params::(\w+)", args) or ([spec["param"]] if spec.get("param") else [])
+            param = None
+            if pm:
+                pname = pm[0]
+                ints = re.findall(r"(?<![\w.])(\d+)(?![\w.])", args)
+                off = int(ints[-1]) if cls in OFFSET_CLASSES and ints else 0
+                if pname in self.patched_names:
+                    pname = self.patched_by_id[self.pvals[pname] + off]
+                param = pname
+            entries = []
+            if var in REVERB_SIDECHAIN:
+                name = REVERB_SIDECHAIN[var]
+                e = dict(base, name=name, stored_in="song", value_type="number", display=spec["display"])
+                if name.endswith(".sync"):
+                    e.update(value_type="text", stores=SONG_SYNC_STORES,
+                             note="the Song reverb's sidechain sync; the song file stores only its syncLevel")
+                else:
+                    e["note"] = spec["note"].replace("the file", "the song file")
+                e.update(shown="reverb sidechain volume is not Auto",
+                         hidden_reason="The reverb's sidechain volume is Auto")
+                entries.append(e)
+            elif kind in (P, U):
+                if param is None:
+                    raise SystemExit(f"{var}: a param item with no param")
+                name = self.xml_name.get(param)
+                if not name:
+                    raise SystemExit(f"{var}: {param} isn't written by the preset writer")
+                e = dict(base, name=name, stored_in=kind, param=param, value_type="number", display=spec["display"])
+                cn = self.cable_name.get(param)
+                if kind == P and cn and cn != name.split(".")[-1]:
+                    e["patch_cable_name"] = cn
+                entries.append(e)
+                if kind == P:
+                    param_setting.setdefault(param, name)
+            elif kind == "cable":
+                src = re.findall(r"PatchSource::(\w+)", args)
+                e = dict(base, name=None, stored_in="cable", value_type="number", display="cable",
+                         cable=dict(source=self.src_name[src[0]] if src else "compressor", param=param))
+                entries.append(e)
+            else:
+                names = spec["names"]
+                for k, tmpl in enumerate(names):
+                    name = tmpl.replace("{n}", str(idx)).replace("{part}", "modulator" if var.startswith("modulator")
+                                                                 else "osc")
+                    name = name.replace("{slot}", "hpf" if var.startswith("hpf") else "lpf")
+                    e = dict(base, name=name, stored_in=kind, value_type=spec.get("value_type", "number"),
+                             display=spec["display"])
+                    if spec.get("stores"):
+                        e["stores"] = [s.replace("{n}", str(idx)) for s in spec["stores"]]
+                    if spec["display"] == "cents":
+                        e["display"] = "semitones" if k == 0 else "cents"
+                        e["range"] = [-96, 96] if k == 0 else [-50, 49]
+                    entries.append(e)
+            for e in entries:
+                e.setdefault("route", spec.get("route") or {P: "patched", U: "unpatched", "cable": "cable"}.get(
+                    e["stored_in"], "menu"))
+                if spec.get("read_only"):
+                    e["read_only"] = True
+                    e["read_only_reason"] = spec["read_only"]
+                if spec.get("display") in ("enum", "toggle") and "options" not in e:
+                    e["options"] = self.options(var, cls, spec)
+                    if e["options"] and all(isinstance(o["value"], str) for o in e["options"]):
+                        e["value_type"] = "text"
+                for key in ("range", "display_range", "display_map"):
+                    if spec.get(key) is not None and key not in e:
+                        e[key] = spec[key]
+                self.fill_range(e)
+                if spec.get("note") and "note" not in e:
+                    note = spec["note"].replace("{n}", str(idx))
+                    e["note"] = note.replace("{A}", "AB"[idx - 1]) if "{A}" in note else note
+                e["not_in_preset"] = e["stored_in"] in ("song", "clip")
+                e["cuts_voices"] = bool(spec.get("cuts_voices"))
+                e["pad"] = pads.get(var)
+                e["roll_area"] = self.roll_area(e)
+                if e["stored_in"] not in (P, U, "cable") and not e["not_in_preset"]:
+                    for part in (e.get("stores") or [e["name"]]):
+                        attr = part.split(".")[-1]
+                        if f'"{attr}"' not in writer_text:
+                            bad_names.append(f"{e['name']} ({attr})")
+                key = e["name"] or f"cable:{var}"
+                if key in settings:
+                    settings[key]["menu_paths"].append(it["path"])
+                    continue
+                e["menu_paths"] = [it["path"]]
+                settings[key] = e
+        if bad_names:
+            raise SystemExit("Setting names the preset writer never writes (fix CLASSES): " + ", ".join(bad_names))
+
+        destinations = self.cable_destinations(param_setting)
+        for d in destinations:
+            for t in d["targets"]:
+                t["refused"] = [src for src in t["sources"] if self.statically_refused(always, src, t["param"])]
+        dest_by_param_source = {(t["param"], s): d["name"] for d in destinations for t in d["targets"]
+                                for s in t["sources"]}
+        out_settings = []
+        for key, e in settings.items():
+            if e["stored_in"] == "cable":
+                c = e.pop("cable")
+                dest = dest_by_param_source[(self.reroute(c["source"], c["param"]), c["source"])]
+                e["cable"] = dict(source=c["source"], destination=dest)
+                e["name"] = f"{c['source']}->{dest}"
+                e["note"] = ("a patch cable shown as a row; its value is the cable's amount; the name is the cable "
+                             "`source->destination`")
+            if len(e["menu_paths"]) == 1:
+                e.pop("menu_paths")
+            out_settings.append(self.order(e))
+        for p, name in param_setting.items():
+            for e in out_settings:
+                if e["name"] == name:
+                    e["cable_destination"] = True
+
+        names = [e["name"] for e in out_settings]
+        dupes = sorted({n for n in names if names.count(n) > 1})
+        if dupes:
+            raise SystemExit("two Settings share a name: " + ", ".join(dupes))
+
+        rules = self.rules_section(always, when)
+        patched = []
+        for pid in sorted(self.patched_by_id):
+            n = self.patched_by_id[pid]
+            patched.append(dict(id=n, index=pid, scope="local" if pid < self.first_global else "global",
+                                patch_cable_name=self.cable_name.get(n), file_name=self.xml_name.get(n),
+                                settings=sorted(e["name"] for e in out_settings if e.get("param") == n)))
+        unpatched = [dict(id=n, file_name=self.xml_name.get(n),
+                          settings=sorted(e["name"] for e in out_settings if e.get("param") == n))
+                     for n in self.unpatched_names]
+        used = sorted({it["decl"]["cls"] for it in items} | {"AudioInterpolation"})
+        class_hashes = {}
+        for c in used:
+            files = self.class_files.get(c) or find_class_files(fw, c)
+            class_hashes[c] = dict(files=files, sha256=fw.sha(files))
+        class_file_set = {f for h in class_hashes.values() for f in h["files"]}
+        try:
+            commit = subprocess.run(["git", "-C", str(fw.root), "rev-parse", "HEAD"], capture_output=True,
+                                    text=True).stdout.strip()
+        except OSError:
+            commit = ""
+        cat = dict(
+            about="The settings catalogue (spec-v2 §4), generated by tools/sound_catalogue.py from the firmware; "
+                  "its docstring has the schema. Do not edit by hand.",
+            schema=SCHEMA,
+            firmware_commit=commit,
+            counts=dict(settings=len(out_settings), not_in_preset=sum(e["not_in_preset"] for e in out_settings),
+                        read_only=sum(bool(e.get("read_only")) for e in out_settings),
+                        not_settings=len(not_settings), cable_destinations=len(destinations),
+                        patched_params=len(patched), unpatched_params=len(unpatched),
+                        patch_sources=len(self.sources)),
+            settings=out_settings,
+            not_settings=list(not_settings.values()),
+            cable_destinations=destinations,
+            cable_rules=rules,
+            patch_sources=[dict(name=self.src_name[s], id=s,
+                                scope="global" if self.svals[s] < self.svals["ENVELOPE_0"] else "local",
+                                pad=src_pads.get(self.src_name[s])) for s in self.sources],
+            patched_params=patched,
+            unpatched_params=unpatched,
+            class_hashes=class_hashes,
+        )
+        cat["menus_includes"] = []
+        for h in re.findall(r'^#include\s+"([^"]+)"', fw.text("src/deluge/gui/ui/menus.cpp"), re.M):
+            here = os.path.normpath(os.path.join("gui/ui", h))  # a quoted include looks beside menus.cpp first
+            if (fw.root / "src/deluge" / here).exists():
+                h = here
+            if not h.endswith(".inc"):
+                cat["menus_includes"].append(h)
+        cat["input_hashes"] = {f: fw.sha([f]) for f in sorted(fw.read_files - class_file_set)}
+        return cat
+
+    @staticmethod
+    def index_of(var: str, osc: int | None) -> int | None:
+        if osc is not None:
+            return osc
+        m = re.match(r"(osc|source|sample|file|modulator)(\d)", var)
+        if m:
+            return int(m.group(2)) + 1
+        m = re.match(r"(env|lfo)(\d)", var)
+        return int(m.group(2)) if m else None
+
+    @staticmethod
+    def fill_range(e: dict):
+        d = e["display"]
+        if "range" in e:
+            return
+        if d in ("std50", "pan25"):
+            e["range"] = [INT32_MIN, INT32_MAX]
+        elif d == "half50":
+            e["range"] = [0, INT32_MAX]
+        elif d == "cable":
+            e["range"] = [-CABLE_MAX, CABLE_MAX]
+        elif d == "int" and e["stored_in"] in (P, U):
+            e["range"] = [INT32_MIN, INT32_MAX]
+        if d in ("std50", "half50"):
+            e.setdefault("display_range", [0, 50])
+        elif d == "pan25":
+            e.setdefault("display_range", [-25, 25])
+        elif d == "cable":
+            e.setdefault("display_range", [-5000, 5000])
+        elif d == "toggle":
+            e["range"] = [0, 1]
+
+    @staticmethod
+    def roll_area(e: dict) -> str | None:
+        if e["not_in_preset"]:
+            return None
+        if e["stored_in"] == "cable":
+            return "modulation" if e["cable"]["source"].startswith("lfo") else "fx"
+        section = e["menu_path"][0]
+        area = MENU_SECTIONS_AREA.get(section)
+        if e["name"] == "defaultParams.noiseVolume":
+            area = "oscillators"
+        return area
+
+    def reroute(self, source: str, param: str) -> str:
+        """The menu's Volume reroute (patch_cable_strength/regular.cpp): a cable made on Volume goes to
+        GLOBAL_VOLUME_POST_REVERB_SEND if allowed, else LOCAL_VOLUME."""
+        if param != "GLOBAL_VOLUME_POST_FX":
+            return param
+        return "GLOBAL_VOLUME_POST_REVERB_SEND" if source == "compressor" else "LOCAL_VOLUME"
+
+    def check_reroute(self):
+        text = self.fw.code("src/deluge/gui/menu_item/patch_cable_strength/regular.cpp")
+        body = function_body(text, r"MenuPermission\s+Regular::checkPermissionToBeginSession")
+        order = re.findall(r"patchingParamSelected\s*(?:==|=)\s*deluge::modulation::params::(\w+)", body)
+        if order != ["GLOBAL_VOLUME_POST_FX", "GLOBAL_VOLUME_POST_REVERB_SEND", "LOCAL_VOLUME"]:
+            raise SystemExit("the Volume reroute in patch_cable_strength/regular.cpp changed: " + ", ".join(order))
+
+    def cable_destinations(self, param_setting: dict[str, str]) -> list[dict]:
+        self.check_reroute()
+        srcs = self.all_sources
+        dests: dict[str, dict] = {}
+
+        def add(name, param, sources, setting=None):
+            d = dests.setdefault(name, dict(name=name, targets=[], setting=setting))
+            d["targets"].append(dict(param=param, patch_cable_name=self.cable_name[param], sources=sources))
+
+        for pid in sorted(self.patched_by_id):
+            p = self.patched_by_id[pid]
+            if p == "GLOBAL_VOLUME_POST_FX":
+                add("cable.volumePostFX", p, list(srcs))
+            elif p == "LOCAL_VOLUME":
+                add(VOLUME_SETTING, p, [s for s in srcs if s != "compressor"], setting=VOLUME_SETTING)
+                add(CABLE_NAME_OVERRIDES[p], p, ["compressor"])
+            elif p == "GLOBAL_VOLUME_POST_REVERB_SEND":
+                add(VOLUME_SETTING, p, ["compressor"], setting=VOLUME_SETTING)
+                add("cable.volumePostReverbSend", p, [s for s in srcs if s != "compressor"])
+            elif p in param_setting and param_setting[p] != VOLUME_SETTING:
+                add(param_setting[p], p, list(srcs), setting=param_setting[p])
+            else:
+                name = CABLE_NAME_OVERRIDES.get(p, "cable." + self.cable_name[p])
+                # x -> pitch is dropped on read (readPatchCablesFromFile), so it has no name.
+                add(name, p, [s for s in srcs if not (s == "x" and p == "LOCAL_PITCH_ADJUST")])
+        self.check_dropped_on_read()
+        return list(dests.values())
+
+    def check_dropped_on_read(self):
+        text = self.fw.code("src/deluge/modulation/patch/patch_cable_set.cpp")
+        if not re.search(r"source\s*==\s*PatchSource::X\s*&&\s*destinationParamDescriptor\.isSetToParamWithNoSource"
+                         r"\(\s*params::LOCAL_PITCH_ADJUST\s*\)\)\s*\{[^}]*goto\s+abandonThisCable", text, re.S):
+            raise SystemExit("readPatchCablesFromFile no longer drops x -> pitch: re-read it (cable_destinations)")
+
+    def rules_section(self, always, when) -> dict:
+        return dict(
+            note="From Sound::maySourcePatchToParam (processing/sound/sound.cpp): `always` pairs are refused whatever "
+                 "the sound's state, `when` ones in the state named. A cable the firmware refuses may be kept from a "
+                 "file and deleted (amount 0), never made or changed (spec-v2 §5.3, §5.4). EDITABLE (a source not "
+                 "active yet) counts as allowed.",
+            always=always,
+            when=when,
+            dropped_on_read=[dict(source="x", param="LOCAL_PITCH_ADJUST",
+                                  firmware="readPatchCablesFromFile (modulation/patch/patch_cable_set.cpp): "
+                                           "`goto abandonThisCable`")],
+            menu_reroute=dict(
+                setting=VOLUME_SETTING,
+                firmware="gui/menu_item/patch_cable_strength/regular.cpp checkPermissionToBeginSession",
+                rule="a cable made on Volume (GLOBAL_VOLUME_POST_FX, which nothing may patch to) goes to "
+                     "GLOBAL_VOLUME_POST_REVERB_SEND where the source may patch there (only compressor), else to "
+                     "LOCAL_VOLUME"),
+            unpatched_destinations=dict(
+                finding="fileStringToParam(UNPATCHED_SOUND, name, allowPatched=true) searches every param from 0 to "
+                        "kUnpatchedAndPatchedMaximum, unpatched ones included, so `<patchCable destination=\"portamento\">` "
+                        "reads as a cable to UNPATCHED_START + UNPATCHED_PORTAMENTO. readPatchCablesFromFile keeps it. "
+                        "patchCableIsUsable asks maySourcePatchToParam, which refuses a local source (the param is "
+                        "above FIRST_GLOBAL) but allows a global one (lfo1, lfo3, compressor): the patcher then treats "
+                        "the cable as one to a global param past the end of the patched set. A likely firmware bug: "
+                        "docs/upstream-candidates.md.",
+                sources_kept_usable=["lfo1", "lfo3", "compressor"],
+                firmware=["modulation/params/param.cpp fileStringToParamConst",
+                          "modulation/patch/patch_cable_set.cpp readPatchCablesFromFile, patchCableIsUsable"]),
+        )
+
+    @staticmethod
+    def order(e: dict) -> dict:
+        keys = ["name", "label", "menu_path", "menu_paths", "menu_item", "stored_in", "param", "patch_cable_name",
+                "cable", "stores", "value_type", "range", "display", "display_range", "display_map", "options",
+                "shown", "hidden_reason", "route", "read_only", "read_only_reason", "roll_area", "cuts_voices",
+                "cable_destination", "pad", "not_in_preset", "note"]
+        out = {k: e[k] for k in keys if e.get(k) is not None and e.get(k) is not False}
+        for k in ("cuts_voices", "not_in_preset", "read_only", "cable_destination"):
+            out.setdefault(k, bool(e.get(k)))
+        out.setdefault("pad", None)
+        out.setdefault("roll_area", None)
+        out.setdefault("hidden_reason", None)
+        return {k: out[k] for k in keys if k in out}
+
+
+def build(firmware_dir: Path) -> dict:
+    return Builder(Path(firmware_dir)).build()
+
+
+# --------------------------------------------------------------------------------------------------------------
+def dart_str(s: str) -> str:
+    return "'" + s.replace("\\", "\\\\").replace("'", "\\'").replace("$", "\\$").replace("\n", "\\n") + "'"
+
+
+def dart_val(v) -> str:
+    if v is None:
+        return "null"
+    if isinstance(v, bool):
+        return "true" if v else "false"
+    if isinstance(v, int):
+        return str(v)
+    if isinstance(v, str):
+        return dart_str(v)
+    raise TypeError(v)
+
+
+def render_dart(cat: dict) -> str:
+    lines = [
+        "// GENERATED by tools/sound_catalogue.py from the firmware "
+        f"({cat['firmware_commit'][:9]}). Do not edit by hand: regenerate.",
+        "// The settings catalogue (spec-v2 §4); catalogue/sound-menu.json has the same data and the generator's",
+        "// docstring its schema.",
+        "// ignore_for_file: lines_longer_than_80_chars",
+        "",
+        "/// A choice's stored value (an int or the file's string) and its label.",
+        "class CatalogueOption {",
+        "  const CatalogueOption(this.value, this.label);",
+        "  final Object value;",
+        "  final String label;",
+        "}",
+        "",
+        "/// A place on the 16 x 8 shortcut grid: x from the left, y from the bottom, layer 1 or 2.",
+        "class CataloguePad {",
+        "  const CataloguePad(this.x, this.y, this.layer);",
+        "  final int x;",
+        "  final int y;",
+        "  final int layer;",
+        "}",
+        "",
+        "/// One Setting: one value the preset file stores.",
+        "class CatalogueSetting {",
+        "  const CatalogueSetting({",
+        "    required this.name,",
+        "    required this.label,",
+        "    required this.menuPath,",
+        "    required this.storedIn,",
+        "    required this.route,",
+        "    required this.valueType,",
+        "    required this.display,",
+        "    this.param,",
+        "    this.patchCableName,",
+        "    this.cableSource,",
+        "    this.cableDestination,",
+        "    this.min,",
+        "    this.max,",
+        "    this.displayMin,",
+        "    this.displayMax,",
+        "    this.options,",
+        "    this.shown = 'always',",
+        "    this.hiddenReason,",
+        "    this.readOnly = false,",
+        "    this.rollArea,",
+        "    this.cutsVoices = false,",
+        "    this.isCableDestination = false,",
+        "    this.pad,",
+        "    this.notInPreset = false,",
+        "  });",
+        "  final String name;",
+        "  final String label;",
+        "  final List<String> menuPath;",
+        "  final String storedIn;",
+        "  final String route;",
+        "  final String valueType;",
+        "  final String display;",
+        "  final String? param;",
+        "  final String? patchCableName;",
+        "  final String? cableSource;",
+        "  final String? cableDestination;",
+        "  final int? min;",
+        "  final int? max;",
+        "  final int? displayMin;",
+        "  final int? displayMax;",
+        "  final List<CatalogueOption>? options;",
+        "  final String shown;",
+        "  final String? hiddenReason;",
+        "  final bool readOnly;",
+        "  final String? rollArea;",
+        "  final bool cutsVoices;",
+        "  final bool isCableDestination;",
+        "  final CataloguePad? pad;",
+        "  final bool notInPreset;",
+        "}",
+        "",
+        "/// One firmware param a cable destination name stands for, and the sources it stands for it from.",
+        "class CableTarget {",
+        "  const CableTarget(this.param, this.patchCableName, this.sources);",
+        "  final String param;",
+        "  final String patchCableName;",
+        "  final List<String> sources;",
+        "}",
+        "",
+        "/// A cable destination's protocol name (spec-v2 §5.3).",
+        "class CableDestination {",
+        "  const CableDestination(this.name, this.targets, {this.setting});",
+        "  final String name;",
+        "  final List<CableTarget> targets;",
+        "  final String? setting;",
+        "}",
+        "",
+        "/// A patch-cable source: its file name, whether it is global (one per sound), and its pad.",
+        "class CatalogueSource {",
+        "  const CatalogueSource(this.name, this.global, this.pad);",
+        "  final String name;",
+        "  final bool global;",
+        "  final CataloguePad? pad;",
+        "}",
+        "",
+        "/// Every Setting, in menu order.",
+        "const catalogueSettings = <CatalogueSetting>[",
+    ]
+
+    def pad(p):
+        return f"CataloguePad({p['x']}, {p['y']}, {p['layer']})" if p else None
+
+    for e in cat["settings"]:
+        args = [f"name: {dart_str(e['name'])}", f"label: {dart_str(e['label'])}",
+                "menuPath: [" + ", ".join(dart_str(p) for p in e["menu_path"]) + "]",
+                f"storedIn: {dart_str(e['stored_in'])}", f"route: {dart_str(e['route'])}",
+                f"valueType: {dart_str(e['value_type'])}", f"display: {dart_str(e['display'])}"]
+        opt = {
+            "param": e.get("param"), "patchCableName": e.get("patch_cable_name"),
+            "cableSource": (e.get("cable") or {}).get("source"),
+            "cableDestination": (e.get("cable") or {}).get("destination"),
+            "min": (e.get("range") or [None, None])[0], "max": (e.get("range") or [None, None])[1],
+            "displayMin": (e.get("display_range") or [None, None])[0],
+            "displayMax": (e.get("display_range") or [None, None])[1],
+        }
+        args += [f"{k}: {dart_val(v)}" for k, v in opt.items() if v is not None]
+        if e.get("options"):
+            args.append("options: [" + ", ".join(f"CatalogueOption({dart_val(o['value'])}, {dart_str(o['label'])})"
+                                                 for o in e["options"]) + "]")
+        if e["shown"] != "always":
+            args.append(f"shown: {dart_str(e['shown'])}")
+        if e["hidden_reason"]:
+            args.append(f"hiddenReason: {dart_str(e['hidden_reason'])}")
+        for k, dk in (("read_only", "readOnly"), ("cuts_voices", "cutsVoices"),
+                      ("cable_destination", "isCableDestination"), ("not_in_preset", "notInPreset")):
+            if e.get(k):
+                args.append(f"{dk}: true")
+        if e["roll_area"]:
+            args.append(f"rollArea: {dart_str(e['roll_area'])}")
+        if e["pad"]:
+            args.append(f"pad: {pad(e['pad'])}")
+        lines.append("  CatalogueSetting(" + ", ".join(args) + "),")
+    lines += ["];", "", "/// Every cable destination's protocol name.", "const cableDestinations = <CableDestination>["]
+    for d in cat["cable_destinations"]:
+        targets = ", ".join(f"CableTarget({dart_str(t['param'])}, {dart_str(t['patch_cable_name'])}, ["
+                            + ", ".join(dart_str(s) for s in t["sources"]) + "])" for t in d["targets"])
+        setting = f", setting: {dart_str(d['setting'])}" if d.get("setting") else ""
+        lines.append(f"  CableDestination({dart_str(d['name'])}, [{targets}]{setting}),")
+    lines += ["];", "", "/// The patch-cable sources, in the firmware's order.", "const patchSources = <CatalogueSource>["]
+    for s in cat["patch_sources"]:
+        lines.append(f"  CatalogueSource({dart_str(s['name'])}, {dart_val(s['scope'] == 'global')}, "
+                     f"{pad(s['pad']) or 'null'}),")
+    lines += ["];", ""]
+    return "\n".join(lines)
+
+
+def render_inc(cat: dict) -> str:
+    headers = set()
+    decls = {}
+    table = []
+    for e in cat["settings"]:
+        mi = e["menu_item"]
+        cls_q = mi["class"]
+        ch = cat["class_hashes"]
+        cls_key = next(k for k, v in ch.items() if v["files"] and
+                       (k.split("::")[-1] == cls_q.split("::")[-1]) and
+                       (cls_q.endswith(k) or cls_q.endswith("::" + k.split("::")[-1])))
+        headers.add(ch[cls_key]["files"][0].removeprefix("src/deluge/"))
+        var_q = f"{mi['namespace']}::{mi['var']}" if mi["namespace"] else mi["var"]
+        decls[var_q] = (mi["namespace"], cls_q, mi["var"])
+        name = json.dumps(e["name"])
+        ro = "true" if e.get("read_only") else "false"
+        if e["route"] in ("patched", "unpatched"):
+            table.append(f"CATALOGUE_{e['route'].upper()}({name}, {PARAMS_NS}::{e['param']}, {var_q}, {cls_q})")
+        elif e["route"] == "cable":
+            src = next(s["id"] for s in cat["patch_sources"] if s["name"] == e["cable"]["source"])
+            dest = json.dumps(e["cable"]["destination"])
+            table.append(f"CATALOGUE_CABLE({name}, PatchSource::{src}, {dest}, {var_q}, {cls_q})")
+        else:
+            route = e["route"].upper()
+            table.append(f"CATALOGUE_MENU({name}, CATALOGUE_ROUTE_{route}, {var_q}, {cls_q}, {ro})")
+    src_id = {s["name"]: s["id"] for s in cat["patch_sources"]}
+    for d in cat["cable_destinations"]:
+        for t in d["targets"]:
+            bits = " | ".join(f"CATALOGUE_SOURCE_BIT(PatchSource::{src_id[s]})" for s in t["sources"])
+            table.append(f"CATALOGUE_CABLE_DESTINATION({json.dumps(d['name'])}, {PARAMS_NS}::{t['param']}, "
+                         f"{json.dumps(t['patch_cable_name'])}, {bits})")
+    out = [
+        "// GENERATED by tools/sound_catalogue.py from the firmware "
+        f"({cat['firmware_commit'][:9]}). Do not edit by hand: regenerate.",
+        "// The Engine's table of the settings catalogue (spec-v2 §4.1, §5.4). Two parts:",
+        "//",
+        "// - With CATALOGUE_DECLARATIONS defined: the class headers and an `extern` declaration of every menu-item",
+        "//   global the table names, with its class, so the compiler checks both. Include it at global scope.",
+        "// - Without: the table, one line per entry. The includer defines the macros it uses:",
+        "//     CATALOGUE_PATCHED(name, param, menu_item, class)",
+        "//     CATALOGUE_UNPATCHED(name, param, menu_item, class)",
+        "//     CATALOGUE_CABLE(name, source, destination, menu_item, class)     a cable shown as a row",
+        "//     CATALOGUE_MENU(name, route, menu_item, class, read_only)         route: CATALOGUE_ROUTE_MENU, _LOOP_POINT, _DX7",
+        "//     CATALOGUE_CABLE_DESTINATION(name, param, patch_cable_name, sources)   sources: CATALOGUE_SOURCE_BIT(s) | ...",
+        "//   and CATALOGUE_SOURCE_BIT(source) and the CATALOGUE_ROUTE_* names.",
+        "",
+        "#ifdef CATALOGUE_DECLARATIONS",
+        "// clang-format off",
+    ]
+    # The firmware's headers compile only in the order menus.cpp includes them, so take its list, then add any class
+    # header it lacks.
+    menus_includes = cat["menus_includes"]
+    out += [f'#include "{h}"' for h in menus_includes]
+    out += [f'#include "{h}"' for h in sorted(headers) if h not in menus_includes]
+    out.append("")
+    for var_q, (ns, cls_q, var) in sorted(decls.items()):
+        if ns:
+            out.append(f"namespace {ns} {{ extern {cls_q} {var}; }}")
+        else:
+            out.append(f"extern {cls_q} {var};")
+    out += ["// clang-format on", "#else", "// clang-format off"]
+    out += table
+    out += ["// clang-format on", "#endif", ""]
+    return "\n".join(out)
+
+
+def render_all(cat: dict) -> dict[str, str]:
+    return {OUT_JSON: json.dumps(cat, indent=1, ensure_ascii=False) + "\n", OUT_DART: render_dart(cat),
+            OUT_INC: render_inc(cat)}
+
+
+def main(argv=None) -> int:
+    ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
+    ap.add_argument("--firmware-dir", default=str(REPO / "firmware"))
+    ap.add_argument("--out-dir", default=str(REPO), help="where the three files go (the repo)")
+    ap.add_argument("--check", action="store_true",
+                    help="fail if a firmware input or class changed, or regenerating changes a file")
+    a = ap.parse_args(argv)
+    out_dir = Path(a.out_dir)
+    if a.check:
+        old_path = out_dir / OUT_JSON
+        old = json.loads(old_path.read_text()) if old_path.exists() else {}
+        problems = []
+        try:
+            cat = build(Path(a.firmware_dir))
+        except SystemExit as e:
+            print(f"catalogue generation failed: {e}")
+            cat = None
+        if cat is not None:
+            for c, h in cat["class_hashes"].items():
+                if old.get("class_hashes", {}).get(c, {}).get("sha256") != h["sha256"]:
+                    problems.append(f"changed class: {c} ({', '.join(h['files'])}): re-read it and update CLASSES")
+            for f, h in cat["input_hashes"].items():
+                if old.get("input_hashes", {}).get(f) != h:
+                    problems.append(f"changed firmware input: {f}")
+            for rel, text in render_all(cat).items():
+                p = out_dir / rel
+                if not p.exists() or p.read_text() != text:
+                    problems.append(f"stale or edited by hand: {rel}")
+        else:
+            problems.append("the generator fails on this firmware")
+        if problems:
+            print("\n".join(problems))
+            print("the catalogue is stale: re-read what changed, update CLASSES, run tools/sound_catalogue.py, "
+                  "review the diff")
+            return 1
+        print("catalogue is current")
+        return 0
+    cat = build(Path(a.firmware_dir))
+    for rel, text in render_all(cat).items():
+        p = out_dir / rel
+        p.parent.mkdir(parents=True, exist_ok=True)
+        p.write_text(text)
+    print(f"wrote {OUT_JSON}, {OUT_DART}, {OUT_INC} ({cat['counts']['settings']} settings, "
+          f"{cat['counts']['cable_destinations']} cable destinations)")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

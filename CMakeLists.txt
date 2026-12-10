@@ -272,6 +272,14 @@ target_link_libraries(test_fm_kernel PRIVATE engine_platform firmware)
 target_compile_options(test_fm_kernel PRIVATE ${ENGINE_WARNINGS})
 target_link_options(test_fm_kernel PRIVATE -Wl,-dead_strip ${SAN_FLAGS})
 
+# ---- The settings catalogue's C++ table (E40, spec-v2 §4.1): engine/edit/catalogue.g.inc compiled and linked
+# against the firmware, so a pin that renames a param or a menu item fails the build.
+add_executable(test_catalogue tests/edit/test_catalogue.cpp)
+set_target_properties(test_catalogue PROPERTIES CXX_STANDARD 23 CXX_EXTENSIONS ON)
+target_link_libraries(test_catalogue PRIVATE engine_platform firmware)
+target_compile_options(test_catalogue PRIVATE ${ENGINE_WARNINGS})
+target_link_options(test_catalogue PRIVATE -Wl,-dead_strip ${SAN_FLAGS})
+
 # ---- Card-image & storage unit tests (E3, spec §3.6).
 add_executable(test_storage tests/storage/test_storage.cpp)
 set_target_properties(test_storage PROPERTIES CXX_STANDARD 23 CXX_EXTENSIONS ON)

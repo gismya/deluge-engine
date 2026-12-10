@@ -1,0 +1,350 @@
+"""The settings catalogue (E40, spec-v2 §4): tools/sound_catalogue.py's rules, the §4.3 gaps, the cable destinations
+and their names (§5.3), the pads, and --check.
+
+    python3 -m unittest tests/tools/test_sound_catalogue.py
+"""
+
+import json
+import os
+import shutil
+import subprocess
+import sys
+import tempfile
+import unittest
+import xml.etree.ElementTree as ET
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[2]
+FIRMWARE = Path(os.environ.get("DELUGE_FIRMWARE_DIR", ROOT / "firmware"))
+TOOL = ROOT / "tools/sound_catalogue.py"
+TIMEOUT_S = 120
+
+sys.path.insert(0, str(ROOT / "tools"))
+import sound_catalogue  # noqa: E402
+
+_CAT = None
+
+
+def catalogue():
+    global _CAT
+    if _CAT is None:
+        _CAT = sound_catalogue.build(FIRMWARE)
+    return _CAT
+
+
+def setting(name):
+    found = [e for e in catalogue()["settings"] if e["name"] == name]
+    if not found:
+        raise AssertionError(f"no Setting {name}")
+    return found[0]
+
+
+def names():
+    return [e["name"] for e in catalogue()["settings"]]
+
+
+def destination(name):
+    return next(d for d in catalogue()["cable_destinations"] if d["name"] == name)
+
+
+def cable_name(source, param):
+    """The protocol name of the cable `source -> param`, from the destination list."""
+    found = [d["name"] for d in catalogue()["cable_destinations"] for t in d["targets"]
+             if t["param"] == param and source in t["sources"]]
+    return found
+
+
+def run_tool(*args):
+    return subprocess.run([sys.executable, str(TOOL), *map(str, args)], capture_output=True, text=True,
+                          timeout=TIMEOUT_S)
+
+
+class Rules(unittest.TestCase):
+    """§4.2: what a Setting is."""
+
+    def test_each_transpose_is_two_settings_sharing_its_item(self):
+        for transpose, cents in [("transpose", "cents"), ("osc1.transpose", "osc1.cents"),
+                                 ("osc2.transpose", "osc2.cents"), ("modulator1.transpose", "modulator1.cents"),
+                                 ("modulator2.transpose", "modulator2.cents")]:
+            t, c = setting(transpose), setting(cents)
+            self.assertEqual(t["menu_item"]["var"], c["menu_item"]["var"])
+            self.assertEqual(t["value_type"], "number")
+            self.assertEqual(t["range"], [-96, 96])
+            self.assertEqual(c["range"], [-50, 49])
+
+    def test_a_sync_is_one_text_setting(self):
+        for prefix in ["arpeggiator", "delay", "sidechain", "lfo1", "lfo2", "lfo3", "lfo4"]:
+            s = setting(f"{prefix}.sync")
+            self.assertEqual(s["value_type"], "text")
+            self.assertEqual(s["stores"], [f"{prefix}.syncType", f"{prefix}.syncLevel"])
+        self.assertNotIn("lfo1.syncLevel", names())
+
+    def test_stutter_direction_is_one_text_setting(self):
+        s = setting("stutter.direction")
+        self.assertEqual(s["stores"], ["stutter.reverse", "stutter.pingPong"])
+        self.assertEqual([o["value"] for o in s["options"]], ["0:0", "1:0", "0:1", "1:1"])
+        self.assertEqual(s["options"][0]["label"], "Forward")
+
+    def test_the_arp_preset_and_the_actions_are_not_settings(self):
+        setting_vars = {e["menu_item"]["var"] for e in catalogue()["settings"]}
+        not_settings = {e["var"] for e in catalogue()["not_settings"]}
+        actions = {"audioOutputNameEditMenu", "audioClipNameEditMenu", "sample0RecorderMenu", "sample1RecorderMenu",
+                   "file0SelectorMenu", "file1SelectorMenu"}
+        for var in actions | {"arpPresetModeMenu"}:
+            self.assertNotIn(var, setting_vars)
+            self.assertIn(var, not_settings)
+        for name in ["arpeggiator.arpMode", "arpeggiator.noteMode", "arpeggiator.octaveMode"]:
+            setting(name)
+
+    def test_vibrato_and_ducking_are_cable_rows(self):
+        vibrato = next(e for e in catalogue()["settings"] if e["menu_item"]["var"] == "vibratoMenu")
+        self.assertEqual(vibrato["cable"], {"source": "lfo1", "destination": "cable.pitch"})
+        ducking = next(e for e in catalogue()["settings"] if e["menu_item"]["var"] == "sidechainVolumeShortcutMenu")
+        self.assertEqual(ducking["cable"], {"source": "compressor", "destination": "defaultParams.volume"})
+        for row in (vibrato, ducking):
+            self.assertEqual(row["route"], "cable")
+            self.assertEqual(row["display"], "cable")
+
+    def test_max_voices_holds_the_stored_value(self):
+        s = setting("maxVoices")
+        self.assertEqual(s["display_map"], {"127": 0})
+        self.assertEqual(s["range"][1], 127)
+
+    def test_settings_are_named_by_their_place_in_the_preset(self):
+        # Spec §5.3's examples.
+        for name in ["osc1.type", "defaultParams.lpfFrequency", "defaultParams.envelope1.attack", "lpfMode",
+                     "arpeggiator.arpMode"]:
+            setting(name)
+
+    def test_the_names_are_places_in_a_real_preset(self):
+        # A CC0 preset from the firmware's pack/ (an older format, so only the names it has).
+        preset = next((FIRMWARE / "pack/SYNTHS/GENERATIVE").glob("GEN Kyoto Phono Dry.XML"))
+        sound = ET.fromstring(preset.read_text().split("?>", 1)[1].replace("<firmwareVersion>", "<root><firmwareVersion>", 1)
+                              + "</root>").find("sound")
+        for name in ["osc1.type", "osc2.transpose", "lfo1.type", "modulator2.toModulator1", "unison.num", "mode",
+                     "lpfMode", "modFXType", "delay.pingPong", "defaultParams.oscAPulseWidth",
+                     "defaultParams.envelope2.release", "defaultParams.equalizer.bass", "defaultParams.lfo1Rate",
+                     "defaultParams.modulator1Amount", "polyphonic", "voicePriority", "transpose"]:
+            node = sound
+            for part in name.split("."):
+                node = node.find(part) if node is not None else None
+            self.assertIsNotNone(node, f"{name} isn't in {preset.name}")
+            setting(name)
+
+    def test_names_are_unique(self):
+        self.assertEqual(len(names()), len(set(names())))
+
+    def test_patch_cable_names_where_they_differ(self):
+        self.assertEqual(setting("defaultParams.oscAPulseWidth")["patch_cable_name"], "oscAPhaseWidth")
+        self.assertEqual(setting("defaultParams.envelope1.attack")["patch_cable_name"], "env1Attack")
+        self.assertNotIn("patch_cable_name", setting("defaultParams.lpfFrequency"))
+        differ = [p for p in catalogue()["patched_params"]
+                  if p["file_name"] and p["patch_cable_name"] != p["file_name"].split(".")[-1]]
+        self.assertEqual(len(differ), 27)  # spec-v2 §5.3
+
+    def test_cuts_voices_is_synth_mode_and_oscillator_type(self):
+        cuts = sorted(e["name"] for e in catalogue()["settings"] if e["cuts_voices"])
+        self.assertEqual(cuts, ["mode", "osc1.type", "osc2.type"])
+
+    def test_roll_areas_are_the_five(self):
+        areas = {e["roll_area"] for e in catalogue()["settings"]}
+        self.assertLessEqual(areas, {None, "oscillators", "filter", "envelopes", "modulation", "fx"})
+        self.assertEqual(setting("defaultParams.lpfFrequency")["roll_area"], "filter")
+        self.assertEqual(setting("lfo2.type")["roll_area"], "modulation")
+        self.assertEqual(setting("defaultParams.envelope3.attack")["roll_area"], "envelopes")
+        self.assertEqual(setting("osc1.type")["roll_area"], "oscillators")
+        self.assertEqual(setting("defaultParams.delayRate")["roll_area"], "fx")
+
+    def test_every_setting_has_a_route_and_menu_item(self):
+        for e in catalogue()["settings"]:
+            self.assertIn(e["route"], {"patched", "unpatched", "cable", "menu", "loop_point", "dx7"}, e["name"])
+            self.assertTrue(e["menu_item"]["var"] and e["menu_item"]["class"], e["name"])
+            if e["route"] in ("patched", "unpatched"):
+                self.assertTrue(e["param"], e["name"])
+            if e["shown"] != "always":
+                self.assertTrue(e["hidden_reason"], e["name"])
+
+
+class Gaps(unittest.TestCase):
+    """§4.3: the research catalogue's known gaps, fixed in the generator."""
+
+    def test_mod_fx_type_options(self):
+        opts = setting("modFXType")["options"]
+        self.assertEqual(opts[0], {"value": "none", "label": "Disabled"})
+        self.assertIn({"value": "flanger", "label": "Flanger"}, opts)
+        self.assertIn("grainFX", [o["value"] for o in opts])
+
+    def test_interpolation_options(self):
+        for osc in (1, 2):
+            self.assertEqual([o["label"] for o in setting(f"osc{osc}.linearInterpolation")["options"]],
+                             ["Linear", "Sinc"])
+
+    def test_filter_modes_in_their_own_order(self):
+        lpf = setting("lpfMode")["options"]
+        self.assertEqual([o["value"] for o in lpf], ["12dB", "24dB", "24dBDrive", "SVF_Band", "SVF_Notch", "Off"])
+        self.assertEqual(lpf[0]["label"], "12dB Ladder")
+        hpf = setting("hpfMode")["options"]
+        self.assertEqual([o["value"] for o in hpf], ["SVF_Band", "SVF_Notch", "HPLadder", "Off"])
+
+    def test_noise_and_dx7_are_not_repeated(self):
+        noise = [e for e in catalogue()["settings"] if e["menu_item"]["var"] == "noiseMenu"]
+        self.assertEqual(len(noise), 1)
+        self.assertEqual(len(noise[0]["menu_paths"]), 2)
+        dx = [e["name"] for e in catalogue()["settings"] if e["menu_item"]["var"].startswith("dx")]
+        self.assertEqual(sorted(dx), ["osc1.dx7enginemode", "osc1.dx7patch", "osc2.dx7enginemode", "osc2.dx7patch"])
+
+    def test_pad_positions(self):
+        # Places on the Deluge's grid (menus.cpp, sound_editor.cpp at the pin), x from the left, y from the bottom.
+        self.assertEqual(setting("defaultParams.volume")["pad"], {"x": 6, "y": 0, "layer": 1})
+        self.assertEqual(setting("defaultParams.lpfFrequency")["pad"], {"x": 8, "y": 7, "layer": 1})
+        self.assertEqual(setting("defaultParams.envelope3.attack")["pad"], {"x": 8, "y": 3, "layer": 2})
+        self.assertEqual(setting("maxVoices")["pad"], {"x": 7, "y": 1, "layer": 2})
+        self.assertEqual(setting("transpose")["pad"], setting("cents")["pad"])
+        self.assertIsNone(setting("arpeggiator.noteMode")["pad"])
+        src = {s["name"]: s["pad"] for s in catalogue()["patch_sources"]}
+        self.assertEqual(src["lfo1"], {"x": 14, "y": 5, "layer": 1})
+        self.assertEqual(src["lfo3"], {"x": 14, "y": 5, "layer": 2})
+        self.assertEqual(src["velocity"], {"x": 15, "y": 1, "layer": 1})
+
+    def test_reverb_sidechain_items_are_the_songs(self):
+        for var in ["reverbSidechainAttackMenu", "reverbSidechainReleaseMenu", "reverbSidechainSyncMenu"]:
+            e = next(e for e in catalogue()["settings"] if e["menu_item"]["var"] == var)
+            self.assertEqual(e["stored_in"], "song")
+            self.assertTrue(e["not_in_preset"])
+            self.assertTrue(e["name"].startswith("song.reverb."), e["name"])
+        self.assertEqual(setting("sidechain.attack")["menu_item"]["var"], "sidechainAttackMenu")
+
+    def test_fifteen_items_not_in_the_preset(self):
+        out = sorted(e["name"] for e in catalogue()["settings"] if e["not_in_preset"])
+        self.assertEqual(len(out), 15, out)
+        self.assertEqual(len([n for n in out if n.startswith("song.reverb.")]), 12)
+        self.assertEqual(sorted(n for n in out if n.startswith("clip.")),
+                         ["clip.bendRange", "clip.bendRangeMPE", "clip.sequenceDirection"])
+        self.assertFalse(setting("defaultParams.reverbAmount")["not_in_preset"])
+
+
+class Cables(unittest.TestCase):
+    """§5.3: cable destinations and their names."""
+
+    def test_no_two_destinations_share_a_name(self):
+        dnames = [d["name"] for d in catalogue()["cable_destinations"]]
+        self.assertEqual(len(dnames), len(set(dnames)))
+
+    def test_every_cable_has_one_name(self):
+        sources = [s["name"] for s in catalogue()["patch_sources"]]
+        for p in catalogue()["patched_params"]:
+            for s in sources:
+                found = cable_name(s, p["id"])
+                if s == "x" and p["id"] == "LOCAL_PITCH_ADJUST":
+                    self.assertEqual(found, [])  # dropped on read
+                else:
+                    self.assertEqual(len(found), 1, (s, p["id"], found))
+
+    def test_the_cable_names_of_section_5_3(self):
+        for name, param in [("cable.pitch", "LOCAL_PITCH_ADJUST"), ("cable.oscAPitch", "LOCAL_OSC_A_PITCH_ADJUST"),
+                            ("cable.oscBPitch", "LOCAL_OSC_B_PITCH_ADJUST"),
+                            ("cable.modulator1Pitch", "LOCAL_MODULATOR_0_PITCH_ADJUST"),
+                            ("cable.modulator2Pitch", "LOCAL_MODULATOR_1_PITCH_ADJUST"),
+                            ("cable.volumePostFX", "GLOBAL_VOLUME_POST_FX"),
+                            ("cable.volumePostReverbSend", "GLOBAL_VOLUME_POST_REVERB_SEND"),
+                            ("cable.localVolume", "LOCAL_VOLUME")]:
+            self.assertEqual([t["param"] for t in destination(name)["targets"]], [param], name)
+        cable_names = sorted(d["name"] for d in catalogue()["cable_destinations"] if d["name"].startswith("cable."))
+        self.assertEqual(len(cable_names), 8, cable_names)
+        self.assertEqual(destination("defaultParams.oscAPulseWidth")["targets"][0]["patch_cable_name"], "oscAPhaseWidth")
+
+    def test_the_volume_names_split_by_source(self):
+        self.assertEqual(cable_name("velocity", "LOCAL_VOLUME"), ["defaultParams.volume"])
+        self.assertEqual(cable_name("lfo1", "LOCAL_VOLUME"), ["defaultParams.volume"])
+        self.assertEqual(cable_name("compressor", "GLOBAL_VOLUME_POST_REVERB_SEND"), ["defaultParams.volume"])
+        self.assertEqual(cable_name("compressor", "LOCAL_VOLUME"), ["cable.localVolume"])
+        self.assertEqual(cable_name("velocity", "GLOBAL_VOLUME_POST_REVERB_SEND"), ["cable.volumePostReverbSend"])
+        self.assertEqual(cable_name("compressor", "GLOBAL_VOLUME_POST_FX"), ["cable.volumePostFX"])
+        # A name with the wrong source is unknown.
+        self.assertEqual([t["sources"] for t in destination("cable.localVolume")["targets"]], [["compressor"]])
+        self.assertNotIn("compressor", destination("cable.volumePostReverbSend")["targets"][0]["sources"])
+
+    def test_the_refused_cables_come_from_the_firmware(self):
+        rules = catalogue()["cable_rules"]
+
+        def refused(source, param):
+            return source in next(t for d in catalogue()["cable_destinations"] for t in d["targets"]
+                                  if t["param"] == param and source in t["sources"])["refused"]
+
+        self.assertTrue(refused("envelope1", "LOCAL_VOLUME"))
+        self.assertTrue(refused("compressor", "LOCAL_VOLUME"))
+        self.assertFalse(refused("velocity", "LOCAL_VOLUME"))
+        self.assertTrue(refused("velocity", "GLOBAL_VOLUME_POST_FX"))
+        self.assertTrue(refused("velocity", "GLOBAL_VOLUME_POST_REVERB_SEND"))
+        self.assertFalse(refused("compressor", "GLOBAL_VOLUME_POST_REVERB_SEND"))
+        self.assertTrue(refused("envelope2", "GLOBAL_DELAY_RATE"))  # a local source to a global param
+        self.assertFalse(refused("lfo1", "GLOBAL_DELAY_RATE"))
+        when = {w["when"]: w for w in rules["when"]}
+        self.assertIn("LOCAL_LPF_FREQ", when["the LPF is off"]["params"])
+        self.assertIn("GLOBAL_LFO_FREQ_1", when["LFO 1 is synced"]["params"])
+        self.assertIn("LOCAL_OSC_A_VOLUME", when["the synth mode is Ringmod"]["params"])
+        self.assertEqual(when["the sound is a Kit drum"]["sources"], ["note"])
+        self.assertEqual(rules["dropped_on_read"][0]["source"], "x")
+        self.assertIn("unpatched", rules["unpatched_destinations"]["finding"])
+
+
+class Tables(unittest.TestCase):
+    """The three committed files and --check (§4.1)."""
+
+    def test_regenerating_a_clean_tree_changes_nothing(self):
+        r = run_tool("--check", "--firmware-dir", FIRMWARE)
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+
+    def generated_copy(self, tmp):
+        """A copy of every firmware file the generator reads (and the menu-item classes), generated into tmp/out."""
+        fw = Path(tmp) / "fw"
+        shutil.copytree(FIRMWARE / "src/deluge/gui/menu_item", fw / "src/deluge/gui/menu_item")
+        for rel in list(catalogue()["input_hashes"]):
+            (fw / rel).parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy(FIRMWARE / rel, fw / rel)
+        out = Path(tmp) / "out"
+        r = run_tool("--firmware-dir", fw, "--out-dir", out)
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertEqual(run_tool("--check", "--firmware-dir", fw, "--out-dir", out).returncode, 0)
+        return fw, out
+
+    def test_check_fails_when_a_firmware_input_changes(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            fw, out = self.generated_copy(tmp)
+            with open(fw / "src/deluge/modulation/params/param.h", "a") as f:
+                f.write("\n// a pin move\n")
+            r = run_tool("--check", "--firmware-dir", fw, "--out-dir", out)
+            self.assertEqual(r.returncode, 1)
+            self.assertIn("changed firmware input: src/deluge/modulation/params/param.h", r.stdout)
+
+    def test_check_fails_when_a_class_changes(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            fw, out = self.generated_copy(tmp)
+            with open(fw / "src/deluge/gui/menu_item/voice/polyphony.h", "a") as f:
+                f.write("\n// a pin move\n")
+            r = run_tool("--check", "--firmware-dir", fw, "--out-dir", out)
+            self.assertEqual(r.returncode, 1)
+            self.assertIn("changed class: voice::VoiceCount", r.stdout)
+
+    def test_check_fails_when_a_generated_file_is_edited_by_hand(self):
+        for rel in (sound_catalogue.OUT_DART, sound_catalogue.OUT_INC, sound_catalogue.OUT_JSON):
+            with self.subTest(rel), tempfile.TemporaryDirectory() as tmp:
+                fw, out = self.generated_copy(tmp)
+                with open(out / rel, "a") as f:
+                    f.write("\n")
+                r = run_tool("--check", "--firmware-dir", fw, "--out-dir", out)
+                self.assertEqual(r.returncode, 1)
+                self.assertIn(f"stale or edited by hand: {rel}", r.stdout)
+
+    def test_the_committed_json_is_the_catalogue(self):
+        self.assertEqual(json.loads((ROOT / sound_catalogue.OUT_JSON).read_text())["settings"],
+                         catalogue()["settings"])
+
+    def test_the_cpp_table_names_every_setting(self):
+        inc = (ROOT / sound_catalogue.OUT_INC).read_text()
+        for e in catalogue()["settings"]:
+            self.assertIn(json.dumps(e["name"]), inc)
+
+
+if __name__ == "__main__":
+    unittest.main()
