@@ -32,6 +32,22 @@ void main() {
       expect(formatNumber(s, storedNumber(s, 5)), '+5');
     });
 
+    test('std50, half50 and pan25 store what the firmware stores', () {
+      // value_scaling.cpp's computeFinalValueFor* functions.
+      final std = _s('defaultParams.lpfFrequency');
+      expect(storedNumber(std, 25), -23);
+      expect(storedNumber(std, 0), -2147483648);
+      final half = _s('defaultParams.oscAPulseWidth');
+      expect(storedNumber(half, 25), 1073741812);
+      expect(storedNumber(half, 1), 42949672);
+      expect(storedNumber(half, 0), 0);
+      expect(storedNumber(half, 50), 2147483647);
+      final pan = _s('defaultParams.pan');
+      expect(storedNumber(pan, 10), 858993440);
+      expect(storedNumber(pan, -24), -2061584256);
+      expect(storedNumber(pan, -25), -2147483648);
+    });
+
     test('knob128 is stored >> 24', () {
       final s = _s('audioCompressor.ratio');
       expect(shownNumber(s, 64 << 24), 64);

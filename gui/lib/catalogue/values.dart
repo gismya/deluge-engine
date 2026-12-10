@@ -13,8 +13,8 @@ const int _two31 = 2147483648;
 /// 2^32 / 50, the firmware's step for a 0..50 knob.
 const int _std50Step = 85899345;
 
-/// 2^31 / 50, rounded.
-const int _half50Step = 42949673;
+/// 2^31 / 25, the firmware's pan step (`computeFinalValueForPan`: 2^31 / 50 * 2).
+const int _pan25Step = 42949672 * 2;
 
 /// Degrees to the stored phase.
 const int _phaseStep = 11930464;
@@ -74,8 +74,9 @@ int storedNumber(CatalogueSetting s, int shown) {
   }
   final stored = switch (_kind(s)) {
     'std50' => v >= 50 ? _int32Max : v * _std50Step - _two31,
-    'half50' => v >= 50 ? _int32Max : v * _half50Step,
-    'pan25' => v >= 25 ? _int32Max : (v <= -25 ? _int32Min : v * _std50Step),
+    // computeFinalValueForHalfPrecisionMenuItem: (uint32)v * 85899345 >> 1.
+    'half50' => v >= 50 ? _int32Max : (v <= 0 ? 0 : (v * _std50Step) >> 1),
+    'pan25' => v >= 25 ? _int32Max : (v <= -25 ? _int32Min : v * _pan25Step),
     'cable' => (v * _cableFull / _cableMenu).round(),
     'knob128' => v << 24,
     'phase' => (v * _phaseStep).toSigned(32),

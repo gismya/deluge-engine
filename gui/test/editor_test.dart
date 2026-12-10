@@ -5,6 +5,7 @@ import 'package:deluge_engine_gui/model/app_model.dart';
 import 'package:deluge_engine_gui/proto/engine.pb.dart' as pb;
 import 'package:deluge_engine_gui/shell/chrome.dart';
 import 'package:deluge_engine_gui/setup/setup.dart';
+import 'package:deluge_engine_gui/ui/ui.dart';
 import 'package:fixnum/fixnum.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
@@ -312,6 +313,31 @@ void main() {
     }).evaluate()) {
       expect(e.size!.width, greaterThanOrEqualTo(48));
     }
+  });
+
+  testWidgets('the keyboard has no key above note 127, however wide', (
+    tester,
+  ) async {
+    final env = await pumpEditor(
+      tester,
+      size: const Size(2400, 900),
+      open: _nightBass,
+    );
+    for (var i = 0; i < 10; i++) {
+      final up = _key('editor-octave-up');
+      final b = tester.widget<AppIconButton>(up);
+      if (b.onTap == null) break;
+      await env.tap(up);
+    }
+    expect(_key('key-127'), findsOneWidget);
+    final notes = [
+      for (final e in find.byWidgetPredicate((w) {
+        final k = w.key;
+        return k is ValueKey<String> && k.value.startsWith('key-');
+      }).evaluate())
+        int.parse((e.widget.key! as ValueKey<String>).value.substring(4)),
+    ];
+    expect(notes.reduce((a, b) => a > b ? a : b), 127);
   });
 
   testWidgets('dragging a bar sends drag edits and ends with one more', (

@@ -431,7 +431,7 @@ class FakeEditor {
         if (!_showsFirst.contains(s.name)) s,
     ];
     for (final sv in ordered) {
-      final error = _apply(sv, hiddenBefore);
+      final error = _apply(sv);
       if (error != null) {
         errors.add(pb.EditError(name: sv.name, message: error));
       } else if (settingNamed(sv.name)!.cutsVoices &&
@@ -474,18 +474,20 @@ class FakeEditor {
     );
   }
 
-  /// Applies one Setting; returns why it was refused, or null.
-  String? _apply(pb.SettingValue sv, Map<String, String> hiddenBefore) {
+  /// Applies one Setting; returns why it was refused, or null. A Setting is
+  /// refused as hidden only if it's hidden now, after the Settings that change
+  /// what shows (spec-v2 §5.4: "hidden after the first pass").
+  String? _apply(pb.SettingValue sv) {
     final s = settingNamed(sv.name);
     if (s == null || s.notInPreset || s.storedIn == 'cable') {
       return 'unknown Setting';
     }
     if (s.readOnly) return 'not editable in the app yet';
     final v = sv.value;
-    final hidden =
-        hiddenBefore.containsKey(s.name) || _hidden().containsKey(s.name);
-    if (hidden && valueText(_values[s.name] ?? pb.Value()) != valueText(v)) {
-      return 'hidden: ${hiddenBefore[s.name] ?? _hidden()[s.name]}';
+    final hiddenReason = _hidden()[s.name];
+    if (hiddenReason != null &&
+        valueText(_values[s.name] ?? pb.Value()) != valueText(v)) {
+      return 'hidden: $hiddenReason';
     }
     if (isChoice(s)) {
       final choices = _options()[s.name] ?? const [];

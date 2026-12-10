@@ -18,13 +18,37 @@ const editorCapabilities = [
 
 const nightBass = 'SYNTHS/Night Bass 2.XML';
 
-class _Env {
-  _Env({Map<int, String> bindings = const {}, int editorChannel = 0})
-    : backend = FakeBackend(
+/// A FakeBackend that notes when each drag edit was sent, on [now]'s clock.
+class _TimedBackend extends FakeBackend {
+  _TimedBackend(this.now)
+    : super(
         capabilities: editorCapabilities,
         stepDelay: Duration.zero,
         restartDelay: Duration.zero,
-      ) {
+      );
+
+  final Duration Function() now;
+  final List<Duration> dragSentAt = [];
+
+  @override
+  Future<void> send(pb.ToEngine message) {
+    if (message.hasEdit() && message.edit.drag) dragSentAt.add(now());
+    return super.send(message);
+  }
+}
+
+class _Env {
+  _Env({
+    Map<int, String> bindings = const {},
+    int editorChannel = 0,
+    FakeBackend? using,
+  }) : backend =
+           using ??
+           FakeBackend(
+             capabilities: editorCapabilities,
+             stepDelay: Duration.zero,
+             restartDelay: Duration.zero,
+           ) {
     model = AppModel(
       backend: backend,
       store: MemoryStateStore(
@@ -161,15 +185,17 @@ void main() {
 
     test('drags are sent at most 60 a second, combining the ones between', () {
       fakeAsync((async) {
-        final env = _Env();
+        final backend = _TimedBackend(() => async.elapsed);
+        final env = _Env(using: backend);
         env.start();
         async.flushMicrotasks();
         env.editor.open(path: nightBass);
         async.flushMicrotasks();
         final s = settingNamed('defaultParams.lpfFrequency')!;
 
-        // 100 drag steps, 1 ms apart: 100 ms of dragging.
-        for (var i = 0; i < 100; i++) {
+        // 102 drag steps, 1 ms apart. The timed sends go out at 0, 16.667,
+        // ... 100.002 ms, and the drag ends at 102 ms, 2 ms after the last.
+        for (var i = 0; i < 102; i++) {
           env.editor.dragValue(s.name, numberValue(storedNumber(s, i % 50)));
           async.elapse(const Duration(milliseconds: 1));
         }
@@ -177,11 +203,23 @@ void main() {
         async.elapse(const Duration(milliseconds: 50));
 
         final drags = env.edits.where((e) => e.drag).toList();
-        // 100 ms at 60 a second is 6 or 7 sends, never one per step.
-        expect(drags.length, inInclusiveRange(6, 8));
+        // Every drag edit, the one after the drag ends too, waits a 60th of a
+        // second after the one before.
+        final sentAt = backend.dragSentAt;
+        expect(sentAt.length, drags.length);
+        for (var i = 1; i < sentAt.length; i++) {
+          expect(
+            sentAt[i] - sentAt[i - 1],
+            greaterThanOrEqualTo(kDragInterval),
+            reason: 'drag edit $i',
+          );
+        }
+        // 102 ms at 60 a second is 7 sends and the last value's, never one
+        // per step.
+        expect(drags.length, 8);
         // The last value always goes out.
         final last = drags.last.settings.single.value.number.toInt();
-        expect(shownNumber(s, last), 99 % 50);
+        expect(shownNumber(s, last), 101 % 50);
         // Each send is the newest value, so no two in a row are the same.
         final sentShown = [
           for (final d in drags)
@@ -285,6 +323,25 @@ void main() {
       expect(note.channel, 0);
       await pumpEventQueue();
       expect(env.model.lastError, isNull);
+    });
+
+    test('"keyboard only" follows SetupApplied.editor_channel, not the '
+        'count of Bindings', () async {
+      final env = _Env(bindings: {1: 'SYNTHS/165 Acid Arp.XML'});
+      env.backend.editorChannelOverride = 0;
+      await env.start();
+      await pumpEventQueue();
+      expect(env.model.editorChannelApplied, 0);
+      expect(env.model.editorKeyboardOnly, isTrue);
+
+      final full = _Env(
+        bindings: {for (var c = 1; c <= 16; c++) c: 'SYNTHS/165 Acid Arp.XML'},
+      );
+      full.backend.editorChannelOverride = 5;
+      await full.start();
+      await pumpEventQueue();
+      expect(full.model.editorChannelApplied, 5);
+      expect(full.model.editorKeyboardOnly, isFalse);
     });
 
     test('the editor channel is kept in state.json', () async {

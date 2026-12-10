@@ -130,6 +130,38 @@ void main() {
     },
   );
 
+  test('a Setting the same edit makes visible is applied (spec-v2 §5.4)', () {
+    final e = FakeEditor();
+    _open(e);
+    _edit(e, {'lpfMode': _t('Off')});
+    final freq = settingNamed('defaultParams.lpfFrequency')!;
+    final c = _edit(e, {
+      'defaultParams.lpfFrequency': numberValue(storedNumber(freq, 40)),
+      'lpfMode': _t('24dB'),
+    }, seq: 2);
+    expect(c.errors, isEmpty);
+    expect(
+      c.changes.map((x) => x.name),
+      containsAll(['lpfMode', 'defaultParams.lpfFrequency']),
+    );
+    expect(shownNumber(freq, e.valueOf(freq.name)!.number.toInt()), 40);
+  });
+
+  test('a synth mode and an oscillator type it shows apply in one edit', () {
+    final e = FakeEditor();
+    final o = _open(e, path: 'SYNTHS/FM Bell.XML');
+    expect(_hidden(o.hidden), contains('osc1.type'));
+    final before = e.valueOf('osc1.type')!.text;
+    final type = o.options
+        .firstWhere((x) => x.name == 'osc1.type')
+        .choices
+        .map((x) => x.value)
+        .firstWhere((v) => v != before);
+    final c = _edit(e, {'mode': _t('subtractive'), 'osc1.type': _t(type)});
+    expect(c.errors, isEmpty);
+    expect(e.valueOf('osc1.type')!.text, type);
+  });
+
   test('a value out of range is clamped', () {
     final e = FakeEditor();
     _open(e);

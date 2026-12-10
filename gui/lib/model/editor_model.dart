@@ -200,8 +200,12 @@ class EditorModel extends ChangeNotifier {
     if (_dragTimer == null) _sendDragNow();
   }
 
-  /// Ends a drag: what's still waiting goes out now.
-  void endDrag() => _flushDrag();
+  /// Ends a drag. What's still waiting goes out when the drag timer fires,
+  /// so drag edits stay [dragInterval] apart; if no drag edit went out in the
+  /// last [dragInterval], nothing is waiting.
+  void endDrag() {
+    if (_dragTimer == null) _flushDrag();
+  }
 
   void _flushDrag() {
     _dragTimer?.cancel();

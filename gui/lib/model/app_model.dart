@@ -112,6 +112,10 @@ class AppModel extends ChangeNotifier {
   int _editorChannelApplied = 0;
   bool _editorAllChannels = false;
 
+  /// Whether a `SetupApplied` has said where the editor plays since the
+  /// Engine started.
+  bool _editorChannelKnown = false;
+
   // ---- Piece document & shared view state (Compare + Timeline) ----
   AppMode _mode = AppMode.piece;
   PieceTab _pieceTab = PieceTab.compare;
@@ -195,9 +199,12 @@ class AppModel extends ChangeNotifier {
   /// Auto with an empty Setup: the Editor sound plays from every channel.
   bool get editorAllChannels => _editorAllChannels;
 
-  /// All 16 channels are bound: the editor plays only from the on-screen
-  /// keyboard (spec-v2 §5.2).
-  bool get editorKeyboardOnly => _setupBindings.length >= 16;
+  /// The editor plays only from the on-screen keyboard (spec-v2 §5.2): the
+  /// last `SetupApplied` gave it no channel (`editor_channel` 0). Before one
+  /// arrives, all 16 channels being bound says the same.
+  bool get editorKeyboardOnly => _editorChannelKnown
+      ? _editorChannelApplied == 0 && !_editorAllChannels
+      : _setupBindings.length >= 16;
 
   /// What the editor channel menu offers: Auto, and every channel with no
   /// Binding (the GUI never sends a clash).
@@ -449,6 +456,7 @@ class AppModel extends ChangeNotifier {
         _endAudition();
         // The Engine keeps nothing across a restart (spec-v2 §5.1).
         editor.reset();
+        _editorChannelKnown = false;
         _voices = 0;
         _playingWavPath = null;
         _livePlaying = false;
@@ -466,6 +474,7 @@ class AppModel extends ChangeNotifier {
       case BackendStatus.crashed:
         _endAudition();
         editor.reset();
+        _editorChannelKnown = false;
         _voices = 0;
         _playingWavPath = null;
         _livePlaying = false;
@@ -486,6 +495,7 @@ class AppModel extends ChangeNotifier {
       case BackendStatus.stopped:
         _endAudition();
         editor.reset();
+        _editorChannelKnown = false;
         _voices = 0;
         _playingWavPath = null;
         _livePlaying = false;
@@ -574,6 +584,7 @@ class AppModel extends ChangeNotifier {
         }
         _editorChannelApplied = msg.setupApplied.editorChannel;
         _editorAllChannels = msg.setupApplied.editorAllChannels;
+        _editorChannelKnown = true;
         final fx = msg.setupApplied.fxSongResult;
         _fxSongError = !msg.setupApplied.hasFxSongResult() || fx.ok
             ? null
