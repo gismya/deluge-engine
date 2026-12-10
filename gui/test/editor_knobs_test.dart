@@ -1,6 +1,9 @@
+import 'package:deluge_engine_gui/backend/fake_backend.dart';
 import 'package:deluge_engine_gui/catalogue/values.dart';
 import 'package:deluge_engine_gui/editor/editor.dart';
+import 'package:deluge_engine_gui/model/editor_model.dart';
 import 'package:deluge_engine_gui/proto/engine.pb.dart' as pb;
+import 'package:deluge_engine_gui/ui/ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -30,6 +33,33 @@ List<pb.Edit> _edits(EditorEnv env, {required bool drag}) => [
   for (final m in env.sent(pb.ToEngine_Kind.edit))
     if (m.edit.drag == drag) m.edit,
 ];
+
+/// Counts the drag calls a row makes.
+class _SpyEditor extends EditorModel {
+  _SpyEditor() : super(backend: FakeBackend(stepDelay: Duration.zero));
+
+  int drags = 0;
+  int ends = 0;
+
+  @override
+  void dragValue(String name, pb.Value v) => drags++;
+
+  @override
+  void endDrag() => ends++;
+}
+
+/// [_res]'s row alone, shown while [show] says so.
+Widget _row(_SpyEditor e, ValueNotifier<bool> show) => MaterialApp(
+  theme: buildAppTheme(),
+  home: Scaffold(
+    body: ValueListenableBuilder<bool>(
+      valueListenable: show,
+      builder: (_, on, _) => on
+          ? SettingRow(editor: e, setting: settingNamed(_res)!)
+          : const SizedBox(),
+    ),
+  ),
+);
 
 void main() {
   group('knobs', () {
@@ -122,6 +152,50 @@ void main() {
       expect(_edits(env, drag: false), isEmpty);
       // A drag selects the knob as well.
       expect(_key('bar-$_res'), findsOneWidget);
+    });
+
+    testWidgets('a knob removed mid-drag ends the drag', (tester) async {
+      // G23: an open drag blocks undo, so a knob that leaves the tree
+      // mid-drag (another module, a layout switch, the Setting hidden) must
+      // end it.
+      final e = _SpyEditor();
+      addTearDown(e.dispose);
+      final show = ValueNotifier(true);
+      addTearDown(show.dispose);
+      await tester.pumpWidget(_row(e, show));
+      final gesture = await tester.startGesture(
+        tester.getCenter(_key('knob-$_res')),
+      );
+      for (var i = 0; i < 4; i++) {
+        await gesture.moveBy(const Offset(0, -10));
+        await tester.pump();
+      }
+      expect(e.drags, greaterThan(0));
+      expect(e.ends, 0);
+      show.value = false;
+      await tester.pump();
+      await tester.pump();
+      expect(e.ends, 1);
+      await gesture.up();
+      await tester.pump();
+      expect(e.ends, 1);
+    });
+
+    testWidgets('a finished drag ends once, not again on removal', (
+      tester,
+    ) async {
+      final e = _SpyEditor();
+      addTearDown(e.dispose);
+      final show = ValueNotifier(true);
+      addTearDown(show.dispose);
+      await tester.pumpWidget(_row(e, show));
+      await tester.drag(_key('knob-$_res'), const Offset(0, -40));
+      await tester.pump();
+      expect(e.ends, 1);
+      show.value = false;
+      await tester.pump();
+      await tester.pump();
+      expect(e.ends, 1);
     });
 
     testWidgets('a greyed Setting\'s knob ignores taps', (tester) async {

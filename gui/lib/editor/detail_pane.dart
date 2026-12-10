@@ -384,6 +384,22 @@ class _Knob extends StatefulWidget {
 class _KnobState extends State<_Knob> {
   double _from = 0;
   double _startY = 0;
+  bool _dragging = false;
+
+  void _end() {
+    _dragging = false;
+    widget.onDragEnd();
+  }
+
+  @override
+  void dispose() {
+    // A knob that leaves the tree mid-drag (another module, a layout
+    // switch, its Setting hidden) ends the drag, or the editor's drag stays
+    // open (G23: it blocks undo). After the frame: ending the drag notifies
+    // the tree being torn down.
+    if (_dragging) scheduleMicrotask(widget.onDragEnd);
+    super.dispose();
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -396,6 +412,7 @@ class _KnobState extends State<_Knob> {
       onVerticalDragStart: (d) {
         _from = widget.fraction;
         _startY = d.globalPosition.dy;
+        _dragging = true;
         widget.onSelect?.call();
       },
       onVerticalDragUpdate: (d) => widget.onDrag(
@@ -404,7 +421,10 @@ class _KnobState extends State<_Knob> {
           1.0,
         ),
       ),
-      onVerticalDragEnd: (_) => widget.onDragEnd(),
+      onVerticalDragEnd: (_) => _end(),
+      onVerticalDragCancel: () {
+        if (_dragging) _end();
+      },
       child: SizedBox(
         width: 48,
         height: 48,
