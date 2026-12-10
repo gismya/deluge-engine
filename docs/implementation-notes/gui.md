@@ -66,6 +66,9 @@ test. The protocol's generated Dart names are in [protocol-serve.md](protocol-se
   `SoundXml` isn't the firmware's file format. Don't test the Engine against it. (G20, G23)
 - **The Editor's goldens show Send because `FakeBackend` lists a Deluge port by default;** pass `delugePorts: const
   []` to hide it. The gui-e2e app never shows it (no `send_to_deluge` under `DELUGE_ENGINE_NO_DELUGE_MIDI=1`). (G27)
+- **The fake sends a copy of its `Catalog`,** so a file `FakeBackend.addCardFile` adds reaches the app only with the
+  next `Catalog` (a `SetCard` or a save). An edit to the value a Setting already has is no change, so a test that edits
+  twice to bring Save back must change the value each time. (G24)
 
 ## The model (`AppModel`)
 
@@ -80,6 +83,13 @@ test. The protocol's generated Dart names are in [protocol-serve.md](protocol-se
 - **`notesBySlot` makes new lists,** so painters would repaint on every `Position`; keep the result while the
   `RenderDone` is the same object. (G4)
 - **A focus-loss commit doesn't run when Done unmounts a field,** so the Settings field commits as it is typed. (G6)
+- **An empty `case` falls through in `_onBackendEvent`'s `switch`:** a new message's `case` placed above another's
+  body runs that body (a `soundXml` case once ran the save handler). (G24)
+- **While the card is ready, any `CardStatus` is a same-folder refresh** (the window-active `SetCard`, or the Engine's
+  after a save): it mustn't set the card to building or resend the Setup. A new card sets building before its
+  `SetCard`, and a refresh ends at its `Catalog`, not its ready. (G24)
+- **A save ends only on `SoundSaved`, `ErrorReply{save_sound}` or an Engine restart** (`SoundSaving.handleSaved`,
+  `failed`, `abandon`); a refusal that reaches none of them leaves Save and Save as off. (G24)
 
 ## Engine restarts (`EngineBackend`)
 
@@ -108,6 +118,16 @@ test. The protocol's generated Dart names are in [protocol-serve.md](protocol-se
 - **A row whose widget tree changes shape when it's selected kills the drag that selected it:** `Container` going from
   no decoration to a `BoxDecoration` inserts a `DecoratedBox`, the knob's `GestureDetector` is rebuilt, and the drag
   stops after one edit. Keep the shape constant (`SettingRow`'s highlight is an always-present `Positioned` box). (G21)
+- **`markSaved` deletes the recovery copy's XML:** the last `SoundXml` comes about 1 s after an edit, so it can be older
+  than the save; a reopen then opens the saved file itself. `fromBinding` survives `_clear()` (a reopen calls it); only
+  `close()` and a user open change it. (G24)
+- **A save the Engine wrote but never answered isn't an own file** (it restarted before `SoundSaved`), so a later Save
+  as to that name is refused. Known limit. (G24)
+- **A save ends Send to Deluge's "Sent"** (`DelugeSend.fileSaved`), including a send under way when it lands: the Deluge
+  holds the version before the save. (G24)
+- **Small Setup pads have no room for Edit** beside the clear button (the header overflowed at 640 × 560): a pad shows
+  it only from 150 wide (full height) or 180 (shorter), and the Audition panel's Edit covers the selected channel.
+  (G24)
 
 ## The app bundle and the integration test
 
