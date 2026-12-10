@@ -5,6 +5,7 @@ import 'dart:typed_data';
 
 import 'package:deluge_engine_gui/backend/backend.dart';
 import 'package:deluge_engine_gui/backend/fake_data.dart';
+import 'package:deluge_engine_gui/backend/fake_deluge.dart';
 import 'package:deluge_engine_gui/backend/fake_editor.dart';
 import 'package:deluge_engine_gui/backend/restart_policy.dart';
 import 'package:deluge_engine_gui/proto/engine.pb.dart' as pb;
@@ -24,7 +25,9 @@ class FakeBackend extends Backend {
     this.restartOnCardChange = false,
     RestartPolicy? restartPolicy,
     DateTime Function()? now,
-  })  : _capabilities = capabilities ??
+    List<String> delugePorts = const ['Deluge Port 1'],
+  })  : delugePorts = List<String>.of(delugePorts),
+        _capabilities = capabilities ??
             const [
               Capabilities.setups,
               Capabilities.audition,
@@ -99,6 +102,17 @@ class FakeBackend extends Backend {
   /// The Editor sound (spec-v2 §11.12), answering editor commands when the
   /// fake offers [Capabilities.editor].
   final FakeEditor editor = FakeEditor();
+
+  /// The Deluge that `SendToDeluge` reaches when the fake offers
+  /// [Capabilities.sendToDeluge] (spec-v2 §11.12).
+  late final FakeDeluge deluge = FakeDeluge(_emit);
+
+  /// The Deluge ports `Devices` lists (spec-v2 §7.1). [emitDevices] changes
+  /// them.
+  List<String> delugePorts;
+
+  /// The port the last `SetDevices` named ('' for Auto).
+  String delugePortSet = '';
 
   /// When set, `SetSetup` answers with this editor channel instead of the one
   /// the Setup's bindings give (spec-v2 §5.2).
@@ -221,6 +235,7 @@ class FakeBackend extends Backend {
         devices: pb.Devices(
           audioOutputs: ['MacBook Pro Speakers', 'External Headphones'],
           midiInputs: ['KeyStep 37', 'Launchkey Mini', 'IAC Bus 1'],
+          delugePorts: delugePorts,
         ),
       ),
     );
@@ -279,11 +294,17 @@ class FakeBackend extends Backend {
   void emitDevices({
     required List<String> audioOutputs,
     required List<String> midiInputs,
+    List<String>? delugePorts,
   }) {
+    if (delugePorts != null) this.delugePorts = List<String>.of(delugePorts);
     if (_status != BackendStatus.running) return;
     _emit(
       pb.FromEngine(
-        devices: pb.Devices(audioOutputs: audioOutputs, midiInputs: midiInputs),
+        devices: pb.Devices(
+          audioOutputs: audioOutputs,
+          midiInputs: midiInputs,
+          delugePorts: this.delugePorts,
+        ),
       ),
     );
   }
@@ -458,8 +479,9 @@ class FakeBackend extends Backend {
         }
         _emitHeartbeat();
       case pb.ToEngine_Kind.setDevices:
-        // Stored implicitly; Devices list was already emitted on connect.
-        break;
+        // The Devices list was already emitted on connect. Only the Deluge
+        // port changes what the fake does.
+        delugePortSet = message.setDevices.delugePort;
       case pb.ToEngine_Kind.renderPiece:
         unawaited(_handleRenderPiece(message.renderPiece));
       case pb.ToEngine_Kind.cancelRender:
@@ -523,9 +545,21 @@ class FakeBackend extends Backend {
       case pb.ToEngine_Kind.saveSound:
         _editorCommand(message, 'save_sound', Capabilities.save);
       case pb.ToEngine_Kind.sendToDeluge:
-        _editorCommand(message, 'send_to_deluge', Capabilities.sendToDeluge);
+        if (!hasCapability(Capabilities.sendToDeluge)) {
+          _emitUnimplemented('send_to_deluge');
+        } else {
+          deluge.send(
+            message.sendToDeluge,
+            port: delugePortSet,
+            ports: delugePorts,
+          );
+        }
       case pb.ToEngine_Kind.cancelSend:
-        _editorCommand(message, 'cancel_send', Capabilities.sendToDeluge);
+        if (!hasCapability(Capabilities.sendToDeluge)) {
+          _emitUnimplemented('cancel_send');
+        } else {
+          deluge.cancel(message.cancelSend.id);
+        }
       case pb.ToEngine_Kind.roll:
         _editorCommand(message, 'roll', Capabilities.roll);
       case pb.ToEngine_Kind.notSet:
