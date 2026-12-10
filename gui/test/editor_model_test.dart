@@ -467,7 +467,7 @@ void main() {
       'a user open waiting when the reload fails ends when it fails',
       () async {
         final env = await openedThenPiece('out of memory');
-        env.backend.editor.failNextOpen = 'not a Synth';
+        env.backend.editor.failOpens.add('not a Synth');
         final stop = env.backend.stopPiece();
         final open = env.editor.open(path: 'SYNTHS/FM Bell.XML');
         await stop;
@@ -485,7 +485,7 @@ void main() {
       await env.editor.open(path: nightBass);
       await pumpEventQueue();
       final generation = env.editor.soundGeneration;
-      env.backend.editor.failNextOpen = 'not a Synth';
+      env.backend.editor.failOpens.add('not a Synth');
       await env.editor.open(path: 'SYNTHS/FM Bell.XML');
       await pumpEventQueue();
       expect(env.editor.isOpen, isTrue);
@@ -494,6 +494,59 @@ void main() {
       expect(env.editor.soundGeneration, generation);
       expect(env.model.statusMessage, contains("Couldn't open FM Bell"));
       expect(env.model.statusMessage, contains('not a Synth'));
+    });
+
+    test('the open waiting when the reload fails keeps its Binding', () async {
+      final env = await openedThenPiece('out of memory');
+      const bell = 'SYNTHS/FM Bell.XML';
+      // The reload's failure comes first and names Night Bass 2: it isn't the
+      // open's reply, so the open (and the pad it came from) still waits.
+      final stop = env.backend.stopPiece();
+      final open = env.editor.open(
+        path: bell,
+        fromBinding: const BindingOrigin(3, bell),
+      );
+      await stop;
+      await open;
+      await pumpEventQueue();
+      expect(env.editor.name, 'FM Bell');
+      expect(env.editor.fromBinding?.channel, 3);
+    });
+
+    test('two opens that fail keep the sound open before', () async {
+      final env = liveEnv();
+      await env.start();
+      await env.editor.open(path: nightBass);
+      await pumpEventQueue();
+      env.backend.editor.failOpens.addAll(['not a Synth', 'no such file']);
+      final a = env.editor.open(path: 'SYNTHS/FM Bell.XML');
+      final b = env.editor.open(path: 'SYNTHS/Acid Lead.XML');
+      await a;
+      await b;
+      await pumpEventQueue();
+      expect(env.editor.isOpen, isTrue);
+      expect(env.editor.opening, isFalse);
+      expect(env.editor.name, 'Night Bass 2');
+      expect(env.model.statusMessage, contains("Couldn't open Acid Lead"));
+    });
+
+    test('of two opens, the first failing, the second opens', () async {
+      final env = liveEnv();
+      await env.start();
+      await env.editor.open(path: nightBass);
+      await pumpEventQueue();
+      env.backend.editor.failOpens.add('not a Synth');
+      final a = env.editor.open(path: 'SYNTHS/FM Bell.XML');
+      final b = env.editor.open(
+        path: 'SYNTHS/Acid Lead.XML',
+        fromBinding: const BindingOrigin(5, 'SYNTHS/Acid Lead.XML'),
+      );
+      await a;
+      await b;
+      await pumpEventQueue();
+      expect(env.editor.opening, isFalse);
+      expect(env.editor.name, 'Acid Lead');
+      expect(env.editor.fromBinding?.channel, 5);
     });
 
     test('a reload that works sends nothing, and the sound stays', () async {

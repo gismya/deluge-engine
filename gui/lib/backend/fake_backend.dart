@@ -671,6 +671,7 @@ class FakeBackend extends Backend {
     if (!exists) {
       _catalog.synths.add(pb.PresetEntry(path: path, name: shortSoundName(path)));
     }
+    editor.saved(path);
     _emit(reply(''));
     _emit(pb.FromEngine(catalog: _catalog.deepCopy()));
   }
