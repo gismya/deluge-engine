@@ -107,9 +107,10 @@ bool normalizeCardPath(std::string_view raw, std::string* normalizedOut, std::st
 		const bool atEnd = (i == raw.size());
 		if (!atEnd) {
 			const unsigned char c = static_cast<unsigned char>(raw[i]);
-			if (c < 0x20u || c == 0x7Fu || c == '\\') {
+			if (c < 0x20u || c >= 0x7Fu || c == '\\') {
 				if (errorOut != nullptr) {
-					*errorOut = "card path contains invalid character";
+					*errorOut = (c >= 0x80u) ? "card path must be ASCII (MIDI SysEx is 7-bit)"
+					                         : "card path contains invalid character";
 				}
 				return false;
 			}

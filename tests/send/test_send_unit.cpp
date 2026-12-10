@@ -370,6 +370,7 @@ void testKeepBothNamesAndPathNormalization() {
 	CHECK(!snd::normalizeCardPath("", &norm, &err));
 	CHECK(!snd::normalizeCardPath("SYNTHS/../SECRET.XML", &norm, &err));
 	CHECK(!snd::normalizeCardPath("SYNTHS\\Foo.XML", &norm, &err));
+	CHECK(!snd::normalizeCardPath("SYNTHS/Caf\xC3\xA9.XML", &norm, &err));
 }
 
 void testSuccessfulSendAndSessionMessageIds() {
