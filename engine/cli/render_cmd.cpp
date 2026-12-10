@@ -7,6 +7,7 @@
 #include "core/midi_input.h"
 #include "core/test_script.h"
 #include "core/wav.h"
+#include "edit/edit_line.h"
 
 #include <algorithm>
 #include <cerrno>
@@ -20,6 +21,7 @@
 #include <vector>
 
 namespace core = deluge::engine::core;
+namespace edit = deluge::engine::edit;
 
 namespace deluge::engine::cli {
 
@@ -92,6 +94,97 @@ bool injectLine(core::Engine& engine, const std::string& line) {
 	return false;
 }
 
+// An `edit` line (E42, core/test_script.h) on the host, through the Engine API's Editor sound. Prints what it did;
+// false when the Engine didn't run it at all (a refused item is printed, not a failure).
+bool runEditLine(core::Engine& engine, const std::string& line, double atSeconds) {
+	edit::EditLine e;
+	std::string error;
+	if (!edit::parseEditLine(line, &e, &error)) {
+		std::fprintf(stderr, "render: %s: %s\n", line.c_str(), error.c_str());
+		return false;
+	}
+	switch (e.kind) {
+	case edit::EditLineKind::Open: {
+		core::OpenSoundRequest open;
+		open.path = e.path;
+		const size_t slash = e.path.rfind('/');
+		const size_t dot = e.path.rfind('.');
+		open.name = e.path.substr(slash == std::string::npos ? 0 : slash + 1);
+		if (dot != std::string::npos && dot > (slash == std::string::npos ? 0 : slash)) {
+			open.name = e.path.substr(slash == std::string::npos ? 0 : slash + 1, dot - (slash == std::string::npos ? 0 : slash + 1));
+		}
+		open.sourcePath = e.path;
+		const core::SoundState s = engine.openSound(open);
+		if (!s.ok) {
+			std::fprintf(stderr, "render: edit open %s failed: %s\n", e.path.c_str(), s.error.c_str());
+			return false;
+		}
+		std::fprintf(stderr, "edit open: %s (%zu values, %zu cables, %zu warnings)\n", s.name.c_str(), s.values.size(),
+		             s.cables.size(), s.warnings.size());
+		for (const core::CableValue& c : s.cables) {
+			std::fprintf(stderr, "edit opened cable %s %lld/%s\n", edit::formatCable(c.cable).c_str(),
+			             static_cast<long long>(c.amount), c.polarity.c_str());
+		}
+		for (const std::string& w : s.warnings) {
+			std::fprintf(stderr, "edit warning: %s\n", w.c_str());
+		}
+		return true;
+	}
+	case edit::EditLineKind::Close: {
+		const bool ok = engine.closeSound(&error);
+		std::fprintf(stderr, "edit close: %s\n", ok ? "ok" : error.c_str());
+		return ok;
+	}
+	case edit::EditLineKind::Note:
+		if (!engine.editorNote(e.noteOn, e.note, e.velocity)) {
+			std::fprintf(stderr, "render: edit note: no sound is open\n");
+			return false;
+		}
+		return true;
+	case edit::EditLineKind::Get: {
+		core::EditValue live;
+		if (!engine.liveSettingValue(e.name, &live)) {
+			std::fprintf(stderr, "render: edit get %s: not a param of an open sound\n", e.name.c_str());
+			return false;
+		}
+		std::string reported = "?";
+		for (const core::SettingValue& v : engine.soundState().values) {
+			if (v.name == e.name) {
+				reported = edit::formatValue(v.value);
+			}
+		}
+		std::fprintf(stderr, "edit get at %.4f s: %s live=%s reported=%s\n", atSeconds, e.name.c_str(),
+		             edit::formatValue(live).c_str(), reported.c_str());
+		return true;
+	}
+	case edit::EditLineKind::Edit: {
+		const int32_t voicesBefore = engine.soundVoiceCount();
+		const core::EditResult r = engine.edit(e.request);
+		if (!r.ok) {
+			std::fprintf(stderr, "render: edit failed: %s\n", r.error.c_str());
+			return false;
+		}
+		std::fprintf(stderr, "edit at %.4f s seq=%llu%s (voices %d -> %d): %zu change(s), %zu cable change(s), %zu error(s)\n",
+		             atSeconds, static_cast<unsigned long long>(r.seq), e.request.drag ? " drag" : "", voicesBefore,
+		             engine.soundVoiceCount(), r.changes.size(), r.cableChanges.size(), r.errors.size());
+		for (const core::SettingChange& c : r.changes) {
+			std::fprintf(stderr, "edit change %s %s -> %s\n", c.name.c_str(), edit::formatValue(c.oldValue).c_str(),
+			             edit::formatValue(c.newValue).c_str());
+		}
+		for (const core::CableChange& c : r.cableChanges) {
+			std::fprintf(stderr, "edit cable %s %lld/%s -> %lld/%s\n", edit::formatCable(c.cable).c_str(),
+			             static_cast<long long>(c.oldAmount), c.oldPolarity.c_str(), static_cast<long long>(c.newAmount),
+			             c.newPolarity.c_str());
+		}
+		for (const core::EditError& err : r.errors) {
+			std::fprintf(stderr, "edit error %s: %s\n", err.name.c_str(), err.message.c_str());
+		}
+		return true;
+	}
+	}
+	return false;
+}
+
 // `--script FILE` (E5, spec §9.1): the Parity route. An optional `--fx-song PATH` (E37) applies its Song FX and tempo
 // before the script's loads (at `--fx-song-sample N` when given, matching when delugemu's `load song` constructed a
 // new reverb model so its tank LFOs start at the same phase) and fails the render if the song doesn't read. Setup lines
@@ -142,6 +235,12 @@ int renderScript(core::Engine& engine, const core::TestScript& script, const std
 			}
 			fxApplied = true;
 		}
+		if (line.rfind("edit ", 0) == 0) { // E42: on the host, now
+			if (!runEditLine(engine, line, engine.virtualSeconds())) {
+				return 1;
+			}
+			continue;
+		}
 		const size_t seen = events.size();
 		if (!injectLine(engine, line)) {
 			return 1;
@@ -190,12 +289,40 @@ int renderScript(core::Engine& engine, const core::TestScript& script, const std
 	engine.resetPeakVoiceCount();
 	const core::RenderWindows windowsBefore = engine.renderWindows();
 	const size_t playEvents = events.size();
+	// `edit` lines (E42) run on the host at the sample their preceding waits add up to; the rest go in at once, timed
+	// by the firmware.
+	std::vector<std::pair<size_t, std::string>> edits;
+	size_t waitedFrames = 0;
 	for (const std::string& line : script.playLines) {
+		if (line.rfind("edit ", 0) == 0) {
+			edits.emplace_back(waitedFrames, line);
+			continue;
+		}
+		if (line.rfind("wait ", 0) == 0) {
+			const long long ms = std::atoll(line.c_str() + 5);
+			waitedFrames += static_cast<size_t>((ms * 441 + 5) / 10);
+		}
 		if (!injectLine(engine, line)) {
 			return 1;
 		}
 	}
-	engine.render(audio.data(), frames);
+	size_t done = 0;
+	for (const auto& [at, line] : edits) {
+		const size_t to = std::min(at, frames);
+		if (to > done) {
+			engine.render(audio.data() + done * core::kChannels, to - done);
+			done = to;
+		}
+		if (!runEditLine(engine, line, static_cast<double>(done) / core::kSampleRate)) {
+			return 1;
+		}
+	}
+	if (frames > done) {
+		engine.render(audio.data() + done * core::kChannels, frames - done);
+	}
+	if (!edits.empty() || engine.soundOpen()) {
+		std::fprintf(stderr, "voices at end: %d\n", engine.voiceCount());
+	}
 	writeWindowSummary(windowsBefore, engine.renderWindows());
 	// The play lines' own events (seam S8's "sample_timer sample=N" for "report sample", "sample_late ..."): Parity
 	// reads the Engine's stamps from these, as it reads delugemu's from its test port.

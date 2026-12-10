@@ -335,7 +335,7 @@ class SetupChecks:
         played, log, overruns = self.render("aud_played", base, held + kicks, 7.0, aud)
         alone, log_alone, _ = self.render("aud_alone", base, [], 7.0, aud)
         self.assertEqual(overruns, 0, log)
-        self.assertRegex(log, r"audition: at 2\.0\d* s .* on ch 16: loaded")
+        self.assertRegex(log, r"audition: at 2\.0\d* s .* on ch 15: loaded")
         # The held note's level throughout, and every kick the audition doesn't sound over.
         f1 = hz_of(self.HELD_NOTE)
         ta, tb = track(ref, f1, 1.5, 5.4), track(played, f1, 1.5, 5.4)
@@ -355,7 +355,7 @@ class SetupChecks:
         self.assertLessEqual(worst_kick, LEVEL_DB)
         # Its own tail: it played, its note ended at 2.5 s, and it went only once its tail had died away.
         self.assertGreater(db(rms(seg(alone, 2.1, 2.5))), -50, "the audition made no sound")
-        m = re.search(r"audition: removed from ch 16 at ([\d.]+) s", log_alone)
+        m = re.search(r"audition: removed from ch 15 at ([\d.]+) s", log_alone)
         self.assertIsNotNone(m, log_alone)
         removed = float(m[1])
         before = db(rms(seg(alone, removed - 0.02, removed)))

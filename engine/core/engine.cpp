@@ -201,11 +201,17 @@ struct Engine::Impl {
 	// are dropped (the audition's own notes go straight into the DIN ring, not through here). The state follows the
 	// stream across calls: the channel of the last channel status byte, and whether that byte was dropped, so a
 	// running-status message is dropped with its status, and never reaches the firmware under another status.
+	//
+	// With the Editor sound open on Auto and an empty Setup (E42, spec-v2 §5.2), every channel message from outside
+	// plays it: its status byte's channel is rewritten to the editor's before the DIN stand-in (data bytes, running
+	// status and system messages pass as they are). The Engine's own notes (an audition, editorNote) go straight into
+	// the DIN ring and aren't rewritten.
 	int32_t runningChannel = -1;
 	bool runningDropped = false;
 
 	bool injectSetupMidi(const uint8_t* bytes, size_t len) {
 		const int32_t audition = detail::auditionChannel();
+		const int32_t rewrite = detail::editorRewriteChannel();
 		uint8_t stackBuf[64];
 		std::vector<uint8_t> heapBuf;
 		uint8_t* dst = stackBuf;
@@ -215,7 +221,7 @@ struct Engine::Impl {
 		}
 		size_t n = 0;
 		for (size_t i = 0; i < len; ++i) {
-			const uint8_t b = bytes[i];
+			uint8_t b = bytes[i];
 			bool keep = true;
 			if (b >= 0xF8) {
 				// real time: no effect on running status
@@ -225,6 +231,9 @@ struct Engine::Impl {
 				runningDropped = false;
 			}
 			else if (b >= 0x80) {
+				if (rewrite >= 0) {
+					b = static_cast<uint8_t>((b & 0xF0) | rewrite);
+				}
 				runningChannel = b & 0x0F;
 				runningDropped = runningChannel == audition;
 				keep = !runningDropped;
@@ -720,6 +729,7 @@ size_t Engine::render(int32_t* interleavedOut, size_t frames) {
 	while (impl_->captureWritten < impl_->captureTarget) {
 		impl_->injectDueScheduledLines();
 		detail::serviceSetup();
+		detail::serviceEditor();
 
 		(void)taskManager.getSecondsFromStart();
 		const TaskID task = taskManager.chooseBestTask(Time(-1));
