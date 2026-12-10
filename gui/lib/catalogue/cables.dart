@@ -167,6 +167,32 @@ List<CableDestination> destinationsFor(
     if (cableRefusal(source, d.name, valueOf: valueOf) == null) d,
 ];
 
+/// The pitch adjusts the Transpose items patch to (spec-v2 §5.3): each
+/// Transpose is two Settings, so neither names the cable.
+const Map<String, String> _pitchOfTranspose = {
+  'transpose': 'cable.pitch',
+  'osc1.transpose': 'cable.oscAPitch',
+  'osc2.transpose': 'cable.oscBPitch',
+  'modulator1.transpose': 'cable.modulator1Pitch',
+  'modulator2.transpose': 'cable.modulator2Pitch',
+};
+
+/// The cable destination Setting [s]'s row patches to, as its menu item
+/// does, or null when it takes no cables.
+String? patchTargetOf(CatalogueSetting s) =>
+    s.isCableDestination ? s.name : _pitchOfTranspose[s.name];
+
+/// The Setting whose row patches to destination [name], or null (the volume
+/// targets the menu never makes).
+String? settingOfDestination(String name) {
+  final setting = _destinations[name]?.setting;
+  if (setting != null) return setting;
+  for (final e in _pitchOfTranspose.entries) {
+    if (e.value == name) return e.key;
+  }
+  return null;
+}
+
 /// How destination [name] reads on screen: its Setting's menu label
 /// (`Osc 2 · Pulse Width`), or the pitch adjust or volume it stands for.
 String destinationLabel(String name) {

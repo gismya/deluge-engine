@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:deluge_engine_gui/backend/backend.dart';
 import 'package:deluge_engine_gui/catalogue/cables.dart';
 import 'package:deluge_engine_gui/catalogue/cables.dart' as cables_rules;
+import 'package:deluge_engine_gui/catalogue/catalogue.g.dart';
 import 'package:deluge_engine_gui/catalogue/values.dart';
 import 'package:deluge_engine_gui/model/sound_paths.dart';
 import 'package:deluge_engine_gui/proto/engine.pb.dart' as pb;
@@ -130,15 +131,24 @@ class EditorModel extends ChangeNotifier {
     );
   }
 
+  /// The destinations [source] may patch to now.
+  List<CableDestination> destinationsFrom(String source) =>
+      cables_rules.destinationsFor(source, valueOf: value);
+
   /// The sources that may patch to cable destination [destination] now.
   List<String> sourcesInto(String destination) =>
       cables_rules.sourcesFor(destination, valueOf: value);
 
-  /// The cables into Setting [name] (its cable destination's).
-  List<pb.PatchCable> cablesInto(String name) => [
-    for (final c in _cables)
-      if (c.cable.destination == name && !c.hasDepthOf()) c,
-  ];
+  /// The cables into Setting [name]: into the cable destination its row
+  /// patches to ([patchTargetOf]).
+  List<pb.PatchCable> cablesInto(String name) {
+    final s = settingNamed(name);
+    final target = s == null ? name : patchTargetOf(s);
+    return [
+      for (final c in _cables)
+        if (c.cable.destination == target && !c.hasDepthOf()) c,
+    ];
+  }
 
   // ---- View actions ----
 
