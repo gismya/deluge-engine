@@ -150,9 +150,13 @@ class ShowHiddenButton extends StatelessWidget {
 /// with nothing to show leaves the list with a one-line reason, until Show
 /// hidden brings it back greyed (§11.4).
 class ModuleList extends StatelessWidget {
-  const ModuleList({super.key, required this.editor});
+  const ModuleList({super.key, required this.editor, this.viewToggle = false});
 
   final EditorModel editor;
+
+  /// Modules | Pads at the right end of the header (under 900 dp, where the
+  /// list sits over the pane).
+  final bool viewToggle;
 
   @override
   Widget build(BuildContext context) {
@@ -177,7 +181,11 @@ class ModuleList extends StatelessWidget {
                       style: t.cap,
                     ),
                   ),
-                  Flexible(child: ShowHiddenButton(editor: e)),
+                  ShowHiddenButton(editor: e),
+                  if (viewToggle) ...[
+                    const SizedBox(width: 12),
+                    EditorViewToggle(editor: e),
+                  ],
                 ],
               ),
             ),

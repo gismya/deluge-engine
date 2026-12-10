@@ -30,6 +30,9 @@ test. The protocol's generated Dart names are in [protocol-serve.md](protocol-se
   misses a box that already overflowed; collect them all (`small_window_test`). (G8)
 - **`NSWindow.minSize` counts the title bar:** set `contentMinSize` (`MainFlutterWindow.swift`). (G9)
 - **The top bar's tabs go compact only when the Backend offers `editor`,** so v1's goldens don't move. (G20)
+- **The goldens' 0.5% tolerance passes a small change,** such as a caption that clips a word later, so a passing
+  `flutter test` doesn't mean no golden moved. Run `--update-goldens` and commit the PNGs `git status` shows changed.
+  (#238)
 - **An enabled preset bar button moves the Editor's goldens at every size.** After a merge of main, regenerate the
   Editor goldens rather than merging the PNGs. (G27)
 - **The preset bar's buttons fill it near 1280 dp and scroll sideways below that,** so a button added at their end is
