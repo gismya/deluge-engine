@@ -10,6 +10,7 @@ import 'package:deluge_engine_gui/model/render_files.dart';
 import 'package:deluge_engine_gui/model/save_flow.dart';
 import 'package:deluge_engine_gui/model/send_flow.dart';
 import 'package:deluge_engine_gui/model/sound_paths.dart';
+import 'package:deluge_engine_gui/model/starting_sounds.dart';
 import 'package:deluge_engine_gui/model/state_store.dart';
 import 'package:deluge_engine_gui/proto/engine.pb.dart' as pb;
 import 'package:flutter/foundation.dart';
@@ -87,6 +88,14 @@ class AppModel extends ChangeNotifier {
 
   /// Send to Deluge (spec-v2 §7, §11.11).
   late final DelugeSend delugeSend = DelugeSend(
+    backend: backend,
+    editor: editor,
+    onStatus: _editorStatus,
+  );
+
+  /// Starting sounds: templates, rolls and the roll history (spec-v2 §8,
+  /// §11.9).
+  late final StartingSounds starting = StartingSounds(
     backend: backend,
     editor: editor,
     onStatus: _editorStatus,
@@ -521,6 +530,8 @@ class AppModel extends ChangeNotifier {
         // editor opens its recovery copy again once the card is ready.
         editor.reset();
         delugeSend.abandon();
+        // A roll in flight gets no reply across a restart (spec-v2 §10.5).
+        starting.abandon();
         _editorChannelKnown = false;
         _voices = 0;
         _playingWavPath = null;
@@ -543,6 +554,8 @@ class AppModel extends ChangeNotifier {
         editor.engineFailed();
         editor.reset();
         delugeSend.abandon();
+        // A roll in flight gets no reply across a restart (spec-v2 §10.5).
+        starting.abandon();
         _editorChannelKnown = false;
         _voices = 0;
         _playingWavPath = null;
@@ -567,6 +580,8 @@ class AppModel extends ChangeNotifier {
         _cardRefreshing = false;
         editor.reset();
         delugeSend.abandon();
+        // A roll in flight gets no reply across a restart (spec-v2 §10.5).
+        starting.abandon();
         _editorChannelKnown = false;
         _voices = 0;
         _playingWavPath = null;
@@ -769,6 +784,7 @@ class AppModel extends ChangeNotifier {
       case pb.FromEngine_Kind.templates:
       case pb.FromEngine_Kind.rollDone:
       case pb.FromEngine_Kind.rollFailed:
+        starting.handleEvent(msg);
       case pb.FromEngine_Kind.notSet:
         break;
     }
@@ -1942,6 +1958,7 @@ class AppModel extends ChangeNotifier {
     _endAudition();
     editor.dispose();
     delugeSend.dispose();
+    starting.dispose();
     await _eventsSub?.cancel();
     await _lifecycleSub?.cancel();
     await backend.dispose();
@@ -1956,6 +1973,7 @@ class AppModel extends ChangeNotifier {
       editor.dispose();
       saving.dispose();
       delugeSend.dispose();
+      starting.dispose();
       unawaited(_eventsSub?.cancel());
       unawaited(_lifecycleSub?.cancel());
       unawaited(backend.dispose());

@@ -84,6 +84,25 @@ class FakeBackend extends Backend {
   /// Lets held render [id] finish.
   void releaseRender(String id) => _heldRenders.remove(id)?.complete();
 
+  /// When `true`, a `Roll` waits until [releaseRoll], so a test can send
+  /// another while it runs (spec-v2 §10.5).
+  bool holdRolls = false;
+  pb.Roll? _heldRoll;
+
+  /// The id of the roll [holdRolls] holds, or null.
+  String? get heldRollId => _heldRoll?.id;
+
+  /// Lets the held roll finish.
+  void releaseRoll() {
+    final roll = _heldRoll;
+    _heldRoll = null;
+    if (roll != null) _emit(_rollReply(roll));
+  }
+
+  /// When set, the next `Roll` answers with this `RollFailed` (its id
+  /// replaced by the request's) instead of `RollDone`.
+  pb.RollFailed? nextRollFailure;
+
   /// Warnings every `RenderDone` carries, as `gen_sound_missing` gives them.
   final List<String> renderWarnings = <String>[];
 
@@ -215,6 +234,8 @@ class FakeBackend extends Backend {
 
   Future<void> _connect({required bool isRestart, bool planned = false}) async {
     _sessionCard = null;
+    // A roll in flight gets no reply across a restart (spec-v2 §10.5).
+    _heldRoll = null;
     _setStatus(
       isRestart ? BackendStatus.restarting : BackendStatus.starting,
       isRestart: isRestart,
@@ -598,7 +619,11 @@ class FakeBackend extends Backend {
           deluge.cancel(message.cancelSend.id);
         }
       case pb.ToEngine_Kind.roll:
-        _editorCommand(message, 'roll', Capabilities.roll);
+        if (!hasCapability(Capabilities.roll)) {
+          _emitUnimplemented('roll');
+        } else {
+          _roll(message.roll);
+        }
       case pb.ToEngine_Kind.notSet:
         _emit(
           pb.FromEngine(
@@ -632,6 +657,45 @@ class FakeBackend extends Backend {
         }
       }
     }
+  }
+
+  /// Rolls as serve does (spec-v2 §10.5): every Roll gets one `RollDone` or
+  /// `RollFailed` with its id. A new Roll cancels the one running, whose
+  /// "cancelled" comes once the old worker has gone: after the new Roll's
+  /// own reply, as it may from serve.
+  void _roll(pb.Roll roll) {
+    final cancelled = _heldRoll;
+    _heldRoll = null;
+    if (_sessionCard == null) {
+      _emit(
+        pb.FromEngine(
+          rollFailed: pb.RollFailed(
+            id: roll.id,
+            error: 'no card: send SetCard first',
+          ),
+        ),
+      );
+    } else if (holdRolls) {
+      _heldRoll = roll;
+    } else {
+      _emit(_rollReply(roll));
+    }
+    if (cancelled != null) {
+      _emit(
+        pb.FromEngine(
+          rollFailed: pb.RollFailed(id: cancelled.id, error: 'cancelled'),
+        ),
+      );
+    }
+  }
+
+  pb.FromEngine _rollReply(pb.Roll roll) {
+    final failure = nextRollFailure;
+    if (failure != null) {
+      nextRollFailure = null;
+      return pb.FromEngine(rollFailed: failure.deepCopy()..id = roll.id);
+    }
+    return editor.roll(roll);
   }
 
   /// Saves as the Engine does (spec-v2 §6.1, E45): checks the path, refuses

@@ -9,4 +9,5 @@ export 'pads.dart';
 export 'save_dialog.dart';
 export 'send_dialog.dart';
 export 'shapes.dart';
+export 'starting_sound.dart';
 export 'try_in_piece.dart';

@@ -145,6 +145,11 @@ test. The protocol's generated Dart names are in [protocol-serve.md](protocol-se
 - **`Scrollable.ensureVisible` scrolls every scrollable above the target,** `FillOrScroll` included: when the pad
   view's least height passed the 1100 × 720 window, revealing the pad-selected row scrolled the whole screen. Keep a
   view's `FillOrScroll.minHeight` under the space the goldens' sizes give it. (G28)
+- **The roll history keeps a replaced sound from its last `SoundXml`,** which the real Engine sends about 1 s after
+  an edit: `StartingSounds.roll` asks for `GetSoundXml` first when the sound is edited, but an edit made while the
+  roll runs can still miss the kept copy. (G25)
+- **The fake's rolls draw inside its own small ranges,** so a test that edits a rolled Setting to make the sound Edited
+  must pick a value outside them (the filter's 12–40, `FakeEditor._rollDraws`). (G25)
 
 ## The app bundle and the integration test
 

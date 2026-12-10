@@ -291,6 +291,8 @@ class EditorModel extends ChangeNotifier {
   /// [name]. [sourcePath] is the file it came from (empty for a roll); a
   /// rolled sound gives its [template] and [rollNumber] (spec-v2 §11.9).
   /// [fromBinding] is the Setup Binding it was opened from (Edit on a pad).
+  /// [edited]: [xml] holds edits its file doesn't (a sound the roll history
+  /// kept). [onOpened] runs once it has opened.
   Future<void> open({
     String? path,
     String? xml,
@@ -299,6 +301,8 @@ class EditorModel extends ChangeNotifier {
     BindingOrigin? fromBinding,
     String template = '',
     int? rollNumber,
+    bool edited = false,
+    void Function()? onOpened,
   }) async {
     // A drag value still waiting goes to the sound it was made on, before
     // the new one replaces it. An undo or redo still waiting doesn't.
@@ -321,6 +325,8 @@ class EditorModel extends ChangeNotifier {
         template: template,
         rollNumber: rollNumber,
         fromBinding: fromBinding,
+        edited: edited,
+        onOpened: onOpened,
       ),
     );
     _notify();
@@ -407,6 +413,33 @@ class EditorModel extends ChangeNotifier {
     _addTo(edit, name, v);
     _notify();
     await _sendEdit(edit);
+  }
+
+  /// Sends [edit]'s Settings and cables as one non-drag `Edit` with the next
+  /// seq: an area roll's `RollDone.area_edit` (spec-v2 §8.5). Its reply is
+  /// one undo step.
+  Future<void> applyEdit(pb.Edit edit) async {
+    if (!_open) return;
+    _flushDrag();
+    final out = _newEdit(drag: false);
+    for (final sv in edit.settings) {
+      _addTo(out, sv.name, sv.value);
+    }
+    for (final c in edit.cables) {
+      final key = cables_rules.keyOf(c);
+      out.cables.add(c);
+      _local[key] = numberValue(c.amount.toInt());
+      _localSeq[key] = out.seq.toInt();
+    }
+    _notify();
+    await _sendEdit(out);
+  }
+
+  /// Asks the Engine for the sound's XML now (`GetSoundXml`): its reply
+  /// becomes the recovery copy.
+  Future<void> requestXml() async {
+    if (!_open) return;
+    await _send(backend.getSoundXml, 'ask for the sound');
   }
 
   /// A drag step of Setting [name] to [v]: sent at once when no drag edit
@@ -765,12 +798,13 @@ class EditorModel extends ChangeNotifier {
         EditorRecovery(
           name: o.name,
           sourcePath: o.sourcePath,
+          edited: opening?.edited ?? false,
           template: opening?.template ?? '',
           rollNumber: opening?.rollNumber,
         ),
       );
     }
-    _edited = restore?.edited ?? false;
+    _edited = restore?.edited ?? opening?.edited ?? false;
     _open = true;
     _name = o.name;
     _sourcePath = o.sourcePath;
@@ -795,6 +829,7 @@ class EditorModel extends ChangeNotifier {
     onStatus?.call(
       o.warnings.isEmpty ? opened : '$opened: ${o.warnings.join('; ')}',
     );
+    opening?.onOpened?.call();
   }
 
   /// Whether failed [o] is the Engine dropping the open sound (E44: it
@@ -1044,7 +1079,15 @@ class _Opening {
     this.restore,
     this.lostEdits = false,
     this.fromBinding,
+    this.edited = false,
+    this.onOpened,
   });
+
+  /// The XML holds edits its file doesn't.
+  final bool edited;
+
+  /// Runs once the sound has opened.
+  final void Function()? onOpened;
 
   /// The Setup Binding the sound is opened from (Edit on a Setup pad).
   final BindingOrigin? fromBinding;
