@@ -2,11 +2,10 @@
 
 The gate: a saved file reloads the same. Per preset, in one Engine run (`render --script` with `edit` lines, the
 overlay writer of E44): open it, [run the scripted edit session], save (the first save), open the saved file, save
-again (the second save), and compare the two saves' bytes. Only the arp's `notePattern` value may differ: the
-firmware gives every load a new random one (`ArpeggiatorSettings::cloneFrom` doesn't copy it into the clip, whose
-constructor drew one), so no load carries a file's pattern and no two loads write the same one. The gate masks that
-one attribute's value and counts the saves it masked; any other byte that differs fails it. `--card` runs it on
-another card folder's synths (the factory card, locally): its report holds names, counts and line numbers only.
+again (the second save), and compare the two saves' bytes: any byte that differs fails it (no mask: since F10, #237,
+the firmware's `ArpeggiatorSettings::cloneFrom` copies the arp's `notePattern` into the clip, so a load keeps the
+file's pattern). `--card` runs it on another card folder's synths (the factory card, locally): its report holds
+names, counts and line numbers only.
 
 The edited sound against its saved file, Engine against Engine (never against delugemu, never sample by sample): per
 scripted synth, the live-edited Editor sound (open, the edit session, save) and the saved file reloaded, under the
@@ -42,11 +41,6 @@ SESSION = (
     "defaultParams.lpfFrequency=0x30000000 defaultParams.lpfResonance=0x20000000",
     "defaultParams.envelope1.release=0x10000000 cable:velocity:defaultParams.lpfFrequency=0x20000000",
 )
-
-# The arp's note pattern, the one value two loads of one file never agree on (see the module docstring), as
-# ArpeggiatorSettings::writeCommonParamsForArp writes it (writeAttributeHexBytes: hex digits only).
-# Firmware fix (cloneFrom copies notePattern): gismya/deluge-engine#237 (F10); drop this mask once the pin takes it.
-NOTE_PATTERN = re.compile(rb'(\bnotePattern=")([0-9A-Fa-f]*)(")')
 
 # Newlines before `<sound` for the self-variation loads: each load starts later by the time the reader takes.
 PADDINGS = (4000, 40000, 160000)
@@ -92,22 +86,13 @@ def session_lines(session=SESSION):
 
 # ---- the re-save gate
 
-def mask(data):
-    """`data` with every notePattern value emptied (the attribute stays)."""
-    return NOTE_PATTERN.sub(rb"\1\3", data)
-
-
 def compare_saves(first, second):
-    """(status, detail) for two saves of one sound: "identical"; "notePattern only" (the bytes differ only in that
-    value); or "differs", with the line of the first other difference (a line number only: no content, so it is safe
-    for any card's report)."""
+    """(status, detail) for two saves of one sound: "identical", or "differs" with the line of the first difference
+    (a line number only: no content, so it is safe for any card's report)."""
     if first == second:
         return "identical", ""
-    a, b = mask(first), mask(second)
-    if a == b:
-        return "notePattern only", ""
-    at = next((i for i, (x, y) in enumerate(zip(a, b)) if x != y), min(len(a), len(b)))
-    line = a[:at].count(b"\n") + 1
+    at = next((i for i, (x, y) in enumerate(zip(first, second)) if x != y), min(len(first), len(second)))
+    line = first[:at].count(b"\n") + 1
     sizes = f" ({len(first)} and {len(second)} bytes)" if len(first) != len(second) else ""
     return "differs", f"first difference on line {line}{sizes}"
 
@@ -115,7 +100,7 @@ def compare_saves(first, second):
 @dataclass
 class Resave:
     preset: str  # card path
-    status: str  # "identical" | "notePattern only" | "differs" | "failed"
+    status: str  # "identical" | "differs" | "failed"
     detail: str = ""
     first: bytes = None
     second: bytes = None
@@ -123,7 +108,7 @@ class Resave:
 
     @property
     def ok(self):
-        return self.status in ("identical", "notePattern only") and not self.edit_errors
+        return self.status == "identical" and not self.edit_errors
 
 
 def _save_paths(i, card_path):
@@ -215,8 +200,7 @@ def _resave_chunk(engine, card, chunk, session, scratch, card_cache):
 
 
 def resave_counts(results):
-    counts = {s: sum(1 for r in results if r.status == s) for s in ("identical", "notePattern only", "differs",
-                                                                     "failed")}
+    counts = {s: sum(1 for r in results if r.status == s) for s in ("identical", "differs", "failed")}
     counts["edit errors"] = sum(1 for r in results if r.edit_errors)
     return counts
 
@@ -233,7 +217,7 @@ def resave_lines(title, results):
     if odd:
         lines += ["| Preset | Re-save | Detail |", "|---|---|---|"]
         for r in odd:
-            detail = r.detail or ("the arp's notePattern only (masked)" if r.status == "notePattern only" else "")
+            detail = r.detail
             if r.edit_errors:
                 detail = (detail + "; " if detail else "") + f"{len(r.edit_errors)} edit error(s)"
             lines.append(f"| {r.preset} | {r.status} | {detail} |")
@@ -296,9 +280,7 @@ def save_card(src, dest, results):
 
 
 RESAVE_NOTE = ("Per synth, in one Engine run: open it, [the scripted edit session,] save, open the saved file, save "
-               "again, and compare the two saves' bytes. Only the arp's notePattern value may differ: the firmware "
-               "gives every load a new random one (ArpeggiatorSettings::cloneFrom doesn't copy it into the clip), so "
-               "the gate masks that one value and counts the saves it masked. Any other byte that differs fails it.")
+               "again, and compare the two saves' bytes. Any byte that differs fails it.")
 
 
 # ---- the edited sound against its saved file

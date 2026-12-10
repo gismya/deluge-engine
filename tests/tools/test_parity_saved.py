@@ -23,12 +23,12 @@ class CompareSavesTest(unittest.TestCase):
     def test_the_same_bytes_are_identical(self):
         self.assertEqual(saved.compare_saves(SAVE, bytes(SAVE)), ("identical", ""))
 
-    def test_a_new_note_pattern_alone_passes_and_is_named(self):
+    def test_a_new_note_pattern_fails_with_no_mask(self):
+        # Since F10 (#237) a load keeps the file's arp pattern, so the gate masks nothing (spec-v2 §12).
         other = SAVE.replace(b"000101030104060103040A0A0C030703", b"0001020203050206070209010A0D0E08")
         status, detail = saved.compare_saves(SAVE, other)
-        self.assertEqual(status, "notePattern only")
-        self.assertEqual(detail, "")
-        self.assertTrue(saved.Resave("SYNTHS/X.XML", status).ok)
+        self.assertEqual((status, detail), ("differs", "first difference on line 7"))
+        self.assertFalse(saved.Resave("SYNTHS/X.XML", status, detail).ok)
 
     def test_one_changed_byte_anywhere_else_fails(self):
         for at in (SAVE.index(b"0x30000000") + 3, SAVE.index(b"auto"), len(SAVE) - 2):
@@ -40,18 +40,6 @@ class CompareSavesTest(unittest.TestCase):
                 line = SAVE[:at].count(b"\n") + 1
                 self.assertEqual(detail, f"first difference on line {line}")
                 self.assertFalse(saved.Resave("SYNTHS/X.XML", status, detail).ok)
-
-    def test_a_changed_byte_beside_a_new_note_pattern_still_fails(self):
-        other = SAVE.replace(b"000101030104060103040A0A0C030703", b"0001020203050206070209010A0D0E08")
-        other = other.replace(b'mode="off"', b'mode="arp"')
-        self.assertEqual(saved.compare_saves(SAVE, other)[0], "differs")
-
-    def test_a_note_pattern_of_another_length_is_masked_but_the_attribute_must_stay(self):
-        self.assertEqual(saved.compare_saves(SAVE, SAVE.replace(b'"000101030104060103040A0A0C030703"', b'"00"'))[0],
-                         "notePattern only")
-        self.assertEqual(saved.compare_saves(SAVE, SAVE.replace(b'notePattern=', b'notePatterX='))[0], "differs")
-        self.assertEqual(saved.compare_saves(SAVE, SAVE.replace(b'"000101030104060103040A0A0C030703"', b'"00 01"'))[0],
-                         "differs", "only hex digits are a pattern")
 
     def test_a_shorter_save_fails_with_both_sizes_and_no_content(self):
         status, detail = saved.compare_saves(SAVE, SAVE[:-10])
@@ -163,14 +151,14 @@ class CliTest(unittest.TestCase):
         changed = bytearray(SAVE)
         changed[SAVE.index(b"auto")] ^= 1
         bad = saved.Resave("SYNTHS/GENERATIVE/GEN Sine Sub.XML", *saved.compare_saves(SAVE, bytes(changed)))
-        good = saved.Resave("SYNTHS/GENERATIVE/GEN Dub Sub.XML", "notePattern only")
+        good = saved.Resave("SYNTHS/GENERATIVE/GEN Dub Sub.XML", "identical")
         for results, code in (([good], 0), ([good, bad], 1)):
             with self.subTest(code=code), tempfile.TemporaryDirectory() as tmp, \
                     mock.patch.object(saved, "resave", return_value=results), \
                     mock.patch.object(cli.tier, "REPORT_ROOT", Path(tmp)), mock.patch("builtins.print"):
                 self.assertEqual(cli.main(["resave", "--engine", "/nonexistent"]), code)
                 report = Path(tmp, "resave", "report.md").read_text()
-                self.assertIn("first difference on line 4" if code else "notePattern only", report)
+                self.assertIn("first difference on line 4" if code else "1 of 1 pass: 1 identical.", report)
 
     def test_saved_sound_never_fails_on_a_verdict(self):
         for statuses, code in ((["pass", "listen", "listening list"], 0), (["pass", "not run"], 1)):

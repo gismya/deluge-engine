@@ -12,7 +12,6 @@ folder is the same after all of it.
 Every Engine run has a timeout, plays to no speaker, and writes only inside the test's temporary folder.
 """
 
-import re
 import sys
 import tempfile
 import unittest
@@ -45,11 +44,6 @@ class RollLive(EditorLive):
         self.send(pb.ToEngine(set_card=pb.SetCard(folder=str(folder))))
         return self.recv_until(lambda m: kind(m) == "templates" or (
             kind(m) == "card_status" and m.card_status.WhichOneof("state") == "error"), timeout=CARD_TIMEOUT_S)
-
-
-def masked(xml):
-    """The arp's notePattern is random on every load (E46): the rest must match byte for byte."""
-    return re.sub(r'notePattern="[0-9A-Fa-f]*"', 'notePattern=""', xml)
 
 
 class RollServeTests(unittest.TestCase):
@@ -159,7 +153,7 @@ class RollServeTests(unittest.TestCase):
                     live.send(pb.ToEngine(edit=edit))
                     changed = live.changed(seq)
                     self.assertEqual(list(changed.errors), [])
-                    self.assertEqual(masked(live.sound_xml().xml), masked(d.xml))
+                    self.assertEqual(live.sound_xml().xml, d.xml)
 
             # A modulation area roll on FX/Noise (ring mod): it makes a cable to a cable.* destination and deletes
             # cables the template lists (amount 0), and the round trip still gives the rolled bytes.
@@ -178,7 +172,7 @@ class RollServeTests(unittest.TestCase):
             edit.seq = 10
             live.send(pb.ToEngine(edit=edit))
             self.assertEqual(list(live.changed(10).errors), [])
-            self.assertEqual(masked(live.sound_xml().xml), masked(done.roll_done.xml))
+            self.assertEqual(live.sound_xml().xml, done.roll_done.xml)
 
             # A newer Roll cancels an area roll still waiting for its turn (a GetSoundXml ahead of it in the queue).
             live.send(pb.ToEngine(get_sound_xml=pb.GetSoundXml()))
