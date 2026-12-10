@@ -37,6 +37,7 @@ class CatalogueSetting {
     this.displayMin,
     this.displayMax,
     this.displayMap,
+    this.displayTable,
     this.stores,
     this.options,
     this.shown = 'always',
@@ -65,6 +66,8 @@ class CatalogueSetting {
   final int? displayMax;
   /// Stored value -> shown value where the menu shows another (Max Voices: 127 -> 0).
   final Map<int, int>? displayMap;
+  /// A rate_table Setting's table: entry i is what the menu's value i stores.
+  final List<int>? displayTable;
   /// The file values a compound Setting stands for (a sync: its syncType and syncLevel).
   final List<String>? stores;
   final List<CatalogueOption>? options;
@@ -187,8 +190,8 @@ const catalogueSettings = <CatalogueSetting>[
   CatalogueSetting(name: 'compressor->defaultParams.volume', label: 'Volume ducking', menuPath: ['Sidechain', 'Volume ducking'], storedIn: 'cable', route: 'cable', valueType: 'number', display: 'cable', cableSource: 'compressor', cableDestination: 'defaultParams.volume', min: -1073741823, max: 1073741823, displayMin: -5000, displayMax: 5000, rollArea: 'modulation', pad: CataloguePad(10, 2, 1)),
   CatalogueSetting(name: 'sidechain.sync', label: 'Sync', menuPath: ['Sidechain', 'Sync'], storedIn: 'mca', route: 'menu', valueType: 'text', display: 'sync', stores: ['sidechain.syncType', 'sidechain.syncLevel'], rollArea: 'fx', pad: CataloguePad(10, 1, 1)),
   CatalogueSetting(name: 'defaultParams.compressorShape', label: 'Shape', menuPath: ['Sidechain', 'Shape'], storedIn: 'unpatched', route: 'unpatched', valueType: 'number', display: 'std50', param: 'UNPATCHED_SIDECHAIN_SHAPE', min: -2147483648, max: 2147483647, displayMin: 0, displayMax: 50, rollArea: 'fx', pad: CataloguePad(10, 4, 1)),
-  CatalogueSetting(name: 'sidechain.attack', label: 'Attack', menuPath: ['Sidechain', 'Attack'], storedIn: 'mca', route: 'menu', valueType: 'number', display: 'rate_table', min: 256, max: 1048576, displayMin: 0, displayMax: 50, rollArea: 'fx', pad: CataloguePad(10, 3, 1)),
-  CatalogueSetting(name: 'sidechain.release', label: 'Release', menuPath: ['Sidechain', 'Release'], storedIn: 'mca', route: 'menu', valueType: 'number', display: 'rate_table', min: 256, max: 261528, displayMin: 0, displayMax: 50, rollArea: 'fx', pad: CataloguePad(10, 0, 1)),
+  CatalogueSetting(name: 'sidechain.attack', label: 'Attack', menuPath: ['Sidechain', 'Attack'], storedIn: 'mca', route: 'menu', valueType: 'number', display: 'rate_table', min: 256, max: 1048576, displayMin: 0, displayMax: 50, displayTable: [1048576, 887876, 751804, 636588, 539028, 456420, 386472, 327244, 277092, 234624, 198668, 168220, 142440, 120612, 102128, 86476, 73224, 62000, 52500, 44452, 37640, 31872, 26988, 22852, 19348, 16384, 13872, 11748, 9948, 8424, 7132, 6040, 5112, 4328, 3668, 3104, 2628, 2224, 1884, 1596, 1352, 1144, 968, 820, 696, 588, 496, 420, 356, 304, 256], rollArea: 'fx', pad: CataloguePad(10, 3, 1)),
+  CatalogueSetting(name: 'sidechain.release', label: 'Release', menuPath: ['Sidechain', 'Release'], storedIn: 'mca', route: 'menu', valueType: 'number', display: 'rate_table', min: 256, max: 261528, displayMin: 0, displayMax: 50, displayTable: [261528, 36832, 19552, 13184, 9872, 7840, 6472, 5480, 4736, 4152, 3680, 3296, 2976, 2704, 2472, 2264, 2088, 1928, 1792, 1664, 1552, 1448, 1352, 1272, 1192, 1120, 1056, 992, 936, 880, 832, 784, 744, 704, 664, 624, 592, 560, 528, 496, 472, 448, 424, 400, 376, 352, 328, 312, 288, 272, 256], rollArea: 'fx', pad: CataloguePad(10, 0, 1)),
   CatalogueSetting(name: 'osc1.type', label: 'Type', menuPath: ['Oscillator 1', 'Type'], storedIn: 'source', route: 'menu', valueType: 'text', display: 'enum', options: [CatalogueOption('sine', 'Sine'), CatalogueOption('triangle', 'Triangle'), CatalogueOption('square', 'Square'), CatalogueOption('analogSquare', 'Analog square'), CatalogueOption('saw', 'Saw'), CatalogueOption('analogSaw', 'Analog saw'), CatalogueOption('wavetable', 'Wavetable'), CatalogueOption('sample', 'Sample'), CatalogueOption('dx7', 'Dx7'), CatalogueOption('inLeft', 'Input (left)'), CatalogueOption('inRight', 'Input (right)'), CatalogueOption('inStereo', 'Input (stereo)')], shown: 'synthMode != FM', hiddenReason: 'FM doesn\'t use the oscillator type', cutsVoices: true, rollArea: 'oscillators', pad: CataloguePad(2, 2, 1)),
   CatalogueSetting(name: 'osc1.dx7patch', label: 'DX7 parameters', menuPath: ['Oscillator 1', 'Type', 'DX7 source', 'DX7 parameters'], storedIn: 'dx7', route: 'dx7', valueType: 'text', display: 'text', shown: 'oscillator type DX7', hiddenReason: 'Only a DX7 oscillator', readOnly: true, rollArea: 'oscillators'),
   CatalogueSetting(name: 'osc1.dx7enginemode', label: 'engine version', menuPath: ['Oscillator 1', 'Type', 'DX7 source', 'engine version'], storedIn: 'dx7', route: 'dx7', valueType: 'number', display: 'enum', options: [CatalogueOption(0, 'auto'), CatalogueOption(1, 'modern'), CatalogueOption(2, 'vintage')], shown: 'oscillator type DX7', hiddenReason: 'Only a DX7 oscillator', readOnly: true, rollArea: 'oscillators'),
