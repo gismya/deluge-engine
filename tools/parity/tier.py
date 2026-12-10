@@ -41,6 +41,12 @@ DX7_CARD = ROOT / "tests" / "fixtures" / "dx7-card"
 DX7_REFS = ROOT / "parity" / "references" / "dx7"
 DX7_KNOWN = ROOT / "parity" / "dx7-known-failures.json"
 DX7_REPORT = ROOT / "parity" / "dx7-report.md"
+# The saved-file card (E46, spec-v2 §12, tools/parity/saved.py): a CC0 pack/ synth edited and saved by the Engine,
+# stored and gated like pack/'s, in its own folder, known-failures list and report.
+SAVED_CARD = ROOT / "tests" / "fixtures" / "saved-card"
+SAVED_REFS = ROOT / "parity" / "references" / "saved"
+SAVED_KNOWN = ROOT / "parity" / "saved-known-failures.json"
+SAVED_REPORT = ROOT / "parity" / "saved-smoke-report.md"
 # The song FX tier's pack/ set (E18, tools/parity/songfx.py): pack/ synths with a send, rendered with a 4 s tail.
 SONGFX_REFS = ROOT / "parity" / "references" / "songfx"
 SONGFX_KNOWN = ROOT / "parity" / "songfx-known-failures.json"
@@ -347,6 +353,7 @@ def known_entry(result):
 KNOWN_SETS = {
     PACK_REFS: (KNOWN_FAILURES, "pack/ synths", "E7 and E23"),
     DX7_REFS: (DX7_KNOWN, "DX7 test card's synths (tests/fixtures/dx7-card)", "E20"),
+    SAVED_REFS: (SAVED_KNOWN, "saved, edited pack/ synths (tests/fixtures/saved-card, E46)", "E46"),
     SONGFX_REFS: (SONGFX_KNOWN, "pack/ synths with a reverb or delay send (song FX, E18: rendered with a 4 s tail)",
                   "E18"),
     SONGFX_FX_REFS: (SONGFX_FX_KNOWN,
@@ -430,7 +437,7 @@ def _matches(name, preset):
 
 def store(results, presets, commit, folder=PACK_REFS, known_path=None, accept=(), log=print):
     """Writes each preset's Reference as numbers (its features, its self-variation, the Engine's worst values and the
-    verdict) and parity/known-failures.json. Only `pack/` presets, or the DX7 test card's (CC0 both).
+    verdict) and parity/known-failures.json. Only `pack/` presets, or the DX7 or saved test card's (CC0 all).
 
     Refuses (writes nothing, raises StoreRefused) when a preset would be stored worse than it is now (worse()), or
     a stored preset would be dropped while it is still on pack/ and judged, unless `accept` names it (its card path
@@ -579,10 +586,10 @@ def regressions(results):
 # ---- the report
 
 def guard_repo_paths(paths, presets):
-    """Refuses to write inside the repo for a preset that isn't on the firmware's pack/ card or the DX7 test card, or
-    an FX song outside those CC0 fixtures (spec §2): factory content and renders of it never go in the repo, and a
-    report of local presets stays outside it too."""
-    cc0 = [(firmware.firmware_dir() / "pack").resolve(), DX7_CARD.resolve()]
+    """Refuses to write inside the repo for a preset that isn't on the firmware's pack/ card, the DX7 test card or the
+    saved card, or an FX song outside those CC0 fixtures (spec §2): factory content and renders of it never go in the
+    repo, and a report of local presets stays outside it too."""
+    cc0 = [(firmware.firmware_dir() / "pack").resolve(), DX7_CARD.resolve(), SAVED_CARD.resolve()]
     cc0_songs = cc0 + [FX_SONG_DIR.resolve()]
     inside = [p for p in paths if Path(p).resolve().is_relative_to(ROOT.resolve())]
     if not inside:
@@ -795,17 +802,19 @@ def write_results(results, path, meta=None):
 
 # ---- the listening pack
 
-def listening_pack(results, dest, *, seed=None, max_pairs=LISTEN_MAX, extra=LISTEN_RANDOM):
+def listening_pack(results, dest, *, seed=None, max_pairs=LISTEN_MAX, extra=LISTEN_RANDOM, statuses=("fail", "listen"),
+                   sides=("reference", "engine"), readme=None):
     """Blind, level-matched A/B pairs (spec §9.4): the presets that failed or need listening, worst first, then
     `extra` others at random. Each pair is NN-A.wav and NN-B.wav, one the Reference and one the Engine in random
     order, both set to LISTEN_RMS_DB (brought down together if a peak would pass LISTEN_PEAK_DB). key.json says
-    which is which. Returns the pairs written. Never plays anything."""
+    which is which. Returns the pairs written. Never plays anything. `statuses`: the verdicts picked worst first;
+    `sides`: the two `wavs` keys of each pair; `readme`: README.txt's text (default: Reference against Engine)."""
     dest = Path(dest)
     if dest.resolve().is_relative_to(ROOT.resolve()):
         raise RuntimeError(f"the listening pack holds audio: never inside the repo ({dest})")
     rng = random.Random(seed)
-    usable = [r for r in results if "reference" in r.wavs and "engine" in r.wavs]
-    worst = sorted((r for r in usable if r.status in ("fail", "listen")), key=lambda r: -r.badness())[:max_pairs]
+    usable = [r for r in results if all(s in r.wavs for s in sides)]
+    worst = sorted((r for r in usable if r.status in statuses), key=lambda r: -r.badness())[:max_pairs]
     rest = [r for r in usable if r not in worst]
     picks = [(r, "worst") for r in worst] + [(r, "random") for r in rng.sample(rest, min(extra, len(rest)))]
     if dest.exists():
@@ -813,21 +822,21 @@ def listening_pack(results, dest, *, seed=None, max_pairs=LISTEN_MAX, extra=LIST
     dest.mkdir(parents=True)
     key = {"seed": seed, "pairs": {}}
     for n, (r, why) in enumerate(picks, 1):
-        sides = ["reference", "engine"]
-        rng.shuffle(sides)
-        left = {s: metrics.samples_of(r.wavs[s]) for s in sides}
+        order = list(sides)
+        rng.shuffle(order)
+        left = {s: metrics.samples_of(r.wavs[s]) for s in order}
         gains = level_match(list(left.values()))
         tag = f"{n:02d}"
-        for letter, side, gain in zip("AB", sides, gains):
+        for letter, side, gain in zip("AB", order, gains):
             l, rr = left[side]
             write_scaled(dest / f"{tag}-{letter}.wav", l, rr, gain)
-        key["pairs"][tag] = {"preset": r.preset, "status": r.status, "picked": why, "A": sides[0], "B": sides[1],
+        key["pairs"][tag] = {"preset": r.preset, "status": r.status, "picked": why, "A": order[0], "B": order[1],
                              "gain_db": [round(20 * math.log10(g), 2) if g > 0 else None for g in gains]}
     (dest / "key.json").write_text(json.dumps(key, indent=1) + "\n")
-    (dest / "README.txt").write_text(
+    (dest / "README.txt").write_text(readme or (
         "Blind A/B pairs from the Parity tools (spec 9.4). In each pair one file is the Reference (delugemu) and one\n"
         "the Engine, in random order, both set to the same loudness. Listen before you open key.json, which says\n"
-        "which is which and why each pair is here (the worst first, then a few at random).\n")
+        "which is which and why each pair is here (the worst first, then a few at random).\n"))
     return len(picks)
 
 
