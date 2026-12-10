@@ -36,7 +36,7 @@ Out of scope for v2: §16.
 v1 §2 holds, with these changes and additions:
 
 - **Merging in this repo** (changes v1 §2): the agent may merge its own PRs when a review pass found nothing it must fix and the local checks passed on its final head with current `main` merged in (AGENTS.md → Checks). **Changed 2026-12-10 (user):** there is no CI; the user removed the macOS runner because the tests run locally anyway. **A PR that only changes documentation** (Markdown under `docs/`, `GLOSSARY.md`, `README.md`, `AGENTS.md`, skill text) needs only `python3 tools/check.py --only guards` (it confirms the PR holds no WAV, image or build output).
-- **Firmware seams** follow v1 §2 and §4 unchanged. v2's seams are in §4.4. Never copy firmware code into this repo, not even to avoid a seam: the slicer (§13.6) is the known case.
+- **Firmware seams** follow v1 §2 and §4 unchanged. v2's seams are in §4.4. Never copy firmware code into this repo, not even to avoid a seam. **The one exception is the slicer (§13.6):** on 2026-12-10 the user chose about 60 lines of host code over seam S8, which would have needed a firmware change.
 - **Writing to the card folder** (new): the Engine writes there only to save a sound (§6), to bring a sample in (§13.3), and for agents (§14). It writes a new file, or overwrites an own file (§6.2). It never deletes a file in the card folder, and it never writes into a card image: images change only by the v1 §3.6 refresh.
 - **Starting-sound templates are CC0 data written by hand in this repo.** Never derive one from a factory preset, a factory sample or any file on the factory card.
 - **Test content** stays v1's: CI uses `pack/` and fixtures the repo generates, including the templates and sounds rolled from them.
@@ -121,8 +121,9 @@ v2 needs none for the Synth editor. The spike drove every edit and the writer wi
 
 | # | Seam | Why | When |
 |---|---|---|---|
-| S8 | `Slicer::sliceIntoKit`: the UI-free part of `doSlice` as a public function that `doSlice` calls | the slicer without copying `doSlice` (§13.6) | only if H1 keeps the slicer. Likely changes the Release build, so the user merges it (v1 §2). Ticket F9. |
 | S9 | a public read-only accessor for `Submenu::items` | to reach a menu item the Engine can't name through `extern` (§5.4) | only if E42 or E43 finds such an item. Release unchanged (an unused inline member). |
+
+S8 (`Slicer::sliceIntoKit`, ticket F9) is dropped: the user chose host code for the slicer on 2026-12-10 (§13.6).
 
 **A seam found during a ticket** (S9, a `.syx` loader for §13.4, any other): the implementer reports it in the handoff and the PR. The orchestrator cuts the F ticket. The E ticket lands without the item that needs the seam, and a follow-up ticket, blocked by the F ticket, adds it. A ticket never waits on a seam it found.
 
@@ -612,9 +613,10 @@ This work comes last, after the Synth editor, Starting sounds and sending. **It 
 ### 13.6 The slicer (if H1 keeps it)
 
 - The firmware's slicer cuts one WAV into the drums of a single-drum Kit: region mode makes 2 to 256 equal slices, manual mode up to 64 points with a transpose each. A sliced Kit is an ordinary Kit file, so Kit Parity and sending cover it unchanged (#156).
-- **The route is seam S8** (F9): `doSlice`'s UI-free part as a public function. Host code that repeats `doSlice` is forbidden (`AGENTS.md`, v1 §2), so it isn't a fallback. S8 likely changes the Release build, so the user merges it, and E58 waits for the pin to take it.
+- **The route is host code** (changed 2026-12-10, user): no firmware seam. `Slicer::doSlice` is private and tied to the sample browser, so E58 makes the same stock calls on the Editor Kit, about 60 lines: `doSlice`'s steps 2 to 6 in `research/slicer-size.md` (osc 1 to sample, the fades for slices of 90 ms or more, ONCE under 2002 ms else the default slice mode CUT, a `SoundDrum` per slice with its zone, `assignDrumsToNoteRows`), with `SampleHolder::loadFile` in place of the browser claim, and `killAllVoices` on the first drum first. It follows `doSlice`'s calls and constants exactly; it doesn't redesign them.
+- **A tripwire for pin moves:** a tool test hashes the text of `Slicer::doSlice` in the pinned firmware (like the startup text-hash guard). A pin move that changes `doSlice` fails it, and the PR that moves the pin brings the host code up to date before updating the hash. The host code names the firmware commit it follows in a comment.
 - `SliceSample{path, count | points[]{start, transpose}}` runs on the Editor Kit, under the firmware's rule (a Kit with one drum). The GUI's slice view shows the markers on the waveform, the count, the points' transposes, and auditions each slice through its drum.
-- If H1 rules the slicer out, F9, E58 and G35 close as `wontfix`.
+- If H1 rules the slicer out, E58 and G35 close as `wontfix`.
 
 ### 13.7 Starting sounds for Kits, wavetables and DX7
 
@@ -712,7 +714,7 @@ When several tickets are free, take the one earliest in this list. The dependenc
 6. **Starting sounds:** E49, E50, G25. Then G29, the end-to-end test of the whole editor flow. Then H2 is the user's.
 7. **The pad grid view:** G28.
 8. **The stretch goal:** E51, G30.
-9. **Kits and samples,** once H1's docs PR has merged: E52, G31, E53, G32, E54, G33, E55, G34, E56, E57. Then the slicer if H1 keeps it: F9, E58, G35.
+9. **Kits and samples,** once H1's docs PR has merged: E52, G31, E53, G32, E54, G33, E55, G34, E56, E57. Then the slicer if H1 keeps it: E58, G35.
 10. **Agent access:** E59, E60. After everything else, as the user asked: E59 waits for the Kits templates and Kit Parity (E56, E57), so **agent access waits for H1 by design.**
 
 The GUI is a second track. It builds against `FakeBackend` from the day the v2 schema lands (E41), so it never waits for the Engine. Run one Engine ticket and one GUI ticket at a time when both are free.
@@ -744,8 +746,8 @@ F tickets are PRs to gismya/deluge-generative. E and G tickets are PRs to this r
 | E55 | #176 | Sending with samples: only the missing ones, the size clash, Cancel | §13.5 | E53, E61 |
 | E56 | #177 | Kit, wavetable and DX7 templates | §13.7 | E50, E53, E54 |
 | E57 | #178 | Kit Parity for saved Kits | §13.8 | E46, E52 |
-| F9 | #179 | S8: `Slicer::sliceIntoKit`, UI-free (likely changes Release: the user merges it) | §4.4, §13.6 | H1 |
-| E58 | #180 | The slicer: `SliceSample` on the Editor Kit | §13.6 | F9, E53 |
+| F9 | #179 | ~~S8: `Slicer::sliceIntoKit`~~ dropped 2026-12-10 (`wontfix`): the slicer is host code | §13.6 | |
+| E58 | #180 | The slicer: `SliceSample` on the Editor Kit | §13.6 | E53, H1 |
 | E59 | #181 | Agent access: the CLI verbs for Synths and Kits, `roll`'s agent form among them, and their CI script | §14.1, §14.2, §14.4 | E45, E50, E56, E57 |
 | E60 | #182 | Agent access: the skill, for Synths and Kits | §14.3 | E59 |
 | G20 | #183 | GUI: the Editor screen, preset bar, play strip, module list and detail rows from the catalogue, options, hidden Settings and Show hidden, the fake editor | §11.1-§11.4, §11.12 | E40, E41 |
@@ -780,7 +782,6 @@ v1 §14 holds: the run never stops as a whole, no design question should need th
 - **A menu item the menu route can't set** takes §5.4's fallback order, and at worst ships `read_only`. It never parks E43.
 - **A seam found during a ticket** follows §4.4: the ticket lands without that item.
 - **A new message** follows v1 §7.6: add it, raise `protocol_version`, write it into §10 in the same PR, name it in the handoff.
-- **Park a ticket** also when the slicer's seam (F9) shows a `sizediff` change: it waits for the user with `ready-for-human`, and E58 and G35 wait behind it.
 
 **Highest risks,** in the order the tickets meet them:
 1. **Menu items driven without the UI.** `soundEditor` state left over from one item can leak into the next. Set each item up fresh, and test every item in every synth mode under the sanitizers (E43). §5.4's fallback order handles an item that won't take the menu route.

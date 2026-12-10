@@ -3,7 +3,7 @@
 deluge-engine builds the Deluge community firmware's sound code for macOS (Apple Silicon). A GUI app talks to it, so the computer can play Deluge presets and Setups from MIDI and render Generative-mode Pieces. Read [docs/spec.md](docs/spec.md), [docs/spec-v2.md](docs/spec-v2.md) and [GLOSSARY.md](GLOSSARY.md) before any work. The specs hold the decisions the user made, the architecture and the tickets: v1's spec is the base, and v2's (sound editing) builds on it and lists what it changes.
 
 - The firmware is the submodule `firmware/`, from [gismya/deluge-generative](https://github.com/gismya/deluge-generative) (local checkout `~/source/deluge-generative`). Its `AGENTS.md` applies to any change you make there.
-- Never copy firmware code into this repo. Firmware changes go to gismya/deluge-generative as seam PRs (spec §4). A seam merges into `generative` under spec §2, and then the submodule pin moves to take it.
+- Never copy firmware code into this repo. The one exception is the slicer's host code (spec-v2 §13.6), the user's decision on 2026-12-10. Firmware changes go to gismya/deluge-generative as seam PRs (spec §4). A seam merges into `generative` under spec §2, and then the submodule pin moves to take it.
 - Don't move the submodule pin except to take a merged seam (spec §3.3).
 - Push your commits; don't leave them only in your local checkout. You don't need to ask first.
 - To push here, use `git enginepush <args>` (e.g. `git enginepush -u my-branch`), never `git push`. Plain `git push` is blocked for agents. The alias runs `git push origin <args>` and refuses unless `origin` is gismya/deluge-engine. In the firmware repo, use `git delugepush` instead.
