@@ -7,6 +7,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <functional>
+#include <memory>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -59,9 +60,28 @@ std::string keepBothCandidate(std::string_view cardPath, int number);
 SendResult sendBytes(SysexLink& link, std::string_view cardPath, const uint8_t* data, size_t size,
                      const SendOptions& options = {});
 
+// A file of the card folder, read whole: `cardPath` normalized (no leading '/').
+struct CardFile {
+	std::string cardPath;
+	std::vector<uint8_t> bytes;
+};
+
+// Normalizes `cardPath`, checks it names a regular file inside `cardFolder` (no escape through ".." or a symlink), and
+// reads it. False with `errorOut` otherwise. Touches no link.
+bool loadCardFile(std::string_view cardFolder, std::string_view cardPath, CardFile* out, std::string* errorOut);
+
 // Reads `cardPath` from `cardFolder` on disk and sends it to the same path on the Deluge.
 SendResult sendCardFile(SysexLink& link, std::string_view cardFolder, std::string_view cardPath,
                         const SendOptions& options = {});
+
+// Opens the link for one send. Null with `err` when it can't (no Deluge, CoreMIDI refuses).
+using LinkFactory = std::function<std::unique_ptr<SysexLink>(std::string* err)>;
+
+// Loads the file first, then opens the link and sends (E61): a bad card folder or path fails without opening a link,
+// so it never touches CoreMIDI. A factory failure is the result's error. The link closes before this returns.
+// `deluge-engine send` and serve's SendToDeluge both send through this.
+SendResult sendCardFileVia(const LinkFactory& openLink, std::string_view cardFolder, std::string_view cardPath,
+                           const SendOptions& options = {});
 
 // Reads a whole file from the Deluge using smSysex `open`/`read`/`close` (used by tests and diagnostics).
 bool readFile(SysexLink& link, std::string_view cardPath, std::vector<uint8_t>* dataOut,

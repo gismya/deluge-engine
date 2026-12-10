@@ -20,6 +20,15 @@ void DevicesReporter::setMidiInputs(std::vector<std::string> names) {
 	sendLocked();
 }
 
+void DevicesReporter::setDelugePorts(std::vector<std::string> names) {
+	std::lock_guard<std::mutex> lock(mutex_);
+	if (names == deluge_) {
+		return;
+	}
+	deluge_ = std::move(names);
+	sendLocked();
+}
+
 void DevicesReporter::start(MessageSender& sender) {
 	std::lock_guard<std::mutex> lock(mutex_);
 	sender_ = &sender;
@@ -41,6 +50,11 @@ std::vector<std::string> DevicesReporter::midiInputs() const {
 	return midi_;
 }
 
+std::vector<std::string> DevicesReporter::delugePorts() const {
+	std::lock_guard<std::mutex> lock(mutex_);
+	return deluge_;
+}
+
 void DevicesReporter::sendLocked() {
 	if (sender_ == nullptr) {
 		return;
@@ -52,6 +66,9 @@ void DevicesReporter::sendLocked() {
 	}
 	for (const std::string& name : midi_) {
 		devices->add_midi_inputs(name);
+	}
+	for (const std::string& name : deluge_) {
+		devices->add_deluge_ports(name);
 	}
 	sender_->send(out);
 }

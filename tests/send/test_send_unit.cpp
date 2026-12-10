@@ -12,9 +12,13 @@
 #include <cstdlib>
 #include <cstring>
 #include <deque>
+#include <filesystem>
+#include <fstream>
 #include <functional>
 #include <map>
+#include <memory>
 #include <string>
+#include <unistd.h>
 #include <vector>
 
 namespace snd = deluge::engine::send;
@@ -56,6 +60,8 @@ public:
 		// Write opens from this 0-based try on fail with FR_DENIED and create nothing (-1: never).
 		int failWriteOpenFromTry = -1;
 		bool useJsonReplyForSession = false; // firmware uses 0x04/msgId 0; test both
+		// `close` of this fid answers FR_DISK_ERR and leaves the handle open (0: never).
+		uint32_t failCloseFid = 0;
 	};
 
 	Faults faults;
@@ -251,7 +257,10 @@ public:
 			}
 			int err = snd::kFrOk;
 			auto it = openFiles.find(fid);
-			if (it == openFiles.end() || !it->second.open) {
+			if (faults.failCloseFid != 0 && fid == faults.failCloseFid) {
+				err = 1; // FR_DISK_ERR
+			}
+			else if (it == openFiles.end() || !it->second.open) {
 				err = snd::kFrInvalidObject;
 			}
 			else {
@@ -709,7 +718,9 @@ void testCancelDuringUnansweredWriteOpenStillRetriesAndDeletes() {
 	opts.timeout = std::chrono::milliseconds(20);
 	opts.isCancelled = [&mock]() { return mock.writeOpenCalls > 0; };
 	const auto res = snd::sendBytes(mock, "SYNTHS/CancelOpen.XML", payload.data(), payload.size(), opts);
-	CHECK(res.status == snd::SendStatus::Error);
+	CHECK(res.status == snd::SendStatus::Cancelled); // CancelSend reads as cancelled (spec-v2 §7.2)
+	CHECK(res.error.find("cancelled") != std::string::npos);
+	CHECK(res.error.find("partial file removed") != std::string::npos);
 	CHECK(mock.writeOpenCalls == 2);
 	CHECK(mock.deleteCalls == 1);
 	CHECK(mock.files.find("/SYNTHS/CancelOpen.XML") == mock.files.end());
@@ -733,6 +744,25 @@ void testBothWriteOpenRepliesLateLeaveNoHandle() {
 	                                     [](const std::string& l) { return l.rfind("write:", 0) == 0; });
 	const auto closeSecondFid = std::find(mock.log.begin(), mock.log.end(), std::string("close:2"));
 	CHECK(closeSecondFid != mock.log.end() && closeSecondFid < firstWrite);
+}
+
+// A stray write handle that won't close stops the send before any block: left open, it would write its stale
+// directory entry over the sent file. The error says so.
+void testStrayWriteHandleThatWontCloseFailsTheSend() {
+	MockDelugeLink mock;
+	mock.faults.lateReplyVerb = "open_w";
+	mock.faults.lateReplies = 2;
+	mock.faults.failCloseFid = 2; // the second try's handle, the stray one
+
+	std::vector<uint8_t> payload(1300, 0x3B);
+	snd::SendOptions opts;
+	opts.timeout = std::chrono::milliseconds(20);
+	const auto res = snd::sendBytes(mock, "SYNTHS/StrayStuck.XML", payload.data(), payload.size(), opts);
+	CHECK(res.status == snd::SendStatus::Error);
+	CHECK(res.error.find("stray write handle 2") != std::string::npos);
+	CHECK(res.error.find("FR_DISK_ERR") != std::string::npos);
+	CHECK(res.error.find("still open on the Deluge") != std::string::npos);
+	CHECK(std::none_of(mock.log.begin(), mock.log.end(), [](const std::string& l) { return l.rfind("write:", 0) == 0; }));
 }
 
 // Cancelled while a write `open` reply is late: every handle either try opened is closed, under Fail and Replace.
@@ -818,6 +848,61 @@ void testClashPoliciesFailAskReplaceKeepBoth() {
 	CHECK(rRep.status == snd::SendStatus::Ok);
 	CHECK(rRep.delugePath == "SYNTHS/Pad.XML");
 	CHECK(mock.files["/SYNTHS/Pad.XML"] == next);
+}
+
+// The file loads before the link opens (E61): a bad card folder or path fails without calling the link factory, so
+// `deluge-engine send` and serve's SendToDeluge never touch CoreMIDI for it. A good one opens the link once and sends.
+void testLoadsBeforeTheLinkOpens() {
+	const std::filesystem::path dir =
+	    std::filesystem::temp_directory_path() / ("e61-load-" + std::to_string(static_cast<long>(::getpid())));
+	std::filesystem::create_directories(dir / "SYNTHS");
+	const std::vector<uint8_t> payload(700, 0x42);
+	{
+		std::ofstream out(dir / "SYNTHS" / "Load.XML", std::ios::binary);
+		out.write(reinterpret_cast<const char*>(payload.data()), static_cast<std::streamsize>(payload.size()));
+	}
+	MockDelugeLink mock;
+	int opened = 0;
+	const snd::LinkFactory factory = [&](std::string*) -> std::unique_ptr<snd::SysexLink> {
+		++opened;
+		// A link that forwards to the mock, which outlives it.
+		struct Forward final : snd::SysexLink {
+			explicit Forward(snd::SysexLink& to) : to_(to) {}
+			bool send(const uint8_t* d, size_t n, std::string* e) override { return to_.send(d, n, e); }
+			bool receive(std::vector<uint8_t>& o, std::chrono::milliseconds t, std::string* e) override {
+				return to_.receive(o, t, e);
+			}
+			snd::SysexLink& to_;
+		};
+		return std::make_unique<Forward>(mock);
+	};
+	snd::SendOptions opts;
+	opts.timeout = std::chrono::milliseconds(20);
+
+	const auto noCard = snd::sendCardFileVia(factory, (dir / "no-such-card").string(), "SYNTHS/Load.XML", opts);
+	CHECK(noCard.status == snd::SendStatus::Error && noCard.error.find("card folder not found") != std::string::npos);
+	const auto noFile = snd::sendCardFileVia(factory, dir.string(), "SYNTHS/Missing.XML", opts);
+	CHECK(noFile.status == snd::SendStatus::Error && noFile.error.find("file not found") != std::string::npos);
+	const auto badPath = snd::sendCardFileVia(factory, dir.string(), "SYNTHS/../../x.XML", opts);
+	CHECK(badPath.status == snd::SendStatus::Error);
+	CHECK(opened == 0);
+	CHECK(mock.sessionCalls == 0);
+
+	// The factory's own failure is the send's error.
+	const snd::LinkFactory failing = [&](std::string* err) -> std::unique_ptr<snd::SysexLink> {
+		++opened;
+		*err = "no Deluge found (test)";
+		return nullptr;
+	};
+	const auto noLink = snd::sendCardFileVia(failing, dir.string(), "SYNTHS/Load.XML", opts);
+	CHECK(noLink.status == snd::SendStatus::Error && noLink.error == "no Deluge found (test)");
+	CHECK(opened == 1);
+
+	const auto ok = snd::sendCardFileVia(factory, dir.string(), "/SYNTHS/Load.XML", opts);
+	CHECK(ok.status == snd::SendStatus::Ok && ok.delugePath == "SYNTHS/Load.XML");
+	CHECK(opened == 2);
+	CHECK(mock.files["/SYNTHS/Load.XML"] == payload);
+	std::filesystem::remove_all(dir);
 }
 
 void testCancelStopsAndDeletesPartialFile() {
@@ -1030,10 +1115,12 @@ int main() {
 	testWrongVerbWithSameMsgIdIsSkipped();
 	testCancelDuringUnansweredWriteOpenStillRetriesAndDeletes();
 	testBothWriteOpenRepliesLateLeaveNoHandle();
+	testStrayWriteHandleThatWontCloseFailsTheSend();
 	testCancelAfterLateWriteOpenLeavesNoHandle(snd::ClashPolicy::Fail);
 	testCancelAfterLateWriteOpenLeavesNoHandle(snd::ClashPolicy::Replace);
 	testTimedOutThenFailedWriteOpenDeletesFile();
 	testCancelStopsAndDeletesPartialFile();
+	testLoadsBeforeTheLinkOpens();
 	testUdpLinkLoopbackAndRealtimeStrip();
 	testEmptyFileAndSessionMsgIdWraparound();
 	testDoubleCloseFailureDeletesPartialFile();
