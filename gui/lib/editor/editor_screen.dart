@@ -7,6 +7,7 @@ import 'package:deluge_engine_gui/editor/module_list.dart';
 import 'package:deluge_engine_gui/editor/pad_view.dart';
 import 'package:deluge_engine_gui/editor/save_dialog.dart';
 import 'package:deluge_engine_gui/editor/send_dialog.dart';
+import 'package:deluge_engine_gui/editor/starting_sound.dart';
 import 'package:deluge_engine_gui/editor/try_in_piece.dart';
 import 'package:deluge_engine_gui/model/app_model.dart';
 import 'package:deluge_engine_gui/model/editor_model.dart';
@@ -310,11 +311,7 @@ class _NothingOpen extends StatelessWidget {
                 onTap: () => e.setPickerOpen(true),
               ),
               if (model.hasCapability(Capabilities.roll))
-                const AppButton(
-                  'Starting sound',
-                  icon: Icons.casino_outlined,
-                  tooltip: 'Not in the app yet',
-                ),
+                StartingSoundButton(model: model, short: true),
             ],
           ),
         ],
@@ -324,10 +321,9 @@ class _NothingOpen extends StatelessWidget {
 }
 
 /// The editor's preset (spec-v2 §11.2): its file (or "Unsaved"), its name,
-/// Edited or Saved, Open and Close, and the buttons the Backend offers. Save
-/// and Save as work (G24). Send to Deluge shows only when a Deluge port exists
-/// (spec-v2 §11.11). The other flows come with G25 and G26, so they show
-/// disabled until then.
+/// Edited or Saved, Open and Close, and the buttons the Backend offers:
+/// Starting sound, Save, Save as, Send to Deluge (only when a Deluge port
+/// exists, spec-v2 §11.11) and Try in a Piece.
 class PresetBar extends StatelessWidget {
   const PresetBar({super.key, required this.model, required this.width});
 
@@ -385,7 +381,6 @@ class PresetBar extends StatelessWidget {
               Tag('Saved', key: const ValueKey('editor-saved'), color: t.ok),
           ],
         );
-        const later = 'Not in the app yet';
         final actions = <Widget>[
           AppIconButton(
             Icons.folder_open_outlined,
@@ -401,11 +396,7 @@ class PresetBar extends StatelessWidget {
           ),
           const SizedBox(width: 4),
           if (has(Capabilities.roll)) ...[
-            AppButton(
-              short ? 'Starting sound' : 'Starting sound…',
-              icon: Icons.casino_outlined,
-              tooltip: later,
-            ),
+            StartingSoundButton(model: model, short: short),
             const SizedBox(width: 8),
           ],
           if (has(Capabilities.save)) ...[
