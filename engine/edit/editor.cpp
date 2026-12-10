@@ -1066,6 +1066,70 @@ bool Engine::writeSound(std::string_view overlayPath, std::string* xml, std::str
 	return true;
 }
 
+bool Engine::nameSound(std::string_view name, std::string_view sourcePath, std::string* error) {
+	if (!gEditor.open || detail::editorInstrument() == nullptr) {
+		if (error != nullptr) {
+			*error = "no sound is open";
+		}
+		return false;
+	}
+	// SaveInstrumentPresetUI::performSave (firmware 775637caf), after its writer: "Give the Instrument in memory its
+	// new slot". No text-hash guard covers it yet (E44's writer calls follow the same function; #224's guard tool).
+	const std::string path = normalisePath(sourcePath);
+	const size_t slash = path.rfind('/');
+	Instrument* instrument = detail::editorInstrument();
+	const std::string stem(name);
+	instrument->name.set(stem.c_str());
+	instrument->dirPath.set(path.c_str(), slash == std::string::npos ? 0 : static_cast<int32_t>(slash));
+	instrument->mightExistOnCard = true;
+	gEditor.name = std::string(name);
+	gEditor.sourcePath = std::string(sourcePath);
+	return true;
+}
+
+bool Engine::writeCardFile(std::string_view cardPath, std::string_view bytes, std::string* error) {
+	auto refuse = [error](std::string why) {
+		if (error != nullptr) {
+			*error = std::move(why);
+		}
+		return false;
+	};
+	if (!isBooted()) {
+		return refuse("engine is not booted");
+	}
+	if (detail::setupBusy()) {
+		return refuse("busy: a Setup change or audition is running");
+	}
+	if (sdRoutineLock) {
+		return refuse("busy: the card routine is running");
+	}
+	const std::string path = normalisePath(cardPath);
+	if (path.empty()) {
+		return refuse("a card file needs a path");
+	}
+	detail::SetupBusy busy;
+	for (size_t slash = path.find('/'); slash != std::string::npos; slash = path.find('/', slash + 1)) {
+		const FRESULT made = f_mkdir(path.substr(0, slash).c_str());
+		if (made != FR_OK && made != FR_EXIST) {
+			return refuse("cannot make " + path.substr(0, slash) + " in the overlay (FatFS "
+			              + std::to_string(static_cast<int>(made)) + ")");
+		}
+	}
+	FIL fil;
+	FRESULT fr = f_open(&fil, path.c_str(), FA_WRITE | FA_CREATE_ALWAYS);
+	if (fr != FR_OK) {
+		return refuse("cannot open " + path + " in the overlay for writing (FatFS " + std::to_string(static_cast<int>(fr))
+		              + ")");
+	}
+	UINT written = 0;
+	fr = f_write(&fil, bytes.data(), static_cast<UINT>(bytes.size()), &written);
+	const FRESULT closed = f_close(&fil);
+	if (fr != FR_OK || written != bytes.size() || closed != FR_OK) {
+		return refuse("writing " + path + " in the overlay failed");
+	}
+	return true;
+}
+
 SoundState Engine::soundState() const {
 	if (!gEditor.open || detail::editorInstrument() == nullptr) {
 		SoundState s;

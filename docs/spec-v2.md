@@ -461,6 +461,8 @@ Engine to GUI:
 | `SendDone` | `id, ok, error, deluge_path` |
 | `Devices` | v1's, plus `deluge_ports[]` |
 
+A refusal of the whole save (no card, a Piece playing live, no sound open) is `ErrorReply{save_sound}`; a save that was tried (a bad path, `exists`, a failed write) answers `SoundSaved{ok: false}` with the path as sent. A save that worked answers with the path as the card has it, so a file it replaced keeps its own case (E45).
+
 `Catalog` keeps v1's form. It lists subfolders too (`SYNTHS/AGENT/`), as v1's already does.
 
 ### 10.5 Messages: Starting sounds

@@ -72,7 +72,19 @@ struct Outcome {
 };
 
 constexpr const char* kEditorXml = "_ENGINE/EDITOR.XML"; // the recovery copy (spec-v2 §5.7, §5.8)
+constexpr const char* kSaveXml = "_ENGINE/SAVE.XML";     // a save's bytes, before they reach the card folder (E45)
 constexpr const char* kNotRunning = "the live Engine isn't running: send SetCard first";
+// A late file bigger than this isn't copied (presets and songs are far smaller).
+constexpr size_t kLateFileLimit = 16u << 20;
+
+proto::FromEngine soundSaved(const std::string& path, bool ok, const std::string& error) {
+	proto::FromEngine out;
+	auto* saved = out.mutable_sound_saved();
+	saved->set_path(path);
+	saved->set_ok(ok);
+	saved->set_error(error);
+	return out;
+}
 
 } // namespace
 
@@ -120,6 +132,7 @@ bool LiveHandler::takes(const proto::ToEngine& msg) {
 	case proto::ToEngine::kCloseSound:
 	case proto::ToEngine::kEdit:
 	case proto::ToEngine::kGetSoundXml:
+	case proto::ToEngine::kSaveSound:
 		return true;
 	case proto::ToEngine::kAudition:
 		return !endsWithWav(msg.audition().path());
@@ -134,6 +147,7 @@ std::vector<std::string> LiveHandler::capabilities() const {
 	caps.emplace_back(capabilities::kAudition);
 	caps.emplace_back(capabilities::kPlayLive);
 	caps.emplace_back(capabilities::kEditor);
+	caps.emplace_back(capabilities::kSave);
 	return caps;
 }
 
@@ -206,6 +220,11 @@ void LiveHandler::handle(const proto::ToEngine& msg, MessageSender& sender) {
 		return;
 	case proto::ToEngine::kGetSoundXml:
 		enqueue([this] { runGetSoundXml(); });
+		return;
+	case proto::ToEngine::kSaveSound:
+		enqueue([this, path = msg.save_sound().path(), overwrite = msg.save_sound().overwrite()] {
+			runSaveSound(path, overwrite);
+		});
 		return;
 	case proto::ToEngine::kNote:
 		note(msg.note(), sender);
@@ -404,6 +423,11 @@ void LiveHandler::boot() {
 		std::lock_guard<std::mutex> lock(jobsMutex_);
 		bootError_.clear();
 	}
+	liveCard_ = folder;
+	overlayFiles_.clear();
+	for (const core::CardFile& f : firmware_.bootedCardFiles()) {
+		overlayFiles_[card_folder::foldCase(f.path)] = {f.size, f.mtimeNs};
+	}
 	booted_.store(true, std::memory_order_release);
 	std::fprintf(stderr, "serve: live Engine: playing\n");
 }
@@ -453,6 +477,14 @@ bool LiveHandler::await(const std::shared_ptr<T>& outcome) {
 }
 
 bool LiveHandler::applySetup(const LiveSetup& setup) {
+	for (const LiveBinding& b : setup.bindings) {
+		if (!bringInLateFile(b.path)) {
+			return false;
+		}
+	}
+	if (!bringInLateFile(setup.fxSong)) {
+		return false;
+	}
 	auto outcome = std::make_shared<Outcome<LiveSetupResult>>();
 	firmware_.setSetup(setup, [outcome](LiveSetupResult r) { outcome->set(std::move(r)); });
 	if (!await(outcome)) {
@@ -505,6 +537,11 @@ void LiveHandler::runPlayPiece(const core::PieceRequest& piece) {
 				std::fprintf(stderr, "serve: live Piece: not played: %s\n", why.c_str());
 				send(makeErrorReply("play_piece", why));
 			}
+			return;
+		}
+	}
+	for (const core::PiecePick& pick : piece.picks) {
+		if (!bringInLateFile(pick.path)) {
 			return;
 		}
 	}
@@ -561,6 +598,9 @@ void LiveHandler::runAudition(const std::string& path, uint8_t noteNumber, uint8
 		send(makeErrorReply("audition", "a Piece plays live: stop it to audition a preset"));
 		return;
 	}
+	if (!bringInLateFile(path)) {
+		return;
+	}
 	auto outcome = std::make_shared<Outcome<std::tuple<bool, std::string, uint32_t>>>();
 	firmware_.audition(path, noteNumber, velocity, ms, [outcome](bool ok, std::string err, uint32_t channel) {
 		outcome->set({ok, std::move(err), channel});
@@ -584,6 +624,18 @@ void LiveHandler::runOpenSound(const core::OpenSoundRequest& request) {
 	if (piece_) {
 		send(makeErrorReply("open_sound", "a Piece plays live: stop it to open a sound"));
 		return;
+	}
+	if (request.xml.empty()) {
+		const std::optional<std::string> late = bringInLateFile(request.path);
+		if (!late) {
+			return;
+		}
+		if (!late->empty()) {
+			core::SoundState failed;
+			failed.error = *late;
+			send(soundOpenedFrom(failed, request));
+			return;
+		}
 	}
 	auto outcome = std::make_shared<Outcome<core::SoundState>>();
 	firmware_.openSound(request, [outcome](core::SoundState s) { outcome->set(std::move(s)); });
@@ -707,6 +759,140 @@ void LiveHandler::runRecoveryCopy() {
 	}
 	sound_.dirty = false;
 	send(soundXmlFrom(w->xml, sound_.lastSeq));
+}
+
+std::optional<std::string> LiveHandler::bringInLateFile(const std::string& cardPath) {
+	if (cardPath.empty() || liveCard_.empty()) {
+		return std::string();
+	}
+	const card_folder::Resolved r = card_folder::resolve(liveCard_, cardPath);
+	if (!r.ok) {
+		// A symlink, `..`: nothing outside the card folder is read. The card image answers.
+		std::fprintf(stderr, "serve: late file %s: not copied: %s\n", cardPath.c_str(), r.error.c_str());
+		return std::string();
+	}
+	card_folder::Stamp now;
+	if (!r.isFile || !card_folder::statFile(liveCard_, r.path, &now)) {
+		return std::string(); // not a file of the card folder: the card image answers (or says it isn't there)
+	}
+	const std::string key = card_folder::foldCase(r.path);
+	const auto known = overlayFiles_.find(key);
+	if (known != overlayFiles_.end() && known->second == now) {
+		return std::string();
+	}
+	std::string bytes;
+	std::string error;
+	if (!card_folder::readFile(liveCard_, r.path, kLateFileLimit, &bytes, &error)) {
+		std::fprintf(stderr, "serve: late file %s: %s\n", r.path.c_str(), error.c_str());
+		return "the card folder's " + r.path + " couldn't be read: " + error;
+	}
+	auto outcome = std::make_shared<Outcome<std::pair<bool, std::string>>>();
+	firmware_.putCardFile(r.path, std::move(bytes),
+	                      [outcome](bool ok, std::string err) { outcome->set({ok, std::move(err)}); });
+	if (!await(outcome)) {
+		return std::nullopt;
+	}
+	if (!outcome->value->first) {
+		std::fprintf(stderr, "serve: late file %s: %s\n", r.path.c_str(), outcome->value->second.c_str());
+		return "the card folder's " + r.path + " couldn't be copied in: " + outcome->value->second;
+	}
+	overlayFiles_[key] = now;
+	std::fprintf(stderr, "serve: late file: %s copied into the overlay\n", r.path.c_str());
+	return std::string();
+}
+
+void LiveHandler::runSaveSound(const std::string& path, bool overwrite) {
+	// Refusals of the whole save (spec-v2 §5.8 for the Piece) are ErrorReply{save_sound}; a save that was tried
+	// answers SoundSaved.
+	if (!booted_.load(std::memory_order_acquire)) {
+		send(makeErrorReply("save_sound", kNotRunning));
+		return;
+	}
+	if (piece_) {
+		send(makeErrorReply("save_sound", "a Piece plays live: stop it to save"));
+		return;
+	}
+	if (!sound_.open) {
+		send(makeErrorReply("save_sound", "no sound is open"));
+		return;
+	}
+	auto fail = [&](const std::string& why) {
+		std::fprintf(stderr, "serve: save %s: %s\n", path.c_str(), why.c_str());
+		send(soundSaved(path, false, why));
+	};
+	if (const std::string why = card_folder::checkSavePath(path); !why.empty()) {
+		fail(why);
+		return;
+	}
+	const card_folder::Resolved r = card_folder::resolve(liveCard_, path);
+	if (!r.ok) {
+		fail(r.error);
+		return;
+	}
+	if (r.exists && !r.isFile) {
+		fail(r.path + " isn't a file");
+		return;
+	}
+	if (r.exists && !overwrite) {
+		fail("exists");
+		return;
+	}
+	// The firmware's writer, into the overlay at _ENGINE/SAVE.XML; its bytes reach the file's own overlay path only
+	// once they are in the card folder, so a save that fails never leaves the live Engine playing bytes the folder,
+	// the render workers and Send don't have.
+	auto written = std::make_shared<Outcome<Written>>();
+	firmware_.writeSound(kSaveXml, [written](bool ok, std::string xml, std::string err) {
+		written->set({ok, std::move(xml), std::move(err)});
+	});
+	if (!await(written)) {
+		return;
+	}
+	if (!written->value->ok) {
+		fail(written->value->error);
+		return;
+	}
+	const card_folder::Saved saved = card_folder::save(liveCard_, r.path, written->value->xml, overwrite);
+	if (!saved.ok) {
+		fail(saved.error);
+		return;
+	}
+	const std::string key = card_folder::foldCase(saved.path);
+	auto put = std::make_shared<Outcome<std::pair<bool, std::string>>>();
+	firmware_.putCardFile(saved.path, written->value->xml,
+	                      [put](bool ok, std::string err) { put->set({ok, std::move(err)}); });
+	if (!await(put)) {
+		overlayFiles_.erase(key);
+		return;
+	}
+	if (put->value->first) {
+		overlayFiles_[key] = saved.stamp; // the overlay holds the folder's bytes
+	}
+	else {
+		// Saved, but the overlay may hold part of it: the late-file check copies the folder's file when it's named.
+		overlayFiles_.erase(key);
+		std::fprintf(stderr, "serve: save %s: into the overlay: %s\n", saved.path.c_str(), put->value->second.c_str());
+	}
+	const std::string file = saved.path.substr(saved.path.rfind('/') + 1);
+	const std::string name = file.substr(0, file.size() - 4); // checkSavePath: it ends in .XML
+	auto named = std::make_shared<Outcome<std::pair<bool, std::string>>>();
+	firmware_.nameSound(name, saved.path, [named](bool ok, std::string err) { named->set({ok, std::move(err)}); });
+	if (!await(named)) {
+		return;
+	}
+	if (!named->value->first) {
+		std::fprintf(stderr, "serve: save %s: naming the sound: %s\n", saved.path.c_str(), named->value->second.c_str());
+	}
+	sound_.name = name;
+	sound_.sourcePath = saved.path;
+	std::fprintf(stderr, "serve: saved %s (%llu bytes)\n", saved.path.c_str(),
+	             static_cast<unsigned long long>(saved.stamp.size));
+	send(soundSaved(saved.path, true, ""));
+	// The card image refreshes as a same-folder SetCard does: its CardStatus, Catalog and Genres come after SoundSaved.
+	if (MessageSender* sender = sender_.load()) {
+		proto::ToEngine refresh;
+		refresh.mutable_set_card()->set_folder(liveCard_);
+		next_.handle(refresh, *sender);
+	}
 }
 
 bool LiveHandler::keepSoundForPiece(std::string* error) {

@@ -51,6 +51,13 @@ struct Config {
 	std::function<void(uint32_t done, uint32_t total)> onCardProgress;
 };
 
+// A file of the card image the Engine booted on, as its manifest has it (E45, spec-v2 §6.3: late files).
+struct CardFile {
+	std::string path; // the card path, in the folder's case
+	uint64_t size = 0;
+	int64_t mtimeNs = 0;
+};
+
 // The audio routine's renders since boot (the firmware's TestPort::renderTiming): how many, and how many samples.
 struct RenderWindows {
 	uint64_t renders = 0;
@@ -475,6 +482,13 @@ public:
 	// `xml`. Rewriting one file reuses its clusters (FatFS's cluster hole), so the overlay doesn't grow. False with why
 	// (no sound open, busy, the writer failed).
 	bool writeSound(std::string_view overlayPath, std::string* xml, std::string* error = nullptr);
+	// Names the Editor sound after a save (E45, spec-v2 §6.1 step 4), as SaveInstrumentPresetUI::performSave does:
+	// the instrument's name and folder become the file's (`sourcePath`'s stem and folder) and it may exist on the
+	// card; soundState() reports `name` and `sourcePath` from now on. False with why when no sound is open.
+	bool nameSound(std::string_view name, std::string_view sourcePath, std::string* error = nullptr);
+	// Writes `bytes` into the overlay at card path `path` through FatFS, making the folders it lacks (E45, spec-v2
+	// §6.3: a late file the card folder gained after the image was built). False with why (busy, FatFS failed).
+	bool writeCardFile(std::string_view path, std::string_view bytes, std::string* error = nullptr);
 	// A Setting's value as the firmware holds it at this moment: mid-ramp, the step it has reached (tests). False for
 	// an unknown name or with no sound open.
 	bool liveSettingValue(std::string_view name, EditValue* out) const;
@@ -569,6 +583,9 @@ public:
 	uint32_t audioSampleTimer() const;
 	std::string loadedPresetPath() const;
 	std::string cardImagePath() const;
+	// The files of the card image boot() built or refreshed from the card folder, as its manifest has them (E45,
+	// spec-v2 §6.3); empty when it booted on a given image. Set once at boot.
+	const std::vector<CardFile>& bootedCardFiles() const;
 
 private:
 	struct Impl;

@@ -220,7 +220,6 @@ class EditorServeTests(unittest.TestCase):
             live.send(open_path(DUB))
             live.send(pb.ToEngine(save_sound=pb.SaveSound(path="SYNTHS/E44.XML")))
             self.assertEqual(live.edit_replies(1), ["error"])
-            # In any order: SaveSound's comes at once from the protocol thread (E45 implements it).
             def refused():
                 return {m.error.command for m in live.seen[piece_at:] if kind(m) == "error"}
             if not refused() >= {"open_sound", "save_sound"}:
