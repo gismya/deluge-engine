@@ -86,10 +86,23 @@ class CatalogueSetting {
 
 /// One firmware param a cable destination name stands for, and the sources it stands for it from.
 class CableTarget {
-  const CableTarget(this.param, this.patchCableName, this.sources);
+  const CableTarget(this.param, this.patchCableName, this.sources, {this.refused = const []});
   final String param;
   final String patchCableName;
   final List<String> sources;
+
+  /// The sources the firmware refuses here whatever the sound's state (Sound::maySourcePatchToParam).
+  final List<String> refused;
+}
+
+/// A cable the firmware refuses only in some state of the sound (Sound::maySourcePatchToParam):
+/// [sources] to [params] (null: all) while [firmware]'s condition holds.
+class CableStateRule {
+  const CableStateRule(this.sources, this.params, this.when, this.firmware);
+  final List<String>? sources;
+  final List<String>? params;
+  final String when;
+  final String firmware;
 }
 
 /// A cable destination's protocol name (spec-v2 §5.3).
@@ -286,8 +299,8 @@ const catalogueSettings = <CatalogueSetting>[
 const cableDestinations = <CableDestination>[
   CableDestination('defaultParams.oscAVolume', [CableTarget('LOCAL_OSC_A_VOLUME', 'oscAVolume', ['lfo1', 'lfo3', 'compressor', 'envelope1', 'envelope2', 'envelope3', 'envelope4', 'lfo2', 'lfo4', 'x', 'y', 'aftertouch', 'velocity', 'note', 'random'])], setting: 'defaultParams.oscAVolume'),
   CableDestination('defaultParams.oscBVolume', [CableTarget('LOCAL_OSC_B_VOLUME', 'oscBVolume', ['lfo1', 'lfo3', 'compressor', 'envelope1', 'envelope2', 'envelope3', 'envelope4', 'lfo2', 'lfo4', 'x', 'y', 'aftertouch', 'velocity', 'note', 'random'])], setting: 'defaultParams.oscBVolume'),
-  CableDestination('defaultParams.volume', [CableTarget('LOCAL_VOLUME', 'volume', ['lfo1', 'lfo3', 'envelope1', 'envelope2', 'envelope3', 'envelope4', 'lfo2', 'lfo4', 'x', 'y', 'aftertouch', 'velocity', 'note', 'random']), CableTarget('GLOBAL_VOLUME_POST_REVERB_SEND', 'volumePostReverbSend', ['compressor'])], setting: 'defaultParams.volume'),
-  CableDestination('cable.localVolume', [CableTarget('LOCAL_VOLUME', 'volume', ['compressor'])]),
+  CableDestination('defaultParams.volume', [CableTarget('LOCAL_VOLUME', 'volume', ['lfo1', 'lfo3', 'envelope1', 'envelope2', 'envelope3', 'envelope4', 'lfo2', 'lfo4', 'x', 'y', 'aftertouch', 'velocity', 'note', 'random'], refused: ['envelope1', 'envelope2', 'envelope3', 'envelope4']), CableTarget('GLOBAL_VOLUME_POST_REVERB_SEND', 'volumePostReverbSend', ['compressor'])], setting: 'defaultParams.volume'),
+  CableDestination('cable.localVolume', [CableTarget('LOCAL_VOLUME', 'volume', ['compressor'], refused: ['compressor'])]),
   CableDestination('defaultParams.noiseVolume', [CableTarget('LOCAL_NOISE_VOLUME', 'noiseVolume', ['lfo1', 'lfo3', 'compressor', 'envelope1', 'envelope2', 'envelope3', 'envelope4', 'lfo2', 'lfo4', 'x', 'y', 'aftertouch', 'velocity', 'note', 'random'])], setting: 'defaultParams.noiseVolume'),
   CableDestination('defaultParams.modulator1Amount', [CableTarget('LOCAL_MODULATOR_0_VOLUME', 'modulator1Volume', ['lfo1', 'lfo3', 'compressor', 'envelope1', 'envelope2', 'envelope3', 'envelope4', 'lfo2', 'lfo4', 'x', 'y', 'aftertouch', 'velocity', 'note', 'random'])], setting: 'defaultParams.modulator1Amount'),
   CableDestination('defaultParams.modulator2Amount', [CableTarget('LOCAL_MODULATOR_1_VOLUME', 'modulator2Volume', ['lfo1', 'lfo3', 'compressor', 'envelope1', 'envelope2', 'envelope3', 'envelope4', 'lfo2', 'lfo4', 'x', 'y', 'aftertouch', 'velocity', 'note', 'random'])], setting: 'defaultParams.modulator2Amount'),
@@ -330,16 +343,28 @@ const cableDestinations = <CableDestination>[
   CableDestination('defaultParams.envelope2.release', [CableTarget('LOCAL_ENV_1_RELEASE', 'env2Release', ['lfo1', 'lfo3', 'compressor', 'envelope1', 'envelope2', 'envelope3', 'envelope4', 'lfo2', 'lfo4', 'x', 'y', 'aftertouch', 'velocity', 'note', 'random'])], setting: 'defaultParams.envelope2.release'),
   CableDestination('defaultParams.envelope3.release', [CableTarget('LOCAL_ENV_2_RELEASE', 'env3Release', ['lfo1', 'lfo3', 'compressor', 'envelope1', 'envelope2', 'envelope3', 'envelope4', 'lfo2', 'lfo4', 'x', 'y', 'aftertouch', 'velocity', 'note', 'random'])], setting: 'defaultParams.envelope3.release'),
   CableDestination('defaultParams.envelope4.release', [CableTarget('LOCAL_ENV_3_RELEASE', 'env4Release', ['lfo1', 'lfo3', 'compressor', 'envelope1', 'envelope2', 'envelope3', 'envelope4', 'lfo2', 'lfo4', 'x', 'y', 'aftertouch', 'velocity', 'note', 'random'])], setting: 'defaultParams.envelope4.release'),
-  CableDestination('cable.volumePostFX', [CableTarget('GLOBAL_VOLUME_POST_FX', 'volumePostFX', ['lfo1', 'lfo3', 'compressor', 'envelope1', 'envelope2', 'envelope3', 'envelope4', 'lfo2', 'lfo4', 'x', 'y', 'aftertouch', 'velocity', 'note', 'random'])]),
-  CableDestination('cable.volumePostReverbSend', [CableTarget('GLOBAL_VOLUME_POST_REVERB_SEND', 'volumePostReverbSend', ['lfo1', 'lfo3', 'envelope1', 'envelope2', 'envelope3', 'envelope4', 'lfo2', 'lfo4', 'x', 'y', 'aftertouch', 'velocity', 'note', 'random'])]),
-  CableDestination('defaultParams.reverbAmount', [CableTarget('GLOBAL_REVERB_AMOUNT', 'reverbAmount', ['lfo1', 'lfo3', 'compressor', 'envelope1', 'envelope2', 'envelope3', 'envelope4', 'lfo2', 'lfo4', 'x', 'y', 'aftertouch', 'velocity', 'note', 'random'])], setting: 'defaultParams.reverbAmount'),
-  CableDestination('defaultParams.modFXDepth', [CableTarget('GLOBAL_MOD_FX_DEPTH', 'modFXDepth', ['lfo1', 'lfo3', 'compressor', 'envelope1', 'envelope2', 'envelope3', 'envelope4', 'lfo2', 'lfo4', 'x', 'y', 'aftertouch', 'velocity', 'note', 'random'])], setting: 'defaultParams.modFXDepth'),
-  CableDestination('defaultParams.delayFeedback', [CableTarget('GLOBAL_DELAY_FEEDBACK', 'delayFeedback', ['lfo1', 'lfo3', 'compressor', 'envelope1', 'envelope2', 'envelope3', 'envelope4', 'lfo2', 'lfo4', 'x', 'y', 'aftertouch', 'velocity', 'note', 'random'])], setting: 'defaultParams.delayFeedback'),
-  CableDestination('defaultParams.delayRate', [CableTarget('GLOBAL_DELAY_RATE', 'delayRate', ['lfo1', 'lfo3', 'compressor', 'envelope1', 'envelope2', 'envelope3', 'envelope4', 'lfo2', 'lfo4', 'x', 'y', 'aftertouch', 'velocity', 'note', 'random'])], setting: 'defaultParams.delayRate'),
-  CableDestination('defaultParams.modFXRate', [CableTarget('GLOBAL_MOD_FX_RATE', 'modFXRate', ['lfo1', 'lfo3', 'compressor', 'envelope1', 'envelope2', 'envelope3', 'envelope4', 'lfo2', 'lfo4', 'x', 'y', 'aftertouch', 'velocity', 'note', 'random'])], setting: 'defaultParams.modFXRate'),
-  CableDestination('defaultParams.lfo1Rate', [CableTarget('GLOBAL_LFO_FREQ_1', 'lfo1Rate', ['lfo1', 'lfo3', 'compressor', 'envelope1', 'envelope2', 'envelope3', 'envelope4', 'lfo2', 'lfo4', 'x', 'y', 'aftertouch', 'velocity', 'note', 'random'])], setting: 'defaultParams.lfo1Rate'),
-  CableDestination('defaultParams.lfo3Rate', [CableTarget('GLOBAL_LFO_FREQ_2', 'lfo3Rate', ['lfo1', 'lfo3', 'compressor', 'envelope1', 'envelope2', 'envelope3', 'envelope4', 'lfo2', 'lfo4', 'x', 'y', 'aftertouch', 'velocity', 'note', 'random'])], setting: 'defaultParams.lfo3Rate'),
-  CableDestination('defaultParams.arpeggiatorRate', [CableTarget('GLOBAL_ARP_RATE', 'arpRate', ['lfo1', 'lfo3', 'compressor', 'envelope1', 'envelope2', 'envelope3', 'envelope4', 'lfo2', 'lfo4', 'x', 'y', 'aftertouch', 'velocity', 'note', 'random'])], setting: 'defaultParams.arpeggiatorRate'),
+  CableDestination('cable.volumePostFX', [CableTarget('GLOBAL_VOLUME_POST_FX', 'volumePostFX', ['lfo1', 'lfo3', 'compressor', 'envelope1', 'envelope2', 'envelope3', 'envelope4', 'lfo2', 'lfo4', 'x', 'y', 'aftertouch', 'velocity', 'note', 'random'], refused: ['lfo1', 'lfo3', 'compressor', 'envelope1', 'envelope2', 'envelope3', 'envelope4', 'lfo2', 'lfo4', 'x', 'y', 'aftertouch', 'velocity', 'note', 'random'])]),
+  CableDestination('cable.volumePostReverbSend', [CableTarget('GLOBAL_VOLUME_POST_REVERB_SEND', 'volumePostReverbSend', ['lfo1', 'lfo3', 'envelope1', 'envelope2', 'envelope3', 'envelope4', 'lfo2', 'lfo4', 'x', 'y', 'aftertouch', 'velocity', 'note', 'random'], refused: ['lfo1', 'lfo3', 'envelope1', 'envelope2', 'envelope3', 'envelope4', 'lfo2', 'lfo4', 'x', 'y', 'aftertouch', 'velocity', 'note', 'random'])]),
+  CableDestination('defaultParams.reverbAmount', [CableTarget('GLOBAL_REVERB_AMOUNT', 'reverbAmount', ['lfo1', 'lfo3', 'compressor', 'envelope1', 'envelope2', 'envelope3', 'envelope4', 'lfo2', 'lfo4', 'x', 'y', 'aftertouch', 'velocity', 'note', 'random'], refused: ['envelope1', 'envelope2', 'envelope3', 'envelope4', 'lfo2', 'lfo4', 'x', 'y', 'aftertouch', 'velocity', 'note', 'random'])], setting: 'defaultParams.reverbAmount'),
+  CableDestination('defaultParams.modFXDepth', [CableTarget('GLOBAL_MOD_FX_DEPTH', 'modFXDepth', ['lfo1', 'lfo3', 'compressor', 'envelope1', 'envelope2', 'envelope3', 'envelope4', 'lfo2', 'lfo4', 'x', 'y', 'aftertouch', 'velocity', 'note', 'random'], refused: ['envelope1', 'envelope2', 'envelope3', 'envelope4', 'lfo2', 'lfo4', 'x', 'y', 'aftertouch', 'velocity', 'note', 'random'])], setting: 'defaultParams.modFXDepth'),
+  CableDestination('defaultParams.delayFeedback', [CableTarget('GLOBAL_DELAY_FEEDBACK', 'delayFeedback', ['lfo1', 'lfo3', 'compressor', 'envelope1', 'envelope2', 'envelope3', 'envelope4', 'lfo2', 'lfo4', 'x', 'y', 'aftertouch', 'velocity', 'note', 'random'], refused: ['envelope1', 'envelope2', 'envelope3', 'envelope4', 'lfo2', 'lfo4', 'x', 'y', 'aftertouch', 'velocity', 'note', 'random'])], setting: 'defaultParams.delayFeedback'),
+  CableDestination('defaultParams.delayRate', [CableTarget('GLOBAL_DELAY_RATE', 'delayRate', ['lfo1', 'lfo3', 'compressor', 'envelope1', 'envelope2', 'envelope3', 'envelope4', 'lfo2', 'lfo4', 'x', 'y', 'aftertouch', 'velocity', 'note', 'random'], refused: ['envelope1', 'envelope2', 'envelope3', 'envelope4', 'lfo2', 'lfo4', 'x', 'y', 'aftertouch', 'velocity', 'note', 'random'])], setting: 'defaultParams.delayRate'),
+  CableDestination('defaultParams.modFXRate', [CableTarget('GLOBAL_MOD_FX_RATE', 'modFXRate', ['lfo1', 'lfo3', 'compressor', 'envelope1', 'envelope2', 'envelope3', 'envelope4', 'lfo2', 'lfo4', 'x', 'y', 'aftertouch', 'velocity', 'note', 'random'], refused: ['envelope1', 'envelope2', 'envelope3', 'envelope4', 'lfo2', 'lfo4', 'x', 'y', 'aftertouch', 'velocity', 'note', 'random'])], setting: 'defaultParams.modFXRate'),
+  CableDestination('defaultParams.lfo1Rate', [CableTarget('GLOBAL_LFO_FREQ_1', 'lfo1Rate', ['lfo1', 'lfo3', 'compressor', 'envelope1', 'envelope2', 'envelope3', 'envelope4', 'lfo2', 'lfo4', 'x', 'y', 'aftertouch', 'velocity', 'note', 'random'], refused: ['envelope1', 'envelope2', 'envelope3', 'envelope4', 'lfo2', 'lfo4', 'x', 'y', 'aftertouch', 'velocity', 'note', 'random'])], setting: 'defaultParams.lfo1Rate'),
+  CableDestination('defaultParams.lfo3Rate', [CableTarget('GLOBAL_LFO_FREQ_2', 'lfo3Rate', ['lfo1', 'lfo3', 'compressor', 'envelope1', 'envelope2', 'envelope3', 'envelope4', 'lfo2', 'lfo4', 'x', 'y', 'aftertouch', 'velocity', 'note', 'random'], refused: ['envelope1', 'envelope2', 'envelope3', 'envelope4', 'lfo2', 'lfo4', 'x', 'y', 'aftertouch', 'velocity', 'note', 'random'])], setting: 'defaultParams.lfo3Rate'),
+  CableDestination('defaultParams.arpeggiatorRate', [CableTarget('GLOBAL_ARP_RATE', 'arpRate', ['lfo1', 'lfo3', 'compressor', 'envelope1', 'envelope2', 'envelope3', 'envelope4', 'lfo2', 'lfo4', 'x', 'y', 'aftertouch', 'velocity', 'note', 'random'], refused: ['envelope1', 'envelope2', 'envelope3', 'envelope4', 'lfo2', 'lfo4', 'x', 'y', 'aftertouch', 'velocity', 'note', 'random'])], setting: 'defaultParams.arpeggiatorRate'),
+];
+
+/// The cables the firmware refuses in some states of the sound.
+const cableStateRules = <CableStateRule>[
+  CableStateRule(['note'], null, 'the sound is a Kit drum', 's == PatchSource::NOTE && isDrum()'),
+  CableStateRule(null, ['GLOBAL_LFO_FREQ_1'], 'LFO 1 is synced', 'lfoConfig[LFO1_ID].syncLevel == SYNC_LEVEL_NONE'),
+  CableStateRule(null, ['GLOBAL_LFO_FREQ_2'], 'LFO 3 is synced', 'lfoConfig[LFO3_ID].syncLevel == SYNC_LEVEL_NONE'),
+  CableStateRule(null, ['LOCAL_CARRIER_0_FEEDBACK', 'LOCAL_CARRIER_1_FEEDBACK', 'LOCAL_MODULATOR_0_FEEDBACK', 'LOCAL_MODULATOR_0_PITCH_ADJUST', 'LOCAL_MODULATOR_0_VOLUME', 'LOCAL_MODULATOR_1_FEEDBACK', 'LOCAL_MODULATOR_1_PITCH_ADJUST', 'LOCAL_MODULATOR_1_VOLUME'], 'the synth mode isn\'t FM', 'synthMode != SynthMode::FM'),
+  CableStateRule(null, ['LOCAL_HPF_FREQ', 'LOCAL_HPF_MORPH', 'LOCAL_HPF_RESONANCE'], 'the HPF is off', 'hpfMode == FilterMode::OFF'),
+  CableStateRule(null, ['LOCAL_LPF_FREQ', 'LOCAL_LPF_MORPH', 'LOCAL_LPF_RESONANCE'], 'the LPF is off', 'lpfMode == FilterMode::OFF'),
+  CableStateRule(null, ['LOCAL_NOISE_VOLUME', 'LOCAL_OSC_A_PHASE_WIDTH', 'LOCAL_OSC_B_PHASE_WIDTH'], 'the synth mode is FM', 'synthMode == SynthMode::FM'),
+  CableStateRule(null, ['LOCAL_OSC_A_VOLUME', 'LOCAL_OSC_B_VOLUME'], 'the synth mode is Ringmod', 'getSynthMode() == SynthMode::RINGMOD'),
 ];
 
 /// The patch-cable sources, in the firmware's order.

@@ -46,6 +46,65 @@ void main() {
     });
   }
 
+  // A cable being made (spec-v2 §11.12), as the prototype's patching
+  // golden: LFO 1 patched to Osc 2's pulse width from the row, its amount
+  // and polarity open.
+  for (final size in const [
+    Size(1440, 900),
+    Size(1100, 720),
+    Size(1280, 800),
+    Size(800, 1280),
+  ]) {
+    final tag = '${size.width.toInt()}x${size.height.toInt()}';
+    testWidgets('editor-cable-$tag', (tester) async {
+      final env = await _pumpNightBass(tester, size, module: 'Oscillator 2');
+      final e = env.model.editor;
+      e.openSources('defaultParams.oscBPulseWidth');
+      await e.makeCable('lfo1', 'defaultParams.oscBPulseWidth');
+      await env.settle();
+      // The row and its new cable in view, as the user sees them.
+      await Scrollable.ensureVisible(
+        tester.element(
+          find.byKey(const ValueKey('setting-defaultParams.oscBPulseWidth')),
+        ),
+        alignment: 0.2,
+      );
+      await env.settle();
+      await expectLater(
+        find.byType(MaterialApp),
+        matchesGoldenFile('goldens/editor-cable-$tag.png'),
+      );
+    });
+  }
+
+  testWidgets('editor-cable-sources-1440x900', (tester) async {
+    final env = await _pumpNightBass(
+      tester,
+      const Size(1440, 900),
+      module: 'Oscillator 2',
+    );
+    env.model.editor.openSources('defaultParams.oscBPulseWidth');
+    await env.settle();
+    await expectLater(
+      find.byType(MaterialApp),
+      matchesGoldenFile('goldens/editor-cable-sources-1440x900.png'),
+    );
+  });
+
+  testWidgets('editor-new-cable-1440x900', (tester) async {
+    final env = await _pumpNightBass(
+      tester,
+      const Size(1440, 900),
+      module: 'Patch cables',
+    );
+    env.model.editor.startNewCable('lfo1');
+    await env.settle();
+    await expectLater(
+      find.byType(MaterialApp),
+      matchesGoldenFile('goldens/editor-new-cable-1440x900.png'),
+    );
+  });
+
   testWidgets('editor-fm-1440x900', (tester) async {
     await _pumpNightBass(
       tester,

@@ -1,10 +1,14 @@
+import 'dart:async';
+
+import 'package:deluge_engine_gui/backend/backend.dart';
 import 'package:deluge_engine_gui/model/app_model.dart';
 import 'package:deluge_engine_gui/ui/ui.dart';
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
-/// The app's settings (spec §8), opened from the top bar. One for now: the
-/// voice threshold, saved in `state.json`.
+/// The app's settings (spec §8), opened from the top bar: the voice
+/// threshold and, when the Backend can send to a Deluge, the Deluge port
+/// (spec-v2 §11.11). Both are saved in `state.json`.
 class SettingsScreen extends StatelessWidget {
   const SettingsScreen({super.key, required this.model, required this.onClose});
 
@@ -40,6 +44,12 @@ class SettingsScreen extends StatelessWidget {
                 const SectionLabel('Renders'),
                 const SizedBox(height: 8),
                 _VoiceThreshold(model: model),
+                if (model.hasCapability(Capabilities.sendToDeluge)) ...[
+                  const SizedBox(height: 24),
+                  const SectionLabel('Deluge'),
+                  const SizedBox(height: 8),
+                  _DelugePort(model: model),
+                ],
               ],
             ),
           ),
@@ -236,5 +246,100 @@ class _VoiceThresholdState extends State<_VoiceThreshold> {
         ],
       ),
     );
+  }
+}
+
+/// The MIDI port Send to Deluge uses (spec-v2 §7.1): Auto, or a named port,
+/// sent as `SetDevices.deluge_port`. A chosen port that isn't there now stays
+/// in the menu, marked, so it can be seen and changed.
+class _DelugePort extends StatelessWidget {
+  const _DelugePort({required this.model});
+
+  final AppModel model;
+
+  @override
+  Widget build(BuildContext context) {
+    final t = AppTokens.of(context);
+    final chosen = model.selectedDelugePort;
+    final ports = model.delugePorts;
+    final items = <String, String>{
+      '': 'Auto',
+      for (final p in ports) p: p,
+      if (chosen.isNotEmpty && !ports.contains(chosen))
+        chosen: '$chosen (not connected)',
+    };
+    final String status;
+    if (chosen.isNotEmpty) {
+      status = ports.contains(chosen)
+          ? 'Send to Deluge uses $chosen.'
+          : '$chosen isn\'t connected. Send to Deluge fails until it is, '
+                'or until you pick Auto.';
+    } else if (ports.isEmpty) {
+      status =
+          'No Deluge on MIDI. Connect one by USB, and Send to Deluge '
+          'shows in the editor.';
+    } else {
+      final auto = _autoPort(ports);
+      status = auto != null
+          ? 'Send to Deluge uses $auto.'
+          : 'Several ports have "Deluge" in their name and none ends in '
+                '"Port 1": choose one.';
+    }
+    return Container(
+      padding: const EdgeInsets.all(20),
+      decoration: BoxDecoration(
+        color: t.bg1,
+        borderRadius: BorderRadius.circular(10),
+        border: Border.all(color: t.line),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text('Deluge port', style: t.title),
+          const SizedBox(height: 6),
+          Text(
+            'The MIDI port Send to Deluge sends presets through. Auto picks '
+            'the port with "Deluge" in its name: the one ending in "Port 1" '
+            'if there are several. The Deluge needs community firmware 1.3.0 '
+            'or later.',
+            style: t.small,
+          ),
+          const SizedBox(height: 16),
+          Row(
+            children: [
+              Flexible(
+                child: AppMenu<String>(
+                  key: const ValueKey('settings-deluge-port'),
+                  value: chosen,
+                  items: items,
+                  itemKey: (p) => ValueKey('settings-deluge-port-$p'),
+                  icon: Icons.send_to_mobile_outlined,
+                  onChanged: (p) {
+                    if (p == chosen) return;
+                    unawaited(model.setDevices(delugePort: p));
+                  },
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 12),
+          Text(
+            status,
+            key: const ValueKey('settings-deluge-port-status'),
+            style: t.small.copyWith(color: t.text3),
+          ),
+        ],
+      ),
+    );
+  }
+
+  /// The port Auto takes, as the Engine picks it from [ports] (spec-v2
+  /// §7.1): the first that ends in "Port 1", or the only one. Null when
+  /// Auto can't choose.
+  static String? _autoPort(List<String> ports) {
+    for (final p in ports) {
+      if (p.endsWith('Port 1')) return p;
+    }
+    return ports.length == 1 ? ports.single : null;
   }
 }
