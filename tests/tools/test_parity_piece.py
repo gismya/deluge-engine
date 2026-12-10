@@ -2,9 +2,12 @@
 delugemu, no Engine, nothing from the factory card."""
 
 import array
+import copy
+import functools
 import json
 import math
 import random
+import sys
 import tempfile
 import unittest
 import wave
@@ -18,7 +21,15 @@ RATE = piece.RATE
 
 def tone(seconds, freq=220.0, amp=0.25, right_gain=1.0, gain_db=0.0, delay_s=0.0, beats=True, seed=1):
     """A stereo test signal with an envelope worth aligning: a tone gated on every beat (120 BPM) plus a little
-    noise, `delay_s` later, `gain_db` louder."""
+    noise, `delay_s` later, `gain_db` louder. Each call gets its own copy (the same signal is made once)."""
+    made = _tone(seconds, freq, amp, right_gain, gain_db, delay_s, beats, seed)
+    out = copy.copy(made)
+    out.left, out.right, out.pl, out.pr = (array.array("d", x) for x in (made.left, made.right, made.pl, made.pr))
+    return out
+
+
+@functools.lru_cache(maxsize=None)
+def _tone(seconds, freq, amp, right_gain, gain_db, delay_s, beats, seed):
     rng = random.Random(seed)
     g = 10 ** (gain_db / 20)
     n = int(seconds * RATE)
@@ -356,25 +367,34 @@ class ReportTest(unittest.TestCase):
 
 
 def write_wav24(path, audio):
+    """24-bit stereo: each sample rounded and clamped, its two's complement's low 3 bytes, little-endian."""
+    samples = array.array("i", (max(-2 ** 23, min(2 ** 23 - 1, int(round(v * 2 ** 23))))
+                                for pair in zip(audio.left, audio.right) for v in pair))
+    if sys.byteorder != "little":
+        samples.byteswap()
+    four = samples.tobytes()
+    frames = bytearray(len(samples) * 3)
+    for i in range(3):  # drop each sample's top byte (the sign extension)
+        frames[i::3] = four[i::4]
     with wave.open(str(path), "wb") as w:
         w.setnchannels(2)
         w.setsampwidth(3)
         w.setframerate(RATE)
-        frames = bytearray()
-        for l, r in zip(audio.left, audio.right):
-            for v in (l, r):
-                frames += (max(-2 ** 23, min(2 ** 23 - 1, int(round(v * 2 ** 23)))) & 0xFFFFFF).to_bytes(3, "little")
         w.writeframes(bytes(frames))
 
 
 class StoredCheckTest(unittest.TestCase):
     """The pack Piece's CI check (no delugemu): the Engine against the stored Reference, with a fake Engine."""
 
+    @classmethod
+    def setUpClass(cls):
+        ref = tone(9.0)
+        cls.ref_details = piece.level_check(ref, ref)[1]  # the same for every test: measured once
+
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
         self.dir = Path(self.tmp.name)
-        ref = tone(9.0)
-        _, details = piece.level_check(ref, ref)
+        details = copy.deepcopy(self.ref_details)
         self.stored = {"format": 1, "firmware_commit": "x", "genre": "techno-dub", "seed": 7, "entropy": 7,
                        "seconds": 9.0, "picks": [["part", 1, "SYNTHS/GENERATIVE/GEN Dub Sub.XML"]],
                        "checks": {"recipe": "pass", "notes": "pass", "levels": "pass"},
