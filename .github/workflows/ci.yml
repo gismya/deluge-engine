@@ -1,9 +1,6 @@
 # Engine CI (spec §11): tools/check.py on a macOS arm64 runner, which is what agents run before pushing.
 # The firmware needs Apple clang 21 or newer (P2280; docs/implementation-notes.md): the macos-26 image with Xcode
 # 26.6 selected explicitly, so an image update doesn't change the compiler under us.
-# The engine jobs compile through ccache (T1 #209). Its folder is kept between runs with actions/cache, keyed by the job,
-# the firmware pin and the run, falling back to the same job and pin, then the same job: a PR's first run takes
-# main's, and a later push the PR's own.
 name: CI
 
 on:
@@ -27,20 +24,10 @@ jobs:
         include:
           - name: asan (ASan + UBSan, -O1)
             steps: guards,asan,pointer-keys,piece-parity
-            cache: asan
           # The GUI's integration test (G5) drives the app with this job's release Engine inside its bundle.
           - name: release (-O2) and the GUI's integration test
             steps: release,gui-e2e
-            cache: release
             flutter: true
-    env:
-      CCACHE_DIR: ${{ github.workspace }}/.ccache
-      CCACHE_BASEDIR: ${{ github.workspace }}
-      CCACHE_COMPILERCHECK: content
-      CCACHE_MAXSIZE: 1500M
-      # CMake (3.17+) takes these as the compiler launcher at configure time: the Engine's and the firmware tests' builds.
-      CMAKE_C_COMPILER_LAUNCHER: ccache
-      CMAKE_CXX_COMPILER_LAUNCHER: ccache
     steps:
       - uses: actions/checkout@v4
         with:
@@ -61,20 +48,9 @@ jobs:
         run: |
           sudo xcode-select -s /Applications/Xcode_26.6.app
           clang --version
-          brew install ninja protobuf ccache
+          brew install ninja protobuf
           cmake --version
           protoc --version
-          ccache --version | head -1
-          echo "FIRMWARE_PIN=$(git rev-parse HEAD:firmware)" >> "$GITHUB_ENV"
-      - name: Compiler cache
-        id: ccache-restore
-        uses: actions/cache/restore@v4
-        with:
-          path: .ccache
-          key: ccache-${{ matrix.cache }}-${{ env.FIRMWARE_PIN }}-${{ github.run_id }}-${{ github.run_attempt }}
-          restore-keys: |
-            ccache-${{ matrix.cache }}-${{ env.FIRMWARE_PIN }}-
-            ccache-${{ matrix.cache }}-
       # The compiler guard in CMakeLists.txt: an Apple clang 17 (Xcode 26.0.1) configure must stop at once with
       # its message. Skipped if the image drops that Xcode.
       - name: Compiler guard
@@ -88,19 +64,7 @@ jobs:
           fi
           grep "is too old for the firmware" old.log
       - name: Check
-        run: |
-          ccache --zero-stats
-          python3 tools/check.py --only ${{ matrix.steps }}
-      - name: Compiler cache stats
-        if: always()
-        run: ccache --show-stats
-      # Saved even when the check fails: a fix round's push compiles the same files again.
-      - name: Save compiler cache
-        if: always() && steps.ccache-restore.outcome == 'success'
-        uses: actions/cache/save@v4
-        with:
-          path: .ccache
-          key: ccache-${{ matrix.cache }}-${{ env.FIRMWARE_PIN }}-${{ github.run_id }}-${{ github.run_attempt }}
+        run: python3 tools/check.py --only ${{ matrix.steps }}
       # Logs only: never audio or card images (AGENTS.md, spec §2).
       - name: Logs
         if: failure()
