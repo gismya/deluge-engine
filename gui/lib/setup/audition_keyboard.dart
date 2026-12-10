@@ -126,10 +126,14 @@ class _AuditionKeyboardState extends State<AuditionKeyboard> {
 
     return LayoutBuilder(
       builder: (context, box) {
-        final count = (box.maxWidth / widget.minWhiteWidth).floor().clamp(
-          1,
-          52,
-        );
+        final fit = (box.maxWidth / widget.minWhiteWidth).floor().clamp(1, 52);
+        // No key above MIDI's top note, 127 (a white key, G9): the keys
+        // widen instead.
+        final whites = <int>[];
+        for (var n = low; whites.length < fit && n <= 127; n++) {
+          if (!isBlackKey(n)) whites.add(n);
+        }
+        final count = whites.length;
         final w = box.maxWidth / count;
         const minBlack = AuditionKeyboard.minBlackWidth;
         final bw = math.max(minBlack, math.min(w * 0.6, w - 8));
@@ -137,11 +141,6 @@ class _AuditionKeyboardState extends State<AuditionKeyboard> {
           minBlack,
           widget.height - AuditionKeyboard.whiteStripHeight,
         );
-        final whites = <int>[];
-        for (var n = low; whites.length < count; n++) {
-          if (!isBlackKey(n)) whites.add(n);
-        }
-
         return Opacity(
           opacity: widget.enabled ? 1 : 0.4,
           child: IgnorePointer(

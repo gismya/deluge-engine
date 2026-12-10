@@ -5,6 +5,7 @@ import 'dart:typed_data';
 
 import 'package:deluge_engine_gui/backend/backend.dart';
 import 'package:deluge_engine_gui/backend/fake_data.dart';
+import 'package:deluge_engine_gui/backend/fake_editor.dart';
 import 'package:deluge_engine_gui/backend/restart_policy.dart';
 import 'package:deluge_engine_gui/proto/engine.pb.dart' as pb;
 
@@ -24,7 +25,12 @@ class FakeBackend extends Backend {
     RestartPolicy? restartPolicy,
     DateTime Function()? now,
   })  : _capabilities = capabilities ??
-            const ['setups', 'audition', 'pieces', 'render'],
+            const [
+              Capabilities.setups,
+              Capabilities.audition,
+              Capabilities.pieces,
+              Capabilities.render,
+            ],
         _now = now ?? DateTime.now,
         _restartPolicy = restartPolicy ?? RestartPolicy(now: now),
         _catalog = buildFakeCatalog(),
@@ -89,6 +95,14 @@ class FakeBackend extends Backend {
   /// Optional errors for FX songs, by path, returned in `SetupApplied`'s
   /// `fx_song_result`. A song not in the catalog fails as serve's does.
   final Map<String, String> fxSongErrors = <String, String>{};
+
+  /// The Editor sound (spec-v2 §11.12), answering editor commands when the
+  /// fake offers [Capabilities.editor].
+  final FakeEditor editor = FakeEditor();
+
+  /// When set, `SetSetup` answers with this editor channel instead of the one
+  /// the Setup's bindings give (spec-v2 §5.2).
+  int? editorChannelOverride;
 
   /// Log of every `ToEngine` frame sent to this fake, for test assertions.
   final List<pb.ToEngine> sentMessages = <pb.ToEngine>[];
@@ -165,6 +179,8 @@ class FakeBackend extends Backend {
     _playingPositionS = 0.0;
     _activeSetup.clear();
     _cancelledRenders.clear();
+    // The Engine keeps nothing across a restart (spec-v2 §5.1).
+    editor.reset();
     _versionMismatchMessage = null;
     _errorMessage = null;
     await _connect(isRestart: true);
@@ -288,6 +304,13 @@ class FakeBackend extends Backend {
     _emit(pb.FromEngine(cardStatus: pb.CardStatus(ready: pb.CardReady())));
     _emit(pb.FromEngine(catalog: _catalog));
     _emit(pb.FromEngine(genres: _genres));
+    if (hasCapability(Capabilities.roll)) {
+      _emit(
+        pb.FromEngine(
+          templates: pb.Templates(templates: FakeEditor.templates),
+        ),
+      );
+    }
   }
 
   /// Fails a held `SetCard` build with [text].
@@ -309,6 +332,8 @@ class FakeBackend extends Backend {
     _playingWavPath = null;
     _activeSetup.clear();
     _cancelledRenders.clear();
+    // The Engine keeps nothing across a restart (spec-v2 §5.1).
+    editor.reset();
     _setStatus(BackendStatus.restarting, planned: true);
     if (restartDelay == Duration.zero) {
       await _connect(isRestart: true, planned: true);
@@ -333,6 +358,8 @@ class FakeBackend extends Backend {
     _playingWavPath = null;
     _activeSetup.clear();
     _cancelledRenders.clear();
+    // The Engine keeps nothing across a restart (spec-v2 §5.1).
+    editor.reset();
 
     final info = FreezeInfo(
       code: code,
@@ -412,9 +439,20 @@ class FakeBackend extends Backend {
         }
       case pb.ToEngine_Kind.note:
         final n = message.note;
-        if (n.on) {
+        if (n.channel == 0 && n.on && !editor.isOpen) {
+          // Channel 0 is the Editor sound (spec-v2 §10.3).
+          _emit(
+            pb.FromEngine(
+              error: pb.ErrorReply(command: 'note', message: 'no sound is open'),
+            ),
+          );
+        } else if (n.on) {
           _voices = min(32, _voices + 1);
-          _emit(pb.FromEngine(midiActivity: pb.MidiActivity(channel: n.channel)));
+          if (n.channel != 0) {
+            _emit(
+              pb.FromEngine(midiActivity: pb.MidiActivity(channel: n.channel)),
+            );
+          }
         } else {
           _voices = max(0, _voices - 1);
         }
@@ -471,21 +509,25 @@ class FakeBackend extends Backend {
       case pb.ToEngine_Kind.shutdown:
         await shutdown();
       case pb.ToEngine_Kind.openSound:
-        _emitUnimplemented('open_sound');
+        _editorCommand(message, 'open_sound', Capabilities.editor);
       case pb.ToEngine_Kind.closeSound:
-        _emitUnimplemented('close_sound');
+        _editorCommand(message, 'close_sound', Capabilities.editor);
+        if (hasCapability(Capabilities.editor)) {
+          _voices = 0;
+          _emitHeartbeat();
+        }
       case pb.ToEngine_Kind.edit:
-        _emitUnimplemented('edit');
+        _editorCommand(message, 'edit', Capabilities.editor);
       case pb.ToEngine_Kind.getSoundXml:
-        _emitUnimplemented('get_sound_xml');
+        _editorCommand(message, 'get_sound_xml', Capabilities.editor);
       case pb.ToEngine_Kind.saveSound:
-        _emitUnimplemented('save_sound');
+        _editorCommand(message, 'save_sound', Capabilities.save);
       case pb.ToEngine_Kind.sendToDeluge:
-        _emitUnimplemented('send_to_deluge');
+        _editorCommand(message, 'send_to_deluge', Capabilities.sendToDeluge);
       case pb.ToEngine_Kind.cancelSend:
-        _emitUnimplemented('cancel_send');
+        _editorCommand(message, 'cancel_send', Capabilities.sendToDeluge);
       case pb.ToEngine_Kind.roll:
-        _emitUnimplemented('roll');
+        _editorCommand(message, 'roll', Capabilities.roll);
       case pb.ToEngine_Kind.notSet:
         _emit(
           pb.FromEngine(
@@ -495,6 +537,18 @@ class FakeBackend extends Backend {
             ),
           ),
         );
+    }
+  }
+
+  /// Answers an editor command through [editor] when the fake offers
+  /// [capability], else as an unimplemented command (spec-v2 §10.1).
+  void _editorCommand(pb.ToEngine message, String command, String capability) {
+    if (!hasCapability(capability)) {
+      _emitUnimplemented(command);
+      return;
+    }
+    for (final reply in editor.handle(message)) {
+      _emit(reply);
     }
   }
 
@@ -539,14 +593,32 @@ class FakeBackend extends Backend {
         results.add(pb.BindingResult(channel: b.channel, ok: true));
       }
     }
+    final (editorChannel, allChannels) = _editorChannelFor(setup);
     _emit(
       pb.FromEngine(
         setupApplied: pb.SetupApplied(
           results: results,
           fxSongResult: _fxSongResult(setup.fxSong),
+          editorChannel: editorChannel,
+          editorAllChannels: allChannels,
         ),
       ),
     );
+  }
+
+  /// The channel the Editor sound listens on under [setup], and whether it
+  /// takes every channel (spec-v2 §5.2): Auto is the highest channel with no
+  /// Binding, every channel with an empty Setup, none with all 16 bound.
+  (int, bool) _editorChannelFor(pb.SetSetup setup) {
+    final forced = editorChannelOverride;
+    if (forced != null) return (forced, false);
+    final bound = {for (final b in setup.bindings) b.channel};
+    if (setup.editorChannel != 0) return (setup.editorChannel, false);
+    if (bound.isEmpty) return (16, true);
+    for (var c = 16; c >= 1; c--) {
+      if (!bound.contains(c)) return (c, false);
+    }
+    return (0, false);
   }
 
   /// serve's answer for the FX song [path] (spec §5.1): None is always ok.
@@ -723,6 +795,8 @@ class FakeBackend extends Backend {
     _playingPositionS = 0.0;
     _activeSetup.clear();
     _cancelledRenders.clear();
+    // The Engine keeps nothing across a restart (spec-v2 §5.1).
+    editor.reset();
     _setStatus(BackendStatus.stopped);
   }
 

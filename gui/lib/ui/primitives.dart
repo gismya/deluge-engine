@@ -281,12 +281,16 @@ class SegmentedControl<T> extends StatelessWidget {
     required this.value,
     required this.onChanged,
     this.expand = false,
+    this.compact = false,
   });
 
   final Map<T, String> items;
   final T value;
   final void Function(T) onChanged;
   final bool expand;
+
+  /// Narrower cells, for a narrow window.
+  final bool compact;
 
   @override
   Widget build(BuildContext context) {
@@ -298,8 +302,8 @@ class SegmentedControl<T> extends StatelessWidget {
           builder: (_, hovered) {
             final on = e.key == value;
             return Container(
-              constraints: const BoxConstraints(minWidth: 72),
-              padding: const EdgeInsets.symmetric(horizontal: 18),
+              constraints: BoxConstraints(minWidth: compact ? 56 : 72),
+              padding: EdgeInsets.symmetric(horizontal: compact ? 12 : 18),
               decoration: BoxDecoration(
                 color: on ? t.bg3 : Colors.transparent,
                 borderRadius: BorderRadius.circular(7),
