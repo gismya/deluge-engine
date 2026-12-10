@@ -271,6 +271,8 @@ class EditorModel extends ChangeNotifier {
     }
     _pendingFromBinding = fromBinding;
     _pendingOpen = _Opening(
+      request.name,
+      request.sourcePath,
       xml: path == null ? request.xml : null,
       template: template,
       rollNumber: rollNumber,
@@ -322,7 +324,12 @@ class EditorModel extends ChangeNotifier {
       _setRecovery(null);
       return;
     }
-    _pendingOpen = _Opening(restore: r, lostEdits: lostEdits);
+    _pendingOpen = _Opening(
+      request.name,
+      request.sourcePath,
+      restore: r,
+      lostEdits: lostEdits,
+    );
     _opening = true;
     _recoveryOpenedAt = _now();
     _notify();
@@ -676,11 +683,16 @@ class EditorModel extends ChangeNotifier {
   }
 
   void _onOpened(pb.SoundOpened o) {
-    _opening = false;
     final opening = _pendingOpen;
+    if (!o.ok && _isDropped(o, opening)) {
+      _onDropped(o);
+      return;
+    }
+    _opening = false;
     _pendingOpen = null;
     final restore = opening?.restore;
     if (!o.ok) {
+      _pendingFromBinding = null;
       onStatus?.call(
         restore != null
             ? "Couldn't reopen the recovery copy of ${restore.name}: ${o.error}"
@@ -738,6 +750,50 @@ class EditorModel extends ChangeNotifier {
         : 'Reopened ${o.name} from its recovery copy';
     onStatus?.call(
       o.warnings.isEmpty ? opened : '$opened: ${o.warnings.join('; ')}',
+    );
+  }
+
+  /// Whether failed [o] is the Engine dropping the open sound (E44: it
+  /// didn't load again after a live Piece), not the reply to [opening]. The
+  /// Engine answers each OpenSound once, echoing its name and source path:
+  /// a failure with no open waiting is the Engine's own, and so is one that
+  /// names the open sound rather than the one asked for (a StopPiece sent
+  /// just before the OpenSound reloads first). One that names both answers
+  /// the open, as before.
+  bool _isDropped(pb.SoundOpened o, _Opening? opening) {
+    if (opening == null) return true;
+    if (opening.answeredBy(o)) return false;
+    return _open && o.name == _name && o.sourcePath == _sourcePath;
+  }
+
+  /// The Engine no longer has the sound: the editor shows none, as after
+  /// [close], and nothing reopens it after a restart. The last recovery copy
+  /// stays on disk (the next open replaces it), so its edits can be found.
+  /// An open still waiting goes on.
+  void _onDropped(pb.SoundOpened o) {
+    if (!_open) {
+      onStatus?.call(
+        "Couldn't open ${o.name.isEmpty ? 'the sound' : o.name}: ${o.error}",
+        error: true,
+      );
+      return;
+    }
+    final name = _name;
+    final opening = _opening;
+    final pending = _pendingOpen;
+    _soundGeneration++;
+    _clear();
+    _opening = opening;
+    _pendingOpen = pending;
+    _fromBinding = null;
+    _undo.clear();
+    _recoveryOpenedAt = null;
+    _setRecovery(null);
+    final kept = recoveryFiles.read() != null;
+    onStatus?.call(
+      '$name is closed: ${o.error}'
+      '${kept ? '. Its last recovery copy is at ${recoveryFiles.path}' : ''}',
+      error: true,
     );
   }
 
@@ -927,13 +983,23 @@ class _DragGroup {
 
 /// What an [EditorModel.open] or [EditorModel.reopenRecovery] waits for.
 class _Opening {
-  const _Opening({
+  const _Opening(
+    this.name,
+    this.sourcePath, {
     this.xml,
     this.template = '',
     this.rollNumber,
     this.restore,
     this.lostEdits = false,
   });
+
+  /// The OpenSound's name and source path, which its `SoundOpened` echoes.
+  final String name;
+  final String sourcePath;
+
+  /// Whether [o] names the sound this open asked for.
+  bool answeredBy(pb.SoundOpened o) =>
+      o.name == name && o.sourcePath == sourcePath;
 
   /// A recovery reopened from its file: the edits made since have no
   /// `SoundXml` yet and are lost.

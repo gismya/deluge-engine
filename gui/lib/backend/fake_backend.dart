@@ -151,6 +151,10 @@ class FakeBackend extends Backend {
   /// A Piece plays live (`PlayPiece` until `StopPiece`): editor saves are
   /// refused (spec-v2 §5.8).
   bool _pieceLive = false;
+
+  /// When set, the Editor sound kept across a live Piece doesn't load again
+  /// when the Piece stops (E44), with this error. For tests.
+  String? reloadFailsAfterPiece;
   String? _playingWavPath;
   double _playingPositionS = 0.0;
 
@@ -548,6 +552,11 @@ class FakeBackend extends Backend {
           _emitHeartbeat();
         }
       case pb.ToEngine_Kind.stopPiece:
+        final reloadError = reloadFailsAfterPiece;
+        if (_pieceLive && reloadError != null) {
+          final dropped = editor.dropAfterPiece(reloadError);
+          if (dropped != null) _emit(pb.FromEngine(soundOpened: dropped));
+        }
         _pieceLive = false;
         _voices = 0;
         _emitHeartbeat();

@@ -131,6 +131,9 @@ test. The protocol's generated Dart names are in [protocol-serve.md](protocol-se
 - **Small Setup pads have no room for Edit** beside the clear button (the header overflowed at 640 × 560): a pad shows
   it only from 150 wide (full height) or 180 (shorter), and the Audition panel's Edit covers the selected channel.
   (G24)
+- **A failed `SoundOpened` can be the Engine's own** (the sound didn't load again after a live Piece) and can arrive
+  while a user's open waits (StopPiece, then OpenSound). `_onOpened` tells them apart by the echoed name and source
+  path, not by whether an open is pending. (#228)
 
 ## The app bundle and the integration test
 

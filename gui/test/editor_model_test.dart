@@ -388,4 +388,124 @@ void main() {
       );
     });
   });
+
+  group('a sound the Engine drops after a live Piece (#228)', () {
+    _Env liveEnv() => _Env(
+      using: FakeBackend(
+        capabilities: [...editorCapabilities, Capabilities.playLive],
+        stepDelay: Duration.zero,
+        restartDelay: Duration.zero,
+      ),
+    );
+
+    Future<_Env> openedThenPiece(String error) async {
+      final env = liveEnv();
+      await env.start();
+      await env.editor.open(path: nightBass);
+      await pumpEventQueue();
+      await env.editor.setValue('lpfMode', pb.Value(text: 'Off'));
+      await pumpEventQueue();
+      env.backend.reloadFailsAfterPiece = error;
+      await env.backend.playPiece(pb.Recipe());
+      await pumpEventQueue();
+      return env;
+    }
+
+    test('a failed reload clears the sound and shows the error', () async {
+      final env = await openedThenPiece('out of memory');
+      final generation = env.editor.soundGeneration;
+      expect(env.editor.isOpen, isTrue);
+      expect(env.editor.recovery, isNotNull);
+
+      await env.backend.stopPiece();
+      await pumpEventQueue();
+
+      expect(env.editor.isOpen, isFalse);
+      expect(env.editor.opening, isFalse);
+      expect(env.editor.name, isEmpty);
+      expect(env.editor.canUndo, isFalse);
+      expect(env.editor.soundGeneration, greaterThan(generation));
+      expect(env.model.statusMessage, contains('Night Bass 2'));
+      expect(env.model.statusMessage, contains('out of memory'));
+    });
+
+    test('a failed reload names the recovery copy, which a restart doesn\'t '
+        'open again', () async {
+      final env = await openedThenPiece('out of memory');
+      expect(env.model.recoveryFiles.read(), isNotNull);
+      await env.backend.stopPiece();
+      await pumpEventQueue();
+      expect(env.editor.recovery, isNull);
+      // The last copy stays on disk, so its edits can be found.
+      expect(env.model.recoveryFiles.read(), isNotNull);
+      expect(env.model.statusMessage, contains(env.model.recoveryFiles.path));
+
+      await env.backend.simulateFreeze();
+      await pumpEventQueue();
+      expect(env.backend.editor.isOpen, isFalse);
+      expect(env.editor.isOpen, isFalse);
+    });
+
+    test(
+      'a user open sent before the reload fails still opens its sound',
+      () async {
+        final env = await openedThenPiece('out of memory');
+        // StopPiece and OpenSound both go before either answer arrives: the
+        // reload's failure comes first, while the open waits.
+        final stop = env.backend.stopPiece();
+        final open = env.editor.open(path: 'SYNTHS/FM Bell.XML');
+        await stop;
+        await open;
+        await pumpEventQueue();
+        expect(env.editor.isOpen, isTrue);
+        expect(env.editor.name, 'FM Bell');
+        expect(env.editor.canUndo, isFalse);
+      },
+    );
+
+    test(
+      'a user open waiting when the reload fails ends when it fails',
+      () async {
+        final env = await openedThenPiece('out of memory');
+        env.backend.editor.failNextOpen = 'not a Synth';
+        final stop = env.backend.stopPiece();
+        final open = env.editor.open(path: 'SYNTHS/FM Bell.XML');
+        await stop;
+        await open;
+        await pumpEventQueue();
+        expect(env.editor.isOpen, isFalse);
+        expect(env.editor.opening, isFalse);
+        expect(env.model.statusMessage, contains('not a Synth'));
+      },
+    );
+
+    test('a failed user open keeps the sound open before', () async {
+      final env = liveEnv();
+      await env.start();
+      await env.editor.open(path: nightBass);
+      await pumpEventQueue();
+      final generation = env.editor.soundGeneration;
+      env.backend.editor.failNextOpen = 'not a Synth';
+      await env.editor.open(path: 'SYNTHS/FM Bell.XML');
+      await pumpEventQueue();
+      expect(env.editor.isOpen, isTrue);
+      expect(env.editor.opening, isFalse);
+      expect(env.editor.name, 'Night Bass 2');
+      expect(env.editor.soundGeneration, generation);
+      expect(env.model.statusMessage, contains("Couldn't open FM Bell"));
+      expect(env.model.statusMessage, contains('not a Synth'));
+    });
+
+    test('a reload that works sends nothing, and the sound stays', () async {
+      final env = liveEnv();
+      await env.start();
+      await env.editor.open(path: nightBass);
+      await pumpEventQueue();
+      await env.backend.playPiece(pb.Recipe());
+      await env.backend.stopPiece();
+      await pumpEventQueue();
+      expect(env.editor.isOpen, isTrue);
+      expect(env.editor.name, 'Night Bass 2');
+    });
+  });
 }
