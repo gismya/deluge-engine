@@ -63,7 +63,7 @@ v1 §2 holds, with these changes and additions:
 | §7.4 Messages | `SetSetup` gains the editor channel; `SetDevices` and `Devices` gain the Deluge port; the Catalog refreshes after a save | §10 |
 | §8 GUI | a third screen, Editor; reference design `prototype/editor` | §11 |
 | §9 Parity | saved files | §12 |
-| §10 Host behaviour | card writes are no longer all dropped: saves, imports and agents' files reach the card folder; the Engine ignores the firmware's MIDI routing file (`GENERATIVE/MIDI OUT.XML`), so every Part plays as sound | §6 |
+| §10 Host behaviour | card writes are no longer all dropped: saves, imports and agents' files reach the card folder; the Engine ignores the firmware's MIDI routing file (`GENERATIVE/MIDI OUT.XML`), so every Part plays as sound | §6, §20 |
 | §11 CI | the catalogue check, the editor, roll, send and agent tests | §17 |
 | §12 Packaging | the templates are built into the `deluge-engine` binary, so the bundle still holds one file | §8.2 |
 | §13 Order and tickets | v2's | §18 |
@@ -822,6 +822,7 @@ The decisions (#143 to #157) left these open. This spec took a default for each,
 
 | Where | Default |
 |---|---|
+| §3 | v1 §10: the Engine ignores `GENERATIVE/MIDI OUT.XML` (firmware #588); every Part plays as sound |
 | §4.2 | compound menu items: two Settings for a transpose, one text Setting for a sync; the arp Preset item and the actions aren't Settings |
 | §4.2 | catalogue columns `menu_item`, `route`, `read_only`, `roll_area`, `cuts_voices`, `pad`, `hidden_reason`; pad places parsed from the firmware, not hand-kept |
 | §4.3 | the "shown when" column is checked against `isRelevant()` by a test (E43); the app's visibility comes from the firmware at run time |
@@ -846,7 +847,6 @@ The decisions (#143 to #157) left these open. This spec took a default for each,
 | §7.2 | the clash check by `open` for reading; Keep both names `<name> 2.XML`, …; 512-byte blocks; session tag `deluge-engine`; a failed write deletes the partial file |
 | §7.3 | the fake Deluge is `deluge-engine probe` over DIN-over-UDP; `--deluge-udp` turns CoreMIDI off |
 | §7.4 | `deluge-engine send`, `--on-clash fail` by default |
-| §10 (v1) | the Engine ignores `GENERATIVE/MIDI OUT.XML` (firmware midi-out, taken with the F10 pin): every Part plays as sound |
 | §8.1 | each template's synth modes |
 | §8.2 | templates in `templates/` as base XML plus a ranges JSON in display units; built into the binary; Blank has no base file |
 | §8.3 | the roll's two forms; one roll at a time, outside the two render workers |
