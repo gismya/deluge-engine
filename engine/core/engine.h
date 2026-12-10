@@ -298,6 +298,31 @@ struct EditError {
 	std::string message;
 };
 
+// A Setting the firmware's menu hides now (its item's isRelevant() is false, spec-v2 §5.5), with the catalogue's
+// hidden_reason.
+struct HiddenSetting {
+	std::string name;
+	std::string reason;
+
+	bool operator==(const HiddenSetting& o) const { return name == o.name && reason == o.reason; }
+};
+
+// One option a choice Setting's menu item offers now (getOptions(), or a sync's levels): the stored value and the
+// firmware's label. Never a menu index (spec-v2 §5.3).
+struct OptionChoice {
+	EditValue value;
+	std::string label;
+
+	bool operator==(const OptionChoice& o) const { return value == o.value && label == o.label; }
+};
+
+struct SettingOptions {
+	std::string name;
+	std::vector<OptionChoice> choices;
+
+	bool operator==(const SettingOptions& o) const { return name == o.name && choices == o.choices; }
+};
+
 struct EditResult {
 	bool ok = false; // false: the edit wasn't run at all (no sound open, busy): error says why
 	std::string error;
@@ -305,7 +330,10 @@ struct EditResult {
 	std::vector<SettingChange> changes;     // every Setting that changed, side effects included; a ramp's target is new
 	std::vector<CableChange> cableChanges;  // every cable that changed
 	std::vector<EditError> errors;          // the items refused; the rest applied
-	bool voicesReleased = false;
+	bool voicesReleased = false;            // a Setting that kills voices fast-released the sounding ones first
+	bool hiddenChanged = false;             // the hidden Settings changed: `hidden` is the whole new list
+	std::vector<HiddenSetting> hidden;
+	std::vector<SettingOptions> options; // only the choice Settings whose options changed
 };
 
 struct OpenSoundRequest {
@@ -322,8 +350,10 @@ struct SoundState {
 	std::string name;
 	std::string sourcePath;
 	std::string kind;                 // "synth"
-	std::vector<SettingValue> values; // every Setting the Engine reads (E42: params and cable rows; E43 the rest)
+	std::vector<SettingValue> values; // every Setting the preset stores (not the not_in_preset ones)
 	std::vector<CableValue> cables;   // every cable that has a protocol name
+	std::vector<HiddenSetting> hidden;   // the Settings the menu hides now
+	std::vector<SettingOptions> options; // every choice Setting's options now
 	std::vector<std::string> warnings; // e.g. a kept cable with no protocol name, once per open
 };
 
@@ -428,8 +458,11 @@ public:
 	SoundState openSound(const OpenSoundRequest& request);
 	// Releases the Editor sound's notes and frees it once silent. False with why when nothing is open or it's busy.
 	bool closeSound(std::string* error = nullptr);
-	// Applies an edit (spec-v2 §5.4): Settings in the order given, then cables, each refused or applied on its own.
-	// Returns every value that changed (§5.5).
+	// Applies an edit (spec-v2 §5.4): first the Settings that change what shows (synth mode, oscillator types,
+	// filter modes, ...) in the order given, the refused ones tried again until a round applies none, then the other
+	// Settings in the order given, then cables, each refused or applied on its own; errors in the edit's order. A
+	// change to a Setting that kills voices fast-releases them and waits 10 ms of virtual time first. Returns every
+	// value that changed and what the menu hides and offers now (§5.5).
 	EditResult edit(const EditRequest& request);
 	// What the Editor sound holds now, ramp targets for params that are ramping (as edit() reports them).
 	SoundState soundState() const;

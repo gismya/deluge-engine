@@ -49,6 +49,7 @@ struct CableDestinationEntry {
 #define CATALOGUE_CABLE(name, source, destination, item, cls, lo, hi)                                                  \
 	{"cable", name, static_cast<int32_t>(source), ITEM(item, cls), false, lo, hi},
 #define CATALOGUE_MENU(name, route, item, cls, read_only) {route, name, -1, ITEM(item, cls), read_only, 0, 0},
+#define CATALOGUE_ITEM(name, item, cls, source, changes_shown, cuts_voices, not_in_preset, hidden_reason, via)
 #define CATALOGUE_CABLE_DESTINATION(name, param, patch_cable_name, sources)
 const Entry kSettings[] = {
 #include "edit/catalogue.g.inc"

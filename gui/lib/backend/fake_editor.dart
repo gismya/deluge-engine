@@ -412,37 +412,38 @@ class FakeEditor {
 
   // ---- Edits ----
 
-  static const _showsFirst = [
-    'mode',
-    'osc1.type',
-    'osc2.type',
-    'lpfMode',
-    'hpfMode',
-  ];
+  /// The Settings that change what shows: the catalogue's changesShown, which
+  /// the Engine's tests hold against the firmware's isRelevant() (E43).
+  static final Set<String> showsFirst = {
+    for (final s in catalogueSettings)
+      if (s.changesShown) s.name,
+  };
 
   pb.SoundChanged _edit(pb.Edit edit) {
     _lastSeq = edit.seq.toInt();
     final hiddenBefore = _hidden();
     final optionsBefore = _options();
     final before = Map<String, pb.Value>.of(_values);
-    var released = false;
+    // Any change to a cutsVoices Setting releases the voices first, even
+    // where the firmware wouldn't and even if the Setting is then refused
+    // (spec-v2 §5.5): the editor builds sounds.
+    final released = edit.settings.any(
+      (sv) =>
+          (settingNamed(sv.name)?.cutsVoices ?? false) &&
+          valueText(before[sv.name] ?? pb.Value()) != valueText(sv.value),
+    );
 
     // The first pass: the Settings that change what shows. Each is tried
-    // against what shows now, and one refused is tried again once the others
-    // have applied, so the result doesn't depend on the order the edit lists
-    // them in (spec-v2 §5.4).
+    // against what shows now, in the edit's order, and one refused is tried
+    // again once the others have applied, so a Setting another one shows
+    // applies whichever comes first. Where two can't both hold, the one that
+    // can apply first, in the edit's order, wins (spec-v2 §5.4).
     final refused = <String, String>{};
-    void applied(pb.SettingValue sv) {
-      refused.remove(sv.name);
-      if (settingNamed(sv.name)!.cutsVoices &&
-          valueText(before[sv.name] ?? pb.Value()) != valueText(sv.value)) {
-        released = true;
-      }
-    }
+    void applied(pb.SettingValue sv) => refused.remove(sv.name);
 
     var pending = [
       for (final sv in edit.settings)
-        if (_showsFirst.contains(sv.name)) sv,
+        if (showsFirst.contains(sv.name)) sv,
     ];
     while (pending.isNotEmpty) {
       final next = <pb.SettingValue>[];
@@ -460,7 +461,7 @@ class FakeEditor {
     }
     // Then the rest, in the order given, against what shows after the pass.
     for (final sv in edit.settings) {
-      if (_showsFirst.contains(sv.name)) continue;
+      if (showsFirst.contains(sv.name)) continue;
       final error = _apply(sv);
       if (error == null) {
         applied(sv);

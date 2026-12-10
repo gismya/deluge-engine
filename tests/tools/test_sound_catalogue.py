@@ -240,6 +240,39 @@ class Rules(unittest.TestCase):
         cuts = sorted(e["name"] for e in catalogue()["settings"] if e["cuts_voices"])
         self.assertEqual(cuts, ["mode", "osc1.type", "osc2.type"])
 
+    def test_shown_if_is_a_checked_expression(self):
+        """E43: "shown when" as an expression tests/edit/test_menu_route.py holds against isRelevant()."""
+        for e in catalogue()["settings"]:
+            if e["not_in_preset"]:
+                continue
+            self.assertIsInstance(e["shown_if"], str, e["name"])
+            compile(e["shown_if"], e["name"], "eval")
+            if e["shown"] == "always":
+                self.assertEqual(e["shown_if"], "True", e["name"])
+        self.assertEqual(setting("osc1.type")["shown_if"], "mode != 'fm'")
+        self.assertEqual(setting("stutter.quantized")["shown_if"], "not useSongStutter")
+
+    def test_changes_shown_is_every_setting_a_shown_if_reads(self):
+        first = sorted(e["name"] for e in catalogue()["settings"] if e["changes_shown"])
+        self.assertEqual(first, sorted(["mode", "osc1.type", "osc2.type", "lpfMode", "hpfMode", "modFXType",
+                                        "arpeggiator.arpMode", "polyphonic", "stutter.direction"]))
+
+    def test_a_shown_if_may_read_only_the_known_state(self):
+        builder = sound_catalogue.Builder
+        settings = [dict(name="a", not_in_preset=False, shown_if="noSuchState == 1")]
+        with self.assertRaises(SystemExit):
+            builder.mark_changes_shown(settings)
+
+    def test_source_and_entered_through(self):
+        self.assertEqual(setting("osc2.retrigPhase")["source"], 1)
+        self.assertEqual(setting("modulator2.transpose")["source"], 1)
+        self.assertEqual(setting("defaultParams.oscBPulseWidth")["source"], 1)
+        self.assertEqual(setting("osc1.type")["source"], 0)
+        self.assertEqual(setting("lfo2.type")["source"], 0)
+        self.assertEqual(setting("osc1.dx7patch")["entered_through"], "osc0TypeMenu")
+        self.assertEqual(setting("osc2.dx7enginemode")["entered_through"], "osc1TypeMenu")
+        self.assertNotIn("entered_through", setting("osc1.type"))
+
     def test_roll_areas_are_the_five(self):
         areas = {e["roll_area"] for e in catalogue()["settings"]}
         self.assertLessEqual(areas, {None, "oscillators", "filter", "envelopes", "modulation", "fx"})
@@ -464,6 +497,15 @@ class Tables(unittest.TestCase):
         inc = (ROOT / sound_catalogue.OUT_INC).read_text()
         for e in catalogue()["settings"]:
             self.assertIn(json.dumps(e["name"]), inc)
+
+    def test_the_cpp_table_has_one_item_row_per_setting_in_order(self):
+        """E43: menu_route.cpp indexes the CATALOGUE_ITEM rows as editor.cpp indexes the route rows."""
+        lines = (ROOT / sound_catalogue.OUT_INC).read_text().splitlines()
+        routes = [ln.split('"')[1] for ln in lines if ln.startswith(("CATALOGUE_PATCHED(", "CATALOGUE_UNPATCHED(",
+                                                                     "CATALOGUE_CABLE(", "CATALOGUE_MENU("))]
+        items = [ln.split('"')[1] for ln in lines if ln.startswith("CATALOGUE_ITEM(")]
+        self.assertEqual(routes, items)
+        self.assertEqual(items, names())
 
 
 if __name__ == "__main__":
