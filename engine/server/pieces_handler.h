@@ -13,6 +13,11 @@
 //   `<wav_path>.part`, and the WAV too unless it passed the worker's RenderDone on (only then is it a Render).
 // - CancelRender drops a queued render or kills its worker, removes its files as above, then sends
 //   RenderFailed{error: "cancelled"}. An unknown id (a render that has already finished) gets no reply.
+// - Roll (E49, spec-v2 §8.3, §10.5) starts one roll worker, `deluge-engine roll --frames ID`, outside the render
+//   workers' limit and, like them, not while the list helper runs. A second Roll cancels the first (RollFailed
+//   "cancelled"). The worker sends Heartbeats while it works and RollDone or RollFailed at the end; a worker that exits
+//   without either, or stalls, becomes RollFailed as a render's would. A Roll without a Roll number gets one here.
+// - Templates (spec-v2 §10.5) goes out after Catalog and Genres, whenever they do.
 // The Engine never lists, keeps or deletes Renders otherwise (spec §6.5).
 #pragma once
 
@@ -38,6 +43,7 @@ struct PiecesConfig {
 	std::string cardCacheDir; // `serve --card-cache`: passed to every child; empty for the default
 	std::vector<std::string> workerExtraArgs; // `serve --test-worker-arg`: test options for every worker
 	std::vector<std::string> listExtraArgs;   // `serve --test-list-arg`: options for the list helper
+	std::vector<std::string> rollExtraArgs;   // `serve --test-roll-arg`: options for every roll worker
 	size_t maxWorkers = 2;                    // spec §6.4
 	std::chrono::milliseconds stallTimeout{60000};
 };
@@ -47,7 +53,9 @@ public:
 	explicit PiecesHandler(PiecesConfig config);
 	~PiecesHandler() override;
 
-	std::vector<std::string> capabilities() const override { return {capabilities::kPieces, capabilities::kRender}; }
+	std::vector<std::string> capabilities() const override {
+		return {capabilities::kPieces, capabilities::kRender, capabilities::kRoll};
+	}
 	// The current card folder (`serve --card`, then each SetCard): what an Audition's path is relative to.
 	std::string cardFolder();
 	void handle(const proto::ToEngine& msg, MessageSender& sender) override;
@@ -57,10 +65,15 @@ public:
 private:
 	struct Child;
 	struct RenderJob;
+	struct RollJob;
 
 	void setCard(const proto::SetCard& msg, MessageSender& sender);
 	void renderPiece(const proto::RenderPiece& msg, MessageSender& sender);
 	void cancelRender(const proto::CancelRender& msg, MessageSender& sender);
+	void roll(const proto::Roll& msg, MessageSender& sender);
+	// Starts the waiting roll unless the list helper runs. Holds mutex_.
+	void startRollLocked(MessageSender& sender);
+	void runRoll(std::shared_ptr<RollJob> job, MessageSender* sender);
 	// Starts queued renders while fewer than maxWorkers run. Holds mutex_.
 	void startQueuedLocked(MessageSender& sender);
 	void runRender(std::shared_ptr<RenderJob> job, MessageSender* sender);
@@ -73,6 +86,7 @@ private:
 	std::deque<std::shared_ptr<RenderJob>> queue_;
 	std::list<std::shared_ptr<RenderJob>> running_;
 	std::shared_ptr<Child> list_;
+	std::shared_ptr<RollJob> roll_; // the one roll: waiting (no pid yet) or running
 	std::list<std::thread> threads_;
 	std::vector<std::thread::id> finished_;
 	bool stopping_ = false;

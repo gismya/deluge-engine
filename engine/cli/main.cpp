@@ -19,6 +19,7 @@
 #include "cli/piece_cmd.h"
 #include "cli/play_cmd.h"
 #include "cli/render_cmd.h"
+#include "cli/roll_cmd.h"
 #include "cli/send_cmd.h"
 #include "engine_version.h"
 #include "server/handler.h"
@@ -86,12 +87,14 @@ void printUsage() {
 	             "      --deluge-udp over UDP to a fake Deluge (tests), which turns CoreMIDI off for it.\n"
 	             "      DELUGE_ENGINE_NO_DELUGE_MIDI=1 (tools/check.py, tests): no CoreMIDI route to a Deluge.\n"
 	             "      test options: --test-worker-arg ARG (repeatable), --test-list-arg ARG (repeatable),\n"
+	             "      --test-roll-arg ARG (repeatable: options for every roll worker),\n"
 	             "      --worker-stall-s S (default 60), --fifo FRAMES (the live FIFO target, default 512),\n"
 	             "      --test-freeze-note N, --test-stall-note N (a Note on with\n"
 	             "      that number freezes the firmware with code TEST, or stalls the engine thread: HANG),\n"
 	             "      --test-boot-gate FILE (the first boot waits until FILE exists, like a slow card build)\n");
 	deluge::engine::cli::printListUsage();
 	deluge::engine::cli::printRenderUsage();
+	deluge::engine::cli::printRollUsage();
 	deluge::engine::cli::printPlayUsage();
 	deluge::engine::cli::printProbeUsage();
 	deluge::engine::cli::printSendUsage();
@@ -145,7 +148,8 @@ int cmdServe(int argc, char** argv) {
 			config.cardFolder = argv[++i];
 		}
 		else if (std::strcmp(arg, "--card-cache") == 0 || std::strcmp(arg, "--test-worker-arg") == 0
-		         || std::strcmp(arg, "--test-list-arg") == 0 || std::strcmp(arg, "--worker-stall-s") == 0) {
+		         || std::strcmp(arg, "--test-list-arg") == 0 || std::strcmp(arg, "--test-roll-arg") == 0
+		         || std::strcmp(arg, "--worker-stall-s") == 0) {
 			if (i + 1 >= argc) {
 				std::fprintf(stderr, "serve: %s requires a value\n", arg);
 				return 2;
@@ -159,6 +163,9 @@ int cmdServe(int argc, char** argv) {
 			}
 			else if (std::strcmp(arg, "--test-list-arg") == 0) {
 				pieces.listExtraArgs.emplace_back(v);
+			}
+			else if (std::strcmp(arg, "--test-roll-arg") == 0) {
+				pieces.rollExtraArgs.emplace_back(v);
 			}
 			else {
 				char* end = nullptr;
@@ -362,6 +369,9 @@ int dispatch(int argc, char** argv) {
 	}
 	if (std::strcmp(cmd, "render") == 0) {
 		return deluge::engine::cli::cmdRender(argc - 2, argv + 2);
+	}
+	if (std::strcmp(cmd, "roll") == 0) {
+		return deluge::engine::cli::cmdRoll(argc - 2, argv + 2);
 	}
 	if (std::strcmp(cmd, "play") == 0) {
 		return deluge::engine::cli::cmdPlay(argc - 2, argv + 2);

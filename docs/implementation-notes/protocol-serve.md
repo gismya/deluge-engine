@@ -32,6 +32,9 @@ Part of the [implementation notes](../implementation-notes.md): `proto/engine.pr
   `editorRendersMutex_` held, so a cancel finds it in one place or the other. (E47)
 - **Two renders started together finish in either order:** a test waiting for each in turn must look at what it has
   already received, or it waits out its timeout for a RenderDone it read while waiting for the other. (E47)
+- **`Templates` follows `Genres` whenever the card's lists go out** (a SetCard, a save's refresh), so a test helper that
+  stops at Genres leaves a Templates frame behind for the next "the next message" read; wait for `templates` instead.
+  (E49)
 - **Renders wait while the `list` helper runs:** a worker on the card being built waits on the image's lock and sends
   nothing, and was killed as HANG. (E15)
 

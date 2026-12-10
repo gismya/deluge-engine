@@ -17,8 +17,9 @@ off its pin (not checked with --firmware-dir), unless --allow-dirty. The gate ch
 Steps (each command has a timeout). They run side by side, except that gui-e2e waits for release and gui, and
 piece-parity for asan, release and pointer-keys (AFTER). After a failure nothing new starts; what is running finishes.
   guards         the factory-content guard, the protobuf codegen check, the settings catalogue's --check (spec-v2 §4.1:
-                 the firmware inputs and menu-item classes unchanged, the three generated tables current), the tool
-                 tests (tests/tools), the startup text-hash guard
+                 the firmware inputs and menu-item classes unchanged, the three generated tables current), the
+                 Starting-sound templates' --check (spec-v2 §8.2: every table against the catalogue, every base file
+                 parses, engine/roll/templates.g.inc current), the tool tests (tests/tools), the startup text-hash guard
   gui            Flutter (it must be gui/.flutter-version's: the goldens follow it) pub get, analyze, widget/golden
                  tests, and the macOS app build with no Engine inside (an empty DELUGE_ENGINE_BUILD)
   asan           configure and build build/asan (ASan + UBSan, -O1; the compiler's version in asan-compiler.log),
@@ -437,6 +438,7 @@ STEP_TOOLS = {
     "proto_env": SUITES,  # the protobuf Python the protocol and send folders run under (and guards' tool tests)
     "gen_proto": [],  # guards' codegen check
     "sound_catalogue": [],  # guards' catalogue check
+    "templates": [],  # guards' template check (the roll tests in the suites import it too)
     "startup_guard": [],  # guards' text-hash guard
     "parity": ["piece-parity"],  # piece-parity's Reference check
 }
@@ -463,6 +465,8 @@ CHANGE_RULES = [
     (lambda p, _: p.startswith(("tools/", "tests/tools/")), [], "Python tools and their tests"),
     (lambda p, _: p.startswith("docs/") or p.endswith(".md") or p == "LICENSE", [], "docs"),
     (lambda p, _: p.startswith("engine/") or p == "CMakeLists.txt", [*SUITES, "gui-e2e", "piece-parity"], "the Engine"),
+    (lambda p, _: p.startswith("templates/"), SUITES,
+     "the Starting-sound templates (guards checks them; the Engine builds them in and the suites roll them)"),
     (lambda p, _: p.startswith("tests/"), SUITES, "an Engine suite folder"),
 ]
 
@@ -686,6 +690,7 @@ class Checker:
         run([sys.executable, "tools/gen_proto.py", "--check"], "proto-check.log", 180, env=self.env)
         run([sys.executable, "tools/sound_catalogue.py", "--check", "--firmware-dir", self.firmware_dir],
             "catalogue-check.log", 120, env=self.env)
+        run([sys.executable, "tools/templates.py", "--check"], "templates-check.log", 60, env=self.env)
         self.run_test_folders("guards", [f for f in test_folders() if f.step == "guards"], self.env, verbose=False)
         run([sys.executable, "tools/startup_guard.py", "--source", self.firmware_dir / "src/deluge/deluge.cpp"],
             "startup-guard.log", 60)

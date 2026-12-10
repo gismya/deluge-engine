@@ -477,6 +477,8 @@ A refusal of the whole save (no card, a Piece playing live, no sound open) is `E
 - A whole roll doesn't open itself: the GUI sends `OpenSound{xml}` (§11.9).
 - **A second `Roll` while one runs** cancels the first, which answers `RollFailed{error: "cancelled"}`, and starts the new one. The newest request is the one the user wants, as with v1's auto-render.
 
+**Every `Roll` gets exactly one `RollDone` or `RollFailed` with its `id`,** never `ErrorReply` (which has no id): a Roll before a card (`"no card: send SetCard first"`), for an unknown template, or with an `area` before E50 builds area rolls answers `RollFailed` at once. A Roll without `roll_number` gets one drawn by serve, reported in `RollDone`. `Templates` goes out right after `Genres`, every time the card's lists do (a `SetCard`, a save's refresh); its `areas` are the areas the template's ranges draw in, in §8.5's order. The worker is `deluge-engine roll --card FOLDER --template ID --roll N --frames ID`: its `RollDone` or `RollFailed` comes as a frame, with `Heartbeat` frames while it works so serve's 60 s stall limit doesn't take a long roll for a hang (they aren't passed on). It waits while the `list` helper builds the card, as renders do (E49).
+
 ### 10.6 Messages: Pieces
 
 `SoundPick` gains `xml{name, xml}` and `editor` beside `path`, as a `oneof` (§9). `RenderDone.recipe` returns an XML pick as `xml{name, xml}`. `PlayPiece` takes `xml` picks and refuses `editor` ones.

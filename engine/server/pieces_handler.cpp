@@ -3,6 +3,7 @@
 
 #include "server/framing.h"
 #include "server/render_messages.h"
+#include "server/roll_messages.h"
 
 #include <algorithm>
 #include <atomic>
@@ -12,6 +13,7 @@
 #include <cstring>
 #include <fcntl.h>
 #include <poll.h>
+#include <random>
 #include <spawn.h>
 #include <sys/wait.h>
 #include <unistd.h>
@@ -41,9 +43,15 @@ struct PiecesHandler::RenderJob {
 	bool cancelled = false; // guarded by mutex_
 };
 
-namespace {
-
-} // namespace
+struct PiecesHandler::RollJob {
+	std::string id;
+	std::string templateId;
+	uint32_t rollNumber = 0;
+	std::vector<std::string> args;
+	Child child;
+	bool started = false;   // guarded by mutex_
+	bool cancelled = false; // guarded by mutex_
+};
 
 namespace detail {
 
@@ -179,6 +187,9 @@ void PiecesHandler::handle(const proto::ToEngine& msg, MessageSender& sender) {
 	case proto::ToEngine::kCancelRender:
 		cancelRender(msg.cancel_render(), sender);
 		return;
+	case proto::ToEngine::kRoll:
+		roll(msg.roll(), sender);
+		return;
 	default:
 		RequestHandler::handle(msg, sender);
 	}
@@ -253,6 +264,7 @@ void PiecesHandler::runList(std::shared_ptr<Child> child, MessageSender* sender)
 			sender->send(ready);
 			sender->send(catalog);
 			sender->send(genres);
+			sender->send(templatesMessage());
 		}
 		else {
 			sender->send(cardError(!error.empty() ? error
@@ -264,6 +276,7 @@ void PiecesHandler::runList(std::shared_ptr<Child> child, MessageSender* sender)
 		list_.reset();
 	}
 	startQueuedLocked(*sender); // renders held while the helper ran
+	startRollLocked(*sender);
 	finished_.push_back(std::this_thread::get_id());
 }
 
@@ -385,6 +398,96 @@ void PiecesHandler::cancelRender(const proto::CancelRender& msg, MessageSender& 
 	// GUI cancels what it thinks is pending on every new Seed). Nothing to do and nothing to say.
 }
 
+void PiecesHandler::roll(const proto::Roll& msg, MessageSender& sender) {
+	std::lock_guard<std::mutex> lock(mutex_);
+	if (stopping_) {
+		return;
+	}
+	// The newest Roll is the one the user wants (spec-v2 §10.5): the one before is cancelled.
+	if (roll_) {
+		roll_->cancelled = true;
+		if (roll_->started) {
+			roll_->child.kill(); // its thread reports "cancelled" once the worker is gone
+		}
+		else {
+			sender.send(rollFailedMessage(roll_->id, "cancelled", ""));
+		}
+		roll_.reset();
+	}
+	auto job = std::make_shared<RollJob>();
+	job->id = msg.id();
+	job->templateId = msg.template_id();
+	job->rollNumber = msg.has_roll_number() ? msg.roll_number() : std::random_device{}();
+	std::string error;
+	if (!rollWorkerArgs(msg, job->rollNumber, RollWorkerSetup{cardFolder_, config_.cardCacheDir, config_.rollExtraArgs},
+	                    &job->args, &error)) {
+		sender.send(rollFailedMessage(msg.id(), error, ""));
+		return;
+	}
+	roll_ = std::move(job);
+	startRollLocked(sender);
+}
+
+void PiecesHandler::startRollLocked(MessageSender& sender) {
+	// As renders: a worker on a card the list helper is building would wait on its lock and look hung.
+	if (stopping_ || list_ || !roll_ || roll_->started) {
+		return;
+	}
+	std::shared_ptr<RollJob> job = roll_;
+	std::string error;
+	if (!spawnChild(config_.binary, job->args, &job->child.pid, &job->child.fd, &error)) {
+		roll_.reset();
+		sender.send(rollFailedMessage(job->id, error, ""));
+		return;
+	}
+	job->started = true;
+	threads_.emplace_back([this, job, s = &sender] { runRoll(job, s); });
+}
+
+void PiecesHandler::runRoll(std::shared_ptr<RollJob> job, MessageSender* sender) {
+	proto::FromEngine terminal;
+	const ReadEnd end = readFrames(job->child.fd, config_.stallTimeout, [&](proto::FromEngine& m) {
+		if ((m.has_roll_done() && m.roll_done().id() == job->id)
+		    || (m.has_roll_failed() && m.roll_failed().id() == job->id)) {
+			terminal = std::move(m);
+		}
+		// Heartbeats only show the worker is alive: never passed on.
+	});
+	const bool stalled = end == ReadEnd::Stalled;
+	if (stalled) {
+		std::lock_guard<std::mutex> lock(mutex_);
+		::kill(job->child.pid, SIGKILL);
+	}
+	::close(job->child.fd);
+	waitExit(job->child.pid);
+
+	std::lock_guard<std::mutex> lock(mutex_);
+	const int status = reap(job->child.pid);
+	job->child.pid = -1;
+	if (roll_ == job) {
+		roll_.reset();
+	}
+	if (!stopping_) {
+		if (job->cancelled) {
+			sender->send(rollFailedMessage(job->id, "cancelled", ""));
+		}
+		else if (stalled) {
+			sender->send(rollFailedMessage(job->id,
+			                               "the roll worker made no progress for "
+			                                   + std::to_string(config_.stallTimeout.count() / 1000) + " s and was stopped",
+			                               "HANG"));
+		}
+		else if (terminal.has_roll_done() || terminal.has_roll_failed()) {
+			sender->send(terminal);
+		}
+		else {
+			const bool froze = WIFEXITED(status) && WEXITSTATUS(status) == 70;
+			sender->send(rollFailedMessage(job->id, "the roll worker " + describeExit(status), froze ? "UNKNOWN" : ""));
+		}
+	}
+	finished_.push_back(std::this_thread::get_id());
+}
+
 void PiecesHandler::joinFinished() {
 	std::list<std::thread> done;
 	{
@@ -414,6 +517,10 @@ void PiecesHandler::onShutdown() {
 		if (list_) {
 			list_->kill();
 		}
+		if (roll_ && roll_->started) {
+			roll_->child.kill();
+		}
+		roll_.reset();
 		// With stopping_ set, no thread starts another: the list is complete.
 		threads.swap(threads_);
 		finished_.clear();

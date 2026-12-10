@@ -35,7 +35,8 @@ are listed after it.
 - [MIDI input](implementation-notes/midi.md): CoreMIDI (the hub, UMP, sources), the pump's two MIDI queues and SysEx
   cuts, MIDI in Setup mode. E8, E9, E12, E24, E32, E33, E44, E61, T1, #123.
 - [The protocol and serve](implementation-notes/protocol-serve.md): codegen and naming, render workers and the `list`
-  helper, the live firmware in serve, Devices, shutdown. E10, E12, E15, E16, E24, E41, E44, E45, E47, E61, G1, G7, G10.
+  helper, the live firmware in serve, Devices, shutdown. E10, E12, E15, E16, E24, E41, E44, E45, E47, E49, E61, G1, G7,
+  G10.
 - [Parity: the Reference driver and the preset tiers](implementation-notes/parity.md): delugemu References, the
   sample clock, the metrics, baselines and the gate, why presets fail, saved files, Song FX presets. E1, E5, E6, E7,
   E11, E13, E18, E20, E23, E35, E37, E46, T1.
@@ -44,7 +45,7 @@ are listed after it.
 - [Sending to a Deluge](implementation-notes/send.md): the guard against a real Deluge, smSysex quirks, retries and
   late replies, the fake Deluge. E48, E61, T1.
 - [The sound editor (Engine side)](implementation-notes/editor.md): params and cables, the Editor sound, the menu
-  route, the settings catalogue. E40, E42, E43, E44, G20, spike #143.
+  route, the settings catalogue, Starting sounds. E40, E42, E43, E44, E49, G20, spike #143.
 - [The GUI](implementation-notes/gui.md): conventions, fonts and goldens, layout and `FillOrScroll`, widget-test traps,
   the fake Backend, `AppModel`, Engine restarts, the editor GUI and undo, the app bundle and the integration test. G1,
   G2, G3, G4, G5, G6, G7, G8, G9, G10, G12, G14, G15, G20, G21, G22, G23, G24, G27, T1.
