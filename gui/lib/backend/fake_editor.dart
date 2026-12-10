@@ -40,15 +40,20 @@ class FakeEditor {
   /// The value of Setting [name] now, for tests.
   pb.Value? valueOf(String name) => _values[name];
 
+  /// Forgets the sound, as an Engine restart does.
+  void reset() {
+    _open = false;
+    _values.clear();
+    _cables.clear();
+  }
+
   /// Answers one editor command ([pb.ToEngine] of an editor kind).
   List<pb.FromEngine> handle(pb.ToEngine msg) {
     switch (msg.whichKind()) {
       case pb.ToEngine_Kind.openSound:
         return [pb.FromEngine(soundOpened: _openSound(msg.openSound))];
       case pb.ToEngine_Kind.closeSound:
-        _open = false;
-        _values.clear();
-        _cables.clear();
+        reset();
         return const [];
       case pb.ToEngine_Kind.edit:
         if (!_open) return [_error('edit', 'no sound is open')];
