@@ -10,10 +10,10 @@ For the agent that runs a milestone's tickets with subagents while the user is a
 | Order | §18.1 | §13.1 |
 | Ticket table | §18.2 | §13.2 |
 | Parking rules, limits and risks | §19, and v1 §14 | §14 |
-| Epic | the v2 epic: its number is filled in here when the tickets are cut from §18.2 | [#1](https://github.com/gismya/deluge-engine/issues/1) |
+| Epic | [#159](https://github.com/gismya/deluge-engine/issues/159) | [#1](https://github.com/gismya/deluge-engine/issues/1) |
 | Branch prefix `<m>` | `v2/` | `v1/` |
 | Reference design for G tickets | `prototype/editor/test/goldens/` on branch `prototype/editor` (06117e0) for the Editor screen; after H1, the Kits goldens H1 adds there, at the commit spec-v2 §13 names, for G31 to G35; v1's for the Piece and Setup screens | `prototype/screens/test/goldens/` on branch `prototype/screens` (a83f1bf) |
-| Whole-run review starts at | the merge commit of the v2 spec's PR: filled in here when the tickets are cut | fb02504 |
+| Whole-run review starts at | 4efbaee, the merge commit of the v2 spec's PR (#158) | fb02504 |
 
 - The tickets are the epic's sub-issues, wired with native blocking links.
 - **H tickets** (v2) are human-in-the-loop sessions with the user, labelled `ready-for-human` from the start. Never give one to an implementer. List them in the state file's top section. A ticket blocked by an H ticket waits; that isn't parking. H1 (v2) closes with a docs PR that updates spec-v2 §13 and says `Closes #<H1>`. Merge it yourself after a review pass, under the docs-only rule; the Kits tickets stay blocked until it merges.
