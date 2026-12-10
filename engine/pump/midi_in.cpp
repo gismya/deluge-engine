@@ -182,7 +182,7 @@ size_t umpToMidi1(const uint32_t* words, size_t available, uint8_t out[8], size_
 	}
 }
 
-void MidiReceiver::receive(const uint32_t* words, size_t count) {
+void MidiReceiver::receive(const uint32_t* words, size_t count, bool dropSysex) {
 	// Entering: count in, then check closing (both seq_cst, so close() either sees us inside or we see it closing).
 	if (inside_.fetch_add(1) != 0) {
 		// Another thread is inside: the sink has one producer, so this one drops its words.
@@ -214,7 +214,7 @@ void MidiReceiver::receive(const uint32_t* words, size_t count) {
 			break;
 		}
 		pos += used;
-		if (n == 0) {
+		if (n == 0 || (dropSysex && (words[pos - used] >> 28) == 0x3)) {
 			continue;
 		}
 		if (sink_.push(out, n)) {

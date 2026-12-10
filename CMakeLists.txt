@@ -323,14 +323,16 @@ add_library(engine_server STATIC
   engine/server/pieces_handler.cpp
   engine/server/player_handler.cpp
   engine/server/devices.cpp
-  engine/server/live_handler.cpp)
+  engine/server/live_handler.cpp
+  engine/server/send_handler.cpp)
 set_target_properties(engine_server PROPERTIES CXX_STANDARD 23)
 target_include_directories(engine_server PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/engine" "${GEN}")
 target_compile_options(engine_server PRIVATE ${ENGINE_WARNINGS} ${SAN_FLAGS})
-target_link_libraries(engine_server PUBLIC engine_proto engine_pump firmware_ranges)
+target_link_libraries(engine_server PUBLIC engine_proto engine_pump engine_send firmware_ranges)
 
-# ---- Audio output (E21, spec §3.8): the mixer, the FIFO, the null and CoreAudio backends; MIDI input (E9). Portable
-# C++ except coreaudio_output.cpp and coremidi_input.cpp, the files with Apple code (spec §3.5). No firmware flags: it never calls the firmware.
+# ---- Audio output (E21, spec §3.8): the mixer, the FIFO, the null and CoreAudio backends; MIDI input (E9); the
+# Deluge's MIDI port (E61). Portable C++ except coreaudio_output.cpp and coremidi_*.cpp, the files with Apple code
+# (spec §3.5). No firmware flags: it never calls the firmware.
 add_library(engine_pump STATIC
   engine/pump/mixer.cpp
   engine/pump/frame_fifo.cpp
@@ -342,7 +344,10 @@ add_library(engine_pump STATIC
   engine/pump/player.cpp
   engine/pump/output_switch.cpp
   engine/pump/midi_in.cpp
-  engine/pump/coremidi_input.cpp)
+  engine/pump/coremidi_hub.cpp
+  engine/pump/coremidi_input.cpp
+  engine/pump/deluge_midi.cpp
+  engine/pump/coremidi_deluge.cpp)
 set_target_properties(engine_pump PROPERTIES CXX_STANDARD 23)
 target_include_directories(engine_pump PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/engine")
 target_compile_options(engine_pump PRIVATE ${ENGINE_WARNINGS} ${SAN_FLAGS})
@@ -361,6 +366,13 @@ set_target_properties(test_midi_in PROPERTIES CXX_STANDARD 23)
 target_compile_options(test_midi_in PRIVATE ${ENGINE_WARNINGS} ${SAN_FLAGS})
 target_link_libraries(test_midi_in PRIVATE engine_pump)
 target_link_options(test_midi_in PRIVATE ${SAN_FLAGS})
+
+# E61: the Deluge's MIDI port (port picking, SysEx <-> UMP) and the CoreMIDI link through virtual endpoints.
+add_executable(test_deluge_midi tests/pump/test_deluge_midi.cpp)
+set_target_properties(test_deluge_midi PROPERTIES CXX_STANDARD 23)
+target_compile_options(test_deluge_midi PRIVATE ${ENGINE_WARNINGS} ${SAN_FLAGS})
+target_link_libraries(test_deluge_midi PRIVATE engine_pump)
+target_link_options(test_deluge_midi PRIVATE ${SAN_FLAGS})
 
 add_executable(test_player tests/pump/test_player.cpp)
 set_target_properties(test_player PROPERTIES CXX_STANDARD 23)

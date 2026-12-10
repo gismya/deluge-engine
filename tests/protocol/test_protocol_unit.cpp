@@ -4,6 +4,7 @@
 #include "server/handler.h"
 #include "server/pieces_handler.h"
 #include "server/render_messages.h"
+#include "server/send_handler.h"
 #include "server/server.h"
 
 #include <algorithm>
@@ -13,7 +14,11 @@
 #include <condition_variable>
 #include <cstdio>
 #include <cstdlib>
+#include <functional>
+#include <filesystem>
+#include <fstream>
 #include <mutex>
+#include <optional>
 #include <sstream>
 #include <poll.h>
 #include <string>
@@ -962,6 +967,143 @@ void testSpawnChildPassesNoOtherFds() {
 	::close(201);
 }
 
+// E61: the SendHandler's seams without a Deluge: capability, Devices.deluge_ports at connect and on a change, the
+// port SetDevices names reaching openLink (and SetDevices passed on), no card, no port, no route.
+void testSendHandler() {
+	struct Sink final : public srv::MessageSender {
+		bool send(const epb::FromEngine& m) override {
+			std::lock_guard<std::mutex> lock(mutex);
+			sent.push_back(m);
+			cv.notify_all();
+			return true;
+		}
+		// Waits for a message `pred` takes (up to 5 s).
+		std::optional<epb::FromEngine> waitFor(const std::function<bool(const epb::FromEngine&)>& pred) {
+			std::unique_lock<std::mutex> lock(mutex);
+			std::optional<epb::FromEngine> found;
+			cv.wait_for(lock, std::chrono::seconds(5), [&] {
+				for (const epb::FromEngine& m : sent) {
+					if (pred(m)) {
+						found = m;
+						return true;
+					}
+				}
+				return false;
+			});
+			return found;
+		}
+		std::mutex mutex;
+		std::condition_variable cv;
+		std::vector<epb::FromEngine> sent;
+	};
+	struct Next final : public srv::RequestHandler {
+		std::vector<std::string> capabilities() const override { return {"pieces"}; }
+		void onConnect(srv::MessageSender& sender) override { devices->start(sender); }
+		void handle(const epb::ToEngine& msg, srv::MessageSender&) override { passed.push_back(msg.kind_case()); }
+		std::shared_ptr<srv::DevicesReporter> devices;
+		std::vector<epb::ToEngine::KindCase> passed;
+	};
+
+	// No route: no capability, and SendToDeluge / CancelSend answer ErrorReply.
+	{
+		Next next;
+		next.devices = std::make_shared<srv::DevicesReporter>();
+		srv::SendConfig config;
+		config.devices = next.devices;
+		srv::SendHandler h(std::move(config), next);
+		CHECK((h.capabilities() == std::vector<std::string>{"pieces"}));
+		Sink sink;
+		epb::ToEngine m;
+		m.mutable_send_to_deluge()->set_id("a");
+		h.handle(m, sink);
+		m.mutable_cancel_send()->set_id("a");
+		h.handle(m, sink);
+		CHECK(sink.sent.size() == 2 && sink.sent[0].error().command() == "send_to_deluge"
+		      && sink.sent[1].error().command() == "cancel_send");
+		h.onShutdown();
+	}
+
+	Next next;
+	next.devices = std::make_shared<srv::DevicesReporter>();
+	std::mutex portsMutex;
+	std::vector<std::string> ports = {"Deluge Port 1"};
+	std::function<void()> changed;
+	std::vector<std::string> wantedSeen;
+	std::string card;
+	srv::SendConfig config;
+	config.devices = next.devices;
+	config.cardFolder = [&] { return card; };
+	config.listPorts = [&] {
+		std::lock_guard<std::mutex> lock(portsMutex);
+		return ports;
+	};
+	config.watchPorts = [&](std::function<void()> onChange) {
+		changed = std::move(onChange);
+		return std::shared_ptr<void>(nullptr, [&](void*) { changed = nullptr; });
+	};
+	config.openLink = [&](const std::string& wanted, std::string*, std::string* err)
+	    -> std::unique_ptr<deluge::engine::send::SysexLink> {
+		wantedSeen.push_back(wanted); // the sender thread; read after the SendDone it precedes
+		*err = "no Deluge found (test)";
+		return nullptr;
+	};
+	srv::SendHandler h(std::move(config), next);
+	CHECK((h.capabilities() == std::vector<std::string>{"pieces", "send_to_deluge"}));
+	Sink sink;
+	h.onConnect(sink);
+	CHECK(!sink.sent.empty() && sink.sent[0].has_devices() && sink.sent[0].devices().deluge_ports_size() == 1
+	      && sink.sent[0].devices().deluge_ports(0) == "Deluge Port 1");
+	// A change: listed again on the ports thread, and Devices goes out with the new list.
+	{
+		std::lock_guard<std::mutex> lock(portsMutex);
+		ports = {"Deluge Port 1", "Deluge Port 2"};
+	}
+	CHECK(changed != nullptr);
+	changed();
+	CHECK(sink.waitFor([](const epb::FromEngine& m) { return m.has_devices() && m.devices().deluge_ports_size() == 2; }));
+
+	// No card yet: SendDone says so, and no link is opened.
+	epb::ToEngine send;
+	send.mutable_send_to_deluge()->set_id("s1");
+	send.mutable_send_to_deluge()->set_path("SYNTHS/A.XML");
+	h.handle(send, sink);
+	auto done = sink.waitFor([](const epb::FromEngine& m) { return m.has_send_done() && m.send_done().id() == "s1"; });
+	CHECK(done && !done->send_done().ok() && done->send_done().error().find("SetCard") != std::string::npos);
+	CHECK(wantedSeen.empty());
+
+	// A card folder that isn't there: SendDone says so, and still no link is opened (the file loads first).
+	card = "/nonexistent-card";
+	send.mutable_send_to_deluge()->set_id("s1b");
+	h.handle(send, sink);
+	done = sink.waitFor([](const epb::FromEngine& m) { return m.has_send_done() && m.send_done().id() == "s1b"; });
+	CHECK(done && !done->send_done().ok() && done->send_done().error().find("card folder not found") != std::string::npos);
+	CHECK(wantedSeen.empty());
+
+	// SetDevices: its deluge_port is the one the next send asks for, and it goes on to `next` too.
+	const std::filesystem::path cardDir =
+	    std::filesystem::temp_directory_path() / ("e61-handler-" + std::to_string(static_cast<long>(::getpid())));
+	std::filesystem::create_directories(cardDir / "SYNTHS");
+	std::ofstream(cardDir / "SYNTHS" / "A.XML") << "<sound/>";
+	card = cardDir.string();
+	epb::ToEngine set;
+	set.mutable_set_devices()->set_deluge_port("Deluge Port 2");
+	h.handle(set, sink);
+	CHECK(next.passed.size() == 1 && next.passed[0] == epb::ToEngine::kSetDevices);
+	send.mutable_send_to_deluge()->set_id("s2");
+	h.handle(send, sink);
+	done = sink.waitFor([](const epb::FromEngine& m) { return m.has_send_done() && m.send_done().id() == "s2"; });
+	CHECK(done && !done->send_done().ok() && done->send_done().error() == "no Deluge found (test)");
+	CHECK((wantedSeen == std::vector<std::string>{"Deluge Port 2"}));
+	// Other commands go on to `next`.
+	epb::ToEngine note;
+	note.mutable_note()->set_channel(1);
+	h.handle(note, sink);
+	CHECK(next.passed.size() == 2 && next.passed[1] == epb::ToEngine::kNote);
+	h.onShutdown();
+	CHECK(changed == nullptr); // the watch ended
+	std::filesystem::remove_all(cardDir);
+}
+
 } // namespace
 
 int main() {
@@ -976,6 +1118,7 @@ int main() {
 	testParsePieceArgsRefuses();
 	testSpawnChildPassesNoOtherFds();
 	testRenderDone();
+	testSendHandler();
 	testHeartbeatsWhileShuttingDown(false);
 	// Last: requestServerStop() stays set for the process.
 	testHeartbeatsWhileShuttingDown(true);

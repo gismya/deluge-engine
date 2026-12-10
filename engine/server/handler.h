@@ -9,7 +9,8 @@
 namespace deluge::engine::server {
 
 // Capability strings advertised in Hello.capabilities (v1 spec §7.2, v2 spec-v2 §10.1).
-// Each v2 capability is advertised only from the ticket that implements it (E41 advertises none of the v2 ones).
+// Each v2 capability is advertised only from the ticket that implements it (E41 advertises none of the v2 ones; E61's
+// SendHandler advertises kSendToDeluge).
 namespace capabilities {
 inline constexpr const char* kSetups = "setups";
 inline constexpr const char* kAudition = "audition";
