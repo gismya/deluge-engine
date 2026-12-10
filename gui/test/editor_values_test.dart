@@ -1,5 +1,5 @@
 import 'package:deluge_engine_gui/catalogue/catalogue.g.dart';
-import 'package:deluge_engine_gui/editor/values.dart';
+import 'package:deluge_engine_gui/catalogue/values.dart';
 import 'package:deluge_engine_gui/proto/engine.pb.dart' as pb;
 import 'package:fixnum/fixnum.dart';
 import 'package:flutter_test/flutter_test.dart';
