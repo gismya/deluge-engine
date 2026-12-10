@@ -323,6 +323,7 @@ add_library(engine_server STATIC
   engine/server/pieces_handler.cpp
   engine/server/player_handler.cpp
   engine/server/devices.cpp
+  engine/server/editor_messages.cpp
   engine/server/live_handler.cpp
   engine/server/send_handler.cpp)
 set_target_properties(engine_server PROPERTIES CXX_STANDARD 23)

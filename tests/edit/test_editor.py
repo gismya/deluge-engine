@@ -65,12 +65,12 @@ class EditLinesInRenderScript(unittest.TestCase):
     def tearDownClass(cls):
         cls.tmp.cleanup()
 
-    def render(self, name, lines):
+    def render(self, name, lines, extra=()):
         script = self.dir / f"{name}.txt"
         script.write_text("\n".join(lines) + "\n", encoding="utf-8")
         out = self.dir / f"{name}.wav"
         r = subprocess.run([str(build_dir() / "deluge-engine"), "render", "--card", str(PACK), "--card-cache",
-                            str(self.dir / "cache"), "--script", str(script), "--out", str(out)],
+                            str(self.dir / "cache"), "--script", str(script), "--out", str(out), *extra],
                            capture_output=True, text=True, timeout=TEST_TIMEOUT_S)
         self.assertEqual(r.returncode, 0, r.stderr[-4000:])
         return r.stderr, read_wav24(out)
@@ -106,6 +106,30 @@ class EditLinesInRenderScript(unittest.TestCase):
         self.assertIn("edit error defaultParams.pan: wrong value type", log)
         self.assertNotIn("edit change defaultParams.pan", log)
         self.assertIn("voices at end: 0", log)
+
+    def test_save_line_writes_with_the_firmware_writer(self):
+        """E44: `edit save PATH` runs the overlay writer (spec-v2 §5.7): the firmware's writer into the overlay, read
+        back through FatFS, a running ramp finished first. `render --edit-out DIR` keeps the bytes at DIR/PATH, and
+        opening the written file gives the edited values back."""
+        saves = self.dir / "saves"
+        log, _ = self.render("save", [
+            f"edit open {SINE}",
+            "edit seq=1 defaultParams.lpfFrequency=0x40000000 osc1.type=saw",
+            "edit save _ENGINE/SAVED.XML",
+            "edit open _ENGINE/SAVED.XML",
+            "edit get defaultParams.lpfFrequency",
+            "wait 20",
+        ], extra=["--edit-out", str(saves)])
+        saved = saves / "_ENGINE" / "SAVED.XML"
+        self.assertTrue(saved.is_file(), log[-3000:])
+        xml = saved.read_text(encoding="utf-8")
+        self.assertTrue(xml.startswith('<?xml version="1.0" encoding="UTF-8"?>'), xml[:200])
+        self.assertTrue(xml.rstrip().endswith("</sound>"), xml[-200:])
+        self.assertIn('lpfFrequency="0x40000000"', xml)  # the ramp's target, though it was still ramping
+        self.assertRegex(xml, r'<osc1\s[^>]*type="saw"')
+        self.assertIn(f"edit save _ENGINE/SAVED.XML: {len(saved.read_bytes())} bytes", log)
+        self.assertIn("edit open: SAVED (", log)
+        self.assertRegex(log, rf"edit get at \S+ s: defaultParams.lpfFrequency live={0x40000000} reported={0x40000000}")
 
     def test_a_typed_change_ramps_and_a_drag_steps(self):
         """The level 15 to 25 ms after a volume change: still nearer the old level while it ramps over ~64 ms, already

@@ -21,6 +21,9 @@
 //
 // Ramps step from the host (Generative's setLiveRamp doesn't move with the transport stopped): 32 steps 2 ms of
 // virtual time apart, run from render()'s loop.
+//
+// The overlay writer (E44, spec-v2 §5.7): performSave's three writer calls into the overlay, then the file read back
+// through FatFS. The recovery copy, GetSoundXml, PlayPiece and SaveSound use it.
 #include "core/engine.h"
 #include "core/engine_internal.h"
 #include "edit/menu_route.h"
@@ -39,6 +42,7 @@
 #include "platform/host_platform.h"
 #include "processing/sound/sound.h"
 #include "processing/sound/sound_instrument.h"
+#include "storage/storage_manager.h"
 #include "util/functions.h"
 
 #include <algorithm>
@@ -831,6 +835,17 @@ SoundState stateNow(bool withWarnings) {
 	return s;
 }
 
+// Every running ramp jumps to its target (the overlay writer: the file holds what the replies said).
+void finishRamps() {
+	for (Ramp& r : gEditor.ramps) {
+		if (r.route == Route::Cable && cableIndex(r.destination, r.source) < 0) {
+			continue; // gone another way: its ramp goes with it
+		}
+		applyRampStep(r, kRampSteps);
+	}
+	gEditor.ramps.clear();
+}
+
 } // namespace
 
 namespace detail {
@@ -1006,6 +1021,49 @@ EditResult Engine::edit(const EditRequest& request) {
 	}
 	diff(before, snapshot(), &result);
 	return result;
+}
+
+bool Engine::writeSound(std::string_view overlayPath, std::string* xml, std::string* error) {
+	auto refuse = [error](std::string why) {
+		if (error != nullptr) {
+			*error = std::move(why);
+		}
+		return false;
+	};
+	if (!gEditor.open || detail::editorInstrument() == nullptr) {
+		return refuse("no sound is open");
+	}
+	if (detail::setupBusy()) {
+		return refuse("busy: a Setup change or audition is running");
+	}
+	if (sdRoutineLock) {
+		return refuse("busy: the card routine is running");
+	}
+	const std::string path = normalisePath(overlayPath);
+	if (path.empty()) {
+		return refuse("the overlay writer needs a path");
+	}
+	finishRamps();
+	detail::SetupBusy busy; // card I/O may yield to the scheduler: no other command starts meanwhile
+	// SaveInstrumentPresetUI::performSave's writer calls, minus the UI (docs/edit-findings.md §3). Output::writeToFile
+	// through Instrument* (Sound::writeToFile writes only the sound's body); the arp settings come from the clip.
+	Error made = StorageManager::createXMLFile(path.c_str(), smSerializer, true, false);
+	if (made != Error::NONE) {
+		return refuse("creating " + path + " in the overlay failed (error " + std::to_string(static_cast<int>(made))
+		              + ")");
+	}
+	static_cast<Instrument*>(sound())->writeToFile(clip(), currentSong);
+	const Error closed = GetSerializer().closeFileAfterWriting(
+	    path.c_str(), "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n", "\n</sound>\n");
+	if (closed != Error::NONE) {
+		return refuse("writing " + path + " in the overlay failed (error " + std::to_string(static_cast<int>(closed))
+		              + ")");
+	}
+	std::string why;
+	if (!readCardFile(path, xml, &why)) {
+		return refuse(why);
+	}
+	return true;
 }
 
 SoundState Engine::soundState() const {

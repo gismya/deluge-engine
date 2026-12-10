@@ -1,12 +1,15 @@
 // C++ unit tests for serve's live firmware handler (E12, spec §5, §7.3, §7.4, §7.7), with a fake firmware and a fake
 // MIDI input: SetCard boots once, SetSetup and Audition run one at a time in order, Note and MIDI in reach the
 // firmware with MidiActivity throttled per channel, the MIDI half of SetDevices and Devices, Freeze, the card change.
+// E44 (spec-v2 §5, §10.3): the editor's commands, one reply per Edit in order, the recovery copy, and the Editor sound
+// kept across a live Piece.
 // The real firmware behind it is tested end to end by tests/protocol/test_live.py.
 
 #include "server/devices.h"
 #include "server/live_handler.h"
 
 #include <algorithm>
+#include <array>
 #include <chrono>
 #include <condition_variable>
 #include <cstdio>
@@ -21,6 +24,7 @@
 namespace srv = deluge::engine::server;
 namespace epb = deluge::engine::proto;
 namespace pump = deluge::engine::pump;
+namespace core = deluge::engine::core;
 using namespace std::chrono_literals;
 
 namespace {
@@ -51,7 +55,8 @@ public:
 		const auto deadline = std::chrono::steady_clock::now() + timeout;
 		for (;;) {
 			for (size_t i = *from; i < sent_.size(); ++i) {
-				if (sent_[i].kind_case() == kind && (!match || match(sent_[i]))) {
+				// KIND_NOT_SET: any kind `match` takes.
+				if ((sent_[i].kind_case() == kind || kind == epb::FromEngine::KIND_NOT_SET) && (!match || match(sent_[i]))) {
 					*out = sent_[i];
 					*from = i + 1;
 					return true;
@@ -137,9 +142,13 @@ public:
 		return srv::BootResult::Ok;
 	}
 	void setSetup(const srv::LiveSetup& setup, std::function<void(srv::LiveSetupResult)> done) override {
-		post("setup " + std::to_string(setup.bindings.size()) + (setup.fxSong.empty() ? "" : " fx " + setup.fxSong),
+		post("setup " + std::to_string(setup.bindings.size()) + (setup.fxSong.empty() ? "" : " fx " + setup.fxSong)
+		         + (setup.editorChannel == 0 ? "" : " editor " + std::to_string(setup.editorChannel)),
 		     [setup, done = std::move(done)] {
 			     srv::LiveSetupResult result;
+			     // Auto is 16 here; with no bindings it takes every channel.
+			     result.editorChannel = setup.editorChannel == 0 ? 16 : setup.editorChannel;
+			     result.editorAllChannels = setup.editorChannel == 0 && setup.bindings.empty();
 			     for (const srv::LiveBinding& b : setup.bindings) {
 				     const bool bad = b.path.find("BAD") != std::string::npos;
 				     result.bindings.push_back({b.channel, !bad, bad ? "not found: " + b.path : ""});
@@ -151,16 +160,17 @@ public:
 		     });
 	}
 	void audition(const std::string& path, uint8_t note, uint8_t velocity, uint32_t ms,
-	              std::function<void(bool, std::string)> done) override {
+	              std::function<void(bool, std::string, uint32_t)> done) override {
 		post("audition " + path + " " + std::to_string(note) + " " + std::to_string(velocity) + " " + std::to_string(ms),
 		     [path, done = std::move(done)] {
 			     const bool bad = path.find("BAD") != std::string::npos;
-			     done(!bad, bad ? "not found: " + path : "");
+			     done(!bad, bad ? "not found: " + path : "", 15);
 		     });
 	}
 	void playPiece(const deluge::engine::core::PieceRequest& piece, std::function<void(bool, std::string)> done) override {
 		post("play " + piece.genre + " " + std::to_string(piece.seed) + " picks " + std::to_string(piece.picks.size()),
-		     [piece, done = std::move(done)] {
+		     [this, piece, done = std::move(done)] {
+			     soundOpen = false; // the Setup's unload frees the Editor sound too
 			     const bool bad = piece.genre == "no-such-genre";
 			     done(!bad, bad ? "Perform never entered" : "");
 		     });
@@ -170,6 +180,94 @@ public:
 			const bool fail = failLeave.load();
 			done(!fail, fail ? "no gen_left" : "");
 		});
+	}
+	// The Editor sound: one value, "v", which an edit's settings set (a setting named "refuse" is refused whole, as
+	// the Engine's "no sound is open" or "busy" are). The overlay writer writes "<sound v=N/>".
+	void openSound(const core::OpenSoundRequest& request, std::function<void(core::SoundState)> done) override {
+		post("open " + (request.xml.empty() ? request.path : "xml " + request.xml),
+		     [this, request, done = std::move(done)] {
+			     core::SoundState s;
+			     if (request.path.find("BAD") != std::string::npos) {
+				     s.error = "preset not found on card image: " + request.path;
+				     done(std::move(s));
+				     return;
+			     }
+			     if (!request.xml.empty()) {
+				     soundValue = std::stoll(request.xml.substr(request.xml.find('=') + 1));
+			     }
+			     else {
+				     soundValue = 1;
+			     }
+			     soundOpen = true;
+			     s.ok = true;
+			     s.name = request.name;
+			     s.sourcePath = request.sourcePath;
+			     s.kind = "synth";
+			     s.values.push_back({"v", core::EditValue::ofNumber(soundValue)});
+			     s.cables.push_back({{"lfo1", "defaultParams.pan", ""}, 5, "bipolar"});
+			     s.hidden.push_back({"osc2.type", "ring mod"});
+			     s.options.push_back({"osc1.type", {{core::EditValue::ofText("saw"), "Saw"}}});
+			     s.warnings.push_back("kept cable");
+			     done(std::move(s));
+		     });
+	}
+	void closeSound(std::function<void(bool, std::string)> done) override {
+		post("close", [this, done = std::move(done)] {
+			const bool was = soundOpen;
+			soundOpen = false;
+			done(was, was ? "" : "no sound is open");
+		});
+	}
+	void edit(const core::EditRequest& request, std::function<void(core::EditResult)> done) override {
+		post("edit " + std::to_string(request.seq), [this, request, done = std::move(done)] {
+			core::EditResult r;
+			r.seq = request.seq;
+			if (!soundOpen) {
+				r.error = "no sound is open";
+				done(std::move(r));
+				return;
+			}
+			for (const core::SettingValue& v : request.settings) {
+				if (v.name == "refuse") {
+					r.error = "busy: a Setup change or audition is running";
+					done(std::move(r));
+					return;
+				}
+			}
+			r.ok = true;
+			for (const core::SettingValue& v : request.settings) {
+				if (v.name == "v" && v.value.number != soundValue) {
+					r.changes.push_back({"v", core::EditValue::ofNumber(soundValue), v.value});
+					soundValue = v.value.number;
+				}
+				else if (v.name != "v") {
+					r.errors.push_back({v.name, "unknown name"});
+				}
+			}
+			for (const core::CableValue& c : request.cables) {
+				r.cableChanges.push_back({c.cable, 5, c.amount, "bipolar", "bipolar"});
+			}
+			if (request.drag) {
+				r.voicesReleased = true;
+				r.hiddenChanged = true;
+				r.options.push_back({"osc1.type", {{core::EditValue::ofNumber(3), "Three"}}});
+			}
+			done(std::move(r));
+		});
+	}
+	void writeSound(const std::string& path, std::function<void(bool, std::string, std::string)> done) override {
+		post("write " + path, [this, done = std::move(done)] {
+			if (!soundOpen) {
+				done(false, "", "no sound is open");
+				return;
+			}
+			done(true, "<sound v=" + std::to_string(soundValue) + "/>", "");
+		});
+	}
+	bool editorNote(bool on, uint8_t note, uint8_t velocity) override {
+		std::lock_guard<std::mutex> lock(mutex_);
+		editorNotes.push_back({on ? uint8_t{1} : uint8_t{0}, note, velocity});
+		return true;
 	}
 	bool midiIn(const uint8_t* bytes, size_t len) override {
 		std::lock_guard<std::mutex> lock(mutex_);
@@ -215,6 +313,10 @@ public:
 	std::vector<std::string> boots;
 	std::vector<uint8_t> midi;
 	std::vector<uint8_t> notes;
+	std::vector<std::array<uint8_t, 3>> editorNotes; // on (1/0), note, velocity
+	// The engine thread's (the fake's thread) only.
+	bool soundOpen = false;
+	int64_t soundValue = 0;
 	int stops = 0;
 	int maxInFlight = 0;
 
@@ -282,9 +384,10 @@ struct Rig {
 	std::atomic<int> cardChanges{0};
 	std::unique_ptr<srv::LiveHandler> handler;
 
-	explicit Rig(bool withMidi = true) {
+	explicit Rig(bool withMidi = true, std::chrono::milliseconds recoveryDelay = 1000ms) {
 		srv::LiveConfig config;
 		config.devices = next.devices;
+		config.recoveryDelay = recoveryDelay;
 		config.onRestart = [this] { ++cardChanges; };
 		if (withMidi) {
 			config.listMidi = [this](std::string*) { return inputs; };
@@ -325,6 +428,50 @@ struct Rig {
 		n->set_on(on);
 		send(m);
 	}
+	void openSound(const std::string& path, const std::string& xml = {}) {
+		epb::ToEngine m;
+		if (xml.empty()) {
+			m.mutable_open_sound()->set_path(path);
+		}
+		else {
+			m.mutable_open_sound()->set_xml(xml);
+		}
+		m.mutable_open_sound()->set_name("Sound");
+		m.mutable_open_sound()->set_source_path(path);
+		send(m);
+	}
+	void edit(uint64_t seq, const std::string& name, int64_t value, bool drag = false) {
+		epb::ToEngine m;
+		m.mutable_edit()->set_seq(seq);
+		m.mutable_edit()->set_drag(drag);
+		auto* v = m.mutable_edit()->add_settings();
+		v->set_name(name);
+		v->mutable_value()->set_number(value);
+		send(m);
+	}
+	void getSoundXml() {
+		epb::ToEngine m;
+		m.mutable_get_sound_xml();
+		send(m);
+	}
+	// The replies to Edits (SoundChanged, ErrorReply{edit}) from `from` on, as "seq" or "error".
+	std::vector<std::string> editReplies(size_t want, size_t from = 0) {
+		std::vector<std::string> out;
+		epb::FromEngine msg;
+		size_t at = from;
+		while (out.size() < want) {
+			const bool got = sender.waitFor(epb::FromEngine::KIND_NOT_SET, &msg, &at, 10s, [](const epb::FromEngine& m) {
+				return m.kind_case() == epb::FromEngine::kSoundChanged
+				       || (m.kind_case() == epb::FromEngine::kError && m.error().command() == "edit");
+			});
+			if (!got) {
+				break;
+			}
+			out.push_back(msg.kind_case() == epb::FromEngine::kSoundChanged ? std::to_string(msg.sound_changed().seq())
+			                                                                : "error");
+		}
+		return out;
+	}
 	bool waitBooted() {
 		for (int i = 0; i < 2000 && !handler->booted(); ++i) { // up to 10 s: a limit, not a speed
 			std::this_thread::sleep_for(5ms);
@@ -336,7 +483,7 @@ struct Rig {
 void testCapabilitiesAndBeforeTheCard() {
 	Rig rig;
 	const std::vector<std::string> caps = rig.handler->capabilities();
-	CHECK((caps == std::vector<std::string>{"pieces", "render", "setups", "audition", "play_live"}));
+	CHECK((caps == std::vector<std::string>{"pieces", "render", "setups", "audition", "play_live", "editor"}));
 	CHECK(rig.handler->heartbeatStats().voices == 0); // next's until the firmware runs
 
 	// Devices at connect carries both lists.
@@ -515,8 +662,8 @@ void testNotesMidiInAndActivity() {
 	CHECK(rig.sender.waitFor(epb::FromEngine::kMidiActivity, &msg, &at));
 	CHECK(msg.midi_activity().channel() == 16);
 
-	// Out of range: refused.
-	rig.note(0, 60, true);
+	// Out of range: refused. (Channel 0 is the editor's since E44.)
+	rig.note(17, 60, true);
 	CHECK(rig.sender.waitFor(epb::FromEngine::kError, &msg, &at));
 	CHECK(msg.error().command() == "note");
 	rig.note(1, 128, true);
@@ -802,6 +949,248 @@ void testFxSong() {
 	CHECK(rig.firmware.ran() == expected);
 }
 
+// E44 (spec-v2 §10.3): every Edit gets exactly one reply, SoundChanged{seq} or ErrorReply{edit}, in the order the Edits
+// came, decided in queue order (never early, on the reader thread), and none is dropped however many wait.
+void testEditRepliesOnePerEditInOrder() {
+	Rig rig;
+	epb::FromEngine msg;
+	size_t at = 0;
+	// Before the card: refused, in order, through the live thread.
+	rig.edit(1, "v", 2);
+	rig.edit(2, "v", 3);
+	CHECK((rig.editReplies(2) == std::vector<std::string>{"error", "error"}));
+	rig.setCard("/cards/pack");
+	CHECK(rig.waitBooted());
+
+	// No sound open yet: refused by the Engine, as ErrorReply{edit}.
+	const size_t beforeNoSound = rig.sender.size();
+	rig.edit(3, "v", 4);
+	CHECK((rig.editReplies(1, beforeNoSound) == std::vector<std::string>{"error"}));
+
+	// A burst queued behind the open while the firmware is held, a whole-edit refusal in the middle: one reply each,
+	// in order. The open's SoundOpened comes first.
+	rig.firmware.hold(true);
+	const size_t from = rig.sender.size();
+	rig.openSound("SYNTHS/A.XML");
+	rig.edit(10, "v", 11);
+	rig.edit(11, "v", 12);
+	rig.edit(12, "refuse", 1);
+	rig.edit(13, "v", 13);
+	rig.edit(14, "v", 14, true);
+	std::this_thread::sleep_for(30ms);
+	CHECK(rig.sender.count(epb::FromEngine::kError) == 3); // nothing decided early
+	rig.firmware.hold(false);
+	CHECK((rig.editReplies(5, from) == std::vector<std::string>{"10", "11", "error", "13", "14"}));
+	size_t openedAt = from;
+	CHECK(rig.sender.waitFor(epb::FromEngine::kSoundOpened, &msg, &openedAt));
+	size_t firstChanged = from;
+	CHECK(rig.sender.waitFor(epb::FromEngine::kSoundChanged, &msg, &firstChanged));
+	CHECK(openedAt < firstChanged);
+	CHECK(rig.sender.waitFor(epb::FromEngine::kError, &msg, &at, 10s,
+	                         [](const epb::FromEngine& m) { return m.error().message().find("busy") != std::string::npos; }));
+	CHECK(msg.error().command() == "edit");
+
+	// Hundreds waiting at once: none dropped.
+	rig.firmware.hold(true);
+	const size_t burst = rig.sender.size();
+	std::vector<std::string> want;
+	for (uint64_t seq = 100; seq < 600; ++seq) {
+		rig.edit(seq, seq % 50 == 0 ? "refuse" : "v", static_cast<int64_t>(seq), seq % 2 == 0);
+		want.push_back(seq % 50 == 0 ? "error" : std::to_string(seq));
+	}
+	rig.firmware.hold(false);
+	CHECK(rig.editReplies(want.size(), burst) == want);
+}
+
+// SoundOpened and SoundChanged carry what the Engine reported; OpenSound, CloseSound, GetSoundXml; Note channel 0.
+void testEditorMessages() {
+	Rig rig;
+	rig.setCard("/cards/pack");
+	CHECK(rig.waitBooted());
+	epb::FromEngine msg;
+	size_t at = 0;
+	rig.openSound("SYNTHS/BAD.XML");
+	CHECK(rig.sender.waitFor(epb::FromEngine::kSoundOpened, &msg, &at));
+	CHECK(!msg.sound_opened().ok() && msg.sound_opened().error().find("not found") != std::string::npos
+	      && msg.sound_opened().name() == "Sound");
+	rig.openSound("SYNTHS/A.XML");
+	CHECK(rig.sender.waitFor(epb::FromEngine::kSoundOpened, &msg, &at));
+	const epb::SoundOpened& o = msg.sound_opened();
+	CHECK(o.ok() && o.name() == "Sound" && o.source_path() == "SYNTHS/A.XML" && o.kind() == "synth");
+	CHECK(o.values_size() == 1 && o.values(0).name() == "v" && o.values(0).value().number() == 1);
+	CHECK(o.cables_size() == 1 && o.cables(0).cable().source() == "lfo1" && !o.cables(0).has_depth_of()
+	      && o.cables(0).amount() == 5 && o.cables(0).polarity() == "bipolar");
+	CHECK(o.hidden_size() == 1 && o.hidden(0).name() == "osc2.type" && o.hidden(0).reason() == "ring mod");
+	CHECK(o.options_size() == 1 && o.options(0).choices(0).value() == "saw" && o.options(0).choices(0).label() == "Saw");
+	CHECK(o.warnings_size() == 1);
+
+	epb::ToEngine e;
+	e.mutable_edit()->set_seq(4);
+	e.mutable_edit()->set_drag(true);
+	auto* sv = e.mutable_edit()->add_settings();
+	sv->set_name("v");
+	sv->mutable_value()->set_number(9);
+	auto* bad = e.mutable_edit()->add_settings();
+	bad->set_name("nope");
+	bad->mutable_value()->set_text("x");
+	auto* c = e.mutable_edit()->add_cables();
+	c->mutable_cable()->set_source("velocity");
+	c->mutable_cable()->set_destination("defaultParams.lpfFrequency");
+	c->set_depth_of("lfo1");
+	c->set_amount(77);
+	rig.send(e);
+	CHECK(rig.sender.waitFor(epb::FromEngine::kSoundChanged, &msg, &at));
+	const epb::SoundChanged& ch = msg.sound_changed();
+	CHECK(ch.seq() == 4 && ch.changes_size() == 1 && ch.changes(0).name() == "v"
+	      && ch.changes(0).old_value().number() == 1 && ch.changes(0).new_value().number() == 9);
+	CHECK(ch.cable_changes_size() == 1 && ch.cable_changes(0).depth_of() == "lfo1"
+	      && ch.cable_changes(0).cable().destination() == "defaultParams.lpfFrequency"
+	      && ch.cable_changes(0).old_amount() == 5 && ch.cable_changes(0).new_amount() == 77);
+	CHECK(ch.errors_size() == 1 && ch.errors(0).name() == "nope");
+	CHECK(ch.voices_released() && ch.hidden_changed() && ch.hidden_size() == 0);
+	CHECK(ch.options_size() == 1 && ch.options(0).choices(0).value() == "3"); // numbers as decimal
+
+	// GetSoundXml: the overlay writer's bytes now, with the last edit's seq.
+	rig.getSoundXml();
+	CHECK(rig.sender.waitFor(epb::FromEngine::kSoundXml, &msg, &at));
+	CHECK(msg.sound_xml().xml() == "<sound v=9/>" && msg.sound_xml().seq() == 4);
+	const std::vector<std::string> ran = rig.firmware.ran();
+	CHECK(!ran.empty() && ran.back() == "write _ENGINE/EDITOR.XML");
+
+	// Note on channel 0 plays the Editor sound; 17 is refused.
+	rig.note(0, 61, true, 90);
+	CHECK(rig.firmware.get(&FakeFirmware::editorNotes).size() == 1
+	      && rig.firmware.get(&FakeFirmware::editorNotes)[0] == (std::array<uint8_t, 3>{1, 61, 90}));
+	CHECK(rig.firmware.get(&FakeFirmware::notes).empty());
+	rig.note(17, 61, true);
+	CHECK(rig.sender.waitFor(epb::FromEngine::kError, &msg, &at, 10s,
+	                         [](const epb::FromEngine& m) { return m.error().command() == "note"; }));
+
+	// CloseSound: gone; GetSoundXml and Edit now answer ErrorReply. A second CloseSound answers nothing.
+	epb::ToEngine close;
+	close.mutable_close_sound();
+	rig.send(close);
+	rig.send(close);
+	rig.getSoundXml();
+	CHECK(rig.sender.waitFor(epb::FromEngine::kError, &msg, &at, 10s,
+	                         [](const epb::FromEngine& m) { return m.error().command() == "get_sound_xml"; }));
+	CHECK(rig.sender.count(epb::FromEngine::kError,
+	                       [](const epb::FromEngine& m) { return m.error().command() == "close_sound"; })
+	      == 0);
+}
+
+// The Setup's editor channel goes to the firmware; SetupApplied says where the editor listens.
+void testEditorChannel() {
+	Rig rig;
+	rig.setCard("/cards/pack");
+	CHECK(rig.waitBooted());
+	epb::FromEngine msg;
+	size_t at = 0;
+	rig.setSetup({});
+	CHECK(rig.sender.waitFor(epb::FromEngine::kSetupApplied, &msg, &at));
+	CHECK(msg.setup_applied().editor_channel() == 16 && msg.setup_applied().editor_all_channels());
+	epb::ToEngine m;
+	auto* b = m.mutable_set_setup()->add_bindings();
+	b->set_channel(1);
+	b->set_path("SYNTHS/A.XML");
+	m.mutable_set_setup()->set_editor_channel(5);
+	rig.send(m);
+	CHECK(rig.sender.waitFor(epb::FromEngine::kSetupApplied, &msg, &at));
+	CHECK(msg.setup_applied().editor_channel() == 5 && !msg.setup_applied().editor_all_channels());
+	CHECK(rig.firmware.waitRan(2) && rig.firmware.ran()[1] == "setup 1 editor 5");
+}
+
+// About recoveryDelay after the last edit that changed something: SoundXml from _ENGINE/EDITOR.XML (spec-v2 §5.7).
+void testRecoveryCopy() {
+	Rig rig(true, 150ms);
+	rig.setCard("/cards/pack");
+	CHECK(rig.waitBooted());
+	epb::FromEngine msg;
+	size_t at = 0;
+	rig.openSound("SYNTHS/A.XML");
+	CHECK(rig.sender.waitFor(epb::FromEngine::kSoundOpened, &msg, &at));
+	// An edit that changes nothing, or none at all: no copy.
+	rig.edit(1, "v", 1);
+	CHECK(!rig.sender.waitFor(epb::FromEngine::kSoundXml, &msg, &at, 400ms));
+	// A run of edits closer together than the delay: one copy after the last, holding it.
+	const auto t0 = std::chrono::steady_clock::now();
+	for (int i = 2; i <= 6; ++i) {
+		rig.edit(static_cast<uint64_t>(i), "v", i * 10);
+		std::this_thread::sleep_for(50ms);
+	}
+	const auto lastEdit = std::chrono::steady_clock::now() - 50ms;
+	CHECK(rig.sender.waitFor(epb::FromEngine::kSoundXml, &msg, &at));
+	const auto copied = std::chrono::steady_clock::now();
+	CHECK(msg.sound_xml().xml() == "<sound v=60/>" && msg.sound_xml().seq() == 6);
+	CHECK(copied - lastEdit >= 140ms && copied - t0 >= 300ms);
+	CHECK(!rig.sender.waitFor(epb::FromEngine::kSoundXml, &msg, &at, 400ms)); // once
+	const std::vector<std::string> ran = rig.firmware.ran();
+	CHECK(std::count(ran.begin(), ran.end(), "write _ENGINE/EDITOR.XML") == 1);
+	// Closing the sound drops a copy still to come.
+	rig.edit(7, "v", 70);
+	epb::ToEngine close;
+	close.mutable_close_sound();
+	rig.send(close);
+	CHECK(!rig.sender.waitFor(epb::FromEngine::kSoundXml, &msg, &at, 400ms));
+}
+
+// PlayPiece unloads the Editor sound with the Setup and keeps it (spec-v2 §5.8): written to _ENGINE/EDITOR.XML first,
+// Edit and OpenSound refused while the Piece plays, opened again from those bytes after StopPiece, with no SoundOpened.
+void testPieceKeepsTheSound() {
+	Rig rig(true, 10s); // no recovery copy by the timer in this test
+	rig.setCard("/cards/pack");
+	CHECK(rig.waitBooted());
+	epb::FromEngine msg;
+	size_t at = 0;
+	rig.setSetup({{1, "SYNTHS/A.XML"}});
+	rig.openSound("SYNTHS/B.XML");
+	rig.edit(1, "v", 42);
+	rig.send(playPiece("techno-dub", 7));
+	rig.edit(2, "v", 43);
+	rig.openSound("SYNTHS/C.XML");
+	rig.getSoundXml();
+	CHECK((rig.editReplies(2) == std::vector<std::string>{"1", "error"}));
+	CHECK(rig.sender.waitFor(epb::FromEngine::kError, &msg, &at, 10s,
+	                         [](const epb::FromEngine& m) { return m.error().command() == "open_sound"; }));
+	CHECK(msg.error().message().find("Piece") != std::string::npos);
+	// The edited sound went out as a recovery copy when it left; GetSoundXml gives the same bytes meanwhile.
+	size_t xmlAt = 0;
+	CHECK(rig.sender.waitFor(epb::FromEngine::kSoundXml, &msg, &xmlAt));
+	CHECK(msg.sound_xml().xml() == "<sound v=42/>" && msg.sound_xml().seq() == 1);
+	CHECK(rig.sender.waitFor(epb::FromEngine::kSoundXml, &msg, &xmlAt));
+	CHECK(msg.sound_xml().xml() == "<sound v=42/>" && msg.sound_xml().seq() == 1);
+	rig.send(stopPiece());
+	CHECK(rig.sender.waitFor(epb::FromEngine::kSetupApplied, &msg, &at));
+	rig.edit(3, "v", 44);
+	CHECK((rig.editReplies(3) == std::vector<std::string>{"1", "error", "3"}));
+	size_t changed = 0;
+	CHECK(rig.sender.waitFor(epb::FromEngine::kSoundChanged, &msg, &changed, 10s,
+	                         [](const epb::FromEngine& m) { return m.sound_changed().seq() == 3; }));
+	CHECK(msg.sound_changed().changes(0).old_value().number() == 42); // the same value as before the Piece
+	CHECK(rig.sender.count(epb::FromEngine::kSoundOpened) == 1);
+	const std::vector<std::string> expected = {"setup 1",
+	                                           "open SYNTHS/B.XML",
+	                                           "edit 1",
+	                                           "write _ENGINE/EDITOR.XML",
+	                                           "play techno-dub 7 picks 1",
+	                                           "leave",
+	                                           "setup 1",
+	                                           "open xml <sound v=42/>",
+	                                           "edit 3"};
+	CHECK(rig.firmware.ran() == expected);
+
+	// CloseSound while a Piece plays: nothing comes back after it.
+	rig.send(playPiece("techno-dub", 8));
+	epb::ToEngine close;
+	close.mutable_close_sound();
+	rig.send(close);
+	rig.send(stopPiece());
+	rig.edit(4, "v", 45);
+	CHECK((rig.editReplies(4) == std::vector<std::string>{"1", "error", "3", "error"}));
+	const std::vector<std::string> ran = rig.firmware.ran();
+	CHECK(ran.size() == 14 && ran[13] == "edit 4" && ran[12] == "setup 1");
+}
+
 } // namespace
 
 int main() {
@@ -818,6 +1207,11 @@ int main() {
 	testFreeze();
 	testPieceLive();
 	testFxSong();
+	testEditRepliesOnePerEditInOrder();
+	testEditorMessages();
+	testEditorChannel();
+	testRecoveryCopy();
+	testPieceKeepsTheSound();
 	if (gFailures != 0) {
 		std::fprintf(stderr, "test_live_unit: %d failure(s)\n", gFailures);
 		return 1;
