@@ -104,7 +104,8 @@ class FakeBackend extends Backend {
 
   /// The Editor sound (spec-v2 §11.12), answering editor commands when the
   /// fake offers [Capabilities.editor].
-  final FakeEditor editor = FakeEditor();
+  late final FakeEditor editor = FakeEditor()
+    ..tryUnsaved = _capabilities.contains(Capabilities.tryUnsaved);
 
   /// The Deluge that `SendToDeluge` reaches when the fake offers
   /// [Capabilities.sendToDeluge] (spec-v2 §11.12).

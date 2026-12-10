@@ -38,6 +38,7 @@ void main(List<String> args) {
             Capabilities.sendToDeluge,
             Capabilities.roll,
             Capabilities.tryInPiece,
+            Capabilities.tryUnsaved,
           ],
           heartbeatInterval: const Duration(milliseconds: 250),
           writeRenderFiles: true,

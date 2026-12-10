@@ -121,6 +121,10 @@ class EditorModel extends ChangeNotifier {
 
   bool get isOpen => _open;
 
+  /// Whether the Backend offers the stretch goal's Not saved values
+  /// (`try_unsaved`, spec-v2 §15).
+  bool get tryUnsaved => backend.hasCapability(Capabilities.tryUnsaved);
+
   /// Goes up when another sound opens or the sound closes, not when a
   /// restart reopens the same sound from its recovery copy.
   int get soundGeneration => _soundGeneration;
@@ -228,6 +232,17 @@ class EditorModel extends ChangeNotifier {
   void setPickerOpen(bool open) {
     if (_pickerOpen == open) return;
     _pickerOpen = open;
+    _notify();
+  }
+
+  /// Whether the module list's Not saved group is open (spec-v2 §15). It
+  /// starts collapsed.
+  bool get notSavedOpen => _notSavedOpen;
+  bool _notSavedOpen = false;
+
+  void setNotSavedOpen(bool open) {
+    if (_notSavedOpen == open) return;
+    _notSavedOpen = open;
     _notify();
   }
 
@@ -835,13 +850,16 @@ class EditorModel extends ChangeNotifier {
     for (final cc in c.cableChanges) {
       _applyCableChange(cc);
     }
-    final changed = c.changes.isNotEmpty || c.cableChanges.isNotEmpty;
+    // The Not saved values (spec-v2 §15) don't make the sound Edited and are
+    // no undo step: the file never holds them.
+    final saved = _withoutNotSaved(c);
+    final changed = saved.changes.isNotEmpty || saved.cableChanges.isNotEmpty;
     if (changed) {
       _edited = true;
       final r = _recovery;
       if (r != null && !r.edited) _setRecovery(r.copyWith(edited: true));
     }
-    _recordStep(c);
+    _recordStep(saved);
     if (c.hiddenChanged) {
       _hidden
         ..clear()
@@ -864,6 +882,12 @@ class EditorModel extends ChangeNotifier {
     } else if (c.voicesReleased) {
       onStatus?.call('The change released the held notes');
     }
+  }
+
+  /// [c] without its Not saved values' changes.
+  static pb.SoundChanged _withoutNotSaved(pb.SoundChanged c) {
+    if (!c.changes.any((ch) => isNotSavedName(ch.name))) return c;
+    return c.deepCopy()..changes.removeWhere((ch) => isNotSavedName(ch.name));
   }
 
   /// Makes [c] an undo step, or adds it to its drag's step. An undo's or a

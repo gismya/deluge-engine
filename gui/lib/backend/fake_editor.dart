@@ -43,6 +43,12 @@ class FakeEditor {
   /// For tests.
   final List<pb.PatchCable> fileCables = [];
 
+  /// Whether the fake offers `try_unsaved` (spec-v2 §15): the sound's
+  /// values then hold the Song's reverb and the clip's bend ranges too
+  /// ([isNotSaved]), edits may set them, and they never reach its XML.
+  /// [FakeBackend] sets it from its capabilities.
+  bool tryUnsaved = false;
+
   /// Whether a sound is open.
   bool get isOpen => _open;
 
@@ -136,9 +142,12 @@ class FakeEditor {
     final fm =
         '$path $name'.toUpperCase().contains('FM') ||
         (req.hasXml() && req.xml.contains('mode="fm"'));
+    // A new sound starts with the FX song's reverb and the clip's own bend
+    // ranges: the stretch values go when a sound closes (spec-v2 §15).
     _values
       ..clear()
-      ..addAll(_defaults(fm: fm));
+      ..addAll(_defaults(fm: fm))
+      ..addAll(tryUnsaved ? _notSavedDefaults() : const {});
     _cables
       ..clear()
       ..addAll(_defaultCables())
@@ -230,6 +239,33 @@ class FakeEditor {
       }
     }
     return out;
+  }
+
+  /// The Not saved values as the blank song holds them (`Song::Song`) and a
+  /// new clip's bend ranges, as the menus show them.
+  static Map<String, pb.Value> _notSavedDefaults() {
+    const shown = {
+      'song.reverb.roomSize': 30,
+      'song.reverb.dampening': 36,
+      'song.reverb.width': 50,
+      'song.reverb.model': 1,
+      'song.reverb.pan': 0,
+      'song.reverb.hpf': 0,
+      'song.reverb.lpf': 50,
+      'song.reverb.compressor.volume': -1,
+      'song.reverb.compressor.shape': 18,
+      'song.reverb.compressor.attack': 7,
+      'song.reverb.compressor.release': 28,
+      'clip.bendRange': 2,
+      'clip.bendRangeMPE': 48,
+    };
+    return {
+      for (final s in catalogueSettings)
+        if (isNotSaved(s))
+          s.name: s.display == 'sync'
+              ? pb.Value(text: '0:6')
+              : numberValue(storedNumber(s, shown[s.name]!)),
+    };
   }
 
   static pb.Value _plainDefault(CatalogueSetting s) {
@@ -384,6 +420,19 @@ class FakeEditor {
       }
     }
     if (_text('polyphonic') != 'poly') hide.add('maxVoices');
+    if (tryUnsaved) {
+      // The Freeverb has no filters; an Auto ducking has no shape or times.
+      if (_values['song.reverb.model']?.number == Int64.ZERO) {
+        hide.addAll(['song.reverb.hpf', 'song.reverb.lpf']);
+      }
+      if ((_values['song.reverb.compressor.volume']?.number ?? Int64.ZERO) <
+          0) {
+        hide.addAll([
+          for (final x in ['shape', 'attack', 'release', 'sync'])
+            'song.reverb.compressor.$x',
+        ]);
+      }
+    }
     return {
       for (final name in hide)
         if (settingNamed(name) != null)
@@ -402,9 +451,13 @@ class FakeEditor {
     final ring = _text('mode') == 'ringmod';
     final out = <String, List<pb.OptionChoice>>{};
     for (final s in catalogueSettings) {
-      if (s.notInPreset) continue;
+      if (s.notInPreset && !(tryUnsaved && isNotSaved(s))) continue;
       if (s.display == 'sync') {
-        out[s.name] = _syncOptions(s.name == 'sidechain.sync' ? 10 : null);
+        out[s.name] = _syncOptions(
+          s.name == 'sidechain.sync' || s.name == 'song.reverb.compressor.sync'
+              ? 10
+              : null,
+        );
         continue;
       }
       var options = s.options;
@@ -563,7 +616,9 @@ class FakeEditor {
   /// only if it's hidden after the first pass (spec-v2 §5.4).
   String? _apply(pb.SettingValue sv) {
     final s = settingNamed(sv.name);
-    if (s == null || s.notInPreset || s.storedIn == 'cable') {
+    if (s == null ||
+        (s.notInPreset && !(tryUnsaved && isNotSaved(s))) ||
+        s.storedIn == 'cable') {
       return 'unknown Setting';
     }
     if (s.readOnly) return 'not editable in the app yet';
@@ -725,8 +780,11 @@ class FakeEditor {
   /// attribute by its name, and each cable as a `patchCable` element. It
   /// reads back through [_readXml], so a recovery copy reopens the same.
   String _xml() {
+    // The Not saved values never reach the file or the recovery copy
+    // (spec-v2 §15).
     final attrs = [
-      for (final e in _values.entries) '${e.key}="${_esc(valueText(e.value))}"',
+      for (final e in _values.entries)
+        if (!isNotSavedName(e.key)) '${e.key}="${_esc(valueText(e.value))}"',
     ];
     final cables = [
       for (final c in _cables)
