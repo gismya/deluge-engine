@@ -52,7 +52,9 @@ catalogue/sound-menu.json, the schema (schema 1):
     value too, even outside it); `display_range`: `[min, max]` of the value the menu shows; `display_map`: stored
     value → shown value where the menu shows another (Max Voices: 127 → 0). `display`, the Deluge's scaling from
     stored to shown:
-    - `std50`: int32 → 0..50; `half50`: 0..INT32_MAX → 0..50; `pan25`: int32 → -25..25; `cable`: the cable amount
+    - `std50`: int32 → 0..50; `std50_named`: std50, and the menu shows the name of option 0..50 (`options[i]`,
+      whose `value` is the stored value the menu writes for i), not the number (the arp rhythm's patterns);
+      `half50`: 0..INT32_MAX → 0..50; `pan25`: int32 → -25..25; `cable`: the cable amount
       → -5000..5000; `semitones`, `cents`, `int`: as stored; `enum`, `toggle`: an option; `text`: a string;
     - `knob128`: stored >> 24 (0..128; the menu writes its 128 as 127 << 24, Blend as ONE_Q31);
     - `phase`: (uint32)stored / 11930464 degrees, with -1 (off) shown as -1. The file holds the firmware's uint32_t
@@ -113,6 +115,15 @@ PARAMS_NS = "deluge::modulation::params"
 INT32_MIN, INT32_MAX = -(2**31), 2**31 - 1
 CABLE_MAX = (5000 * 922337203685477) >> 32  # patch_cable_strength.cpp: menu 5000 -> the stored amount
 
+
+def std50_stored(v: int) -> int:
+    """computeFinalValueForStandardMenuItem (value_scaling.cpp): the stored int32 the menu writes for its 0..50."""
+    if v == 50:
+        return INT32_MAX
+    if v == 0:
+        return INT32_MIN
+    return v * 85899345 - 2**31
+
 # --------------------------------------------------------------------------------------------------------------
 # Hand-kept class table.
 #
@@ -171,8 +182,10 @@ CLASSES: dict[str, dict] = {
                                   enum_fn="arpNoteModeToString", enum_type="ArpNoteMode", shown="not a Kit row"),
     "arpeggiator::NoteModeForDrums": dict(kind="arp", not_setting="Kit row only (E52)"),
     "arpeggiator::ChordType": dict(kind="arp", not_setting="Kit row only (E52)"),
-    "arpeggiator::Rhythm": dict(kind=U, display="int", display_range=[0, 50], shown="always",
-                                note="the stored param maps to a rhythm pattern; the menu shows its name"),
+    "arpeggiator::Rhythm": dict(kind=U, display="std50_named", shown="always",
+                                names_table=("src/deluge/modulation/arpeggiator_rhythms.h", "arpRhythmPatternNames"),
+                                note="the menu's 0..50 (std50) picks a rhythm pattern; it shows the pattern's name "
+                                     "(the OLED as `<index>: <name>`), from arpRhythmPatternNames"),
     "arpeggiator::SequenceLength": dict(kind=U, display="std50", shown="always"),
     "arpeggiator::ArpMpeVelocity": dict(kind="arp", names=["arpeggiator.mpeVelocity"], display="enum",
                                         enum_fn="arpMpeModSourceToString", enum_type="ArpMpeModSource",
@@ -896,6 +909,8 @@ class Builder:
         display = spec.get("display")
         if display == "toggle":
             return [dict(value=0, label="Off"), dict(value=1, label="On")]
+        if display == "std50_named":
+            return [dict(value=std50_stored(i), label=lab) for i, lab in enumerate(self.named_table(cls, spec))]
         if display != "enum":
             return None
         blocks = [spec["labels"]] if spec.get("labels") else self.labels(cls, spec)
@@ -933,6 +948,20 @@ class Builder:
         if len(vals) < len(labels):
             raise SystemExit(f"{cls}: {len(labels)} labels for {len(vals)} values")
         return [dict(value=v, label=lab) for v, lab in zip(vals, labels)]
+
+    def named_table(self, cls: str, spec: dict) -> list[str]:
+        """A std50_named item's names: the firmware's string table it shows at the menu's value, one per 0..50."""
+        rel, table = spec["names_table"]
+        text = "".join(self.fw.code(f) for f in self.class_info(cls)["files"])
+        if not re.search(r"\b" + table + r"\s*\[\s*this->getValue\(\)\s*\]", text):
+            raise SystemExit(f"{cls}: its drawValue() no longer shows {table}[getValue()]")
+        m = re.search(r"\b" + table + r"\s*=\s*\{(.*?)\};", self.fw.code(rel), re.S)
+        if not m:
+            raise SystemExit(f"{cls}: no {table} table in {rel}")
+        names = re.findall(r'"((?:[^"\\]|\\.)*)"', m.group(1))
+        if len(names) != 51:
+            raise SystemExit(f"{cls}: {table} has {len(names)} names, not one per menu value 0..50")
+        return names
 
     # ---- pads
     def pads(self):
@@ -1166,7 +1195,7 @@ class Builder:
                 if spec.get("read_only"):
                     e["read_only"] = True
                     e["read_only_reason"] = spec["read_only"]
-                if spec.get("display") in ("enum", "toggle") and "options" not in e:
+                if spec.get("display") in ("enum", "toggle", "std50_named") and "options" not in e:
                     e["options"] = self.options(var, cls, spec)
                     if e["options"] and all(isinstance(o["value"], str) for o in e["options"]):
                         e["value_type"] = "text"
@@ -1296,7 +1325,7 @@ class Builder:
         d = e["display"]
         if "range" in e:
             return
-        if d in ("std50", "pan25"):
+        if d in ("std50", "std50_named", "pan25"):
             e["range"] = [INT32_MIN, INT32_MAX]
         elif d == "half50":
             e["range"] = [0, INT32_MAX]
@@ -1304,7 +1333,7 @@ class Builder:
             e["range"] = [-CABLE_MAX, CABLE_MAX]
         elif d == "int" and e["stored_in"] in (P, U):
             e["range"] = [INT32_MIN, INT32_MAX]
-        if d in ("std50", "half50"):
+        if d in ("std50", "std50_named", "half50"):
             e.setdefault("display_range", [0, 50])
         elif d == "pan25":
             e.setdefault("display_range", [-25, 25])

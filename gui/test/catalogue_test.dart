@@ -31,4 +31,16 @@ void main() {
     expect(arpSync.stores, ['arpeggiator.syncType', 'arpeggiator.syncLevel']);
     expect(catalogueSettings.firstWhere((s) => s.name == 'osc1.type').displayMap, isNull);
   });
+
+  test('the arp rhythm is a std50 param that names its pattern (#210)', () {
+    final rhythm = catalogueSettings.firstWhere((s) => s.name == 'defaultParams.rhythm');
+    expect(rhythm.display, 'std50_named');
+    expect([rhythm.min, rhythm.max, rhythm.displayMin, rhythm.displayMax], [-2147483648, 2147483647, 0, 50]);
+    expect(rhythm.options, hasLength(51));
+    expect(rhythm.options!.first.value, -2147483648);
+    expect(rhythm.options!.first.label, 'None');
+    expect(rhythm.options![3].value, 3 * 85899345 - 2147483648);
+    expect(rhythm.options![3].label, '0-0');
+    expect(rhythm.options!.last.value, 2147483647);
+  });
 }

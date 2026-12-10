@@ -603,10 +603,216 @@
     -2147483648,
     2147483647
    ],
-   "display": "int",
+   "display": "std50_named",
    "display_range": [
     0,
     50
+   ],
+   "options": [
+    {
+     "value": -2147483648,
+     "label": "None"
+    },
+    {
+     "value": -2061584303,
+     "label": "0--"
+    },
+    {
+     "value": -1975684958,
+     "label": "00-"
+    },
+    {
+     "value": -1889785613,
+     "label": "0-0"
+    },
+    {
+     "value": -1803886268,
+     "label": "0-00"
+    },
+    {
+     "value": -1717986923,
+     "label": "00--"
+    },
+    {
+     "value": -1632087578,
+     "label": "000-"
+    },
+    {
+     "value": -1546188233,
+     "label": "0--0"
+    },
+    {
+     "value": -1460288888,
+     "label": "00-0"
+    },
+    {
+     "value": -1374389543,
+     "label": "0----"
+    },
+    {
+     "value": -1288490198,
+     "label": "0-000"
+    },
+    {
+     "value": -1202590853,
+     "label": "00---"
+    },
+    {
+     "value": -1116691508,
+     "label": "0000-"
+    },
+    {
+     "value": -1030792163,
+     "label": "0---0"
+    },
+    {
+     "value": -944892818,
+     "label": "00-00"
+    },
+    {
+     "value": -858993473,
+     "label": "0-0--"
+    },
+    {
+     "value": -773094128,
+     "label": "000-0"
+    },
+    {
+     "value": -687194783,
+     "label": "0--0-"
+    },
+    {
+     "value": -601295438,
+     "label": "0--00"
+    },
+    {
+     "value": -515396093,
+     "label": "000--"
+    },
+    {
+     "value": -429496748,
+     "label": "00--0"
+    },
+    {
+     "value": -343597403,
+     "label": "0-00-"
+    },
+    {
+     "value": -257698058,
+     "label": "00-0-"
+    },
+    {
+     "value": -171798713,
+     "label": "0-0-0"
+    },
+    {
+     "value": -85899368,
+     "label": "0-----"
+    },
+    {
+     "value": -23,
+     "label": "0-0000"
+    },
+    {
+     "value": 85899322,
+     "label": "00----"
+    },
+    {
+     "value": 171798667,
+     "label": "00000-"
+    },
+    {
+     "value": 257698012,
+     "label": "0----0"
+    },
+    {
+     "value": 343597357,
+     "label": "00-000"
+    },
+    {
+     "value": 429496702,
+     "label": "0-0---"
+    },
+    {
+     "value": 515396047,
+     "label": "0000-0"
+    },
+    {
+     "value": 601295392,
+     "label": "0---0-"
+    },
+    {
+     "value": 687194737,
+     "label": "000-00"
+    },
+    {
+     "value": 773094082,
+     "label": "0--000"
+    },
+    {
+     "value": 858993427,
+     "label": "000---"
+    },
+    {
+     "value": 944892772,
+     "label": "0000--"
+    },
+    {
+     "value": 1030792117,
+     "label": "0---00"
+    },
+    {
+     "value": 1116691462,
+     "label": "00--00"
+    },
+    {
+     "value": 1202590807,
+     "label": "0-00--"
+    },
+    {
+     "value": 1288490152,
+     "label": "000--0"
+    },
+    {
+     "value": 1374389497,
+     "label": "0--00-"
+    },
+    {
+     "value": 1460288842,
+     "label": "0-0-00"
+    },
+    {
+     "value": 1546188187,
+     "label": "00-0--"
+    },
+    {
+     "value": 1632087532,
+     "label": "000-0-"
+    },
+    {
+     "value": 1717986877,
+     "label": "0--0-0"
+    },
+    {
+     "value": 1803886222,
+     "label": "0-000-"
+    },
+    {
+     "value": 1889785567,
+     "label": "00---0"
+    },
+    {
+     "value": 1975684912,
+     "label": "00--0-"
+    },
+    {
+     "value": 2061584257,
+     "label": "0-0--0"
+    },
+    {
+     "value": 2147483647,
+     "label": "00-0-0"
+    }
    ],
    "shown": "always",
    "hidden_reason": null,
@@ -617,7 +823,7 @@
    "cable_destination": false,
    "pad": null,
    "not_in_preset": false,
-   "note": "the stored param maps to a rhythm pattern; the menu shows its name"
+   "note": "the menu's 0..50 (std50) picks a rhythm pattern; it shows the pattern's name (the OLED as `<index>: <name>`), from arpRhythmPatternNames"
   },
   {
    "name": "defaultParams.sequenceLength",
@@ -12128,6 +12334,7 @@
   "src/deluge/model/mod_controllable/mod_controllable_audio.cpp": "b777165fff1cc10d",
   "src/deluge/model/song/song.cpp": "4c4410f402a7d6a3",
   "src/deluge/modulation/arpeggiator.cpp": "8ca79c9936841545",
+  "src/deluge/modulation/arpeggiator_rhythms.h": "b010b951b6c98221",
   "src/deluge/modulation/params/param.cpp": "7992970abbf2f0ca",
   "src/deluge/modulation/params/param.h": "65cb3ded94514ca7",
   "src/deluge/modulation/patch/patch_cable_set.cpp": "b5b9c156a9a3f5e7",

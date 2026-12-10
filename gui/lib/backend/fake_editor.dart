@@ -210,7 +210,10 @@ class FakeEditor {
     final range = shownRange(s);
     if (range == null) return numberValue(0);
     final (lo, hi) = range;
-    final mid = s.display == 'std50' || s.display == 'half50'
+    final mid =
+        s.display == 'std50' ||
+            s.display == 'std50_named' ||
+            s.display == 'half50'
         ? 25
         : (lo <= 0 && hi >= 0 ? 0 : lo);
     return numberValue(storedNumber(s, mid));
