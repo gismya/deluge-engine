@@ -21,10 +21,10 @@ deluge-engine builds the Deluge community firmware's sound code for macOS (Apple
 
 `python3 tools/check.py` runs everything CI runs (spec §11): the factory-content guard, the tool tests, the startup text-hash guard, the ASan+UBSan and release builds with their test folders, and the firmware's 64-bit `PointerKeyTests`. Run it before pushing. Its docstring lists the steps.
 
-- `--changed [BASE]` runs only the steps your diff against BASE needs (default `origin/main`; uncommitted changes count too), and prints which steps it chose and why. Use it for fix rounds and merges of main; CI still runs everything. `--only STEP` runs the steps you name.
+- `--changed [BASE]` runs only the steps your diff against BASE needs (default `origin/main`; uncommitted changes count too), and prints which steps it chose and why. Use it for fix rounds and merges of main, after the full check has passed once. `--only STEP` runs the steps you name.
 - `--firmware-dir PATH` builds against another firmware checkout. `--serial` runs one step and one test folder at a time, as before T1.
 - Steps and test folders run side by side, at most 4 test folders at once (`--test-jobs`). Logs go to `build/check/`, one per test folder, with a summary at the end.
-- `check.py` finds the test folders itself. A new `tests/<area>/` folder with an `__init__.py` and `test_*.py` files runs in the asan and release steps with no edit to `check.py`. The `SPECIAL_FOLDERS` table in `check.py` lists the few folders that run another way. A folder whose tests assert realtime playback (no underrun) needs an `alone` row there, so that no other folder runs beside it. Give each new test a timeout.
+- `check.py` finds the test folders itself. A new `tests/<area>/` folder with an `__init__.py` and `test_*.py` files runs in the asan and release steps with no edit to `check.py`. The `SPECIAL_FOLDERS` table in `check.py` lists the few folders that run another way. A folder whose tests assert realtime playback (no underrun) needs an `alone` row there, so that no other folder and no build runs beside it. Give each new test a timeout.
 
 - First time: `git submodule update --init firmware`. It needs cmake 3.25+ (and ninja, if you have it); without them on PATH it uses the firmware's dbt toolchain in `~/source/deluge-generative/toolchain/current`. The Engine links Homebrew's protobuf (`brew install protobuf`), and the GUI steps and `tools/gen_proto.py` need Flutter (its Dart) at the version in `gui/.flutter-version`.
 

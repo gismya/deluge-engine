@@ -1,6 +1,8 @@
 """check.py's own logic (T1 #209): finding the test folders, choosing steps for `--changed`, and running steps and
 test folders side by side without breaking their order or the machine's limits."""
 
+import os
+import subprocess
 import sys
 import tempfile
 import threading
@@ -114,6 +116,14 @@ class ChangedTests(unittest.TestCase):
         for path in ("firmware", ".github/workflows/ci.yml", "tools/check.py", "somewhere/new.txt"):
             self.assertEqual(self.steps("docs/x.md", path), list(check.STEPS), path)
 
+    def test_a_tools_data_file_runs_asan(self):
+        # tools/requirements.txt and other non-Python files: no import to follow, so assume a suite uses them.
+        self.assertEqual(self.steps("tools/requirements.txt"), ["guards", "asan"])
+
+    def test_the_catalogue_runs_asan(self):
+        # tests/edit reads catalogue/sound-menu.json.
+        self.assertEqual(self.steps("catalogue/sound-menu.json"), ["guards", "asan"])
+
     def test_no_change_runs_guards(self):
         self.assertEqual(self.steps(), ["guards"])
 
@@ -125,6 +135,80 @@ class ChangedTests(unittest.TestCase):
         steps, reasons = check.changed_steps(["somewhere/new.txt"])
         self.assertIn("somewhere/new.txt", "\n".join(reasons))
         self.assertIn("everything", "\n".join(reasons))
+
+
+class ToolUseTests(unittest.TestCase):
+    """How a suite file can use a tool: every form counts, a mention in prose doesn't."""
+
+    def used(self, text):
+        return check.tools_used_in(text, {"engine_client", "parity", "cc0_card", "proto_env"})
+
+    def test_imports(self):
+        self.assertEqual(self.used("import engine_client\n"), {"engine_client"})
+        self.assertEqual(self.used("from tools.parity import dsp\n"), {"parity"})
+        self.assertEqual(self.used("    import tools.cc0_card as cc0\n"), {"cc0_card"})
+
+    def test_from_tools_import(self):
+        self.assertEqual(self.used("from tools import engine_client, cc0_card\n"), {"engine_client", "cc0_card"})
+        self.assertEqual(self.used("from tools import (\n    engine_client,\n    parity,\n)\n"),
+                         {"engine_client", "parity"})
+
+    def test_run_as_a_module_or_a_path(self):
+        self.assertEqual(self.used('cmd = [sys.executable, "-m", "tools.parity", "pieces"]\n'), {"parity"})
+        self.assertEqual(self.used("subprocess.run('python3 -m tools.cc0_card x', shell=True)\n"), {"cc0_card"})
+        self.assertEqual(self.used('ROOT / "tools/proto_env.py"\n'), {"proto_env"})
+
+    def test_prose_doesnt_count(self):
+        self.assertEqual(self.used('"""Like tools/check.py, see engine_client for the reader."""\n'), set())
+
+
+def git(root, *args):
+    subprocess.run(["git", "-C", str(root), *args], check=True, capture_output=True,
+                   env={**os.environ, "GIT_AUTHOR_NAME": "t", "GIT_AUTHOR_EMAIL": "t@example.invalid",
+                        "GIT_COMMITTER_NAME": "t", "GIT_COMMITTER_EMAIL": "t@example.invalid"})
+
+
+class ChangedPathsTests(unittest.TestCase):
+    """--changed must fail safe: the old side of a rename counts as changed."""
+
+    def repo(self, tmp):
+        root = Path(tmp)
+        git(root, "init", "-q", "-b", "main")
+        (root / "engine/cli").mkdir(parents=True)
+        (root / "engine/cli/audio_cmd.cpp").write_text("int main() { return 0; }\n" * 20)
+        git(root, "add", "-A")
+        git(root, "commit", "-qm", "base")
+        git(root, "tag", "base")
+        (root / "docs").mkdir()
+        git(root, "mv", "engine/cli/audio_cmd.cpp", "docs/moved.cpp.txt")
+        return root
+
+    def test_a_committed_rename_counts_both_paths(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = self.repo(tmp)
+            git(root, "commit", "-qm", "move")
+            paths = check.changed_paths("base", root)
+        self.assertEqual(paths, ["docs/moved.cpp.txt", "engine/cli/audio_cmd.cpp"])
+        self.assertIn("asan", check.changed_steps(paths)[0])
+
+    def test_an_uncommitted_rename_counts_both_paths(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = self.repo(tmp)
+            paths = check.changed_paths("base", root)
+        self.assertEqual(paths, ["docs/moved.cpp.txt", "engine/cli/audio_cmd.cpp"])
+
+    def test_another_firmware_checkout_runs_everything(self):
+        # Like a pin change: any Engine build, test or Parity result may differ.
+        with tempfile.TemporaryDirectory() as tmp:
+            root = self.repo(tmp)
+            git(root, "commit", "-qm", "move")
+            paths, steps, reasons = check.select_changed("base", firmware_dir="/elsewhere/firmware", root=root)
+        self.assertEqual(steps, list(check.STEPS))
+        self.assertTrue(any("--firmware-dir" in r for r in reasons), reasons)
+        with tempfile.TemporaryDirectory() as tmp:
+            root = self.repo(tmp)
+            paths, steps, reasons = check.select_changed("base", root=root)
+        self.assertEqual(steps, ["guards", "asan"])
 
 
 class OrderTests(unittest.TestCase):
@@ -228,6 +312,54 @@ class CommandTests(unittest.TestCase):
         modules = sorted(p.stem for p in (check.TESTS / "tools").glob("test_*.py"))
         self.assertEqual(got, [(f"tool-tests/{m}.log", ["PROTO", "-m", "unittest", f"tests.tools.{m}"])
                                for m in modules])
+
+
+class BuildLockTests(unittest.TestCase):
+    """Builds take turns (asan's and release's share build/_deps), and no build runs beside an alone folder."""
+
+    def checker(self):
+        events = []
+
+        class Recorder:
+            def __enter__(self):
+                events.append("lock")
+
+            def __exit__(self, *exc):
+                events.append("unlock")
+
+        checker = check.Checker(None, 1, test_jobs=2)
+        checker._proto_python = "PROTO"
+        checker.build_lock = Recorder()
+        return checker, events
+
+    def fake_run(self, events):
+        real_run, real_logs = check.run, check.LOGS
+        check.run = lambda cmd, log, timeout, cwd=check.ROOT, env=None: events.append(log)
+        logs = tempfile.TemporaryDirectory()
+        check.LOGS = Path(logs.name)
+
+        def restore():
+            check.run, check.LOGS = real_run, real_logs
+            logs.cleanup()
+        self.addCleanup(restore)
+
+    def test_an_alone_folder_holds_the_build_lock_and_others_dont(self):
+        checker, events = self.checker()
+        self.fake_run(events)
+        checker.run_test_folders("asan", [check.TestFolder("protocol", "engine", "proto", alone=True)], {})
+        self.assertEqual(events, ["lock", "asan-protocol.log", "unlock"])
+        events.clear()
+        checker.run_test_folders("asan", [check.TestFolder("core", "engine", "plain")], {})
+        self.assertEqual(events, ["asan-core.log"])
+
+    def test_a_build_waiting_for_the_lock_doesnt_start_after_a_failure(self):
+        checker, events = self.checker()
+        self.fake_run(events)
+        checker.stop.set()  # another step failed while this one waited for the lock
+        with self.assertRaises(check.StepFailed) as cm:
+            checker.engine("release", [])
+        self.assertEqual(events, ["lock", "unlock"])
+        self.assertIn("not built", str(cm.exception))
 
 
 class UnexpectedErrorTests(unittest.TestCase):
