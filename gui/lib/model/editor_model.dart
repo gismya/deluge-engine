@@ -367,7 +367,8 @@ class EditorModel extends ChangeNotifier {
   Future<void> redo() => _replay(back: false);
 
   Future<void> _replay({required bool back}) async {
-    if (!_open) return;
+    // A step moves only when its edit can go out.
+    if (!_open || _disposed || backend.status != BackendStatus.running) return;
     _flushDrag();
     final step = back ? _undo.undo() : _undo.redo();
     if (step == null) return;
