@@ -49,37 +49,19 @@ void main() {
     });
 
     test('std50_named scales as std50 and shows its option label', () {
-      // Rhythm (#210): stored as std50, each step's stored value named.
-      final names = ['Off', for (var i = 1; i <= 50; i++) 'Pattern $i'];
-      final rhythm = CatalogueSetting(
-        name: 'defaultParams.rhythm',
-        label: 'Rhythm',
-        menuPath: const ['Arpeggiator', 'Rhythm'],
-        storedIn: 'unpatched',
-        route: 'unpatched',
-        valueType: 'number',
-        display: 'std50_named',
-        min: -2147483648,
-        max: 2147483647,
-        displayMin: 0,
-        displayMax: 50,
-        options: [
-          for (var v = 0; v <= 50; v++)
-            CatalogueOption(
-              storedNumber(_s('defaultParams.lpfFrequency'), v),
-              names[v],
-            ),
-        ],
-      );
+      // Rhythm (#210): stored as std50, each step's stored value named with
+      // the firmware's pattern (arpRhythmPatternNames).
+      final rhythm = _s('defaultParams.rhythm');
+      expect(rhythm.display, 'std50_named');
       expect(storedNumber(rhythm, 25), -23);
       expect(storedNumber(rhythm, 0), -2147483648);
       expect(storedNumber(rhythm, 50), 2147483647);
       expect(shownNumber(rhythm, -23), 25);
       expect(shownNumber(rhythm, 2147483647), 50);
-      expect(formatNumber(rhythm, -2147483648), 'Off');
-      expect(formatNumber(rhythm, storedNumber(rhythm, 7)), 'Pattern 7');
+      expect(formatNumber(rhythm, -2147483648), 'None');
+      expect(formatNumber(rhythm, storedNumber(rhythm, 7)), '0--0');
       // A stored value between two steps shows the nearest step's name.
-      expect(formatNumber(rhythm, storedNumber(rhythm, 7) + 1000), 'Pattern 7');
+      expect(formatNumber(rhythm, storedNumber(rhythm, 7) + 1000), '0--0');
       expect(isChoice(rhythm), isFalse);
     });
 
