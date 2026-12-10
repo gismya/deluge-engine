@@ -260,11 +260,19 @@ void LiveHandler::handle(const proto::ToEngine& msg, MessageSender& sender) {
 	// every Edit sent before it. A render with none goes straight on to the PiecesHandler.
 	case proto::ToEngine::kRenderPiece:
 		if (hasEditorPick(msg)) {
+			uint64_t ticket = 0;
 			{
 				std::lock_guard<std::mutex> lock(editorRendersMutex_);
-				editorRenders_[msg.render_piece().id()] = false;
+				const std::string& id = msg.render_piece().id();
+				if (editorRenders_.count(id) != 0) {
+					// As the PiecesHandler refuses an id it already holds.
+					sender.send(makeErrorReply("render_piece", "a render with id '" + id + "' is already running"));
+					return;
+				}
+				ticket = ++editorRenderTickets_;
+				editorRenders_[id] = ticket;
 			}
-			enqueue([this, request = msg.render_piece()] { runEditorRender(request); });
+			enqueue([this, request = msg.render_piece(), ticket] { runEditorRender(request, ticket); });
 			return;
 		}
 		break;
@@ -273,12 +281,11 @@ void LiveHandler::handle(const proto::ToEngine& msg, MessageSender& sender) {
 		{
 			// Held by the job while it hands its render on: a cancel then finds it in the PiecesHandler.
 			std::lock_guard<std::mutex> lock(editorRendersMutex_);
-			if (auto it = editorRenders_.find(msg.cancel_render().id()); it != editorRenders_.end()) {
-				it->second = true; // its job answers RenderFailed{cancelled}
-				queued = true;
-			}
+			queued = editorRenders_.erase(msg.cancel_render().id()) != 0;
 		}
 		if (queued) {
+			// Answered now, not when its turn comes (that can be a card boot away); its job then ends with no reply.
+			sender.send(renderFailedMessage(msg.cancel_render().id(), "cancelled", ""));
 			return;
 		}
 		break;
@@ -786,25 +793,28 @@ void LiveHandler::runGetSoundXml() {
 	send(soundXmlFrom(w->xml, sound_.lastSeq));
 }
 
-void LiveHandler::runEditorRender(proto::RenderPiece request) {
-	// Ends the render here (cancelled, or no sound), once: it leaves the waiting list.
-	auto finish = [this, &request](const std::string& error) {
+void LiveHandler::runEditorRender(proto::RenderPiece request, uint64_t ticket) {
+	// Still this job's render: a CancelRender that answered it took it out (and a later render may reuse the id, with
+	// its own ticket). Call with editorRendersMutex_ held.
+	auto ours = [this, &request, ticket] {
+		const auto it = editorRenders_.find(request.id());
+		return it != editorRenders_.end() && it->second == ticket;
+	};
+	// Ends the render here (no sound, a failed write), unless a cancel has answered it already.
+	auto finish = [this, &request, &ours](const std::string& error) {
 		{
 			std::lock_guard<std::mutex> lock(editorRendersMutex_);
+			if (!ours()) {
+				return;
+			}
 			editorRenders_.erase(request.id());
 		}
 		send(renderFailedMessage(request.id(), error, ""));
 	};
-	auto cancelled = [this, &request] {
-		const auto it = editorRenders_.find(request.id());
-		return it != editorRenders_.end() && it->second;
-	};
 	{
-		std::unique_lock<std::mutex> lock(editorRendersMutex_);
-		if (cancelled()) {
-			lock.unlock();
-			finish("cancelled");
-			return;
+		std::lock_guard<std::mutex> lock(editorRendersMutex_);
+		if (!ours()) {
+			return; // cancelled while it waited: already answered
 		}
 	}
 	// The sound as it is now: while a Piece plays, the bytes it left with (spec-v2 §5.8).
@@ -838,13 +848,14 @@ void LiveHandler::runEditorRender(proto::RenderPiece request) {
 		}
 	}
 	MessageSender* sender = sender_.load();
-	std::unique_lock<std::mutex> lock(editorRendersMutex_);
-	if (cancelled() || sender == nullptr) {
-		lock.unlock();
-		finish("cancelled");
-		return;
+	std::lock_guard<std::mutex> lock(editorRendersMutex_);
+	if (!ours()) {
+		return; // cancelled meanwhile: already answered
 	}
 	editorRenders_.erase(request.id());
+	if (sender == nullptr) {
+		return; // no client to render for
+	}
 	// Handed on with the lock held, so a CancelRender that no longer finds it here finds it in the PiecesHandler.
 	proto::ToEngine msg;
 	*msg.mutable_render_piece() = std::move(request);

@@ -1537,25 +1537,38 @@ void testTryInPiece() {
 	rig.send(plain);
 	CHECK(renderPassedOn("R3", &passed) && passed.recipe().picks_size() == 1);
 
-	// Cancelled while it waits in the live queue: RenderFailed{cancelled}, and it never reaches the PiecesHandler.
+	// Cancelled while it waits in the live queue: RenderFailed{cancelled} at once, while the queue is still held (a card
+	// boot can hold it for minutes), and it never reaches the PiecesHandler. A second RenderPiece with the id of one
+	// still queued is refused; after its cancel the id can be used again, and only the new one renders.
 	rig.firmware.hold(true);
 	rig.edit(3, "v", 44);
 	rig.send(editorRender("R4"));
+	rig.send(editorRender("R4"));
+	CHECK(rig.sender.waitFor(epb::FromEngine::kError, &msg, &at, 10s,
+	                         [](const epb::FromEngine& m) { return m.error().command() == "render_piece"; }));
+	CHECK(msg.error().message().find("R4") != std::string::npos);
 	epb::ToEngine cancel;
 	cancel.mutable_cancel_render()->set_id("R4");
 	rig.send(cancel);
-	rig.firmware.hold(false);
 	CHECK(failed("R4", "cancelled"));
+	CHECK(rig.next.count(epb::ToEngine::kCancelRender) == 0); // answered here, not passed on
+	epb::ToEngine reused = editorRender("R4");
+	reused.mutable_render_piece()->set_wav_path("/r/R4-again.wav");
+	rig.send(reused);
+	rig.firmware.hold(false);
 	CHECK((rig.editReplies(3) == std::vector<std::string>{"1", "2", "3"}));
-	rig.getSoundXml(); // the queue has run past R4's job
+	CHECK(renderPassedOn("R4", &passed) && passed.wav_path() == "/r/R4-again.wav");
+	rig.getSoundXml(); // the queue has run past both R4 jobs
 	size_t xmlAt = 0;
 	CHECK(rig.sender.waitFor(epb::FromEngine::kSoundXml, &msg, &xmlAt));
 	{
 		std::lock_guard<std::mutex> lock(rig.next.mutex);
-		CHECK(std::none_of(rig.next.got.begin(), rig.next.got.end(), [](const epb::ToEngine& m) {
-			return m.has_render_piece() && m.render_piece().id() == "R4";
-		}));
+		CHECK(std::count_if(rig.next.got.begin(), rig.next.got.end(), [](const epb::ToEngine& m) {
+			      return m.has_render_piece() && m.render_piece().id() == "R4";
+		      })
+		      == 1);
 	}
+	// One reply each: the cancelled job ended silently.
 	CHECK(rig.sender.count(epb::FromEngine::kRenderFailed,
 	                       [](const epb::FromEngine& m) { return m.render_failed().id() == "R4"; })
 	      == 1);
