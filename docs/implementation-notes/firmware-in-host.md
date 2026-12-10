@@ -108,6 +108,8 @@ the sound editor in [editor.md](editor.md).
 - **Two of `Song::readFromFile`'s branches have no function to call:** `reverb` and `songCompressor`. `fx_song.cpp`
   reads them tag by tag as `readFromFile` does (the width fix for V2.1.0-beta files, the sidechain sync level capped at
   9, `model` set to Freeverb before reading). If the firmware's reader changes there, change `fx_song.cpp` with it.
+  No text-hash guard covers those branches yet (AGENTS.md's small-copy rule asks for one, like
+  `tools/startup_guard.py`), so a pin move that changes them fails no check.
   (E36)
 - **The Song's master compressor threshold is a field.** `audioCompressor`'s `thresh` goes to
   `globalEffectable.compressor.setThreshold()`; `songParams`' `compressorThreshold` is read but unused by the Song. The
