@@ -194,6 +194,36 @@ class RunStepsTests(unittest.TestCase):
         self.assertIn("asan", started)  # already running: it finishes
 
 
+class CommandTests(unittest.TestCase):
+    """The unittest command each folder runs: the same arguments as the hand-written list had."""
+
+    def commands(self, suite, folders, verbose=True):
+        calls = []
+        checker = check.Checker(None, 1, test_jobs=1)
+        checker._proto_python = "PROTO"
+        real_run = check.run
+        check.run = lambda cmd, log, timeout, cwd=check.ROOT, env=None: calls.append((cmd, log))
+        try:
+            checker.run_test_folders(suite, folders, {}, verbose=verbose)
+        finally:
+            check.run = real_run
+        return sorted((log, cmd) for cmd, log in calls)
+
+    def test_an_engine_folder_runs_discover_verbose(self):
+        got = self.commands("asan", [check.TestFolder("core", "engine", "plain", None),
+                                     check.TestFolder("protocol", "engine", "proto", "coremidi")])
+        self.assertEqual(got, [
+            ("asan-core.log", [sys.executable, "-m", "unittest", "discover", "-v", "-s", "tests/core", "-t", "."]),
+            ("asan-protocol.log", ["PROTO", "-m", "unittest", "discover", "-v", "-s", "tests/protocol", "-t", "."]),
+        ])
+
+    def test_a_split_folder_runs_each_module(self):
+        got = self.commands("guards", [f for f in check.test_folders() if f.name == "tools"], verbose=False)
+        modules = sorted(p.stem for p in (check.TESTS / "tools").glob("test_*.py"))
+        self.assertEqual(got, [(f"tool-tests/{m}.log", ["PROTO", "-m", "unittest", f"tests.tools.{m}"])
+                               for m in modules])
+
+
 class UnexpectedErrorTests(unittest.TestCase):
     """A bug in check.py itself (any exception, not only StepFailed) fails the run: it must never pass quietly."""
 

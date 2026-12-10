@@ -522,10 +522,11 @@ class Checker:
                 units.append(folder)
 
         def run_one(unit):
-            target = [f"tests.{unit.name}.{unit.module}"] if unit.module else \
-                ["discover", "-s", f"tests/{unit.name}", "-t", "."]
-            run([self.python(unit), "-m", "unittest", *(["-v"] if verbose else []), *target], log_name(unit),
-                TEST_TIMEOUT_S, env=env)
+            # unittest's -v goes after "discover", or discover rejects its own -s and -t.
+            v = ["-v"] if verbose else []
+            target = [*v, f"tests.{unit.name}.{unit.module}"] if unit.module else \
+                ["discover", *v, "-s", f"tests/{unit.name}", "-t", "."]
+            run([self.python(unit), "-m", "unittest", *target], log_name(unit), TEST_TIMEOUT_S, env=env)
 
         # Slowest first, so the long ones don't start last; --serial keeps the folders' order.
         order = units if self.serial else sorted(units, key=lambda u: -last.get(log_name(u), float("inf")))
