@@ -36,7 +36,8 @@ Out of scope for v2: §16.
 v1 §2 holds, with these changes and additions:
 
 - **Merging in this repo** (changes v1 §2): the agent may merge its own PRs when a review pass found nothing it must fix and the local checks passed on its final head with current `main` merged in (AGENTS.md → Checks). **Changed 2026-12-10 (user):** there is no CI; the user removed the macOS runner because the tests run locally anyway. **A PR that only changes documentation** (Markdown under `docs/`, `GLOSSARY.md`, `README.md`, `AGENTS.md`, skill text) needs only `python3 tools/check.py --only guards` (it confirms the PR holds no WAV, image or build output).
-- **Firmware seams** follow v1 §2 and §4. v2's seams are in §4.4. Never copy firmware code into this repo, not even to avoid a seam. **The one exception (changes v1 §2's "never a copy or a rewrite") is the slicer (§13.6):** on 2026-12-10 the user chose about 60 lines of host code over seam S8, which would have needed a firmware change.
+- **Firmware seams** follow v1 §2 and §4. v2's seams are in §4.4.
+- **The small-copy rule** (changed 2026-12-10, user; changes v1 §2's "never a copy or a rewrite"): when the firmware has no function the Engine can call, host code may repeat a small part of it, tens of lines (up to about 100), instead of a seam. It follows the firmware's calls and constants exactly, names the function and firmware commit it follows in a comment, and a text-hash guard covers each function it follows: the startup guard's pattern (v1 §3.4, `tools/startup_guard.py`), run by `check.py`'s `guards` step with `--source` under `--firmware-dir`, with a hashes file holding `checked_at_firmware` and an `--update` mode. A pin move that changes a hashed function fails the guard, and that PR brings the copy up to date before `--update`. A bigger copy, or a firmware change worth having for itself (a bug fix, 64-bit hygiene), stays a seam. The slicer (§13.6) and the song-level read (#135, closed) are cases.
 - **Writing to the card folder** (new): the Engine writes there only to save a sound (§6), to bring a sample in (§13.3), and for agents (§14). It writes a new file, or overwrites an own file (§6.2). It never deletes a file in the card folder, and it never writes into a card image: images change only by the v1 §3.6 refresh.
 - **Starting-sound templates are CC0 data written by hand in this repo.** Never derive one from a factory preset, a factory sample or any file on the factory card.
 - **Test content** stays v1's: CI uses `pack/` and fixtures the repo generates, including the templates and sounds rolled from them.
@@ -125,7 +126,7 @@ v2 needs none for the Synth editor. The spike drove every edit and the writer wi
 
 S8 (`Slicer::sliceIntoKit`, ticket F9) is dropped: the user chose host code for the slicer on 2026-12-10 (§13.6).
 
-**A seam found during a ticket** (S9, a `.syx` loader for §13.4, any other): the implementer reports it in the handoff and the PR. The orchestrator cuts the F ticket. The E ticket lands without the item that needs the seam, and a follow-up ticket, blocked by the F ticket, adds it. A ticket never waits on a seam it found.
+**A seam found during a ticket** (S9, a `.syx` loader for §13.4, any other): if the small-copy rule (§2) covers it, the implementer writes the copy with its guard in the same ticket and names it in the handoff. Otherwise the implementer reports it in the handoff and the PR. The orchestrator cuts the F ticket. The E ticket lands without the item that needs the seam, and a follow-up ticket, blocked by the F ticket, adds it. A ticket never waits on a seam it found.
 
 ## 5. The editor in the Engine
 
@@ -174,9 +175,10 @@ Edits run on the engine thread, through the v1 command queue (v1 §3.8), one at 
 - If an item can't be declared `extern` (a `static` or an unnamed namespace), seam S9 (§4.4).
 - **When the menu route doesn't work for an item** (it needs UI state, or its value type can't be set through `setValue`), in this order:
   1. the public firmware setter the item itself calls (`Sound::setSynthMode`, `Source::setOscType`), as the spike did (edit-findings §2), with the same kill and patching calls around it. The handoff names the item and the setter.
-  2. else the Setting ships `read_only`: marked in the catalogue, shown greyed in the GUI, and listed for the user in the handoff and the state file.
+  2. else a copy of the item's `writeCurrentValue` body under the small-copy rule (§2), with its guard. The handoff names the item.
+  3. else the Setting ships `read_only`: marked in the catalogue, shown greyed in the GUI, and listed for the user in the handoff and the state file.
 
-  Never copy an item's `writeCurrentValue` body into this repo. Never park E43 over an item: it lands with the rest.
+  Never park E43 over an item: it lands with the rest.
 - **Order inside one edit:** Settings that change what shows first, then the other Settings in the order given, then cables. So an undo that restores a synth mode and the values it reset works in one step.
   - **Which Settings change what shows** is the catalogue's `changes_shown`: every Setting another Setting's "shown when" reads (synth mode, oscillator types, filter modes, Mod-FX type, arp mode, polyphony, stutter direction). E43 checks "shown when" against the firmware's `isRelevant()`, so the list follows the firmware.
   - **The first pass** tries them in the order given against what shows now, then tries the refused ones again, until a round applies none. A Setting another one shows applies whichever the edit lists first.
@@ -602,7 +604,7 @@ This work comes last, after the Synth editor, Starting sounds and sending. **It 
 
 - A wavetable oscillator takes a file from the card (`osc1.fileName`) and the wave index Setting.
 - A DX7 oscillator loads a patch from a `.syx` bank: `ListDx7Bank{path}` → `Dx7Bank{path, names[]}` with the 32 voice names, `LoadDx7Patch{osc, path, index}` sets the oscillator's `dx7patch`. Then the editor edits what the Deluge's DX7 menu edits, named `osc<n>.dx7patch.<byte>` with the catalogue's DX7 names (E54 completes the catalogue's DX7 subtree, which #145 only summarised).
-- Use the firmware's own `.syx` reader. If it's tied to the UI, that's a seam found during a ticket (§4.4); never copy it.
+- Use the firmware's own `.syx` reader. If it's tied to the UI, the small-copy rule (§2) applies if the part needed is small; otherwise it's a seam found during a ticket (§4.4).
 
 ### 13.5 Sending with samples
 
@@ -613,7 +615,7 @@ This work comes last, after the Synth editor, Starting sounds and sending. **It 
 ### 13.6 The slicer (if H1 keeps it)
 
 - The firmware's slicer cuts one WAV into the drums of a single-drum Kit: region mode makes 2 to 256 equal slices, manual mode up to 64 points with a transpose each. A sliced Kit is an ordinary Kit file, so Kit Parity and sending cover it unchanged (#156).
-- **The route is host code** (changed 2026-12-10, user): no firmware seam. `Slicer::doSlice` is private and tied to the sample browser, so E58 makes the same stock calls on the Editor Kit, about 60 lines, following the firmware's code exactly rather than redesigning it:
+- **The route is host code** (changed 2026-12-10, user): no firmware seam, under the small-copy rule (§2). `Slicer::doSlice` is private and tied to the sample browser, so E58 makes the same stock calls on the Editor Kit, about 60 lines, following the firmware's code exactly rather than redesigning it:
   - **Region mode:** `doSlice`'s steps 2 to 6 in `research/slicer-size.md` (on branch `research/slicer-size`, 2df5ce7; its line numbers are at pin `775637caf`): osc 1 to sample, the fades for slices of 90 ms or more, a `SoundDrum` per slice with its zone, `assignDrumsToNoteRows`. The repeat mode is ONCE under 2002 ms per slice, else the firmware's own `FlashStorage::defaultSliceMode` (read the variable; don't hard-code CUT). `SampleHolder::loadFile` replaces the browser claim, and `killAllVoices` on the first drum comes first.
   - **Manual mode:** the manual-points block of `Slicer::buttonAction` (`numClips = numManualSlice`, `doSlice()`, then each drum's start, end and transpose from the points, the last end at `lengthInSamples`). Take the 64-point limit from `MAX_MANUAL_SLICES`.
   - The host code names the firmware commit it follows in a comment.
@@ -783,7 +785,7 @@ v1 §14 holds: the run never stops as a whole, no design question should need th
 - **Docs-only PRs** merge after their review pass once `--only guards` passed, under §2's conditions.
 - **The playability rules are drafts.** Narrow a template's ranges instead of changing a rule; note it for H2 (§8.4).
 - **A menu item the menu route can't set** takes §5.4's fallback order, and at worst ships `read_only`. It never parks E43.
-- **A seam found during a ticket** follows §4.4: the ticket lands without that item.
+- **A seam found during a ticket** follows §4.4: a small copy under §2's rule lands in the ticket; otherwise the ticket lands without that item.
 - **A new message** follows v1 §7.6: add it, raise `protocol_version`, write it into §10 in the same PR, name it in the handoff.
 
 **Highest risks,** in the order the tickets meet them:
