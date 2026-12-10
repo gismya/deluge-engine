@@ -3,7 +3,7 @@
 deluge-engine builds the Deluge community firmware's sound code for macOS (Apple Silicon). A GUI app talks to it, so the computer can play Deluge presets and Setups from MIDI and render Generative-mode Pieces. Read [docs/spec.md](docs/spec.md), [docs/spec-v2.md](docs/spec-v2.md) and [GLOSSARY.md](GLOSSARY.md) before any work. The specs hold the decisions the user made, the architecture and the tickets: v1's spec is the base, and v2's (sound editing) builds on it and lists what it changes.
 
 - The firmware is the submodule `firmware/`, from [gismya/deluge-generative](https://github.com/gismya/deluge-generative) (local checkout `~/source/deluge-generative`). Its `AGENTS.md` applies to any change you make there.
-- Never copy firmware code into this repo. Firmware changes go to gismya/deluge-generative as seam PRs (spec §4). A seam merges into `generative` under spec §2, and then the submodule pin moves to take it.
+- Use the firmware's own code. **A small host copy is allowed** (the user, 2026-12-10; spec-v2 §2): when the firmware has no function the Engine can call, host code may repeat tens of lines of firmware code (up to about 100 per feature), following its calls and constants exactly, if a text-hash guard like `tools/startup_guard.py` covers each function it follows, so a pin move that changes one fails the check. Name the function and the firmware commit in a comment. Anything bigger, or a change the firmware should have for itself (a bug fix, 64-bit hygiene), is a seam. Firmware changes go to gismya/deluge-generative as seam PRs (spec §4). A seam merges into `generative` under spec §2, and then the submodule pin moves to take it.
 - Don't move the submodule pin except to take a merged seam (spec §3.3).
 - Push your commits; don't leave them only in your local checkout. You don't need to ask first.
 - To push here, use `git enginepush <args>` (e.g. `git enginepush -u my-branch`), never `git push`. Plain `git push` is blocked for agents. The alias runs `git push origin <args>` and refuses unless `origin` is gismya/deluge-engine. In the firmware repo, use `git delugepush` instead.
@@ -14,7 +14,7 @@ deluge-engine builds the Deluge community firmware's sound code for macOS (Apple
 - **Timeouts.** Give every run of the engine or delugemu a timeout. Firmware freezes can hang forever.
 - Issues live in GitHub Issues on gismya/deluge-engine. Use the labels `needs-triage`, `needs-info`, `ready-for-agent`, `ready-for-human`, `wontfix`.
 - Running a milestone with subagents: read [docs/agents/orchestration.md](docs/agents/orchestration.md).
-- Background and traps: the spikes' findings, [docs/spike-findings.md](docs/spike-findings.md) (host build), [docs/perform-findings.md](docs/perform-findings.md) (Perform) and [docs/setup-findings.md](docs/setup-findings.md) (Setups). Add the traps you hit to `docs/implementation-notes.md`.
+- Background and traps: the spikes' findings, [docs/spike-findings.md](docs/spike-findings.md) (host build), [docs/perform-findings.md](docs/perform-findings.md) (Perform) and [docs/setup-findings.md](docs/setup-findings.md) (Setups). Before working in an area, read its file under `docs/implementation-notes/` ([the index](docs/implementation-notes.md) lists them by topic). Add each trap you hit under its topic, in the matching file, with the ticket in brackets at the end (e.g. "(E22)"); don't add a section per ticket.
 - The GUI's reference design is `prototype/screens/` on branch `prototype/screens` (spec §8). That code is throwaway: never merge it.
 
 ## Checks
