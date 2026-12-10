@@ -7,6 +7,7 @@ import 'package:deluge_engine_gui/shell/chrome.dart';
 import 'package:deluge_engine_gui/setup/setup.dart';
 import 'package:deluge_engine_gui/ui/ui.dart';
 import 'package:fixnum/fixnum.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -369,6 +370,50 @@ void main() {
     ];
     // 80 ms of dragging: a handful of sends, never one per move.
     expect(drags.length, inInclusiveRange(2, 8));
+  });
+
+  testWidgets('Undo and Redo take a step back and forth; disabled with none '
+      '(spec-v2 §11.7)', (tester) async {
+    final env = await pumpEditor(tester, open: _nightBass);
+    AppIconButton button(String k) => tester.widget<AppIconButton>(_key(k));
+    expect(button('editor-undo').onTap, isNull);
+    expect(button('editor-redo').onTap, isNull);
+
+    await env.model.editor.setValue('lpfMode', pb.Value(text: 'Off'));
+    await env.settle();
+    expect(button('editor-undo').onTap, isNotNull);
+
+    await env.tap(_key('editor-undo'));
+    expect(
+      env.sent(pb.ToEngine_Kind.edit).last.edit.settings.single.value.text,
+      '24dB',
+    );
+    expect(env.model.editor.value('lpfMode')!.text, '24dB');
+    expect(button('editor-undo').onTap, isNull);
+    expect(button('editor-redo').onTap, isNotNull);
+
+    await env.tap(_key('editor-redo'));
+    expect(env.model.editor.value('lpfMode')!.text, 'Off');
+  });
+
+  testWidgets('⌘Z and ⇧⌘Z undo and redo', (tester) async {
+    final env = await pumpEditor(tester, open: _nightBass);
+    await env.model.editor.setValue('lpfMode', pb.Value(text: 'Off'));
+    await env.settle();
+
+    await tester.sendKeyDownEvent(LogicalKeyboardKey.metaLeft);
+    await tester.sendKeyEvent(LogicalKeyboardKey.keyZ);
+    await tester.sendKeyUpEvent(LogicalKeyboardKey.metaLeft);
+    await env.settle();
+    expect(env.model.editor.value('lpfMode')!.text, '24dB');
+
+    await tester.sendKeyDownEvent(LogicalKeyboardKey.metaLeft);
+    await tester.sendKeyDownEvent(LogicalKeyboardKey.shiftLeft);
+    await tester.sendKeyEvent(LogicalKeyboardKey.keyZ);
+    await tester.sendKeyUpEvent(LogicalKeyboardKey.shiftLeft);
+    await tester.sendKeyUpEvent(LogicalKeyboardKey.metaLeft);
+    await env.settle();
+    expect(env.model.editor.value('lpfMode')!.text, 'Off');
   });
 
   testWidgets('a Setting row is touch-sized', (tester) async {

@@ -110,6 +110,7 @@ class FakeEditor {
     _cables
       ..clear()
       ..addAll(_defaultCables());
+    if (req.hasXml()) _readXml(req.xml);
     _open = true;
     _lastSeq = 0;
     return pb.SoundOpened(
@@ -601,12 +602,63 @@ class FakeEditor {
 
   // ---- XML and rolls ----
 
+  /// The fake's own file form, not the firmware's: every Setting as an
+  /// attribute by its name, and each cable as a `patchCable` element. It
+  /// reads back through [_readXml], so a recovery copy reopens the same.
   String _xml() {
     final attrs = [
-      for (final e in _values.entries)
-        if (!e.key.contains('.')) '${e.key}="${valueText(e.value)}"',
+      for (final e in _values.entries) '${e.key}="${_esc(valueText(e.value))}"',
     ];
-    return '<?xml version="1.0" encoding="UTF-8"?>\n<sound ${attrs.join(' ')}/>\n';
+    final cables = [
+      for (final c in _cables)
+        '  <patchCable source="${_esc(c.cable.source)}" '
+            'destination="${_esc(c.cable.destination)}" '
+            '${c.hasDepthOf() ? 'depthOf="${_esc(c.depthOf)}" ' : ''}'
+            'amount="${c.amount}" polarity="${_esc(c.polarity)}"/>',
+    ];
+    return '<?xml version="1.0" encoding="UTF-8"?>\n'
+        '<sound ${attrs.join(' ')}>\n${cables.join('\n')}\n</sound>\n';
+  }
+
+  static String _esc(String v) => v
+      .replaceAll('&', '&amp;')
+      .replaceAll('"', '&quot;')
+      .replaceAll('<', '&lt;');
+
+  static String _unesc(String v) => v
+      .replaceAll('&lt;', '<')
+      .replaceAll('&quot;', '"')
+      .replaceAll('&amp;', '&');
+
+  static final _attr = RegExp(r'([\w.]+)="([^"]*)"');
+
+  static Map<String, String> _attrs(String tag) => {
+    for (final m in _attr.allMatches(tag)) m.group(1)!: _unesc(m.group(2)!),
+  };
+
+  /// Takes the values [_xml] wrote (a roll's XML holds only `mode`).
+  void _readXml(String xml) {
+    final sound = RegExp(r'<sound\b[^>]*>').firstMatch(xml);
+    if (sound == null) return;
+    for (final e in _attrs(sound.group(0)!).entries) {
+      final s = settingNamed(e.key);
+      if (s == null || s.notInPreset || s.storedIn == 'cable') continue;
+      final n = s.valueType == 'number' ? int.tryParse(e.value) : null;
+      _values[e.key] = n != null ? numberValue(n) : pb.Value(text: e.value);
+    }
+    final cables = RegExp(r'<patchCable\b[^>]*>').allMatches(xml).toList();
+    if (cables.isEmpty) return;
+    _cables.clear();
+    for (final m in cables) {
+      final a = _attrs(m.group(0)!);
+      final c = pb.PatchCable(
+        cable: pb.Cable(source: a['source'], destination: a['destination']),
+        amount: Int64(int.tryParse(a['amount'] ?? '') ?? 0),
+        polarity: a['polarity'] ?? '',
+      );
+      if (a['depthOf'] case final depthOf?) c.depthOf = depthOf;
+      _cables.add(c);
+    }
   }
 
   pb.RollDone _roll(pb.Roll roll) {

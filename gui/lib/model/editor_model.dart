@@ -3,7 +3,9 @@ import 'dart:async';
 import 'package:deluge_engine_gui/backend/backend.dart';
 import 'package:deluge_engine_gui/catalogue/catalogue.g.dart';
 import 'package:deluge_engine_gui/catalogue/values.dart';
+import 'package:deluge_engine_gui/model/recovery_copy.dart';
 import 'package:deluge_engine_gui/model/sound_paths.dart';
+import 'package:deluge_engine_gui/model/undo_stack.dart';
 import 'package:deluge_engine_gui/proto/engine.pb.dart' as pb;
 import 'package:fixnum/fixnum.dart';
 import 'package:flutter/foundation.dart';
@@ -16,13 +18,20 @@ const Duration kDragInterval = Duration(microseconds: 16667);
 /// (ADR 0001): this model shows what `SoundOpened` and `SoundChanged` report,
 /// and sends `OpenSound`, `Edit`, `CloseSound` and the keyboard's notes.
 ///
+/// It keeps what survives an Engine restart (spec-v2 §10.2): the undo stack
+/// and the recovery copy, which it opens again ([reopenRecovery]).
+///
 /// [AppModel] owns it and hands it the editor's messages ([handleEvent]).
 class EditorModel extends ChangeNotifier {
   EditorModel({
     required this.backend,
     this.onStatus,
     this.dragInterval = kDragInterval,
-  });
+    RecoveryFiles? recoveryFiles,
+    this.onRecoveryChanged,
+    DateTime Function()? now,
+  }) : recoveryFiles = recoveryFiles ?? MemoryRecoveryFiles(),
+       _now = now ?? DateTime.now;
 
   final Backend backend;
 
@@ -30,6 +39,14 @@ class EditorModel extends ChangeNotifier {
   final void Function(String message, {bool error})? onStatus;
 
   final Duration dragInterval;
+
+  /// The recovery copy's file (spec-v2 §11.8).
+  final RecoveryFiles recoveryFiles;
+
+  /// Called when [recovery] changes, so `state.json` keeps it.
+  final void Function()? onRecoveryChanged;
+
+  final DateTime Function() _now;
 
   bool _disposed = false;
 
@@ -53,10 +70,34 @@ class EditorModel extends ChangeNotifier {
   final Map<String, int> _localSeq = {};
   int _seq = 0;
 
+  // ---- The recovery copy (spec-v2 §5.7, §11.8) ----
+  EditorRecovery? _recovery;
+
+  /// What the open() waiting for its `SoundOpened` asked for.
+  _Opening? _pendingOpen;
+
+  /// When the app last sent the recovery copy to the Engine.
+  DateTime? _recoveryOpenedAt;
+
   // ---- Drags ----
   Timer? _dragTimer;
   final Map<String, pb.Value> _dragPending = {};
   final Map<String, pb.PatchCable> _dragCables = {};
+
+  /// The drag in progress, from its first step to [endDrag].
+  _DragGroup? _drag;
+
+  /// The drag the values in [_dragPending] and [_dragCables] belong to.
+  _DragGroup? _pendingGroup;
+
+  // ---- Undo (spec-v2 §11.7) ----
+  final UndoStack _undo = UndoStack();
+
+  /// The drag each drag edit's seq belongs to, until its reply comes.
+  final Map<int, _DragGroup> _seqGroup = {};
+
+  /// The seqs of undo and redo edits: their replies aren't steps.
+  final Set<int> _replaySeqs = {};
 
   // ---- View ----
   bool _pickerOpen = false;
@@ -89,6 +130,15 @@ class EditorModel extends ChangeNotifier {
   /// The module the detail pane shows.
   String get module => _module;
   int? get lastNote => _lastNote;
+
+  /// What `state.json` keeps beside the recovery copy, or null with no sound.
+  EditorRecovery? get recovery => _recovery;
+
+  /// Whether [undo] has a step to take back (spec-v2 §11.7).
+  bool get canUndo => _open && _undo.canUndo;
+
+  /// Whether [redo] has an undone step to apply again.
+  bool get canRedo => _open && _undo.canRedo;
   int? get lastVelocity => _lastVelocity;
 
   /// Setting [name]'s value now: one being sent wins over the last reply.
@@ -148,12 +198,15 @@ class EditorModel extends ChangeNotifier {
   // ---- Commands ----
 
   /// Opens the preset at card [path] (spec-v2 §5.1), or preset [xml] with
-  /// [name]. [sourcePath] is the file it came from (empty for a roll).
+  /// [name]. [sourcePath] is the file it came from (empty for a roll); a
+  /// rolled sound gives its [template] and [rollNumber] (spec-v2 §11.9).
   Future<void> open({
     String? path,
     String? xml,
     String? name,
     String? sourcePath,
+    String template = '',
+    int? rollNumber,
   }) async {
     // A drag value still waiting goes to the sound it was made on, before
     // the new one replaces it.
@@ -167,16 +220,69 @@ class EditorModel extends ChangeNotifier {
     } else {
       request.xml = xml ?? '';
     }
+    _pendingOpen = _Opening(
+      xml: path == null ? request.xml : null,
+      template: template,
+      rollNumber: rollNumber,
+    );
     _opening = true;
     _notify();
     await _send(() => backend.openSound(request), 'open the sound');
   }
 
-  /// Releases and frees the sound.
+  /// Releases and frees the sound, and deletes its recovery copy.
   Future<void> close() async {
     _clear();
+    _undo.clear();
+    _setRecovery(null);
+    recoveryFiles.delete();
     _notify();
     await _send(backend.closeSound, 'close the sound');
+  }
+
+  /// Opens the recovery copy again (spec-v2 §5.7): after an Engine restart,
+  /// and at launch, once the card is ready. The undo stack stays. If the
+  /// Engine failed within [kRecoveryFreezeWindow] of the last time, it opens
+  /// nothing, keeps the file and says so.
+  Future<void> reopenRecovery() async {
+    final r = _recovery;
+    if (_disposed || r == null || _open || _opening) return;
+    if (r.froze) {
+      onStatus?.call(
+        'The recovery copy of ${r.name} stopped the Engine, so it isn\'t '
+        'opened again. It is kept at ${recoveryFiles.path}',
+        error: true,
+      );
+      return;
+    }
+    final xml = recoveryFiles.read();
+    final request = pb.OpenSound(name: r.name, sourcePath: r.sourcePath);
+    if (xml != null) {
+      request.xml = xml;
+    } else if (r.sourcePath.isNotEmpty && !r.edited) {
+      request.path = r.sourcePath;
+    } else {
+      // Nothing to open it from.
+      _setRecovery(null);
+      return;
+    }
+    _pendingOpen = _Opening(restore: r);
+    _opening = true;
+    _recoveryOpenedAt = _now();
+    _notify();
+    await _send(() => backend.openSound(request), 'reopen the sound');
+  }
+
+  /// The Engine failed (froze, crashed or exited; not a planned restart).
+  /// Within [kRecoveryFreezeWindow] of opening the recovery copy, that copy
+  /// is blamed: nothing opens next time (spec-v2 §5.7).
+  void engineFailed() {
+    final at = _recoveryOpenedAt;
+    _recoveryOpenedAt = null;
+    final r = _recovery;
+    if (at == null || r == null) return;
+    if (_now().difference(at) >= kRecoveryFreezeWindow) return;
+    _setRecovery(r.copyWith(froze: true));
   }
 
   /// Sets Setting [name] to [v] in one non-drag `Edit`.
@@ -192,6 +298,14 @@ class EditorModel extends ChangeNotifier {
   /// went out in the last [dragInterval], else combined with the next steps
   /// and sent when it ends (spec-v2 §5.6).
   void dragValue(String name, pb.Value v) {
+    final drag = _drag ??= _DragGroup();
+    if (_pendingGroup != drag &&
+        (_dragPending.isNotEmpty || _dragCables.isNotEmpty)) {
+      // The last value of the drag before is still waiting: it goes out on
+      // its own, so each drag edit belongs to one drag.
+      _sendDrag();
+    }
+    _pendingGroup = drag;
     final s = settingNamed(name);
     if (s != null && s.storedIn == 'cable') {
       _dragCables[name] = _cableEdit(s, v.number.toInt());
@@ -207,6 +321,7 @@ class EditorModel extends ChangeNotifier {
   /// so drag edits stay [dragInterval] apart; if no drag edit went out in the
   /// last [dragInterval], nothing is waiting.
   void endDrag() {
+    _drag = null;
     if (_dragTimer == null) _flushDrag();
   }
 
@@ -229,6 +344,8 @@ class EditorModel extends ChangeNotifier {
 
   void _sendDrag() {
     final edit = _newEdit(drag: true);
+    final group = _pendingGroup;
+    if (group != null) _seqGroup[edit.seq.toInt()] = group;
     for (final e in _dragPending.entries) {
       edit.settings.add(pb.SettingValue(name: e.key, value: e.value));
       _localSeq[e.key] = edit.seq.toInt();
@@ -240,6 +357,29 @@ class EditorModel extends ChangeNotifier {
     _dragPending.clear();
     _dragCables.clear();
     unawaited(_sendEdit(edit));
+  }
+
+  /// Takes back the newest step: its old values go out as one non-drag
+  /// `Edit`, so params ramp (spec-v2 §11.7).
+  Future<void> undo() => _replay(back: true);
+
+  /// Applies the newest undone step again.
+  Future<void> redo() => _replay(back: false);
+
+  Future<void> _replay({required bool back}) async {
+    if (!_open) return;
+    _flushDrag();
+    final step = back ? _undo.undo() : _undo.redo();
+    if (step == null) return;
+    final edit = step.edit(back: back, seq: ++_seq);
+    final seq = edit.seq.toInt();
+    _replaySeqs.add(seq);
+    for (final sv in edit.settings) {
+      _local[sv.name] = sv.value;
+      _localSeq[sv.name] = seq;
+    }
+    _notify();
+    await _sendEdit(edit);
   }
 
   pb.Edit _newEdit({required bool drag}) =>
@@ -305,10 +445,16 @@ class EditorModel extends ChangeNotifier {
         _onOpened(msg.soundOpened);
       case pb.FromEngine_Kind.soundChanged:
         _onChanged(msg.soundChanged);
+      case pb.FromEngine_Kind.soundXml:
+        // The recovery copy (spec-v2 §11.8); one for a sound since closed
+        // isn't kept.
+        if (_open && _recovery != null) recoveryFiles.write(msg.soundXml.xml);
+        return;
       case pb.FromEngine_Kind.error:
         final command = msg.error.command;
         if (command == 'open_sound') {
           _opening = false;
+          _pendingOpen = null;
         } else if (command == 'edit') {
           _local.clear();
           _localSeq.clear();
@@ -323,14 +469,40 @@ class EditorModel extends ChangeNotifier {
 
   void _onOpened(pb.SoundOpened o) {
     _opening = false;
+    final opening = _pendingOpen;
+    _pendingOpen = null;
+    final restore = opening?.restore;
     if (!o.ok) {
       onStatus?.call(
-        "Couldn't open ${o.name.isEmpty ? 'the sound' : o.name}: ${o.error}",
+        restore != null
+            ? "Couldn't reopen the recovery copy of ${restore.name}: ${o.error}"
+            : "Couldn't open ${o.name.isEmpty ? 'the sound' : o.name}: "
+                  '${o.error}',
         error: true,
       );
       return;
     }
     _clear();
+    if (restore == null) {
+      // A sound the user opened: a new stack, and a new recovery copy.
+      _undo.clear();
+      _recoveryOpenedAt = null;
+      final xml = opening?.xml;
+      if (xml != null) {
+        recoveryFiles.write(xml);
+      } else {
+        recoveryFiles.delete();
+      }
+      _setRecovery(
+        EditorRecovery(
+          name: o.name,
+          sourcePath: o.sourcePath,
+          template: opening?.template ?? '',
+          rollNumber: opening?.rollNumber,
+        ),
+      );
+    }
+    _edited = restore?.edited ?? false;
     _open = true;
     _name = o.name;
     _sourcePath = o.sourcePath;
@@ -346,10 +518,11 @@ class EditorModel extends ChangeNotifier {
       _options[opt.name] = List.unmodifiable(opt.choices);
     }
     _warnings = List.unmodifiable(o.warnings);
+    final opened = restore != null
+        ? 'Reopened ${o.name} from its recovery copy'
+        : 'Opened ${o.name}';
     onStatus?.call(
-      o.warnings.isEmpty
-          ? 'Opened ${o.name}'
-          : 'Opened ${o.name}: ${o.warnings.join('; ')}',
+      o.warnings.isEmpty ? opened : '$opened: ${o.warnings.join('; ')}',
     );
   }
 
@@ -362,7 +535,13 @@ class EditorModel extends ChangeNotifier {
     for (final cc in c.cableChanges) {
       _applyCableChange(cc);
     }
-    if (c.changes.isNotEmpty || c.cableChanges.isNotEmpty) _edited = true;
+    final changed = c.changes.isNotEmpty || c.cableChanges.isNotEmpty;
+    if (changed) {
+      _edited = true;
+      final r = _recovery;
+      if (r != null && !r.edited) _setRecovery(r.copyWith(edited: true));
+    }
+    _recordStep(c);
     if (c.hiddenChanged) {
       _hidden
         ..clear()
@@ -385,6 +564,23 @@ class EditorModel extends ChangeNotifier {
     } else if (c.voicesReleased) {
       onStatus?.call('The change released the held notes');
     }
+  }
+
+  /// Makes [c] an undo step, or adds it to its drag's step. An undo's or a
+  /// redo's reply isn't a step.
+  void _recordStep(pb.SoundChanged c) {
+    final seq = c.seq.toInt();
+    final group = _seqGroup.remove(seq);
+    if (_replaySeqs.remove(seq)) return;
+    if (c.changes.isEmpty && c.cableChanges.isEmpty) return;
+    final step = group?.step;
+    if (step != null && _undo.holds(step)) {
+      step.add(c);
+      return;
+    }
+    final next = UndoStep()..add(c);
+    group?.step = next;
+    _undo.push(next);
   }
 
   void _applyCableChange(pb.CableChange cc) {
@@ -412,7 +608,18 @@ class EditorModel extends ChangeNotifier {
     }
   }
 
-  /// Forgets the sound, as an Engine restart does (spec-v2 §5.1).
+  void _setRecovery(EditorRecovery? r) {
+    _recovery = r;
+    onRecoveryChanged?.call();
+  }
+
+  /// Takes what `state.json` kept at launch; [reopenRecovery] opens it.
+  void loadRecovery(EditorRecovery? r) {
+    _recovery = r;
+  }
+
+  /// Forgets the sound, as an Engine restart does (spec-v2 §5.1). The undo
+  /// stack and the recovery copy stay.
   void reset() {
     if (!_open && !_opening) return;
     _clear();
@@ -424,8 +631,13 @@ class EditorModel extends ChangeNotifier {
     _dragTimer = null;
     _dragPending.clear();
     _dragCables.clear();
+    _drag = null;
+    _pendingGroup = null;
+    _seqGroup.clear();
+    _replaySeqs.clear();
     _open = false;
     _opening = false;
+    _pendingOpen = null;
     _name = '';
     _sourcePath = '';
     _kind = '';
@@ -449,4 +661,23 @@ class EditorModel extends ChangeNotifier {
     _dragTimer?.cancel();
     super.dispose();
   }
+}
+
+/// One drag, from its first step to its end: its replies make one undo step
+/// (spec-v2 §11.7).
+class _DragGroup {
+  UndoStep? step;
+}
+
+/// What an [EditorModel.open] or [EditorModel.reopenRecovery] waits for.
+class _Opening {
+  const _Opening({this.xml, this.template = '', this.rollNumber, this.restore});
+
+  /// The XML the sound opens from, which becomes its recovery copy.
+  final String? xml;
+  final String template;
+  final int? rollNumber;
+
+  /// The recovery copy being opened again, or null for a new sound.
+  final EditorRecovery? restore;
 }
