@@ -3,7 +3,7 @@
 #   cmake -S . -B build/release -G Ninja -DCMAKE_BUILD_TYPE=Release                    (-O2)
 #   cmake -S . -B build/asan    -G Ninja -DCMAKE_BUILD_TYPE=Debug -DDELUGE_SANITIZE=ON  (-O1, ASan + UBSan)
 #
-# tools/check.py runs both, as CI does. Build output goes under build/, which is never tracked.
+# tools/check.py runs both. Build output goes under build/, which is never tracked.
 cmake_minimum_required(VERSION 3.25)
 cmake_policy(SET CMP0135 NEW)
 project(deluge_engine LANGUAGES C CXX)
