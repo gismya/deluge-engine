@@ -3753,8 +3753,8 @@
    "stored_in": "sound",
    "value_type": "number",
    "range": [
-    0,
-    4294967040
+    -2147483648,
+    2147483647
    ],
    "display": "phase",
    "display_range": [
@@ -3762,7 +3762,7 @@
     360
    ],
    "display_map": {
-    "4294967295": -1
+    "-1": -1
    },
    "shown": "oscillator: not a Sample unless FM; a Wavetable needs a file. Modulator: FM only",
    "hidden_reason": "Not used by this oscillator",
@@ -3777,7 +3777,7 @@
     "layer": 1
    },
    "not_in_preset": false,
-   "note": "an unsigned 32-bit value: degrees * 11930464, off as 0xFFFFFFFF; the menu shows stored / 11930464, and off as -1. The range doesn't fit an int32_t: the file writes the same 32 bits as a signed number (off as -1, past 180 degrees negative)"
+   "note": "the firmware's uint32_t degrees * 11930464 (off 0xFFFFFFFF), which the file holds as a signed int32 (writeAttribute(int32_t), readTagOrAttributeValueInt): off is -1, past 180 degrees is negative. The menu shows (uint32)stored / 11930464, and off as -1"
   },
   {
    "name": "osc1.reversed",
@@ -4404,8 +4404,8 @@
    "stored_in": "sound",
    "value_type": "number",
    "range": [
-    0,
-    4294967040
+    -2147483648,
+    2147483647
    ],
    "display": "phase",
    "display_range": [
@@ -4413,7 +4413,7 @@
     360
    ],
    "display_map": {
-    "4294967295": -1
+    "-1": -1
    },
    "shown": "oscillator: not a Sample unless FM; a Wavetable needs a file. Modulator: FM only",
    "hidden_reason": "Not used by this oscillator",
@@ -4428,7 +4428,7 @@
     "layer": 1
    },
    "not_in_preset": false,
-   "note": "an unsigned 32-bit value: degrees * 11930464, off as 0xFFFFFFFF; the menu shows stored / 11930464, and off as -1. The range doesn't fit an int32_t: the file writes the same 32 bits as a signed number (off as -1, past 180 degrees negative)"
+   "note": "the firmware's uint32_t degrees * 11930464 (off 0xFFFFFFFF), which the file holds as a signed int32 (writeAttribute(int32_t), readTagOrAttributeValueInt): off is -1, past 180 degrees is negative. The menu shows (uint32)stored / 11930464, and off as -1"
   },
   {
    "name": "osc2.reversed",
@@ -4822,8 +4822,8 @@
    "stored_in": "sound",
    "value_type": "number",
    "range": [
-    0,
-    4294967040
+    -2147483648,
+    2147483647
    ],
    "display": "phase",
    "display_range": [
@@ -4831,7 +4831,7 @@
     360
    ],
    "display_map": {
-    "4294967295": -1
+    "-1": -1
    },
    "shown": "oscillator: not a Sample unless FM; a Wavetable needs a file. Modulator: FM only",
    "hidden_reason": "Not used by this oscillator",
@@ -4846,7 +4846,7 @@
     "layer": 1
    },
    "not_in_preset": false,
-   "note": "an unsigned 32-bit value: degrees * 11930464, off as 0xFFFFFFFF; the menu shows stored / 11930464, and off as -1. The range doesn't fit an int32_t: the file writes the same 32 bits as a signed number (off as -1, past 180 degrees negative)"
+   "note": "the firmware's uint32_t degrees * 11930464 (off 0xFFFFFFFF), which the file holds as a signed int32 (writeAttribute(int32_t), readTagOrAttributeValueInt): off is -1, past 180 degrees is negative. The menu shows (uint32)stored / 11930464, and off as -1"
   },
   {
    "name": "modulator2.transpose",
@@ -4973,8 +4973,8 @@
    "stored_in": "sound",
    "value_type": "number",
    "range": [
-    0,
-    4294967040
+    -2147483648,
+    2147483647
    ],
    "display": "phase",
    "display_range": [
@@ -4982,7 +4982,7 @@
     360
    ],
    "display_map": {
-    "4294967295": -1
+    "-1": -1
    },
    "shown": "oscillator: not a Sample unless FM; a Wavetable needs a file. Modulator: FM only",
    "hidden_reason": "Not used by this oscillator",
@@ -4997,7 +4997,7 @@
     "layer": 1
    },
    "not_in_preset": false,
-   "note": "an unsigned 32-bit value: degrees * 11930464, off as 0xFFFFFFFF; the menu shows stored / 11930464, and off as -1. The range doesn't fit an int32_t: the file writes the same 32 bits as a signed number (off as -1, past 180 degrees negative)"
+   "note": "the firmware's uint32_t degrees * 11930464 (off 0xFFFFFFFF), which the file holds as a signed int32 (writeAttribute(int32_t), readTagOrAttributeValueInt): off is -1, past 180 degrees is negative. The menu shows (uint32)stored / 11930464, and off as -1"
   },
   {
    "name": "modulator2.toModulator1",

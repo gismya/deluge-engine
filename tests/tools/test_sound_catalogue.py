@@ -119,14 +119,19 @@ class Rules(unittest.TestCase):
             self.assertEqual(s["display_range"], [0, 128], x)
 
     def test_retrigger_phase_holds_the_stored_phase(self):
-        # The menu's degrees * 11930464 as an unsigned 32-bit value, off as 0xFFFFFFFF (osc/retrigger_phase.h).
+        # The field is a uint32_t (degrees * 11930464, off 0xFFFFFFFF), but the file holds it as a signed int32:
+        # writeAttribute(int32_t) writes it, readTagOrAttributeValueInt() reads it. So off is -1 in the file, and
+        # 270 degrees is 3221225280 - 2**32 = -1073742016.
+        off, deg270 = -1, -1073742016
         for name in ("osc1.retrigPhase", "osc2.retrigPhase", "modulator1.retrigPhase", "modulator2.retrigPhase"):
             s = setting(name)
-            self.assertEqual(s["range"], [0, 360 * 11930464], name)
-            self.assertGreater(s["range"][1], 2**31 - 1)  # doesn't fit an int32_t
+            self.assertEqual(s["range"], [-2**31, 2**31 - 1], name)
+            for v in (off, deg270):
+                self.assertTrue(s["range"][0] <= v <= s["range"][1], (name, v))
             self.assertEqual(s["display"], "phase", name)
             self.assertEqual(s["display_range"], [-1, 360], name)
-            self.assertEqual(s["display_map"], {str(0xFFFFFFFF): -1}, name)
+            self.assertEqual(s["display_map"], {"-1": -1}, name)  # off
+            self.assertIn("(uint32)", s["note"], name)
 
     def test_midi_channel_holds_the_stored_channel(self):
         # The file stores 0..15, 255 for off (sound.cpp, midi/sound/channel.h).

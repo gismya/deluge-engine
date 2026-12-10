@@ -55,8 +55,8 @@ catalogue/sound-menu.json, the schema (schema 1):
     - `std50`: int32 → 0..50; `half50`: 0..INT32_MAX → 0..50; `pan25`: int32 → -25..25; `cable`: the cable amount
       → -5000..5000; `semitones`, `cents`, `int`: as stored; `enum`, `toggle`: an option; `text`: a string;
     - `knob128`: stored >> 24 (0..128; the menu writes its 128 as 127 << 24, Blend as ONE_Q31);
-    - `phase`: stored / 11930464 degrees, with 0xFFFFFFFF (off) shown as -1. The stored range is unsigned 32-bit
-      and doesn't fit an int32_t; the file writes the same 32 bits as a signed number;
+    - `phase`: (uint32)stored / 11930464 degrees, with -1 (off) shown as -1. The file holds the firmware's uint32_t
+      as a signed int32, so past 180 degrees it's negative (270 degrees is -1073742016);
     - `midi_channel`: stored + 1, with 255 (off) shown as 0;
     - `rate_table`: the index of the table entry nearest stored >> shift (the note names the table and shift);
     - `sync`: a compound text (below), or an index into the sync options the Engine reports.
@@ -111,7 +111,6 @@ PARAMS_NS = "deluge::modulation::params"
 
 INT32_MIN, INT32_MAX = -(2**31), 2**31 - 1
 CABLE_MAX = (5000 * 922337203685477) >> 32  # patch_cable_strength.cpp: menu 5000 -> the stored amount
-PHASE_STEP, PHASE_OFF = 11930464, 0xFFFFFFFF  # osc/retrigger_phase.h: degrees * PHASE_STEP; off
 
 # --------------------------------------------------------------------------------------------------------------
 # Hand-kept class table.
@@ -287,14 +286,14 @@ CLASSES: dict[str, dict] = {
                             hidden="This oscillator type has no pulse width"),
     "osc::source::Feedback": dict(kind=P, display="std50", shown="FM, or the oscillator is DX7",
                                   hidden="Only FM and DX7 oscillators have feedback"),
-    "osc::RetriggerPhase": dict(kind="sound", names=["{part}{n}.retrigPhase"], display="phase", range=[0, 360 * PHASE_STEP],
-                                display_range=[-1, 360], display_map={str(PHASE_OFF): -1},
+    "osc::RetriggerPhase": dict(kind="sound", names=["{part}{n}.retrigPhase"], display="phase", range=[INT32_MIN, INT32_MAX],
+                                display_range=[-1, 360], display_map={"-1": -1},
                                 shown="oscillator: not a Sample unless FM; a Wavetable needs a file. Modulator: FM only",
                                 hidden="Not used by this oscillator",
-                                note="an unsigned 32-bit value: degrees * 11930464, off as 0xFFFFFFFF; the menu shows "
-                                     "stored / 11930464, and off as -1. The range doesn't fit an int32_t: the file "
-                                     "writes the same 32 bits as a signed number (off as -1, past 180 degrees "
-                                     "negative)"),
+                                note="the firmware's uint32_t degrees * 11930464 (off 0xFFFFFFFF), which the file "
+                                     "holds as a signed int32 (writeAttribute(int32_t), readTagOrAttributeValueInt): "
+                                     "off is -1, past 180 degrees is negative. The menu shows (uint32)stored / "
+                                     "11930464, and off as -1"),
     "sample::Reverse": dict(kind="source", names=["osc{n}.reversed"], display="toggle",
                             shown="Subtractive, a Sample with a file loaded", hidden="Only a Sample oscillator"),
     "sample::Repeat": dict(kind="source", names=["osc{n}.loopMode"], display="enum", shown="Subtractive, a Sample with "
