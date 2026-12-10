@@ -59,7 +59,7 @@ void main() {
     await pumpEventQueue();
     r = await roll(pb.Roll(id: 'r2', templateId: 'nope'));
     expect(r.single.rollFailed.id, 'r2');
-    expect(r.single.rollFailed.error, contains('nope'));
+    expect(r.single.rollFailed.error, "unknown template 'nope'");
   });
 
   test('the same Roll number gives the same sound', () async {
@@ -77,7 +77,7 @@ void main() {
       'to the rolled cables (deleted at 0)', () async {
     await start();
     var r = await roll(pb.Roll(id: 'x', templateId: 'pad', area: 'filter'));
-    expect(r.single.rollFailed.error, 'no sound is open');
+    expect(r.single.rollFailed.error, 'no sound is open in the editor');
 
     await backend.openSound(
       pb.OpenSound(path: 'SYNTHS/Night Bass 2.XML', name: 'Night Bass 2'),
@@ -133,9 +133,18 @@ void main() {
     await start();
     await backend.openSound(pb.OpenSound(path: 'SYNTHS/X.XML', name: 'X'));
     await pumpEventQueue();
-    final r = await roll(pb.Roll(id: 'b', templateId: 'bell', area: 'filter'));
+    var r = await roll(pb.Roll(id: 'b', templateId: 'bell', area: 'filter'));
     expect(r.single.rollFailed.id, 'b');
-    expect(r.single.rollFailed.error, isNotEmpty);
+    expect(
+      r.single.rollFailed.error,
+      "the template 'bell' draws nothing in the filter area",
+    );
+    r = await roll(pb.Roll(id: 'c', templateId: 'pad', area: 'lfo'));
+    expect(r.single.rollFailed.id, 'c');
+    expect(
+      r.single.rollFailed.error,
+      "unknown area 'lfo': oscillators, filter, envelopes, modulation or fx",
+    );
   });
 
   test('a new Roll cancels the one running; "cancelled" comes after the new '

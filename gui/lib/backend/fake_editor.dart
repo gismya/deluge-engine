@@ -21,28 +21,30 @@ class FakeEditor {
   int _lastSeq = 0;
   int _rollNumber = 4120;
 
-  /// The templates of Starting sounds (spec-v2 §8.1), as `Templates` sends
-  /// them, with the areas each one's ranges draw in (§8.5). Bell is FM and
-  /// draws no filter, as E49's does.
+  /// The templates of Starting sounds, as E50's `Templates` sends them: in
+  /// spec-v2 §8.1's order, Blank first, each with the areas its ranges draw
+  /// in (§8.5; from `templates/*.ranges.json`).
   static final List<pb.TemplateInfo> templates = [
-    for (final (id, name) in const [
-      ('bass', 'Bass'),
-      ('lead', 'Lead'),
-      ('pad', 'Pad'),
-      ('pluck', 'Pluck'),
-      ('keys', 'Keys'),
-      ('bell', 'Bell'),
-      ('texture', 'Texture/Drone'),
-      ('fx', 'FX/Noise'),
-      ('blank', 'Blank'),
+    for (final (id, name, areas) in const [
+      ('blank', 'Blank', ['oscillators', 'filter', 'envelopes']),
+      ('bass', 'Bass', ['oscillators', 'filter', 'envelopes', 'modulation']),
+      ('lead', 'Lead', _allAreas),
+      ('pad', 'Pad', _allAreas),
+      ('pluck', 'Pluck', _allAreas),
+      ('keys', 'Keys', ['oscillators', 'envelopes', 'modulation', 'fx']),
+      ('bell', 'Bell', ['oscillators', 'envelopes', 'modulation', 'fx']),
+      ('texture', 'Texture/Drone', _allAreas),
+      ('fx', 'FX/Noise', _allAreas),
     ])
-      pb.TemplateInfo(
-        id: id,
-        name: name,
-        areas: id == 'bell'
-            ? const ['oscillators', 'envelopes', 'modulation', 'fx']
-            : const ['oscillators', 'filter', 'envelopes', 'modulation', 'fx'],
-      ),
+      pb.TemplateInfo(id: id, name: name, areas: areas),
+  ];
+
+  static const List<String> _allAreas = [
+    'oscillators',
+    'filter',
+    'envelopes',
+    'modulation',
+    'fx',
   ];
 
   /// Cables every sound the fake opens holds beyond its own, as read from
@@ -861,14 +863,24 @@ class FakeEditor {
     final template = templates
         .where((t) => t.id == roll.templateId)
         .firstOrNull;
-    if (template == null) return failed('unknown template: ${roll.templateId}');
+    // E50's refusals (spec-v2 §10.5), in serve's order.
+    if (template == null) {
+      return failed("unknown template '${roll.templateId}'");
+    }
     if (roll.hasArea()) {
-      if (!_open) return failed('no sound is open');
-      if (!template.areas.contains(roll.area)) {
+      if (!_allAreas.contains(roll.area)) {
         return failed(
-          "the ${template.name} template doesn't roll the ${roll.area}",
+          "unknown area '${roll.area}': oscillators, filter, envelopes, "
+          'modulation or fx',
         );
       }
+      if (!template.areas.contains(roll.area)) {
+        return failed(
+          "the template '${template.id}' draws nothing in the ${roll.area} "
+          'area',
+        );
+      }
+      if (!_open) return failed('no sound is open in the editor');
     }
     final number = roll.hasRollNumber() ? roll.rollNumber : _rollNumber++;
     final done = pb.RollDone(

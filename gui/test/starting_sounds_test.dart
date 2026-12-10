@@ -88,6 +88,7 @@ void main() {
       expect(
         [for (final t in env.starting.templates) t.id],
         [
+          'blank',
           'bass',
           'lead',
           'pad',
@@ -96,7 +97,6 @@ void main() {
           'bell',
           'texture',
           'fx',
-          'blank',
         ],
       );
       expect(env.starting.templateName('texture'), 'Texture/Drone');
