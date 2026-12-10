@@ -48,6 +48,11 @@ void main() {
     expect(sectionOf(settingByName('filterRoute')!), isNull);
     expect(moduleFor('osc2.type')!.key, 'Oscillator 2');
     expect(moduleFor('defaultParams.noiseVolume')!.key, 'Mixer');
+    // The Mixer's own levels come before the noise it borrows from FX.
+    expect(
+      moduleNamed('Mixer')!.settings.last.name,
+      'defaultParams.noiseVolume',
+    );
   });
 
   test('a transpose pair reads Transpose and Cents', () {

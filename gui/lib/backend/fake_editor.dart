@@ -101,7 +101,8 @@ class FakeEditor {
   pb.SoundOpened _openSound(pb.OpenSound req) {
     final path = req.hasPath() ? req.path : '';
     final name = req.name.isNotEmpty ? req.name : _nameOf(path);
-    final fm = '$path $name'.toUpperCase().contains('FM') ||
+    final fm =
+        '$path $name'.toUpperCase().contains('FM') ||
         (req.hasXml() && req.xml.contains('mode="fm"'));
     _values
       ..clear()
@@ -150,7 +151,7 @@ class FakeEditor {
     'modulator1.transpose': 12,
     'modulator2.transpose': 19,
     'lpfMode': '24dB',
-    'defaultParams.lpfFrequency': 18,
+    'defaultParams.lpfFrequency': 20,
     'defaultParams.lpfResonance': 22,
     'defaultParams.lpfMorph': 0,
     'hpfMode': 'Off',
@@ -309,9 +310,22 @@ class FakeEditor {
       }
     }
     final modFx = _text('modFXType');
-    const depth = {'chorus', 'StereoChorus', 'grainFX', 'phaser', 'TapeWarble', 'dimension'};
+    const depth = {
+      'chorus',
+      'StereoChorus',
+      'grainFX',
+      'phaser',
+      'TapeWarble',
+      'dimension',
+    };
     const feedback = {'flanger', 'phaser', 'grainFX', 'TapeWarble'};
-    const offset = {'chorus', 'StereoChorus', 'grainFX', 'TapeWarble', 'dimension'};
+    const offset = {
+      'chorus',
+      'StereoChorus',
+      'grainFX',
+      'TapeWarble',
+      'dimension',
+    };
     if (!depth.contains(modFx)) hide.add('defaultParams.modFXDepth');
     if (modFx == 'none') hide.add('defaultParams.modFXRate');
     if (!feedback.contains(modFx)) hide.add('defaultParams.modFXFeedback');
@@ -360,7 +374,8 @@ class FakeEditor {
         options = options.sublist(0, 7);
       }
       out[s.name] = [
-        for (final o in options) pb.OptionChoice(value: '${o.value}', label: o.label),
+        for (final o in options)
+          pb.OptionChoice(value: '${o.value}', label: o.label),
       ];
     }
     return out;
@@ -393,7 +408,13 @@ class FakeEditor {
 
   // ---- Edits ----
 
-  static const _showsFirst = ['mode', 'osc1.type', 'osc2.type', 'lpfMode', 'hpfMode'];
+  static const _showsFirst = [
+    'mode',
+    'osc1.type',
+    'osc2.type',
+    'lpfMode',
+    'hpfMode',
+  ];
 
   pb.SoundChanged _edit(pb.Edit edit) {
     _lastSeq = edit.seq.toInt();
@@ -461,7 +482,8 @@ class FakeEditor {
     }
     if (s.readOnly) return 'not editable in the app yet';
     final v = sv.value;
-    final hidden = hiddenBefore.containsKey(s.name) || _hidden().containsKey(s.name);
+    final hidden =
+        hiddenBefore.containsKey(s.name) || _hidden().containsKey(s.name);
     if (hidden && valueText(_values[s.name] ?? pb.Value()) != valueText(v)) {
       return 'hidden: ${hiddenBefore[s.name] ?? _hidden()[s.name]}';
     }
@@ -560,7 +582,8 @@ class FakeEditor {
       id: roll.id,
       templateId: roll.templateId,
       rollNumber: number,
-      xml: '<?xml version="1.0" encoding="UTF-8"?>\n'
+      xml:
+          '<?xml version="1.0" encoding="UTF-8"?>\n'
           '<sound mode="${roll.templateId == 'fm-bell' ? 'fm' : 'subtractive'}"/>\n',
       draws: 12,
       metrics: pb.RollMetrics(

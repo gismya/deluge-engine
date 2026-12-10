@@ -59,26 +59,30 @@ class _Env {
 
 void main() {
   group('EditorModel (spec-v2 §11.2-§11.4)', () {
-    test('opening sends OpenSound and shows what SoundOpened reports',
-        () async {
-      final env = _Env();
-      await env.start();
-      expect(env.editor.isOpen, isFalse);
-      await env.editor.open(path: nightBass);
-      await pumpEventQueue();
+    test(
+      'opening sends OpenSound and shows what SoundOpened reports',
+      () async {
+        final env = _Env();
+        await env.start();
+        expect(env.editor.isOpen, isFalse);
+        await env.editor.open(path: nightBass);
+        await pumpEventQueue();
 
-      final sent = env.backend.sentMessages.lastWhere((m) => m.hasOpenSound());
-      expect(sent.openSound.path, nightBass);
-      expect(sent.openSound.name, 'Night Bass 2');
-      expect(sent.openSound.sourcePath, nightBass);
-      expect(env.editor.isOpen, isTrue);
-      expect(env.editor.name, 'Night Bass 2');
-      expect(env.editor.sourcePath, nightBass);
-      expect(env.editor.edited, isFalse);
-      expect(env.editor.value('lpfMode')!.text, '24dB');
-      expect(env.editor.hidden, contains('modulator1.transpose'));
-      expect(env.editor.optionsFor('osc1.type'), hasLength(12));
-    });
+        final sent = env.backend.sentMessages.lastWhere(
+          (m) => m.hasOpenSound(),
+        );
+        expect(sent.openSound.path, nightBass);
+        expect(sent.openSound.name, 'Night Bass 2');
+        expect(sent.openSound.sourcePath, nightBass);
+        expect(env.editor.isOpen, isTrue);
+        expect(env.editor.name, 'Night Bass 2');
+        expect(env.editor.sourcePath, nightBass);
+        expect(env.editor.edited, isFalse);
+        expect(env.editor.value('lpfMode')!.text, '24dB');
+        expect(env.editor.hidden, contains('modulator1.transpose'));
+        expect(env.editor.optionsFor('osc1.type'), hasLength(12));
+      },
+    );
 
     test('an edit sends Edit and shows the SoundChanged values', () async {
       final env = _Env();
@@ -121,8 +125,7 @@ void main() {
       expect(env.model.statusMessage, contains('modulator1.transpose'));
     });
 
-    test('the keyboard plays the editor on channel 0 (spec-v2 §5.2)',
-        () async {
+    test('the keyboard plays the editor on channel 0 (spec-v2 §5.2)', () async {
       final env = _Env();
       await env.start();
       await env.editor.open(path: nightBass);
@@ -156,8 +159,7 @@ void main() {
       expect(env.editor.isOpen, isFalse);
     });
 
-    test('drags are sent at most 60 a second, combining the ones between',
-        () {
+    test('drags are sent at most 60 a second, combining the ones between', () {
       fakeAsync((async) {
         final env = _Env();
         env.start();
@@ -182,7 +184,8 @@ void main() {
         expect(shownNumber(s, last), 99 % 50);
         // Each send is the newest value, so no two in a row are the same.
         final sentShown = [
-          for (final d in drags) shownNumber(s, d.settings.single.value.number.toInt()),
+          for (final d in drags)
+            shownNumber(s, d.settings.single.value.number.toInt()),
         ];
         for (var i = 1; i < sentShown.length; i++) {
           expect(sentShown[i], isNot(sentShown[i - 1]));
@@ -208,7 +211,9 @@ void main() {
 
   group('the editor channel (spec-v2 §5.2)', () {
     test('the menu offers Auto and the channels with no Binding', () async {
-      final env = _Env(bindings: {1: 'SYNTHS/165 Acid Arp.XML', 16: 'KITS/003 TR-909.XML'});
+      final env = _Env(
+        bindings: {1: 'SYNTHS/165 Acid Arp.XML', 16: 'KITS/003 TR-909.XML'},
+      );
       await env.start();
       final choices = env.model.editorChannelChoices;
       expect(choices.first, 0);
@@ -265,9 +270,9 @@ void main() {
 
     test('with all 16 channels bound the editor plays from the keyboard only, '
         'on channel 0', () async {
-      final env = _Env(bindings: {
-        for (var c = 1; c <= 16; c++) c: 'SYNTHS/165 Acid Arp.XML',
-      });
+      final env = _Env(
+        bindings: {for (var c = 1; c <= 16; c++) c: 'SYNTHS/165 Acid Arp.XML'},
+      );
       await env.start();
       await pumpEventQueue();
       expect(env.model.editorChannelChoices, [0]);
@@ -287,7 +292,10 @@ void main() {
         const AppDocumentState(editorChannel: 7).toJson(),
       )!;
       expect(doc.editorChannel, 7);
-      expect(AppDocumentState.fromJson(const <String, dynamic>{})!.editorChannel, 0);
+      expect(
+        AppDocumentState.fromJson(const <String, dynamic>{})!.editorChannel,
+        0,
+      );
     });
   });
 }

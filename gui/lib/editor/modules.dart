@@ -45,42 +45,117 @@ bool _under(CatalogueSetting s, String top, String second) =>
     s.menuPath.length > 1 && _top(s, top) && s.menuPath[1] == second;
 
 final List<_Rule> _rules = [
-  _Rule('Synth mode', 'Synth mode', 'Sources', Icons.tune_rounded,
-      (s) => s.name == 'mode'),
+  _Rule(
+    'Synth mode',
+    'Synth mode',
+    'Sources',
+    Icons.tune_rounded,
+    (s) => s.name == 'mode',
+  ),
   for (final n in [1, 2])
-    _Rule('Oscillator $n', 'Oscillator $n', 'Sources', Icons.waves_rounded,
-        (s) => _top(s, 'Oscillator $n')),
+    _Rule(
+      'Oscillator $n',
+      'Oscillator $n',
+      'Sources',
+      Icons.waves_rounded,
+      (s) => _top(s, 'Oscillator $n'),
+    ),
   for (final n in [1, 2])
-    _Rule('FM mod $n', 'FM modulator $n', 'Sources', Icons.waves_rounded,
-        (s) => _top(s, 'FM mod $n')),
-  _Rule('Mixer', 'Mixer', 'Sources', Icons.merge_type_rounded,
-      (s) => _top(s, 'Osc mixer') || s.name == 'defaultParams.noiseVolume'),
-  _Rule('Filters', 'Filters', 'Filters', Icons.filter_alt_outlined,
-      (s) => _top(s, 'Filters')),
+    _Rule(
+      'FM mod $n',
+      'FM modulator $n',
+      'Sources',
+      Icons.waves_rounded,
+      (s) => _top(s, 'FM mod $n'),
+    ),
+  _Rule(
+    'Mixer',
+    'Mixer',
+    'Sources',
+    Icons.merge_type_rounded,
+    (s) => _top(s, 'Osc mixer') || s.name == 'defaultParams.noiseVolume',
+  ),
+  _Rule(
+    'Filters',
+    'Filters',
+    'Filters',
+    Icons.filter_alt_outlined,
+    (s) => _top(s, 'Filters'),
+  ),
   for (final n in [1, 2, 3, 4])
-    _Rule('Envelope $n', n == 1 ? 'Envelope 1  ·  amp' : 'Envelope $n',
-        'Modulation', Icons.show_chart_rounded, (s) => _top(s, 'Envelope $n')),
+    _Rule(
+      'Envelope $n',
+      n == 1 ? 'Envelope 1  ·  amp' : 'Envelope $n',
+      'Modulation',
+      Icons.show_chart_rounded,
+      (s) => _top(s, 'Envelope $n'),
+    ),
   for (final n in [1, 2, 3, 4])
-    _Rule('LFO $n', 'LFO $n  ·  ${n.isOdd ? 'per sound' : 'per voice'}',
-        'Modulation', Icons.waves_outlined, (s) => _top(s, 'LFO $n')),
-  _Rule('Master', 'Master', 'Play', Icons.volume_up_outlined,
-      (s) => _top(s, 'Master') && s.name != 'mode'),
-  _Rule('Voice', 'Voice and unison', 'Play', Icons.people_outline_rounded,
-      (s) => _top(s, 'Voice')),
-  _Rule('Arpeggiator', 'Arpeggiator', 'Play', Icons.stairs_outlined,
-      (s) => _top(s, 'Arpeggiator')),
-  _Rule('Randomizer', 'Randomizer', 'Play', Icons.casino_outlined,
-      (s) => _top(s, 'Randomizer')),
+    _Rule(
+      'LFO $n',
+      'LFO $n  ·  ${n.isOdd ? 'per sound' : 'per voice'}',
+      'Modulation',
+      Icons.waves_outlined,
+      (s) => _top(s, 'LFO $n'),
+    ),
+  _Rule(
+    'Master',
+    'Master',
+    'Play',
+    Icons.volume_up_outlined,
+    (s) => _top(s, 'Master') && s.name != 'mode',
+  ),
+  _Rule(
+    'Voice',
+    'Voice and unison',
+    'Play',
+    Icons.people_outline_rounded,
+    (s) => _top(s, 'Voice'),
+  ),
+  _Rule(
+    'Arpeggiator',
+    'Arpeggiator',
+    'Play',
+    Icons.stairs_outlined,
+    (s) => _top(s, 'Arpeggiator'),
+  ),
+  _Rule(
+    'Randomizer',
+    'Randomizer',
+    'Play',
+    Icons.casino_outlined,
+    (s) => _top(s, 'Randomizer'),
+  ),
   for (final g in ['EQ', 'Distortion', 'Mod-FX', 'Delay', 'Stutter'])
     _Rule(g, g, 'FX', Icons.auto_awesome_outlined, (s) => _under(s, 'FX', g)),
-  _Rule('Reverb', 'Reverb send', 'FX', Icons.blur_on_rounded,
-      (s) => _under(s, 'FX', 'Reverb')),
-  _Rule('Compressor', 'Compressor', 'FX', Icons.compress_rounded,
-      (s) => _top(s, 'Compressor')),
-  _Rule('Sidechain', 'Sidechain', 'FX', Icons.compare_arrows_rounded,
-      (s) => _top(s, 'Sidechain')),
-  _Rule('MIDI', 'MIDI out', 'Output', Icons.settings_input_svideo_rounded,
-      (s) => _top(s, 'MIDI')),
+  _Rule(
+    'Reverb',
+    'Reverb send',
+    'FX',
+    Icons.blur_on_rounded,
+    (s) => _under(s, 'FX', 'Reverb'),
+  ),
+  _Rule(
+    'Compressor',
+    'Compressor',
+    'FX',
+    Icons.compress_rounded,
+    (s) => _top(s, 'Compressor'),
+  ),
+  _Rule(
+    'Sidechain',
+    'Sidechain',
+    'FX',
+    Icons.compare_arrows_rounded,
+    (s) => _top(s, 'Sidechain'),
+  ),
+  _Rule(
+    'MIDI',
+    'MIDI out',
+    'Output',
+    Icons.settings_input_svideo_rounded,
+    (s) => _top(s, 'MIDI'),
+  ),
 ];
 
 /// Every module, in list order. The Settings not in the preset (the Song's
@@ -92,12 +167,29 @@ final List<EditorModule> editorModules = [
       title: r.title,
       group: r.group,
       icon: r.icon,
-      settings: [
+      settings: _ownMenuFirst([
         for (final s in catalogueSettings)
           if (!s.notInPreset && r.test(s) && _firstRule(s) == r) s,
-      ],
+      ]),
     ),
 ];
+
+/// [settings] with those from the module's own menu first, in menu order,
+/// then the ones it borrows (the Mixer's noise level, from FX).
+List<CatalogueSetting> _ownMenuFirst(List<CatalogueSetting> settings) {
+  if (settings.isEmpty) return settings;
+  final counts = <String, int>{};
+  for (final s in settings) {
+    counts[s.menuPath.first] = (counts[s.menuPath.first] ?? 0) + 1;
+  }
+  final own = counts.entries.reduce((a, b) => a.value >= b.value ? a : b).key;
+  return [
+    for (final s in settings)
+      if (s.menuPath.first == own) s,
+    for (final s in settings)
+      if (s.menuPath.first != own) s,
+  ];
+}
 
 _Rule? _firstRule(CatalogueSetting s) {
   for (final r in _rules) {

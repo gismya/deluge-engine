@@ -8,6 +8,7 @@ import 'package:deluge_engine_gui/setup/setup.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 
+import 'editor_helper.dart';
 import 'golden_helper.dart';
 import 'piece_helper.dart';
 
@@ -186,6 +187,46 @@ void main() {
         await reach('$prefix$lastRow');
       }
       await tester.pump(const Duration(seconds: 1));
+    });
+  }
+
+  for (final size in _sizes) {
+    testWidgets('the Editor lays out without overflow at ${_name(size)}', (
+      tester,
+    ) async {
+      final env = await pumpEditor(tester, size: size);
+      final model = env.model;
+      final e = model.editor;
+      final overflows = _Overflows(tester)..check('nothing open');
+      e.setPickerOpen(true);
+      await env.settle();
+      overflows.check('nothing open, picker open');
+      e.setPickerOpen(false);
+      await env.open('SYNTHS/Night Bass 2.XML');
+      overflows.check('Night Bass 2');
+      for (final module in ['Filters', 'Oscillator 1', 'Arpeggiator', 'Sidechain']) {
+        e.selectModule(module);
+        await env.settle();
+        overflows.check(module);
+      }
+      e.setShowHidden(true);
+      await env.settle();
+      overflows.check('Show hidden');
+      e.setPickerOpen(true);
+      await env.settle();
+      overflows
+        ..check('a sound open, picker open')
+        ..expectNone();
+      e.setPickerOpen(false);
+      await env.settle();
+      // However short the window, the keyboard can be scrolled to.
+      const key = ValueKey('editor-keyboard');
+      await tester.ensureVisible(find.byKey(key));
+      await tester.pump();
+      expect(
+        tester.getRect(find.byKey(key)).bottom,
+        lessThanOrEqualTo(size.height),
+      );
     });
   }
 

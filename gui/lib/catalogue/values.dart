@@ -75,9 +75,7 @@ int storedNumber(CatalogueSetting s, int shown) {
   final stored = switch (_kind(s)) {
     'std50' => v >= 50 ? _int32Max : v * _std50Step - _two31,
     'half50' => v >= 50 ? _int32Max : v * _half50Step,
-    'pan25' => v >= 25
-        ? _int32Max
-        : (v <= -25 ? _int32Min : v * _std50Step),
+    'pan25' => v >= 25 ? _int32Max : (v <= -25 ? _int32Min : v * _std50Step),
     'cable' => (v * _cableFull / _cableMenu).round(),
     'knob128' => v << 24,
     'phase' => (v * _phaseStep).toSigned(32),
@@ -100,12 +98,8 @@ int storedNumber(CatalogueSetting s, int shown) {
 }
 
 /// Whether [s]'s bar grows from its middle (a value with a sign).
-bool isCentred(CatalogueSetting s) => const {
-  'pan25',
-  'cable',
-  'semitones',
-  'cents',
-}.contains(s.display);
+bool isCentred(CatalogueSetting s) =>
+    const {'pan25', 'cable', 'semitones', 'cents'}.contains(s.display);
 
 /// [stored] moved [steps] shown steps, held to the range.
 int steppedStored(CatalogueSetting s, int stored, int steps) =>

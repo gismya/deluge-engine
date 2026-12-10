@@ -56,8 +56,9 @@ class ValueBar extends StatelessWidget {
                 onHorizontalDragUpdate: onDrag == null
                     ? null
                     : (d) => onDrag!(at(d.localPosition)),
-                onHorizontalDragEnd:
-                    onDragEnd == null ? null : (_) => onDragEnd!(),
+                onHorizontalDragEnd: onDragEnd == null
+                    ? null
+                    : (_) => onDragEnd!(),
                 child: Container(
                   height: t.ctl,
                   margin: const EdgeInsets.symmetric(vertical: 2),
@@ -124,6 +125,8 @@ class _FillPainter extends CustomPainter {
     );
     final r = RRect.fromRectAndRadius(rect, const Radius.circular(7));
     canvas.drawRRect(r, Paint()..color = fill);
+    // A bar from the middle shows its value by its fill alone.
+    if (centred) return;
     canvas.drawRect(
       Rect.fromLTWH((x - 1).clamp(0, size.width - 2), 0, 2, size.height),
       Paint()..color = edge,

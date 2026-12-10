@@ -42,15 +42,32 @@ class EditorScreen extends StatelessWidget {
         final body = e.isOpen
             ? _Modules(editor: e)
             : _NothingOpen(model: model);
-        final main = FillOrScroll(
-          child: Column(
-            children: [
-              if (e.isOpen) ...[PresetBar(model: model), const Hr()],
-              Expanded(child: FillOrScroll.minHeight(_modulesMinHeight, body)),
-              const Hr(),
-              PlayStrip(model: model),
-            ],
-          ),
+        final main = LayoutBuilder(
+          builder: (context, box) {
+            final narrow = box.maxWidth < kEditorNarrow;
+            return FillOrScroll(
+              child: Column(
+                children: [
+                  if (e.isOpen) ...[
+                    // A fixed height: FillOrScroll asks the column for its
+                    // intrinsic height (G8).
+                    SizedBox(
+                      height: narrow
+                          ? PresetBar.narrowHeight
+                          : PresetBar.height,
+                      child: PresetBar(model: model, width: box.maxWidth),
+                    ),
+                    const Hr(),
+                  ],
+                  Expanded(
+                    child: FillOrScroll.minHeight(_modulesMinHeight, body),
+                  ),
+                  const Hr(),
+                  PlayStrip(model: model),
+                ],
+              ),
+            );
+          },
         );
         if (!e.pickerOpen) return main;
         return PickerSplit(
@@ -114,10 +131,7 @@ Future<bool> confirmDiscard(BuildContext context, EditorModel e) async {
         side: BorderSide(color: t.lineStrong),
       ),
       title: Text('Discard unsaved changes to ${e.name}?', style: t.title),
-      content: Text(
-        'Its edits since it was opened are lost.',
-        style: t.small,
-      ),
+      content: Text('Its edits since it was opened are lost.', style: t.small),
       actions: [
         AppButton(
           'Cancel',
@@ -187,10 +201,7 @@ class _NothingOpen extends StatelessWidget {
         children: [
           Icon(Icons.piano_outlined, size: 40, color: t.text3),
           const SizedBox(height: 12),
-          Text(
-            e.opening ? 'Opening…' : 'No sound open',
-            style: t.title,
-          ),
+          Text(e.opening ? 'Opening…' : 'No sound open', style: t.title),
           const SizedBox(height: 6),
           Text(
             'Open a Synth preset from the card to edit it.',
@@ -227,18 +238,25 @@ class _NothingOpen extends StatelessWidget {
 /// Edited or Saved, Open and Close, and the buttons the Backend offers. Their
 /// flows come with G23 to G27, so they show disabled until then.
 class PresetBar extends StatelessWidget {
-  const PresetBar({super.key, required this.model});
+  const PresetBar({super.key, required this.model, required this.width});
 
   final AppModel model;
+
+  /// The screen's width, which picks one row or two.
+  final double width;
+
+  /// Its height in one row, and in two under [kEditorNarrow].
+  static const double height = 72;
+  static const double narrowHeight = 112;
 
   @override
   Widget build(BuildContext context) {
     final t = AppTokens.of(context);
     final e = model.editor;
     bool has(String c) => model.hasCapability(c);
-    return LayoutBuilder(
-      builder: (context, box) {
-        final w = box.maxWidth;
+    return Builder(
+      builder: (context) {
+        final w = width;
         final narrow = w < kEditorNarrow;
         final short = w < 1300;
         final name = Row(
@@ -347,7 +365,6 @@ class PresetBar extends StatelessWidget {
           );
         }
         return Container(
-          height: t.bar,
           color: t.bg1,
           padding: const EdgeInsets.symmetric(horizontal: 16),
           child: Row(
@@ -385,8 +402,9 @@ class _PlayStripState extends State<PlayStrip> {
   static const int _lowest = 0;
   static const int _highest = 96;
 
-  void _octave(int d) =>
-      setState(() => _low = math.min(_highest, math.max(_lowest, _low + 12 * d)));
+  void _octave(int d) => setState(
+    () => _low = math.min(_highest, math.max(_lowest, _low + 12 * d)),
+  );
 
   @override
   Widget build(BuildContext context) {
@@ -402,7 +420,8 @@ class _PlayStripState extends State<PlayStrip> {
         value: model.editorChannel,
         text: _channelText(model),
         items: {
-          for (final c in model.editorChannelChoices) c: c == 0 ? 'Auto' : 'Ch $c',
+          for (final c in model.editorChannelChoices)
+            c: c == 0 ? 'Auto' : 'Ch $c',
         },
         itemKey: (c) => ValueKey('editor-channel-$c'),
         onChanged: (c) => unawaited(model.setEditorChannel(c)),
@@ -421,12 +440,16 @@ class _PlayStripState extends State<PlayStrip> {
           ),
         ),
         const SizedBox(width: 6),
-        Text(
-          note == null
-              ? 'No notes yet'
-              : '${noteName(note)}  vel ${e.lastVelocity}',
-          key: const ValueKey('editor-last-note'),
-          style: t.numSmall,
+        Flexible(
+          child: Text(
+            note == null
+                ? 'No notes yet'
+                : '${noteName(note)}  vel ${e.lastVelocity}',
+            key: const ValueKey('editor-last-note'),
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: t.numSmall,
+          ),
         ),
         const SizedBox(width: 8),
         Meter(value: model.voices, max: 8, segments: 6),
@@ -470,7 +493,7 @@ class _PlayStripState extends State<PlayStrip> {
                 children: [
                   channel,
                   const SizedBox(width: 12),
-                  activity,
+                  Flexible(child: activity),
                 ],
               ),
             ),
@@ -508,7 +531,7 @@ class _PlayStripState extends State<PlayStrip> {
                     children: [
                       const Flexible(child: SectionLabel('Plays from')),
                       const SizedBox(width: 8),
-                      activity,
+                      Flexible(flex: 2, child: activity),
                     ],
                   ),
                   const SizedBox(height: 8),

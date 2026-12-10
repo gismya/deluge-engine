@@ -80,6 +80,8 @@ class TopBar extends StatelessWidget {
                     AppMode.editor: 'Editor',
                 },
                 value: model.mode,
+                // Three tabs fit the window's 640 dp minimum only narrower.
+                compact: narrow && model.hasCapability(Capabilities.editor),
                 onChanged: (m) {
                   model.setMode(m);
                   onModeChanged?.call(m);

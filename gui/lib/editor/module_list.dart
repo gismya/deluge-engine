@@ -72,9 +72,8 @@ String moduleSummary(EditorModel e, EditorModule m) {
 }
 
 /// How many cables go into [m]'s Settings.
-int cablesInto(EditorModel e, EditorModule m) => [
-  for (final s in m.settings) ...e.cablesInto(s.name),
-].length;
+int cablesInto(EditorModel e, EditorModule m) =>
+    [for (final s in m.settings) ...e.cablesInto(s.name)].length;
 
 /// The module list (spec-v2 §11.3): the groups and their modules, each with
 /// a one-line summary; the selected one opens to its first values. A module
@@ -147,9 +146,7 @@ class ModuleList extends StatelessWidget {
             child: ListView(
               primary: false,
               padding: const EdgeInsets.only(bottom: 16),
-              children: [
-                for (final g in editorGroups) ..._group(context, g),
-              ],
+              children: [for (final g in editorGroups) ..._group(context, g)],
             ),
           ),
         ],
@@ -172,7 +169,8 @@ class ModuleList extends StatelessWidget {
         child: SectionLabel(group),
       ),
       for (final m in modules)
-        if (e.showHidden || !moduleHidden(e, m)) _ModuleRow(editor: e, module: m),
+        if (e.showHidden || !moduleHidden(e, m))
+          _ModuleRow(editor: e, module: m),
       if (!e.showHidden)
         for (final m in modules)
           if (moduleHidden(e, m))
@@ -259,7 +257,8 @@ class _ModuleRow extends StatelessWidget {
                   padding: const EdgeInsets.only(left: 28, top: 6),
                   child: Column(
                     children: [
-                      for (final s in shown.take(4)) _Glance(editor: e, setting: s),
+                      for (final s in shown.take(4))
+                        _Glance(editor: e, setting: s),
                     ],
                   ),
                 ),

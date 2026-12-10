@@ -261,14 +261,19 @@ class EditorModel extends ChangeNotifier {
   /// Plays [note] on the Editor sound from the on-screen keyboard: `Note` on
   /// channel 0, "the editor", which plays even with all 16 channels bound
   /// (spec-v2 §5.2, §10.3).
-  Future<void> playNote(int note, {required bool on, int velocity = 100}) async {
+  Future<void> playNote(
+    int note, {
+    required bool on,
+    int velocity = 100,
+  }) async {
     if (on) {
       _lastNote = note;
       _lastVelocity = velocity;
       _notify();
     }
     await _send(
-      () => backend.sendNote(channel: 0, note: note, velocity: velocity, on: on),
+      () =>
+          backend.sendNote(channel: 0, note: note, velocity: velocity, on: on),
       'send a note',
     );
   }

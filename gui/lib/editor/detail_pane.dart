@@ -38,9 +38,13 @@ class DetailPane extends StatelessWidget {
         );
       }
       lastSection = section;
-      rows.add(SettingRow(key: ValueKey('setting-${s.name}'), editor: e, setting: s));
+      rows.add(
+        SettingRow(key: ValueKey('setting-${s.name}'), editor: e, setting: s),
+      );
     }
-    final hidden = e.showHidden ? const <CatalogueSetting>[] : hiddenSettings(e, m);
+    final hidden = e.showHidden
+        ? const <CatalogueSetting>[]
+        : hiddenSettings(e, m);
     return Container(
       color: t.bg0,
       child: ListView(
@@ -233,9 +237,8 @@ class SettingRow extends StatelessWidget {
         onStep: (steps) => unawaited(
           e.setValue(s.name, numberValue(steppedStored(s, stored, steps))),
         ),
-        onFraction: (f) => unawaited(
-          e.setValue(s.name, numberValue(storedAtFraction(s, f))),
-        ),
+        onFraction: (f) =>
+            unawaited(e.setValue(s.name, numberValue(storedAtFraction(s, f)))),
         onDrag: (f) => e.dragValue(s.name, numberValue(storedAtFraction(s, f))),
         onDragEnd: e.endDrag,
       );
@@ -319,15 +322,7 @@ class _CableLine extends StatelessWidget {
           const SizedBox(width: 8),
           Text(sourceLabel(c.cable.source), style: t.bodyM),
           const SizedBox(width: 6),
-          if (c.polarity.isNotEmpty)
-            Flexible(
-              child: Text(
-                c.polarity,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: t.cap,
-              ),
-            ),
+          if (c.polarity.isNotEmpty) Text(c.polarity, style: t.cap),
           const Spacer(),
           Text(amount, style: t.numSmall.copyWith(color: t.text)),
         ],

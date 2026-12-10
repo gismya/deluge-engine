@@ -7,14 +7,22 @@ import 'package:flutter_test/flutter_test.dart';
 pb.SoundOpened _open(FakeEditor e, {String path = 'SYNTHS/Night Bass 2.XML'}) {
   final out = e.handle(
     pb.ToEngine(
-      openSound: pb.OpenSound(path: path, name: 'Night Bass 2', sourcePath: path),
+      openSound: pb.OpenSound(
+        path: path,
+        name: 'Night Bass 2',
+        sourcePath: path,
+      ),
     ),
   );
   return out.single.soundOpened;
 }
 
-pb.SoundChanged _edit(FakeEditor e, Map<String, pb.Value> settings,
-    {int seq = 1, bool drag = false}) {
+pb.SoundChanged _edit(
+  FakeEditor e,
+  Map<String, pb.Value> settings, {
+  int seq = 1,
+  bool drag = false,
+}) {
   final out = e.handle(
     pb.ToEngine(
       edit: pb.Edit(
@@ -37,29 +45,32 @@ Map<String, String> _hidden(List<pb.HiddenSetting> h) => {
 };
 
 void main() {
-  test('opening gives every Setting in the preset, hidden ones and options',
-      () {
-    final e = FakeEditor();
-    final o = _open(e);
-    expect(o.ok, isTrue);
-    expect(o.name, 'Night Bass 2');
-    expect(o.kind, 'synth');
-    final names = {for (final v in o.values) v.name};
-    expect(names, contains('defaultParams.lpfFrequency'));
-    expect(names, isNot(contains('song.reverb.roomSize')));
-    // Subtractive hides the FM modulators.
-    expect(_hidden(o.hidden), contains('modulator1.transpose'));
-    expect(_hidden(o.hidden), isNot(contains('osc1.type')));
-    final types = o.options.firstWhere((x) => x.name == 'osc1.type');
-    expect(types.choices.length, 12);
-  });
+  test(
+    'opening gives every Setting in the preset, hidden ones and options',
+    () {
+      final e = FakeEditor();
+      final o = _open(e);
+      expect(o.ok, isTrue);
+      expect(o.name, 'Night Bass 2');
+      expect(o.kind, 'synth');
+      final names = {for (final v in o.values) v.name};
+      expect(names, contains('defaultParams.lpfFrequency'));
+      expect(names, isNot(contains('song.reverb.roomSize')));
+      // Subtractive hides the FM modulators.
+      expect(_hidden(o.hidden), contains('modulator1.transpose'));
+      expect(_hidden(o.hidden), isNot(contains('osc1.type')));
+      final types = o.options.firstWhere((x) => x.name == 'osc1.type');
+      expect(types.choices.length, 12);
+    },
+  );
 
   test('an edit answers with its seq and every changed value', () {
     final e = FakeEditor();
     _open(e);
     final s = settingNamed('defaultParams.lpfResonance')!;
-    final c = _edit(e, {'defaultParams.lpfResonance': numberValue(storedNumber(s, 30))},
-        seq: 7);
+    final c = _edit(e, {
+      'defaultParams.lpfResonance': numberValue(storedNumber(s, 30)),
+    }, seq: 7);
     expect(c.seq.toInt(), 7);
     expect(c.changes.single.name, 'defaultParams.lpfResonance');
     expect(shownNumber(s, c.changes.single.newValue.number.toInt()), 30);
@@ -99,20 +110,25 @@ void main() {
     expect(types.choices.length, 7);
   });
 
-  test('a hidden, read-only or unknown Setting is refused, the rest applies',
-      () {
-    final e = FakeEditor();
-    _open(e);
-    final c = _edit(e, {
-      'modulator1.transpose': numberValue(5),
-      'osc1.zone.startSamplePos': numberValue(10),
-      'nope': numberValue(1),
-      'osc1.transpose': numberValue(3),
-    });
-    expect(c.errors.map((x) => x.name),
-        ['modulator1.transpose', 'osc1.zone.startSamplePos', 'nope']);
-    expect(c.changes.single.name, 'osc1.transpose');
-  });
+  test(
+    'a hidden, read-only or unknown Setting is refused, the rest applies',
+    () {
+      final e = FakeEditor();
+      _open(e);
+      final c = _edit(e, {
+        'modulator1.transpose': numberValue(5),
+        'osc1.zone.startSamplePos': numberValue(10),
+        'nope': numberValue(1),
+        'osc1.transpose': numberValue(3),
+      });
+      expect(c.errors.map((x) => x.name), [
+        'modulator1.transpose',
+        'osc1.zone.startSamplePos',
+        'nope',
+      ]);
+      expect(c.changes.single.name, 'osc1.transpose');
+    },
+  );
 
   test('a value out of range is clamped', () {
     final e = FakeEditor();
