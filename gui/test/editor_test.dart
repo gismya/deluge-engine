@@ -416,6 +416,33 @@ void main() {
     expect(env.model.editor.value('lpfMode')!.text, 'Off');
   });
 
+  testWidgets('a cancelled drag ends the drag, so Undo takes it back', (
+    tester,
+  ) async {
+    final env = await pumpEditor(tester, open: _nightBass);
+    env.model.editor.selectModule('Filters');
+    await env.settle();
+    final track = find.descendant(
+      of: _key('bar-defaultParams.lpfResonance'),
+      matching: find.byWidgetPredicate(
+        (w) => w is GestureDetector && w.onHorizontalDragUpdate != null,
+      ),
+    );
+    final rect = tester.getRect(track);
+    final gesture = await tester.startGesture(
+      rect.centerLeft + const Offset(20, 0),
+    );
+    for (var i = 0; i < 10; i++) {
+      await gesture.moveBy(const Offset(10, 0));
+      await tester.pump(const Duration(milliseconds: 4));
+    }
+    await gesture.cancel();
+    await tester.pump(const Duration(milliseconds: 50));
+    expect(env.model.editor.canUndo, isTrue);
+    await env.tap(_key('editor-undo'));
+    expect(env.sent(pb.ToEngine_Kind.edit).last.edit.drag, isFalse);
+  });
+
   testWidgets('a Setting row is touch-sized', (tester) async {
     final env = await pumpEditor(tester, open: _nightBass);
     env.model.editor.selectModule('Filters');

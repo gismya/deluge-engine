@@ -116,6 +116,14 @@ class UndoStack {
     return null;
   }
 
+  /// Puts [step] back on the stack it came from: its undo ([back]) or redo
+  /// was refused or never sent.
+  void putBack(UndoStep step, {required bool back}) {
+    final from = back ? _redo : _undo;
+    final to = back ? _undo : _redo;
+    if (from.remove(step)) to.add(step);
+  }
+
   void clear() {
     _undo.clear();
     _redo.clear();

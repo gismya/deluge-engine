@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:deluge_engine_gui/backend/backend.dart';
 import 'package:deluge_engine_gui/backend/fake_backend.dart';
 import 'package:deluge_engine_gui/catalogue/catalogue.g.dart';
@@ -19,13 +21,43 @@ const _capabilities = [
 
 const _nightBass = 'SYNTHS/Night Bass 2.XML';
 
-class _Env {
-  _Env()
-    : backend = FakeBackend(
+/// A FakeBackend that answers every Edit with `ErrorReply{edit}` while
+/// [refuseEdits] is set, as the Engine does while a Piece plays live
+/// (spec-v2 §5.8).
+class _RefusingBackend extends FakeBackend {
+  _RefusingBackend()
+    : super(
         capabilities: _capabilities,
         stepDelay: Duration.zero,
         restartDelay: Duration.zero,
-      ) {
+      );
+
+  bool refuseEdits = false;
+
+  @override
+  Future<void> send(pb.ToEngine message) async {
+    if (refuseEdits && message.hasEdit()) {
+      sentMessages.add(message);
+      emitEvent(
+        pb.FromEngine(
+          error: pb.ErrorReply(command: 'edit', message: 'a Piece plays live'),
+        ),
+      );
+      return;
+    }
+    return super.send(message);
+  }
+}
+
+class _Env {
+  _Env({FakeBackend? using})
+    : backend =
+          using ??
+          FakeBackend(
+            capabilities: _capabilities,
+            stepDelay: Duration.zero,
+            restartDelay: Duration.zero,
+          ) {
     model = AppModel(
       backend: backend,
       store: MemoryStateStore(
@@ -250,6 +282,120 @@ void main() {
       await pumpEventQueue();
       expect(env.editor.value('mode')!.text, 'subtractive');
       expect(env.editor.value('osc2.oscillatorSync')!.number.toInt(), 1);
+    });
+
+    test('an undo before the last edit is answered waits for its reply, '
+        'then takes back that edit', () async {
+      final env = _Env();
+      await env.openNightBass();
+      final before = _shown(env, _res);
+      await _set(env, _res, 30);
+      final s = _s(_res);
+      // No await: the undo comes before the Engine answers the edit to 35.
+      unawaited(env.editor.setValue(_res, numberValue(storedNumber(s, 35))));
+      final undone = env.editor.undo();
+      await undone;
+      await pumpEventQueue();
+      final undo = env.edits.last;
+      expect(shownNumber(s, undo.settings.single.value.number.toInt()), 30);
+      expect(_shown(env, _res), 30);
+      expect(env.editor.canRedo, isTrue);
+
+      await env.editor.undo();
+      await pumpEventQueue();
+      expect(_shown(env, _res), before);
+      expect(env.editor.canUndo, isFalse);
+      await env.editor.redo();
+      await pumpEventQueue();
+      await env.editor.redo();
+      await pumpEventQueue();
+      expect(_shown(env, _res), 35);
+    });
+
+    test('an undo right after a drag ends takes back the whole drag, though '
+        'its last value still waits on the timer', () {
+      fakeAsync((async) {
+        final env = _Env();
+        env.model.init();
+        async.flushMicrotasks();
+        env.editor.open(path: _nightBass);
+        async.flushMicrotasks();
+        final s = _s(_freq);
+        final before = _shown(env, _freq);
+        for (var i = 30; i <= 39; i++) {
+          env.editor.dragValue(s.name, numberValue(storedNumber(s, i)));
+          async.elapse(const Duration(milliseconds: 1));
+        }
+        env.editor.endDrag();
+        env.editor.undo();
+        async.elapse(const Duration(milliseconds: 50));
+        expect(_shown(env, _freq), before);
+        expect(env.editor.canUndo, isFalse);
+        expect(env.editor.canRedo, isTrue);
+
+        env.editor.redo();
+        async.elapse(const Duration(milliseconds: 50));
+        expect(_shown(env, _freq), 39);
+        env.model.dispose();
+      });
+    });
+
+    test('an undo during a drag is ignored; the drag stays one step', () {
+      fakeAsync((async) {
+        final env = _Env();
+        env.model.init();
+        async.flushMicrotasks();
+        env.editor.open(path: _nightBass);
+        async.flushMicrotasks();
+        final s = _s(_freq);
+        final before = _shown(env, _freq);
+        env.editor.dragValue(s.name, numberValue(storedNumber(s, 25)));
+        async.elapse(const Duration(milliseconds: 20));
+        env.editor.dragValue(s.name, numberValue(storedNumber(s, 16)));
+        async.elapse(const Duration(milliseconds: 20));
+        final sent = env.edits.length;
+        env.editor.undo();
+        async.elapse(const Duration(milliseconds: 20));
+        expect(env.edits.where((e) => !e.drag), isEmpty);
+        expect(env.edits.length, sent);
+        env.editor.dragValue(s.name, numberValue(storedNumber(s, 35)));
+        env.editor.endDrag();
+        async.elapse(const Duration(milliseconds: 50));
+        expect(_shown(env, _freq), 35);
+
+        env.editor.undo();
+        async.elapse(const Duration(milliseconds: 50));
+        expect(_shown(env, _freq), before);
+        expect(env.editor.canUndo, isFalse);
+        env.model.dispose();
+      });
+    });
+
+    test('a refused undo leaves its step on the undo stack', () async {
+      final backend = _RefusingBackend();
+      final env = _Env(using: backend);
+      await env.openNightBass();
+      final before = _shown(env, _res);
+      await _set(env, _res, 30);
+
+      backend.refuseEdits = true;
+      await env.editor.undo();
+      await pumpEventQueue();
+      expect(_shown(env, _res), 30);
+      expect(env.editor.canUndo, isTrue);
+      expect(env.editor.canRedo, isFalse);
+
+      backend.refuseEdits = false;
+      await env.editor.undo();
+      await pumpEventQueue();
+      expect(_shown(env, _res), before);
+      expect(env.editor.canRedo, isTrue);
+
+      backend.refuseEdits = true;
+      await env.editor.redo();
+      await pumpEventQueue();
+      expect(env.editor.canRedo, isTrue);
+      expect(env.editor.canUndo, isFalse);
     });
 
     test('the stack keeps 200 steps', () async {

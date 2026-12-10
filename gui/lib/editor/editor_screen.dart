@@ -105,6 +105,10 @@ class EditorScreen extends StatelessWidget {
 }
 
 /// ⌘Z and ⇧⌘Z (spec-v2 §11.2: extras beside the Undo and Redo buttons).
+///
+/// A text field added under it later (a typed value, Save as's name) must
+/// keep ⌘Z for its text, not the sound: give it its own undo shortcuts, or
+/// skip these while it has focus.
 class _UndoKeys extends StatelessWidget {
   const _UndoKeys({required this.editor, required this.child});
 

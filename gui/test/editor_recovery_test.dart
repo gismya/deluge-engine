@@ -95,6 +95,13 @@ class _Env {
   EditorRecovery? get savedRecord => store.saved?.editorRecovery;
 }
 
+/// Recovery files that never keep a write: the Engine failed before its
+/// first `SoundXml`.
+class _DroppingRecoveryFiles extends MemoryRecoveryFiles {
+  @override
+  void write(String xml) {}
+}
+
 void main() {
   group('the recovery copy (spec-v2 §11.8)', () {
     test('each SoundXml goes to the recovery file, with the name, source '
@@ -206,6 +213,24 @@ void main() {
         expect(env.editor.edited, isFalse);
       },
     );
+
+    test('an edited sound whose first SoundXml never came reopens from its '
+        'file; the status line says the edits were lost', () async {
+      final env = _Env(recovery: _DroppingRecoveryFiles());
+      await env.start();
+      await env.editor.open(path: _nightBass);
+      await pumpEventQueue();
+      await env.set(_res, 31);
+      expect(env.recovery.xml, isNull);
+      expect(env.savedRecord!.edited, isTrue);
+
+      await env.freeze();
+      final open = env.opens.single;
+      expect(open.path, _nightBass);
+      expect(env.editor.isOpen, isTrue);
+      expect(env.savedRecord, isNotNull);
+      expect(env.model.statusMessage, contains('lost'));
+    });
 
     test('state.json and the file keep it across a quit', () {
       final r = EditorRecovery(

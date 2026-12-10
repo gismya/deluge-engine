@@ -99,6 +99,14 @@ class EditorModel extends ChangeNotifier {
   /// The seqs of undo and redo edits: their replies aren't steps.
   final Set<int> _replaySeqs = {};
 
+  /// The edits sent and not answered yet, oldest first. The Engine answers
+  /// edits in order, with `SoundChanged` or `ErrorReply{edit}`.
+  final List<_Sent> _inFlight = [];
+
+  /// Undos and redos waiting for every edit before them to be answered, so
+  /// each takes back the step the user saw last (spec-v2 §11.7).
+  final List<_QueuedReplay> _queuedReplays = [];
+
   // ---- View ----
   bool _pickerOpen = false;
   bool _showHidden = false;
@@ -257,16 +265,20 @@ class EditorModel extends ChangeNotifier {
     }
     final xml = recoveryFiles.read();
     final request = pb.OpenSound(name: r.name, sourcePath: r.sourcePath);
+    var lostEdits = false;
     if (xml != null) {
       request.xml = xml;
-    } else if (r.sourcePath.isNotEmpty && !r.edited) {
+    } else if (r.sourcePath.isNotEmpty) {
+      // No SoundXml came yet (the Engine sends one about 1 s after an edit):
+      // its file is what's left, without the edits since it opened.
       request.path = r.sourcePath;
+      lostEdits = r.edited;
     } else {
       // Nothing to open it from.
       _setRecovery(null);
       return;
     }
-    _pendingOpen = _Opening(restore: r);
+    _pendingOpen = _Opening(restore: r, lostEdits: lostEdits);
     _opening = true;
     _recoveryOpenedAt = _now();
     _notify();
@@ -276,6 +288,11 @@ class EditorModel extends ChangeNotifier {
   /// The Engine failed (froze, crashed or exited; not a planned restart).
   /// Within [kRecoveryFreezeWindow] of opening the recovery copy, that copy
   /// is blamed: nothing opens next time (spec-v2 §5.7).
+  ///
+  /// The window ends when the app learns of the failure, not when it
+  /// happened: a hang shows only after the Backend's heartbeat timeout (2 s
+  /// for `EngineBackend`), so a hang from about 3 s after the open on isn't
+  /// blamed. A freeze or an exit reports at once.
   void engineFailed() {
     final at = _recoveryOpenedAt;
     _recoveryOpenedAt = null;
@@ -360,16 +377,35 @@ class EditorModel extends ChangeNotifier {
   }
 
   /// Takes back the newest step: its old values go out as one non-drag
-  /// `Edit`, so params ramp (spec-v2 §11.7).
-  Future<void> undo() => _replay(back: true);
+  /// `Edit`, so params ramp (spec-v2 §11.7). It waits until every edit sent
+  /// before it is answered, so the step it takes is the newest one; during a
+  /// drag it does nothing.
+  Future<void> undo() => _requestReplay(back: true);
 
-  /// Applies the newest undone step again.
-  Future<void> redo() => _replay(back: false);
+  /// Applies the newest undone step again, as [undo] waits.
+  Future<void> redo() => _requestReplay(back: false);
 
-  Future<void> _replay({required bool back}) async {
+  Future<void> _requestReplay({required bool back}) {
+    if (!_open || _disposed || _drag != null) return Future<void>.value();
+    // The drag's last value goes now; the undo waits for its reply.
+    _flushDrag();
+    final queued = _QueuedReplay(back);
+    _queuedReplays.add(queued);
+    _pumpReplays();
+    return queued.done.future;
+  }
+
+  /// Sends the queued undos and redos while no edit waits for its reply.
+  void _pumpReplays() {
+    while (_queuedReplays.isNotEmpty && _inFlight.isEmpty) {
+      final q = _queuedReplays.removeAt(0);
+      q.done.complete(_sendReplay(back: q.back));
+    }
+  }
+
+  Future<void> _sendReplay({required bool back}) async {
     // A step moves only when its edit can go out.
     if (!_open || _disposed || backend.status != BackendStatus.running) return;
-    _flushDrag();
     final step = back ? _undo.undo() : _undo.redo();
     if (step == null) return;
     final edit = step.edit(back: back, seq: ++_seq);
@@ -380,7 +416,15 @@ class EditorModel extends ChangeNotifier {
       _localSeq[sv.name] = seq;
     }
     _notify();
-    await _sendEdit(edit);
+    await _sendEdit(edit, replay: _Replay(step, back: back));
+  }
+
+  /// A refused or unsent undo or redo puts its step back where it was.
+  void _replayFailed(_Sent sent) {
+    final replay = sent.replay;
+    if (replay == null) return;
+    _replaySeqs.remove(sent.seq);
+    _undo.putBack(replay.step, back: replay.back);
   }
 
   pb.Edit _newEdit({required bool drag}) =>
@@ -403,8 +447,24 @@ class EditorModel extends ChangeNotifier {
     polarity: _cableFor(s)?.polarity ?? '',
   );
 
-  Future<void> _sendEdit(pb.Edit edit) =>
-      _send(() => backend.editSound(edit), 'send the edit');
+  /// Sends [edit] and waits in [_inFlight] for its reply. [replay] is set
+  /// for an undo or a redo.
+  Future<void> _sendEdit(pb.Edit edit, {_Replay? replay}) async {
+    if (_disposed || backend.status != BackendStatus.running) {
+      if (replay != null) _undo.putBack(replay.step, back: replay.back);
+      return;
+    }
+    final sent = _Sent(edit.seq.toInt(), replay);
+    _inFlight.add(sent);
+    try {
+      await backend.editSound(edit);
+    } catch (e) {
+      if (_disposed) return;
+      if (_inFlight.remove(sent)) _replayFailed(sent);
+      onStatus?.call('Failed to send the edit: $e', error: true);
+      _pumpReplays();
+    }
+  }
 
   /// Plays [note] on the Editor sound from the on-screen keyboard: `Note` on
   /// channel 0, "the editor", which plays even with all 16 channels bound
@@ -445,7 +505,10 @@ class EditorModel extends ChangeNotifier {
       case pb.FromEngine_Kind.soundOpened:
         _onOpened(msg.soundOpened);
       case pb.FromEngine_Kind.soundChanged:
+        final seq = msg.soundChanged.seq.toInt();
+        _inFlight.removeWhere((x) => x.seq <= seq);
         _onChanged(msg.soundChanged);
+        _pumpReplays();
       case pb.FromEngine_Kind.soundXml:
         // The recovery copy (spec-v2 §11.8); one for a sound since closed
         // isn't kept.
@@ -459,6 +522,9 @@ class EditorModel extends ChangeNotifier {
         } else if (command == 'edit') {
           _local.clear();
           _localSeq.clear();
+          // It answers the oldest edit waiting (the Engine answers in order).
+          if (_inFlight.isNotEmpty) _replayFailed(_inFlight.removeAt(0));
+          _pumpReplays();
         } else {
           return;
         }
@@ -519,9 +585,12 @@ class EditorModel extends ChangeNotifier {
       _options[opt.name] = List.unmodifiable(opt.choices);
     }
     _warnings = List.unmodifiable(o.warnings);
-    final opened = restore != null
-        ? 'Reopened ${o.name} from its recovery copy'
-        : 'Opened ${o.name}';
+    final opened = restore == null
+        ? 'Opened ${o.name}'
+        : opening!.lostEdits
+        ? 'Reopened ${o.name} from its file: the edits made just before the '
+              'Engine stopped were lost'
+        : 'Reopened ${o.name} from its recovery copy';
     onStatus?.call(
       o.warnings.isEmpty ? opened : '$opened: ${o.warnings.join('; ')}',
     );
@@ -636,6 +705,11 @@ class EditorModel extends ChangeNotifier {
     _pendingGroup = null;
     _seqGroup.clear();
     _replaySeqs.clear();
+    _inFlight.clear();
+    for (final q in _queuedReplays) {
+      q.done.complete();
+    }
+    _queuedReplays.clear();
     _open = false;
     _opening = false;
     _pendingOpen = null;
@@ -672,7 +746,17 @@ class _DragGroup {
 
 /// What an [EditorModel.open] or [EditorModel.reopenRecovery] waits for.
 class _Opening {
-  const _Opening({this.xml, this.template = '', this.rollNumber, this.restore});
+  const _Opening({
+    this.xml,
+    this.template = '',
+    this.rollNumber,
+    this.restore,
+    this.lostEdits = false,
+  });
+
+  /// A recovery reopened from its file: the edits made since have no
+  /// `SoundXml` yet and are lost.
+  final bool lostEdits;
 
   /// The XML the sound opens from, which becomes its recovery copy.
   final String? xml;
@@ -681,4 +765,27 @@ class _Opening {
 
   /// The recovery copy being opened again, or null for a new sound.
   final EditorRecovery? restore;
+}
+
+/// An undo or redo edit: its step and which way it moved.
+class _Replay {
+  const _Replay(this.step, {required this.back});
+  final UndoStep step;
+  final bool back;
+}
+
+/// An edit sent and not answered yet.
+class _Sent {
+  const _Sent(this.seq, this.replay);
+  final int seq;
+
+  /// Set for an undo or a redo.
+  final _Replay? replay;
+}
+
+/// An undo or redo waiting for the edits before it to be answered.
+class _QueuedReplay {
+  _QueuedReplay(this.back);
+  final bool back;
+  final Completer<void> done = Completer<void>();
 }
