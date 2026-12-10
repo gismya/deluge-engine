@@ -98,6 +98,9 @@ test. The protocol's generated Dart names are in [protocol-serve.md](protocol-se
   E42's ramps do; only Delete sends 0. (G22)
 - **Deleting a disallowed cable kept from a file can't be undone:** the undo would make it again, and the Engine
   refuses to make a cable the firmware disallows. (G22)
+- **A row whose widget tree changes shape when it's selected kills the drag that selected it:** `Container` going from
+  no decoration to a `BoxDecoration` inserts a `DecoratedBox`, the knob's `GestureDetector` is rebuilt, and the drag
+  stops after one edit. Keep the shape constant (`SettingRow`'s highlight is an always-present `Positioned` box). (G21)
 
 ## The app bundle and the integration test
 
