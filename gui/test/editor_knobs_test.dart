@@ -4,6 +4,7 @@ import 'package:deluge_engine_gui/editor/editor.dart';
 import 'package:deluge_engine_gui/model/editor_model.dart';
 import 'package:deluge_engine_gui/proto/engine.pb.dart' as pb;
 import 'package:deluge_engine_gui/ui/ui.dart';
+import 'package:fixnum/fixnum.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -90,6 +91,28 @@ void main() {
       const freq = 'defaultParams.lpfFrequency';
       await env.tap(_key('knob-$freq'));
       expect(_key('bar-$freq'), findsOneWidget);
+      expect(_key('bar-$_res'), findsNothing);
+    });
+
+    testWidgets('another module or another sound clears the selection', (
+      tester,
+    ) async {
+      final env = await _filters(tester);
+      final e = env.model.editor;
+      await env.tap(_key('knob-$_res'));
+      expect(_key('bar-$_res'), findsOneWidget);
+      e.selectModule('Mixer');
+      await env.settle();
+      e.selectModule('Filters');
+      await env.settle();
+      expect(_key('knob-$_res'), findsOneWidget);
+      expect(_key('bar-$_res'), findsNothing);
+
+      await env.tap(_key('knob-$_res'));
+      await env.open(_nightBass);
+      e.selectModule('Filters');
+      await env.settle();
+      expect(_key('knob-$_res'), findsOneWidget);
       expect(_key('bar-$_res'), findsNothing);
     });
 
@@ -250,12 +273,33 @@ void main() {
       // A new shape redraws.
       await env.tap(_key('choice-lfo1.type:square'));
       expect(tester.widget<LfoShape>(_key('shape-lfo')).type, 'square');
-      // A synced LFO says its sync.
+      // A synced LFO says its sync, not its rate (which it doesn't use).
       await e.setValue('lfo1.sync', pb.Value(text: '0:7'));
       await env.settle();
       expect(
         tester.widget<Text>(_key('shape-caption')).data,
-        'Square  ·  Rate 25  ·  synced to 16th',
+        'Square  ·  synced to 16th',
+      );
+      // A sync level of 0 is off, whatever its type (the fake offers no
+      // such option, so the Engine's reply says it).
+      env.backend.emitEvent(
+        pb.FromEngine(
+          soundChanged: pb.SoundChanged(
+            seq: Int64(99),
+            changes: [
+              pb.SettingChange(
+                name: 'lfo1.sync',
+                oldValue: pb.Value(text: '0:7'),
+                newValue: pb.Value(text: '10:0'),
+              ),
+            ],
+          ),
+        ),
+      );
+      await env.settle();
+      expect(
+        tester.widget<Text>(_key('shape-caption')).data,
+        'Square  ·  Rate 25',
       );
     });
 
@@ -323,6 +367,18 @@ void main() {
       expect(lfoSample('sine', 1.25), closeTo(lfoSample('sine', 0.25), 1e-9));
       // S&H holds within a step.
       expect(lfoSample('sah', 0.01), lfoSample('sah', 0.2));
+    });
+
+    test('a sync is its level; 0 is off', () {
+      expect(lfoSyncLevel('0:0'), 0);
+      expect(lfoSyncLevel('10:0'), 0);
+      expect(lfoSyncLevel('0:7'), 7);
+      expect(lfoSyncLevel('19:4'), 4);
+      expect(lfoSyncLevel(''), 0);
+      expect(lfoSyncLevel('junk'), 0);
+      // A shorter note draws more cycles.
+      expect(lfoSyncCycles(1), lessThan(lfoSyncCycles(5)));
+      expect(lfoSyncCycles(5), lessThan(lfoSyncCycles(9)));
     });
 
     test('more rate draws more cycles', () {

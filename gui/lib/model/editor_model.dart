@@ -115,6 +115,11 @@ class EditorModel extends ChangeNotifier {
   int? _lastVelocity;
 
   bool get isOpen => _open;
+
+  /// Goes up when another sound opens or the sound closes, not when a
+  /// restart reopens the same sound from its recovery copy.
+  int get soundGeneration => _soundGeneration;
+  int _soundGeneration = 0;
   bool get opening => _opening;
   String get name => _name;
 
@@ -241,6 +246,7 @@ class EditorModel extends ChangeNotifier {
 
   /// Releases and frees the sound, and deletes its recovery copy.
   Future<void> close() async {
+    _soundGeneration++;
     _clear();
     _undo.clear();
     _setRecovery(null);
@@ -569,6 +575,7 @@ class EditorModel extends ChangeNotifier {
     _clear();
     if (restore == null) {
       // A sound the user opened: a new stack, and a new recovery copy.
+      _soundGeneration++;
       _undo.clear();
       _recoveryOpenedAt = null;
       final xml = opening?.xml;

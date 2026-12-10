@@ -32,14 +32,23 @@ class DetailPane extends StatefulWidget {
 }
 
 class _DetailPaneState extends State<DetailPane> {
-  /// The selected knob's Setting name.
+  /// The selected knob's Setting name, in [_selectedIn].
   String? _selected;
+
+  /// The module and the sound [_selected] was selected in: another module or
+  /// another sound clears it.
+  (String, int)? _selectedIn;
 
   @override
   Widget build(BuildContext context) {
     final t = AppTokens.of(context);
     final e = widget.editor;
     final m = moduleNamed(e.module) ?? editorModules.first;
+    final place = (m.key, e.soundGeneration);
+    if (_selectedIn != place) {
+      _selected = null;
+      _selectedIn = place;
+    }
     final shape = moduleShape(e, m);
     final rows = <Widget>[];
     String? lastSection;

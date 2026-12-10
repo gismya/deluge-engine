@@ -31,13 +31,15 @@ Widget? moduleShape(EditorModel e, EditorModule module) {
   if (lfo != null) {
     final n = lfo.group(1);
     final type = e.value('lfo$n.type')?.text ?? 'sine';
-    final rate = _fraction(e, 'defaultParams.lfo${n}Rate');
+    final sync = lfoSyncLevel(e.value('lfo$n.sync')?.text ?? '');
     return _ShapeBox(
-      caption: _lfoCaption(e, n!, type),
+      caption: _lfoCaption(e, n!, synced: sync > 0),
       child: LfoShape(
         key: const ValueKey('shape-lfo'),
         type: type,
-        cycles: lfoCycles(rate),
+        cycles: sync > 0
+            ? lfoSyncCycles(sync)
+            : lfoCycles(_fraction(e, 'defaultParams.lfo${n}Rate')),
       ),
     );
   }
@@ -67,22 +69,20 @@ double _fraction(EditorModel e, String name) {
   return fractionOf(s, v.number.toInt());
 }
 
-/// "Sine  ·  Rate 25", and the sync when it's on.
-String _lfoCaption(EditorModel e, String n, String type) {
+/// "Sine  ·  Rate 25", or "Sine  ·  synced to 16th" when [synced] (a
+/// synced LFO doesn't use its rate).
+String _lfoCaption(EditorModel e, String n, {required bool synced}) {
   String shown(String name) {
     final s = settingNamed(name);
     return s == null ? '—' : formatValue(s, e.value(name), e.optionsFor(name));
   }
 
-  final parts = [
+  return [
     shown('lfo$n.type'),
-    'Rate ${shown('defaultParams.lfo${n}Rate')}',
-  ];
-  final sync = e.value('lfo$n.sync')?.text ?? '';
-  if (sync.isNotEmpty && sync != '0:0') {
-    parts.add('synced to ${shown('lfo$n.sync')}');
-  }
-  return parts.join('  ·  ');
+    synced
+        ? 'synced to ${shown('lfo$n.sync')}'
+        : 'Rate ${shown('defaultParams.lfo${n}Rate')}',
+  ].join('  ·  ');
 }
 
 /// The shape's panel: the drawing, 96 dp high, and an optional caption.
@@ -188,6 +188,20 @@ class EnvelopeShape extends StatelessWidget {
 
 /// How many cycles the LFO drawing shows at rate fraction [rate].
 double lfoCycles(double rate) => 1 + 5 * rate.clamp(0.0, 1.0);
+
+/// A sync value's level (`<type>:<level>`, as the file stores `syncType`
+/// and `syncLevel`): 1 (4 bars) to 9 (64th); 0, or anything unreadable,
+/// is off.
+int lfoSyncLevel(String sync) {
+  final colon = sync.indexOf(':');
+  if (colon < 0) return 0;
+  final level = int.tryParse(sync.substring(colon + 1)) ?? 0;
+  return level < 0 ? 0 : level;
+}
+
+/// How many cycles the LFO drawing shows synced at [level]: the same
+/// range as the rate's, more for a shorter note.
+double lfoSyncCycles(int level) => lfoCycles((level.clamp(1, 9) - 1) / 8);
 
 /// An LFO of [type] (the file's `sine`, `triangle`, …) at [phase] cycles,
 /// -1..1. The random shapes are a fixed pattern, so the drawing doesn't

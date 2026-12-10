@@ -424,6 +424,7 @@ void main() {
     final env = await pumpEditor(tester, open: _nightBass);
     env.model.editor.selectModule('Filters');
     await env.settle();
+    await env.tap(_key('knob-defaultParams.lpfResonance'));
     final track = find.descendant(
       of: _key('bar-defaultParams.lpfResonance'),
       matching: find.byWidgetPredicate(
@@ -451,6 +452,7 @@ void main() {
     final env = await pumpEditor(tester, open: _nightBass);
     env.model.editor.selectModule('Filters');
     await env.settle();
+    await env.tap(_key('knob-defaultParams.lpfResonance'));
     final track = find.descendant(
       of: _key('bar-defaultParams.lpfResonance'),
       matching: find.byWidgetPredicate(
@@ -477,6 +479,38 @@ void main() {
     await env.settle();
     expect(env.sent(pb.ToEngine_Kind.edit).last.edit.drag, isFalse);
   });
+
+  for (final removed in [false, true]) {
+    final how = removed ? 'removed mid-drag' : 'cancelled';
+    testWidgets('a knob drag $how ends the drag, so Undo still works', (
+      tester,
+    ) async {
+      final env = await pumpEditor(tester, open: _nightBass);
+      env.model.editor.selectModule('Filters');
+      await env.settle();
+      final gesture = await tester.startGesture(
+        tester.getCenter(_key('knob-defaultParams.lpfResonance')),
+      );
+      for (var i = 0; i < 10; i++) {
+        await gesture.moveBy(const Offset(0, -6));
+        await tester.pump(const Duration(milliseconds: 4));
+      }
+      if (removed) {
+        // The knob goes while the finger is still down.
+        env.model.editor.selectModule('Envelope 1');
+        await tester.pump(const Duration(milliseconds: 50));
+        expect(_key('knob-defaultParams.lpfResonance'), findsNothing);
+        await gesture.up();
+      } else {
+        await gesture.cancel();
+      }
+      await tester.pump(const Duration(milliseconds: 50));
+      expect(env.model.editor.canUndo, isTrue);
+      await env.model.editor.undo();
+      await env.settle();
+      expect(env.sent(pb.ToEngine_Kind.edit).last.edit.drag, isFalse);
+    });
+  }
 
   testWidgets('a Setting row is touch-sized', (tester) async {
     final env = await pumpEditor(tester, open: _nightBass);
