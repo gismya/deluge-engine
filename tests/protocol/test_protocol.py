@@ -52,7 +52,7 @@ class ProtocolServeTests(unittest.TestCase):
             self.assertEqual(hello.protocol_version, 2)
             self.assertTrue(hello.engine_version, "engine_version should be non-empty")
             self.assertTrue(hello.firmware_commit, "firmware_commit should be non-empty")
-            # E15, E12, E19, E44 (editor), E45 (save), E49 (roll); E41 adds v2 schema without advertising unimplemented v2
+            # E15, E12, E19, E44 (editor), E45 (save), E49 (roll), E51 (try_unsaved); E41 adds v2 schema without advertising unimplemented v2
             # capabilities.
             # send_to_deluge (E61) isn't here either: EngineClient sets DELUGE_ENGINE_NO_DELUGE_MIDI, so this serve,
             # with MIDI and without --deluge-udp, has no route to a Deluge.
@@ -61,7 +61,8 @@ class ProtocolServeTests(unittest.TestCase):
                               "try_in_piece", "try_unsaved"])
             for v2_cap in engine_client.V2_CAPABILITIES:
                 if v2_cap not in (engine_client.CAPABILITY_EDITOR, engine_client.CAPABILITY_SAVE,
-                                  engine_client.CAPABILITY_TRY_IN_PIECE, engine_client.CAPABILITY_ROLL):
+                                  engine_client.CAPABILITY_TRY_IN_PIECE, engine_client.CAPABILITY_ROLL,
+                                  engine_client.CAPABILITY_TRY_UNSAVED):
                     self.assertNotIn(v2_cap, hello.capabilities)
 
             # E16: Devices goes out right after Hello (spec §7.4).
