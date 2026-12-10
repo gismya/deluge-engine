@@ -1,0 +1,36 @@
+{
+  "id": "lead",
+  "name": "Lead",
+  "base": "lead.xml",
+  "fixed": ["defaultParams.volume", "mode", "polyphonic", "maxVoices", "voicePriority", "arpeggiator.arpMode", "arpeggiator.noteMode", "arpeggiator.octaveMode"],
+  "ranges": {
+    "osc1.type": {"choices": {"saw": 3, "analogSaw": 2}},
+    "osc2.type": {"choices": {"saw": 3, "square": 2, "analogSaw": 1, "triangle": 1}},
+    "osc2.transpose": {"choices": {"0": 4, "12": 2, "7": 1, "-12": 1}},
+    "osc2.cents": {"display": [3, 15]},
+    "defaultParams.oscBVolume": {"display": [25, 42]},
+    "unison.num": {"choices": {"1": 3, "2": 2, "3": 1}},
+    "unison.detune": {"display": [5, 15]},
+    "lpfMode": {"choices": {"24dB": 3, "12dB": 2, "24dBDrive": 1}},
+    "defaultParams.lpfFrequency": {"display": [26, 38]},
+    "defaultParams.lpfResonance": {"display": [0, 18]},
+    "defaultParams.envelope1.attack": {"display": [0, 4]},
+    "defaultParams.envelope1.decay": {"display": [20, 30]},
+    "defaultParams.envelope1.sustain": {"display": [36, 48]},
+    "defaultParams.envelope1.release": {"display": [10, 20]},
+    "defaultParams.envelope2.decay": {"display": [15, 28]},
+    "defaultParams.envelope2.sustain": {"display": [10, 30]},
+    "lfo1.type": {"choices": {"sine": 1, "triangle": 1}},
+    "defaultParams.lfo1Rate": {"display": [24, 32]},
+    "modFXType": {"choices": {"none": 3, "chorus": 1, "flanger": 1}},
+    "defaultParams.modFXDepth": {"display": [10, 20]},
+    "defaultParams.modFXRate": {"display": [10, 20]},
+    "defaultParams.reverbAmount": {"display": [0, 12]}
+  },
+  "cables": {"count": [0, 3], "from": [
+    {"source": "envelope2", "destination": "defaultParams.lpfFrequency", "display": [5, 25]},
+    {"source": "velocity", "destination": "defaultParams.lpfFrequency", "display": [5, 15]},
+    {"source": "lfo1", "destination": "cable.pitch", "display": [1, 2]}
+  ]},
+  "targets": {"rms_db": -27, "release_s": 2.0, "caps": {"defaultParams.lpfResonance": 18}}
+}
