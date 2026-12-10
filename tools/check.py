@@ -142,7 +142,8 @@ class Checker:
         self.ninja = find_tool("ninja", "ninja-build/bin")
         self.flutter = shutil.which("flutter")
         # The tests read the firmware (pack/, fat_image.py, deluge.cpp, the RZ/A1 headers) from here too.
-        self.env = dict(os.environ, DELUGE_FIRMWARE_DIR=str(self.firmware_dir))
+        # DELUGE_ENGINE_NO_DELUGE_MIDI: no Engine a step starts (the gui-e2e app's too) can send to a real Deluge.
+        self.env = dict(os.environ, DELUGE_FIRMWARE_DIR=str(self.firmware_dir), DELUGE_ENGINE_NO_DELUGE_MIDI="1")
         if self.ninja:
             self.env["PATH"] = str(Path(self.ninja).parent) + os.pathsep + self.env.get("PATH", "")
         self._proto_python = None

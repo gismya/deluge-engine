@@ -126,6 +126,19 @@ class ServeSendTests(unittest.TestCase):
             reply, _ = c.recv_until(lambda m: m.WhichOneof("kind") == "error", timeout=10.0)
             self.assertEqual(reply.error.command, "send_to_deluge")
 
+    def test_no_coremidi_route_under_the_guard(self):
+        # A serve with MIDI and without --deluge-udp would send through CoreMIDI; EngineClient sets
+        # DELUGE_ENGINE_NO_DELUGE_MIDI, so it has no route. Sent only after the capability is seen to be missing.
+        with engine_client.EngineClient(self.engine, audio="null", card=self.card,
+                                        extra_args=["--midi-virtual-name", f"E61 guard {os.getpid()}"]) as c:
+            self.assertNotIn(engine_client.CAPABILITY_SEND_TO_DELUGE, c.hello.capabilities)
+            devices, _ = c.recv_until(lambda m: m.WhichOneof("kind") == "devices", timeout=10.0)
+            self.assertEqual(list(devices.devices.deluge_ports), [])
+            c.send_to_deluge("guarded", self.new_path)
+            reply, _ = c.recv_until(lambda m: m.WhichOneof("kind") in ("error", "send_done"), timeout=10.0)
+            self.assertEqual(reply.WhichOneof("kind"), "error")
+            self.assertEqual(reply.error.command, "send_to_deluge")
+
     def test_send_gives_progress_and_done(self):
         with self.client("--deluge-udp", self.udp) as c:
             progress, done = self.send(c, "new", self.new_path)

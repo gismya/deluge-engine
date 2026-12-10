@@ -77,11 +77,12 @@ MIDIEndpointRef matchingSource(MIDIEndpointRef destination, const std::string& n
 class CoreMidiDelugeLink final : public send::SysexLink {
 public:
 	~CoreMidiDelugeLink() override {
-		coremidi::Ref diverted = source_;
-		coremidi::divertedSysexSource().compare_exchange_strong(diverted, 0);
+		// The link's port goes first, then the divert: no SysEx from the Deluge reaches both the link and the firmware.
 		if (in_ != 0) {
 			MIDIPortDispose(in_);
 		}
+		coremidi::Ref diverted = source_;
+		coremidi::divertedSysexSource().compare_exchange_strong(diverted, 0);
 		if (out_ != 0) {
 			MIDIPortDispose(out_);
 		}

@@ -84,6 +84,7 @@ void printUsage() {
 	             "      A SetCard naming another card once the firmware runs ends serve with status 75 (restart).\n"
 	             "      SendToDeluge: through CoreMIDI to the Deluge's port (none with --no-midi), or with\n"
 	             "      --deluge-udp over UDP to a fake Deluge (tests), which turns CoreMIDI off for it.\n"
+	             "      DELUGE_ENGINE_NO_DELUGE_MIDI=1 (tools/check.py, tests): no CoreMIDI route to a Deluge.\n"
 	             "      test options: --test-worker-arg ARG (repeatable), --test-list-arg ARG (repeatable),\n"
 	             "      --worker-stall-s S (default 60), --fifo FRAMES (the live FIFO target, default 512),\n"
 	             "      --test-freeze-note N, --test-stall-note N (a Note on with\n"
@@ -323,6 +324,10 @@ int cmdServe(int argc, char** argv) {
 			return link;
 		};
 		std::fprintf(stderr, "serve: Send to Deluge: over UDP %s (CoreMIDI off for it)\n", delugeUdp.c_str());
+	}
+	else if (midiIn && deluge::engine::cli::delugeMidiForbidden()) {
+		std::fprintf(stderr, "serve: Send to Deluge: off (%s is set; tests use --deluge-udp)\n",
+		             deluge::engine::cli::kNoDelugeMidiEnv);
 	}
 	else if (midiIn) {
 		// Never this Engine's own virtual input, nor another Engine's under the default name.

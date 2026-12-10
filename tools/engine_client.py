@@ -316,8 +316,10 @@ class EngineClient:
 
         # Write stderr to a temporary file so verbose --trace output never blocks on a full pipe.
         self._stderr_file = tempfile.TemporaryFile(mode="w+b")
+        # A test's Engine never sends to a real Deluge (spec-v2 §7.1): only --deluge-udp gives it a route.
+        env = dict(os.environ, DELUGE_ENGINE_NO_DELUGE_MIDI="1")
         self.proc = subprocess.Popen(cmd, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
-                                     stderr=self._stderr_file)
+                                     stderr=self._stderr_file, env=env)
         try:
             self.sock = connect_with_retry(self.socket_path, timeout=self.connect_timeout, proc=self.proc)
             first = self.recv(timeout=self.connect_timeout)

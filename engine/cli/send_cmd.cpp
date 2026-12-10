@@ -11,6 +11,7 @@
 #include <memory>
 
 #include <cstdio>
+#include <cstdlib>
 #include <cstring>
 #include <string>
 
@@ -18,13 +19,19 @@ namespace snd = deluge::engine::send;
 
 namespace deluge::engine::cli {
 
+bool delugeMidiForbidden() {
+	const char* v = std::getenv(kNoDelugeMidiEnv);
+	return v != nullptr && v[0] != '\0' && std::strcmp(v, "0") != 0;
+}
+
 void printSendUsage() {
 	std::fprintf(stderr,
 	             "  deluge-engine send --card FOLDER --path CARDPATH [--port NAME | --deluge-udp LISTEN:SEND]\n"
 	             "                     [--on-clash replace|keep-both|fail]\n"
 	             "      Send a file from FOLDER to the same path on a Deluge over smSysex (spec-v2 §7.4). Without\n"
 	             "      --port, the MIDI port whose name has \"Deluge\" and ends in \"Port 1\" (or the only \"Deluge\"\n"
-	             "      one). Default --on-clash is fail. --deluge-udp turns CoreMIDI off (tests/CI).\n");
+	             "      one). Default --on-clash is fail. --deluge-udp turns CoreMIDI off (tests/CI).\n"
+	             "      With DELUGE_ENGINE_NO_DELUGE_MIDI=1 (tools/check.py, tests) only --deluge-udp is allowed.\n");
 }
 
 int cmdSend(int argc, char** argv) {
@@ -96,6 +103,11 @@ int cmdSend(int argc, char** argv) {
 	}
 	if (hasPort && portName.empty()) {
 		std::fprintf(stderr, "send: --port needs a name\n");
+		return 2;
+	}
+	if (!hasUdp && delugeMidiForbidden()) {
+		std::fprintf(stderr, "send: %s is set: no CoreMIDI route to a Deluge (tests use --deluge-udp LISTEN:SEND)\n",
+		             kNoDelugeMidiEnv);
 		return 2;
 	}
 

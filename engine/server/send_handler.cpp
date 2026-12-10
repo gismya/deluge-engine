@@ -10,6 +10,9 @@ namespace {
 
 namespace snd = deluge::engine::send;
 
+constexpr const char* kNoRoute =
+    "no route to a Deluge here (serve --no-midi, or DELUGE_ENGINE_NO_DELUGE_MIDI set, without --deluge-udp)";
+
 snd::ClashPolicy clashPolicy(proto::SendToDeluge::OnClash onClash) {
 	switch (onClash) {
 	case proto::SendToDeluge::REPLACE:
@@ -65,14 +68,14 @@ void SendHandler::handle(const proto::ToEngine& msg, MessageSender& sender) {
 	switch (msg.kind_case()) {
 	case proto::ToEngine::kSendToDeluge:
 		if (!config_.openLink) {
-			sender.send(makeErrorReply("send_to_deluge", "no route to a Deluge here (serve --no-midi)"));
+			sender.send(makeErrorReply("send_to_deluge", kNoRoute));
 			return;
 		}
 		enqueue({msg.send_to_deluge().id(), msg.send_to_deluge().path(), msg.send_to_deluge().on_clash()});
 		return;
 	case proto::ToEngine::kCancelSend:
 		if (!config_.openLink) {
-			sender.send(makeErrorReply("cancel_send", "no route to a Deluge here (serve --no-midi)"));
+			sender.send(makeErrorReply("cancel_send", kNoRoute));
 			return;
 		}
 		cancel(msg.cancel_send().id());

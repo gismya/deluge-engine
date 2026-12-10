@@ -41,7 +41,7 @@ struct SendConfig {
 	std::function<std::string()> cardFolder;
 	// Opens the link to the Deluge for one send: `wanted` is SetDevices.deluge_port (empty: found by name). `portOut`:
 	// the port it took. Null with `err` when there is no Deluge. Called on the sender thread. Empty: no route (serve
-	// --no-midi without --deluge-udp), and SendToDeluge answers ErrorReply.
+	// --no-midi, or DELUGE_ENGINE_NO_DELUGE_MIDI set, without --deluge-udp), and SendToDeluge answers ErrorReply.
 	std::function<std::unique_ptr<send::SysexLink>(const std::string& wanted, std::string* portOut, std::string* err)>
 	    openLink;
 	// Devices.deluge_ports now. Empty function: none.

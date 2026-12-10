@@ -757,6 +757,7 @@ void testStrayWriteHandleThatWontCloseFailsTheSend() {
 	CHECK(res.status == snd::SendStatus::Error);
 	CHECK(res.error.find("stray write handle 2") != std::string::npos);
 	CHECK(res.error.find("FR_DISK_ERR") != std::string::npos);
+	CHECK(res.error.find("still open on the Deluge") != std::string::npos);
 	CHECK(std::none_of(mock.log.begin(), mock.log.end(), [](const std::string& l) { return l.rfind("write:", 0) == 0; }));
 }
 

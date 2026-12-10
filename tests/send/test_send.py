@@ -515,16 +515,18 @@ class SendIntegrationTests(unittest.TestCase):
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
         self._assert_survives_slot_recycling(self.late_open2_path)
 
-    def test_06_cli_port_that_is_not_there_and_conflicting_flags(self):
-        # E61: --port goes through CoreMIDI. A name no port has (never a real one: AGENTS.md, spec-v2 §7.1) fails
-        # before any port opens, and says which name. Where CoreMIDI can't be reached it fails too, saying so.
-        missing = f"E61 no such port {uuid.uuid4().hex}"
-        r_port = subprocess.run(
-            [str(self.engine), "send", "--card", str(self.sender_card), "--path", self.new_path, "--port", missing],
-            capture_output=True, text=True, timeout=30,
-        )
-        self.assertEqual(r_port.returncode, 1, r_port.stderr)
-        self.assertTrue(missing in r_port.stderr or "CoreMIDI" in r_port.stderr, r_port.stderr)
+    def test_06_cli_refuses_coremidi_under_the_guard_and_conflicting_flags(self):
+        # E61: DELUGE_ENGINE_NO_DELUGE_MIDI (tools/check.py sets it; set here too, for a run by hand) leaves `send` no
+        # CoreMIDI route: with --port or without, it exits 2 naming the variable before CoreMIDI is touched. A wrong
+        # port name is tested through the link itself (tests/pump/test_deluge_midi.cpp's loopback).
+        guarded = dict(os.environ, DELUGE_ENGINE_NO_DELUGE_MIDI="1")
+        for port in (["--port", f"E61 no such port {uuid.uuid4().hex}"], []):
+            r = subprocess.run(
+                [str(self.engine), "send", "--card", str(self.sender_card), "--path", self.new_path, *port],
+                capture_output=True, text=True, timeout=30, env=guarded,
+            )
+            self.assertEqual(r.returncode, 2, r.stderr)
+            self.assertIn("DELUGE_ENGINE_NO_DELUGE_MIDI", r.stderr)
 
         r_both = subprocess.run(
             [str(self.engine), "send", "--card", str(self.sender_card), "--path", self.new_path,

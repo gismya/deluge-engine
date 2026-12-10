@@ -5,7 +5,11 @@
 //
 // or by hand, from gui/, after `python3 tools/cc0_card.py --out ../build/e2e/card` and an Engine build:
 //
-//   flutter test integration_test -d macos --dart-define=DELUGE_E2E_CARD=$PWD/../build/e2e/card
+//   DELUGE_ENGINE_NO_DELUGE_MIDI=1 flutter test integration_test -d macos \
+//       --dart-define=DELUGE_E2E_CARD=$PWD/../build/e2e/card
+//
+// DELUGE_ENGINE_NO_DELUGE_MIDI (tools/check.py sets it) keeps the Engine away from a real Deluge (spec-v2 §7.1); the
+// test checks it reached the app, so the Engines the app starts have it too.
 //
 // It chooses the folder, picks a genre (that renders A), changes one pick and renders B, plays and switches A/B, plays
 // the Piece live and then a Render over it (E19), then kills the Engine and sees the app restart it and play again.
@@ -66,7 +70,7 @@ void main() {
       final work = Directory.systemTemp.createTempSync('deluge-e2e-');
       final backend = EngineBackend(
         audioBackend: 'null', // never a real output (AGENTS.md)
-        extraArgs: ['--card-cache', p.join(work.path, 'cards')],
+        extraArgs: ['--card-cache', p.join(work.path, 'cards'), '--no-midi'],
       );
       final pids = <int>{};
       addTearDown(() async {
@@ -228,6 +232,13 @@ void main() {
       // Play the Piece live (E19): the Engine unloads the Setup and plays it in Perform, so its voices rise. Playing
       // a Render stops it (StopPiece first), and the Engine loads the Setup again.
       expect(model.hasCapability('play_live'), isTrue);
+      // No route to a Deluge (E61): the guard variable reached this app, and so the Engine it started.
+      expect(
+        Platform.environment['DELUGE_ENGINE_NO_DELUGE_MIDI'],
+        '1',
+        reason: 'run through tools/check.py, or set DELUGE_ENGINE_NO_DELUGE_MIDI=1',
+      );
+      expect(model.hasCapability('send_to_deluge'), isFalse);
       expect(model.voices, 0);
       await tap(byKey('piece-live'));
       expect(model.livePlaying, isTrue);

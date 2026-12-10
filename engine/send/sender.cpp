@@ -140,7 +140,10 @@ bool settleStrayWriteOpens(SmSysexClient& client, uint32_t keepFid, std::chrono:
 			continue;
 		}
 		if (std::string detail; !closeWithRetry(client, stray, timeout, &detail)) {
-			problems.push_back("failed to close stray write handle " + std::to_string(stray) + " (" + detail + ")");
+			// closeWithRetry tried twice: the handle stays open on the Deluge, and can later write its stale directory
+			// entry (an empty file) when the firmware recycles its slot.
+			problems.push_back("failed to close stray write handle " + std::to_string(stray) + " (" + detail
+			                   + "); it is still open on the Deluge and may empty the file later");
 		}
 	}
 	for (const std::string& problem : problems) {
