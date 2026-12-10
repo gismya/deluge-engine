@@ -1,0 +1,642 @@
+import 'package:deluge_engine_gui/catalogue/catalogue.g.dart';
+import 'package:deluge_engine_gui/catalogue/values.dart';
+import 'package:deluge_engine_gui/proto/engine.pb.dart' as pb;
+import 'package:fixnum/fixnum.dart';
+
+/// The Editor sound for [FakeBackend] (spec-v2 §11.12): one in-memory Synth
+/// that edits apply to with the catalogue's rules, a hand reading of the
+/// firmware's: hidden Settings, options per mode, a synth mode change that
+/// resets a few values. It also fakes saves, sends and rolls.
+///
+/// [handle] takes one editor command and returns what the Engine would send.
+/// The data uses factory preset names only, never factory audio.
+class FakeEditor {
+  final Map<String, pb.Value> _values = {};
+  final List<pb.PatchCable> _cables = [];
+  bool _open = false;
+  int _lastSeq = 0;
+  int _rollNumber = 4120;
+
+  /// The fake templates of Starting sounds, as `Templates` sends them.
+  static final List<pb.TemplateInfo> templates = [
+    for (final (id, name) in const [
+      ('bass', 'Bass'),
+      ('lead', 'Lead'),
+      ('pad', 'Pad'),
+      ('pluck', 'Pluck'),
+      ('keys', 'Keys'),
+      ('fm-bell', 'FM bell'),
+    ])
+      pb.TemplateInfo(
+        id: id,
+        name: name,
+        areas: const ['oscillators', 'filter', 'envelopes', 'modulation', 'fx'],
+      ),
+  ];
+
+  /// Whether a sound is open.
+  bool get isOpen => _open;
+
+  /// The value of Setting [name] now, for tests.
+  pb.Value? valueOf(String name) => _values[name];
+
+  /// Forgets the sound, as an Engine restart does.
+  void reset() {
+    _open = false;
+    _values.clear();
+    _cables.clear();
+  }
+
+  /// Answers one editor command ([pb.ToEngine] of an editor kind).
+  List<pb.FromEngine> handle(pb.ToEngine msg) {
+    switch (msg.whichKind()) {
+      case pb.ToEngine_Kind.openSound:
+        return [pb.FromEngine(soundOpened: _openSound(msg.openSound))];
+      case pb.ToEngine_Kind.closeSound:
+        reset();
+        return const [];
+      case pb.ToEngine_Kind.edit:
+        if (!_open) return [_error('edit', 'no sound is open')];
+        return [pb.FromEngine(soundChanged: _edit(msg.edit))];
+      case pb.ToEngine_Kind.getSoundXml:
+        if (!_open) return [_error('get_sound_xml', 'no sound is open')];
+        return [
+          pb.FromEngine(
+            soundXml: pb.SoundXml(xml: _xml(), seq: Int64(_lastSeq)),
+          ),
+        ];
+      case pb.ToEngine_Kind.saveSound:
+        return [
+          pb.FromEngine(
+            soundSaved: pb.SoundSaved(path: msg.saveSound.path, ok: _open),
+          ),
+        ];
+      case pb.ToEngine_Kind.sendToDeluge:
+        final s = msg.sendToDeluge;
+        return [
+          pb.FromEngine(
+            sendProgress: pb.SendProgress(
+              id: s.id,
+              doneBytes: Int64(4096),
+              totalBytes: Int64(4096),
+            ),
+          ),
+          pb.FromEngine(
+            sendDone: pb.SendDone(id: s.id, ok: true, delugePath: s.path),
+          ),
+        ];
+      case pb.ToEngine_Kind.roll:
+        return [pb.FromEngine(rollDone: _roll(msg.roll))];
+      default:
+        return const [];
+    }
+  }
+
+  pb.FromEngine _error(String command, String message) => pb.FromEngine(
+    error: pb.ErrorReply(command: command, message: message),
+  );
+
+  // ---- Opening ----
+
+  pb.SoundOpened _openSound(pb.OpenSound req) {
+    final path = req.hasPath() ? req.path : '';
+    final name = req.name.isNotEmpty ? req.name : _nameOf(path);
+    final fm =
+        '$path $name'.toUpperCase().contains('FM') ||
+        (req.hasXml() && req.xml.contains('mode="fm"'));
+    _values
+      ..clear()
+      ..addAll(_defaults(fm: fm));
+    _cables
+      ..clear()
+      ..addAll(_defaultCables());
+    _open = true;
+    _lastSeq = 0;
+    return pb.SoundOpened(
+      ok: true,
+      name: name,
+      sourcePath: req.sourcePath,
+      kind: 'synth',
+      values: [
+        for (final e in _values.entries)
+          pb.SettingValue(name: e.key, value: e.value),
+      ],
+      cables: _cables,
+      hidden: _hiddenList(_hidden()),
+      options: [
+        for (final e in _options().entries)
+          pb.SettingOptions(name: e.key, choices: e.value),
+      ],
+    );
+  }
+
+  static String _nameOf(String path) {
+    final file = path.split('/').last;
+    final dot = file.lastIndexOf('.');
+    return dot > 0 ? file.substring(0, dot) : file;
+  }
+
+  /// What a fake preset holds, as shown values where the display scales.
+  static Map<String, Object> _shape({required bool fm}) => {
+    'mode': fm ? 'fm' : 'subtractive',
+    'osc1.type': 'analogSaw',
+    'osc2.type': 'square',
+    'osc2.transpose': fm ? 7 : -12,
+    'defaultParams.volume': 40,
+    'defaultParams.oscAVolume': 50,
+    'defaultParams.oscBVolume': 32,
+    'defaultParams.noiseVolume': 0,
+    'defaultParams.modulator1Amount': 30,
+    'defaultParams.modulator2Amount': 12,
+    'modulator1.transpose': 12,
+    'modulator2.transpose': 19,
+    'lpfMode': '24dB',
+    'defaultParams.lpfFrequency': 20,
+    'defaultParams.lpfResonance': 22,
+    'defaultParams.lpfMorph': 0,
+    'hpfMode': 'Off',
+    'defaultParams.hpfFrequency': 0,
+    'filterRoute': 'H2L',
+    'defaultParams.envelope1.attack': 0,
+    'defaultParams.envelope1.decay': 20,
+    'defaultParams.envelope1.sustain': 35,
+    'defaultParams.envelope1.release': 8,
+    'defaultParams.envelope2.attack': 0,
+    'defaultParams.envelope2.decay': 14,
+    'defaultParams.envelope2.sustain': 0,
+    'defaultParams.envelope2.release': 10,
+    'polyphonic': 'poly',
+    'maxVoices': 8,
+    'arpeggiator.arpMode': 'off',
+    'modFXType': 'none',
+    'defaultParams.delayFeedback': 0,
+    'defaultParams.reverbAmount': 10,
+    'defaultParams.portamento': 0,
+    'defaultParams.bitCrush': 0,
+    'defaultParams.sampleRateReduction': 0,
+    'defaultParams.waveFold': 0,
+    'defaultParams.equalizer.bass': 25,
+    'defaultParams.equalizer.treble': 25,
+  };
+
+  static Map<String, pb.Value> _defaults({required bool fm}) {
+    final shape = _shape(fm: fm);
+    final out = <String, pb.Value>{};
+    for (final s in catalogueSettings) {
+      if (s.notInPreset || s.storedIn == 'cable') continue;
+      final want = shape[s.name];
+      if (want is String) {
+        out[s.name] = pb.Value(text: want);
+      } else if (want is int) {
+        out[s.name] = numberValue(storedNumber(s, want));
+      } else {
+        out[s.name] = _plainDefault(s);
+      }
+    }
+    return out;
+  }
+
+  static pb.Value _plainDefault(CatalogueSetting s) {
+    if (s.display == 'sync') return pb.Value(text: '0:0');
+    final options = s.options;
+    if (options != null && options.isNotEmpty) {
+      final v = options.first.value;
+      return v is int ? numberValue(v) : pb.Value(text: '$v');
+    }
+    if (s.valueType == 'text') return pb.Value(text: '');
+    if (s.display == 'phase' || s.display == 'midi_channel') {
+      return numberValue(storedNumber(s, s.display == 'phase' ? -1 : 0));
+    }
+    final range = shownRange(s);
+    if (range == null) return numberValue(0);
+    final (lo, hi) = range;
+    final mid = s.display == 'std50' || s.display == 'half50'
+        ? 25
+        : (lo <= 0 && hi >= 0 ? 0 : lo);
+    return numberValue(storedNumber(s, mid));
+  }
+
+  static List<pb.PatchCable> _defaultCables() => [
+    _cable('envelope2', 'defaultParams.lpfFrequency', 1800, 'unipolar'),
+    _cable('velocity', 'defaultParams.lpfFrequency', 1200, 'unipolar'),
+    _cable('velocity', 'defaultParams.volume', 2500, 'unipolar'),
+  ];
+
+  static pb.PatchCable _cable(
+    String source,
+    String destination,
+    int shown,
+    String polarity,
+  ) => pb.PatchCable(
+    cable: pb.Cable(source: source, destination: destination),
+    amount: Int64((shown * 1073741824 / 5000).round()),
+    polarity: polarity,
+  );
+
+  // ---- The rules: what hides, what's offered ----
+
+  String _text(String name) => _values[name]?.text ?? '';
+
+  /// Hidden Settings and why, a hand reading of each item's isRelevant().
+  Map<String, String> _hidden() {
+    final hide = <String>{};
+    final mode = _text('mode');
+    final fm = mode == 'fm';
+    const fixedTypes = {'sample', 'dx7', 'inLeft', 'inRight', 'inStereo'};
+    final types = [_text('osc1.type'), _text('osc2.type')];
+    for (final n in [1, 2]) {
+      final type = types[n - 1];
+      final ab = n == 1 ? 'A' : 'B';
+      final sample = type == 'sample';
+      final input = type.startsWith('in');
+      if (fm) {
+        hide.addAll([
+          'osc$n.type',
+          'defaultParams.osc${ab}WavetablePosition',
+          'defaultParams.osc${ab}PulseWidth',
+          'osc$n.dx7patch',
+          'osc$n.dx7enginemode',
+        ]);
+      } else {
+        if (type != 'dx7') {
+          hide.addAll([
+            'defaultParams.carrier${n}Feedback',
+            'osc$n.dx7patch',
+            'osc$n.dx7enginemode',
+          ]);
+        }
+        if (type != 'wavetable') {
+          hide.add('defaultParams.osc${ab}WavetablePosition');
+        }
+        if (sample || input) hide.add('defaultParams.osc${ab}PulseWidth');
+        if (sample) hide.add('osc$n.retrigPhase');
+      }
+      if (fm || !sample) {
+        hide.addAll([
+          'osc$n.reversed',
+          'osc$n.loopMode',
+          'osc$n.timeStretchAmount',
+          'osc$n.timeStretchEnable',
+          'osc$n.zone.startSamplePos',
+          'osc$n.zone.endSamplePos',
+        ]);
+        if (fm || !input) hide.add('osc$n.linearInterpolation');
+      }
+    }
+    if (!fm) {
+      for (final s in catalogueSettings) {
+        if (s.name.startsWith('modulator')) hide.add(s.name);
+      }
+      hide.addAll([
+        'defaultParams.modulator1Feedback',
+        'defaultParams.modulator2Feedback',
+        'defaultParams.modulator1Amount',
+        'defaultParams.modulator2Amount',
+      ]);
+    }
+    if (mode == 'ringmod') {
+      hide.addAll(['defaultParams.oscAVolume', 'defaultParams.oscBVolume']);
+    }
+    if (fm) hide.add('defaultParams.noiseVolume');
+    if (fm || types.contains('sample')) hide.add('osc2.oscillatorSync');
+    if (types.any(fixedTypes.contains)) hide.add('mode');
+    for (final f in ['lpf', 'hpf']) {
+      if (_text('${f}Mode') == 'Off') {
+        hide.addAll([
+          'defaultParams.${f}Frequency',
+          'defaultParams.${f}Resonance',
+          'defaultParams.${f}Morph',
+        ]);
+      }
+    }
+    final modFx = _text('modFXType');
+    const depth = {
+      'chorus',
+      'StereoChorus',
+      'grainFX',
+      'phaser',
+      'TapeWarble',
+      'dimension',
+    };
+    const feedback = {'flanger', 'phaser', 'grainFX', 'TapeWarble'};
+    const offset = {
+      'chorus',
+      'StereoChorus',
+      'grainFX',
+      'TapeWarble',
+      'dimension',
+    };
+    if (!depth.contains(modFx)) hide.add('defaultParams.modFXDepth');
+    if (modFx == 'none') hide.add('defaultParams.modFXRate');
+    if (!feedback.contains(modFx)) hide.add('defaultParams.modFXFeedback');
+    if (!offset.contains(modFx)) hide.add('defaultParams.modFXOffset');
+    if (_text('arpeggiator.arpMode') != 'arp') {
+      const always = {
+        'defaultParams.spreadVelocity',
+        'defaultParams.noteProbability',
+        'defaultParams.reverseProbability',
+      };
+      for (final s in catalogueSettings) {
+        if (s.menuPath.first == 'Randomizer' &&
+            s.name.startsWith('defaultParams.') &&
+            !always.contains(s.name)) {
+          hide.add(s.name);
+        }
+      }
+    }
+    if (_text('polyphonic') != 'poly') hide.add('maxVoices');
+    return {
+      for (final name in hide)
+        if (settingNamed(name) != null)
+          name: settingNamed(name)!.hiddenReason ?? 'Not used by this sound',
+    };
+  }
+
+  static List<pb.HiddenSetting> _hiddenList(Map<String, String> hidden) => [
+    for (final s in catalogueSettings)
+      if (hidden.containsKey(s.name))
+        pb.HiddenSetting(name: s.name, reason: hidden[s.name]),
+  ];
+
+  /// The options each choice Setting offers now, as `getOptions()` would.
+  Map<String, List<pb.OptionChoice>> _options() {
+    final ring = _text('mode') == 'ringmod';
+    final out = <String, List<pb.OptionChoice>>{};
+    for (final s in catalogueSettings) {
+      if (s.notInPreset) continue;
+      if (s.display == 'sync') {
+        out[s.name] = _syncOptions(s.name == 'sidechain.sync' ? 10 : null);
+        continue;
+      }
+      var options = s.options;
+      if (options == null || options.isEmpty) continue;
+      if (ring && s.name.endsWith('.type') && s.name.startsWith('osc')) {
+        options = options.sublist(0, 7);
+      }
+      out[s.name] = [
+        for (final o in options)
+          pb.OptionChoice(value: '${o.value}', label: o.label),
+      ];
+    }
+    return out;
+  }
+
+  static List<pb.OptionChoice> _syncOptions(int? count) {
+    const levels = [
+      ('0:0', 'Off'),
+      ('0:1', '4 bars'),
+      ('0:2', '2 bars'),
+      ('0:3', '1 bar'),
+      ('0:4', '2nd'),
+      ('0:5', '4th'),
+      ('0:6', '8th'),
+      ('0:7', '16th'),
+      ('0:8', '32nd'),
+      ('0:9', '64th'),
+      ('10:4', '2nd triplet'),
+      ('10:5', '4th triplet'),
+      ('10:6', '8th triplet'),
+      ('10:7', '16th triplet'),
+      ('19:4', '2nd dotted'),
+      ('19:5', '4th dotted'),
+      ('19:6', '8th dotted'),
+      ('19:7', '16th dotted'),
+    ];
+    final list = count == null ? levels : levels.take(count);
+    return [for (final (v, l) in list) pb.OptionChoice(value: v, label: l)];
+  }
+
+  // ---- Edits ----
+
+  static const _showsFirst = [
+    'mode',
+    'osc1.type',
+    'osc2.type',
+    'lpfMode',
+    'hpfMode',
+  ];
+
+  pb.SoundChanged _edit(pb.Edit edit) {
+    _lastSeq = edit.seq.toInt();
+    final hiddenBefore = _hidden();
+    final optionsBefore = _options();
+    final before = Map<String, pb.Value>.of(_values);
+    var released = false;
+
+    // The first pass: the Settings that change what shows. Each is tried
+    // against what shows now, and one refused is tried again once the others
+    // have applied, so the result doesn't depend on the order the edit lists
+    // them in (spec-v2 §5.4).
+    final refused = <String, String>{};
+    void applied(pb.SettingValue sv) {
+      refused.remove(sv.name);
+      if (settingNamed(sv.name)!.cutsVoices &&
+          valueText(before[sv.name] ?? pb.Value()) != valueText(sv.value)) {
+        released = true;
+      }
+    }
+
+    var pending = [
+      for (final sv in edit.settings)
+        if (_showsFirst.contains(sv.name)) sv,
+    ];
+    while (pending.isNotEmpty) {
+      final next = <pb.SettingValue>[];
+      for (final sv in pending) {
+        final error = _apply(sv);
+        if (error == null) {
+          applied(sv);
+        } else {
+          refused[sv.name] = error;
+          next.add(sv);
+        }
+      }
+      if (next.length == pending.length) break;
+      pending = next;
+    }
+    // Then the rest, in the order given, against what shows after the pass.
+    for (final sv in edit.settings) {
+      if (_showsFirst.contains(sv.name)) continue;
+      final error = _apply(sv);
+      if (error == null) {
+        applied(sv);
+      } else {
+        refused[sv.name] = error;
+      }
+    }
+    final errors = [
+      for (final sv in edit.settings)
+        if (refused.remove(sv.name) case final message?)
+          pb.EditError(name: sv.name, message: message),
+    ];
+
+    final cableChanges = <pb.CableChange>[];
+    for (final c in edit.cables) {
+      cableChanges.addAll(_applyCable(c));
+    }
+
+    final hiddenAfter = _hidden();
+    final optionsAfter = _options();
+    final hiddenChanged = !_sameKeys(hiddenBefore, hiddenAfter);
+    return pb.SoundChanged(
+      seq: edit.seq,
+      changes: [
+        for (final s in catalogueSettings)
+          if (_values.containsKey(s.name) &&
+              valueText(before[s.name] ?? pb.Value()) !=
+                  valueText(_values[s.name]!))
+            pb.SettingChange(
+              name: s.name,
+              oldValue: before[s.name],
+              newValue: _values[s.name],
+            ),
+      ],
+      cableChanges: cableChanges,
+      hiddenChanged: hiddenChanged,
+      hidden: hiddenChanged ? _hiddenList(hiddenAfter) : const [],
+      options: [
+        for (final e in optionsAfter.entries)
+          if (!_sameChoices(optionsBefore[e.key], e.value))
+            pb.SettingOptions(name: e.key, choices: e.value),
+      ],
+      voicesReleased: released,
+      errors: errors,
+    );
+  }
+
+  /// Applies one Setting against what shows now; returns why it was refused,
+  /// or null. `_edit` calls it for the Settings that change what shows until
+  /// none more applies, then for the rest, so a Setting is refused as hidden
+  /// only if it's hidden after the first pass (spec-v2 §5.4).
+  String? _apply(pb.SettingValue sv) {
+    final s = settingNamed(sv.name);
+    if (s == null || s.notInPreset || s.storedIn == 'cable') {
+      return 'unknown Setting';
+    }
+    if (s.readOnly) return 'not editable in the app yet';
+    final v = sv.value;
+    final hiddenReason = _hidden()[s.name];
+    if (hiddenReason != null &&
+        valueText(_values[s.name] ?? pb.Value()) != valueText(v)) {
+      return 'hidden: $hiddenReason';
+    }
+    if (isChoice(s)) {
+      final choices = _options()[s.name] ?? const [];
+      if (!choices.any((c) => c.value == valueText(v))) {
+        return 'not an option: ${valueText(v)}';
+      }
+      _values[s.name] = v;
+    } else if (s.valueType == 'number') {
+      if (!v.hasNumber()) return 'needs a number';
+      var n = v.number.toInt();
+      final inMap = s.displayMap?.containsKey(n) ?? false;
+      if (!inMap && s.min != null && s.max != null) n = n.clamp(s.min!, s.max!);
+      _values[s.name] = numberValue(n);
+    } else {
+      if (!v.hasText()) return 'needs text';
+      _values[s.name] = v;
+    }
+    if (s.name == 'mode') _resetForMode();
+    return null;
+  }
+
+  /// A synth mode change resets a few values, as the firmware's does.
+  void _resetForMode() {
+    _values['osc2.oscillatorSync'] = numberValue(0);
+    if (_text('mode') == 'fm') {
+      final noise = settingNamed('defaultParams.noiseVolume')!;
+      _values[noise.name] = numberValue(storedNumber(noise, 0));
+    }
+  }
+
+  List<pb.CableChange> _applyCable(pb.PatchCable c) {
+    final i = _cables.indexWhere(
+      (x) =>
+          x.cable.source == c.cable.source &&
+          x.cable.destination == c.cable.destination &&
+          x.hasDepthOf() == c.hasDepthOf() &&
+          x.depthOf == c.depthOf,
+    );
+    final old = i >= 0 ? _cables[i] : null;
+    final polarity = c.polarity.isNotEmpty
+        ? c.polarity
+        : (old?.polarity ?? 'bipolar');
+    if (c.amount == 0) {
+      if (old == null) return const [];
+      _cables.removeAt(i);
+    } else {
+      final next = pb.PatchCable(
+        cable: c.cable,
+        amount: c.amount,
+        polarity: polarity,
+      );
+      if (c.hasDepthOf()) next.depthOf = c.depthOf;
+      if (i >= 0) {
+        _cables[i] = next;
+      } else {
+        _cables.add(next);
+      }
+    }
+    final change = pb.CableChange(
+      cable: c.cable,
+      oldAmount: old?.amount ?? Int64.ZERO,
+      newAmount: c.amount,
+      oldPolarity: old?.polarity ?? '',
+      newPolarity: c.amount == 0 ? '' : polarity,
+    );
+    if (c.hasDepthOf()) change.depthOf = c.depthOf;
+    return [change];
+  }
+
+  static bool _sameKeys(Map<String, String> a, Map<String, String> b) =>
+      a.length == b.length && a.keys.every(b.containsKey);
+
+  static bool _sameChoices(List<pb.OptionChoice>? a, List<pb.OptionChoice> b) {
+    if (a == null || a.length != b.length) return false;
+    for (var i = 0; i < a.length; i++) {
+      if (a[i].value != b[i].value) return false;
+    }
+    return true;
+  }
+
+  // ---- XML and rolls ----
+
+  String _xml() {
+    final attrs = [
+      for (final e in _values.entries)
+        if (!e.key.contains('.')) '${e.key}="${valueText(e.value)}"',
+    ];
+    return '<?xml version="1.0" encoding="UTF-8"?>\n<sound ${attrs.join(' ')}/>\n';
+  }
+
+  pb.RollDone _roll(pb.Roll roll) {
+    final number = roll.hasRollNumber() ? roll.rollNumber : _rollNumber++;
+    final done = pb.RollDone(
+      id: roll.id,
+      templateId: roll.templateId,
+      rollNumber: number,
+      xml:
+          '<?xml version="1.0" encoding="UTF-8"?>\n'
+          '<sound mode="${roll.templateId == 'fm-bell' ? 'fm' : 'subtractive'}"/>\n',
+      draws: 12,
+      metrics: pb.RollMetrics(
+        peakDbfs: -6.0,
+        rmsDbfs: -18.0,
+        minNoteRmsDbfs: -24.0,
+        tailRmsDbfs: -70.0,
+      ),
+    );
+    if (roll.hasArea() && _open) {
+      final s = settingNamed('defaultParams.lpfFrequency')!;
+      done.areaEdit = pb.Edit(
+        settings: [
+          pb.SettingValue(
+            name: s.name,
+            value: numberValue(storedNumber(s, 10 + number % 30)),
+          ),
+        ],
+      );
+    }
+    return done;
+  }
+}

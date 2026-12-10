@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'dart:math';
 
 import 'package:deluge_engine_gui/backend/backend.dart';
+import 'package:deluge_engine_gui/model/editor_model.dart';
 import 'package:deluge_engine_gui/model/piece_slots.dart';
 import 'package:deluge_engine_gui/model/render_files.dart';
 import 'package:deluge_engine_gui/model/sound_paths.dart';
@@ -11,7 +12,7 @@ import 'package:deluge_engine_gui/proto/engine.pb.dart' as pb;
 import 'package:flutter/foundation.dart';
 
 /// Top-level screen switch in the top bar (spec §8).
-enum AppMode { piece, setup }
+enum AppMode { piece, setup, editor }
 
 /// The two views of one Piece (spec §8). Both share all view state in [AppModel].
 enum PieceTab { compare, timeline }
@@ -45,6 +46,13 @@ class AppModel extends ChangeNotifier {
 
   final Backend backend;
   final StateStore store;
+
+  /// The Editor sound's state (spec-v2 §11.12). This model hands it the
+  /// editor's messages and shows its status lines.
+  late final EditorModel editor = EditorModel(
+    backend: backend,
+    onStatus: _editorStatus,
+  );
 
   /// Where the Render files live (spec §6.5). In memory unless given.
   final RenderFiles renderFiles;
@@ -95,6 +103,18 @@ class AppModel extends ChangeNotifier {
   String? _fxSongError;
   final Map<int, DateTime> _channelActivity = <int, DateTime>{};
   int _selectedChannel = 1;
+
+  /// The editor channel the Setup asks for (spec-v2 §5.2): 0 Auto.
+  int _editorChannel = 0;
+
+  /// The channel the Editor sound listens on, from the last `SetupApplied`
+  /// (0: none), and whether it takes every channel.
+  int _editorChannelApplied = 0;
+  bool _editorAllChannels = false;
+
+  /// Whether a `SetupApplied` has said where the editor plays since the
+  /// Engine started.
+  bool _editorChannelKnown = false;
 
   // ---- Piece document & shared view state (Compare + Timeline) ----
   AppMode _mode = AppMode.piece;
@@ -169,6 +189,30 @@ class AppModel extends ChangeNotifier {
   /// plays under the blank song's Song FX instead (spec §5.1).
   String? get fxSongError => _fxSongError;
   int get selectedChannel => _selectedChannel;
+
+  /// The editor channel the Setup asks for: 0 Auto, 1..16 a channel.
+  int get editorChannel => _editorChannel;
+
+  /// The channel the Editor sound listens on (0: none), as the Engine said.
+  int get editorChannelApplied => _editorChannelApplied;
+
+  /// Auto with an empty Setup: the Editor sound plays from every channel.
+  bool get editorAllChannels => _editorAllChannels;
+
+  /// The editor plays only from the on-screen keyboard (spec-v2 §5.2): the
+  /// last `SetupApplied` gave it no channel (`editor_channel` 0). Before one
+  /// arrives, all 16 channels being bound says the same.
+  bool get editorKeyboardOnly => _editorChannelKnown
+      ? _editorChannelApplied == 0 && !_editorAllChannels
+      : _setupBindings.length >= 16;
+
+  /// What the editor channel menu offers: Auto, and every channel with no
+  /// Binding (the GUI never sends a clash).
+  List<int> get editorChannelChoices => [
+    0,
+    for (var c = 1; c <= 16; c++)
+      if (!_setupBindings.containsKey(c)) c,
+  ];
 
   AppMode get mode => _mode;
   PieceTab get pieceTab => _pieceTab;
@@ -356,6 +400,9 @@ class AppModel extends ChangeNotifier {
         ..clear()
         ..addAll(saved.setupBindings);
       _fxSong = saved.fxSong ?? '';
+      _editorChannel = _setupBindings.containsKey(saved.editorChannel)
+          ? 0
+          : saved.editorChannel;
       _genreId = saved.genreId;
       _seed = saved.seed;
       _lengthSeconds = saved.lengthSeconds;
@@ -407,6 +454,9 @@ class AppModel extends ChangeNotifier {
         unawaited(_syncSessionToBackend());
       case BackendStatus.restarting:
         _endAudition();
+        // The Engine keeps nothing across a restart (spec-v2 §5.1).
+        editor.reset();
+        _editorChannelKnown = false;
         _voices = 0;
         _playingWavPath = null;
         _livePlaying = false;
@@ -423,6 +473,8 @@ class AppModel extends ChangeNotifier {
         }
       case BackendStatus.crashed:
         _endAudition();
+        editor.reset();
+        _editorChannelKnown = false;
         _voices = 0;
         _playingWavPath = null;
         _livePlaying = false;
@@ -442,6 +494,8 @@ class AppModel extends ChangeNotifier {
         _statusMessage = _lastError ?? 'Engine error';
       case BackendStatus.stopped:
         _endAudition();
+        editor.reset();
+        _editorChannelKnown = false;
         _voices = 0;
         _playingWavPath = null;
         _livePlaying = false;
@@ -497,7 +551,11 @@ class AppModel extends ChangeNotifier {
             _cardState = CardState.ready;
             _cardError = null;
             _statusMessage = 'Engine ready';
-            if (_setupBindings.isNotEmpty || _fxSong.isNotEmpty) {
+            // With the editor, always: SetupApplied says where it plays.
+            if (_setupBindings.isNotEmpty ||
+                _fxSong.isNotEmpty ||
+                _editorChannel != 0 ||
+                hasCapability(Capabilities.editor)) {
               unawaited(_sendCurrentSetup());
             }
           case pb.CardStatus_State.error:
@@ -524,6 +582,9 @@ class AppModel extends ChangeNotifier {
                 : 'The preset failed to load';
           }
         }
+        _editorChannelApplied = msg.setupApplied.editorChannel;
+        _editorAllChannels = msg.setupApplied.editorAllChannels;
+        _editorChannelKnown = true;
         final fx = msg.setupApplied.fxSongResult;
         _fxSongError = !msg.setupApplied.hasFxSongResult() || fx.ok
             ? null
@@ -589,6 +650,7 @@ class AppModel extends ChangeNotifier {
         _lastError = '${msg.error.command}: ${msg.error.message}';
         _statusMessage = _lastError!;
         if (msg.error.command == 'audition') _endAudition();
+        editor.handleEvent(msg);
         if (msg.error.command == 'play') _playingWavPath = null;
         if (msg.error.command == 'play_piece') _livePlaying = false;
         // The Piece couldn't leave Perform and plays on (spec §6.6): Stop live
@@ -596,6 +658,7 @@ class AppModel extends ChangeNotifier {
         if (msg.error.command == 'stop_piece') _livePlaying = true;
       case pb.FromEngine_Kind.soundOpened:
       case pb.FromEngine_Kind.soundChanged:
+        editor.handleEvent(msg);
       case pb.FromEngine_Kind.soundXml:
       case pb.FromEngine_Kind.soundSaved:
       case pb.FromEngine_Kind.sendProgress:
@@ -679,10 +742,36 @@ class AppModel extends ChangeNotifier {
     } else {
       _setupBindings[channel] = path;
       _statusMessage = 'Channel $channel ← ${shortSoundName(path)}';
+      // Binding the editor's channel moves the editor to Auto (spec-v2 §5.2).
+      if (_editorChannel == channel) {
+        _editorChannel = 0;
+        _statusMessage += '; the editor moves to Auto';
+      }
     }
     notifyListeners();
     await saveDocumentState();
     await _sendCurrentSetup();
+  }
+
+  /// Sets the editor channel (0 Auto, or a channel with no Binding), saves the
+  /// document and sends the whole Setup (spec-v2 §5.2). A bound channel is
+  /// ignored: the GUI never sends a clash.
+  Future<void> setEditorChannel(int channel) async {
+    if (channel < 0 || channel > 16) return;
+    if (channel != 0 && _setupBindings.containsKey(channel)) return;
+    _editorChannel = channel;
+    _statusMessage =
+        channel == 0 ? 'The editor plays on Auto' : 'The editor plays on channel $channel';
+    notifyListeners();
+    await saveDocumentState();
+    await _sendCurrentSetup();
+  }
+
+  void _editorStatus(String message, {bool error = false}) {
+    if (_disposed) return;
+    _statusMessage = message;
+    if (error) _lastError = message;
+    notifyListeners();
   }
 
   /// Makes [path] the Setup's FX song (null or empty: None), saves the
@@ -773,7 +862,11 @@ class AppModel extends ChangeNotifier {
   Future<void> _sendCurrentSetup() async {
     if (_disposed || _backendStatus != BackendStatus.running) return;
     try {
-      await backend.setSetup(_setupBindings, fxSong: _fxSong);
+      await backend.setSetup(
+        _setupBindings,
+        fxSong: _fxSong,
+        editorChannel: _editorChannel,
+      );
     } catch (e) {
       if (_disposed) return;
       _lastError = 'Failed to send Setup: $e';
@@ -1332,6 +1425,7 @@ class AppModel extends ChangeNotifier {
         cardFolder: _cardFolder,
         setupBindings: Map<int, String>.of(_setupBindings),
         fxSong: fxSong,
+        editorChannel: _editorChannel,
         genreId: _genreId,
         seed: _seed,
         lengthSeconds: _lengthSeconds,
@@ -1396,6 +1490,18 @@ class AppModel extends ChangeNotifier {
         },
         'fxSong': fxSong,
         'fxSongError': _fxSongError,
+        'editorChannel': _editorChannel,
+        'editorChannelApplied': _editorChannelApplied,
+        'editorAllChannels': _editorAllChannels,
+        'editor': {
+          'open': editor.isOpen,
+          'name': editor.name,
+          'sourcePath': editor.sourcePath,
+          'edited': editor.edited,
+          'module': editor.module,
+          'showHidden': editor.showHidden,
+          'hidden': editor.hidden.length,
+        },
         'auditioningPath': _auditioningPath,
         'selectedSlotKey': _selectedSlotKey,
         'ab': _ab,
@@ -1418,6 +1524,7 @@ class AppModel extends ChangeNotifier {
     if (_disposed) return;
     _disposed = true;
     _endAudition();
+    editor.dispose();
     await _eventsSub?.cancel();
     await _lifecycleSub?.cancel();
     await backend.dispose();
@@ -1429,6 +1536,7 @@ class AppModel extends ChangeNotifier {
     if (!_disposed) {
       _disposed = true;
       _endAudition();
+      editor.dispose();
       unawaited(_eventsSub?.cancel());
       unawaited(_lifecycleSub?.cancel());
       unawaited(backend.dispose());
