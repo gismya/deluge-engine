@@ -16,7 +16,6 @@ import 'dart:io';
 import 'package:deluge_engine_gui/backend/backend.dart';
 import 'package:deluge_engine_gui/backend/engine_backend.dart';
 import 'package:deluge_engine_gui/catalogue/cables.dart';
-import 'package:deluge_engine_gui/editor/detail_pane.dart';
 import 'package:deluge_engine_gui/main.dart';
 import 'package:deluge_engine_gui/model/app_model.dart';
 import 'package:deluge_engine_gui/model/recovery_copy.dart';
@@ -199,33 +198,15 @@ void main() {
       expect(e.module, key);
     }
 
-    /// Selects Setting [name] in the open module and scrolls its row into view. The detail pane builds its rows
-    /// lazily and keeps its scroll offset across modules, and selecting a Setting scrolls only to a row already
-    /// built: so scroll the pane from its top until the row is built.
+    /// Selects Setting [name] in the open module and scrolls its row into view. The detail pane builds every row,
+    /// but finders skip the rows outside its viewport, and the module view doesn't scroll to a selected Setting (only
+    /// the pad view does), nor back to the top when the module changes.
     Future<void> reveal(String name) async {
       e.selectSetting(name);
       await tester.pump(const Duration(milliseconds: 300));
-      final row = byKey('setting-$name');
-      final pane = find
-          .descendant(
-            of: find.byType(DetailPane),
-            matching: find.byType(Scrollable),
-          )
-          .first;
-      ScrollPosition position() => tester.state<ScrollableState>(pane).position;
-      if (row.evaluate().isEmpty) {
-        position().jumpTo(0);
-        await tester.pump(const Duration(milliseconds: 100));
-      }
-      while (row.evaluate().isEmpty) {
-        final p = position();
-        if (p.pixels >= p.maxScrollExtent) {
-          fail('no row for $name in module ${e.module}');
-        }
-        p.jumpTo((p.pixels + 200).clamp(0, p.maxScrollExtent));
-        await tester.pump(const Duration(milliseconds: 100));
-      }
-      await tester.ensureVisible(row);
+      await tester.ensureVisible(
+        find.byKey(ValueKey('setting-$name'), skipOffstage: false),
+      );
       await tester.pump(const Duration(milliseconds: 300));
     }
 
