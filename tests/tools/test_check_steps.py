@@ -215,6 +215,20 @@ class UnexpectedErrorTests(unittest.TestCase):
 
 
 class RunFoldersTests(unittest.TestCase):
+    def test_folders_left_unstarted_by_a_failure_elsewhere_are_named(self):
+        # asan's folders stop starting when release's send fails: asan must not then read as passed.
+        stop = threading.Event()
+        stop.set()
+        pool = check.TestPool(jobs=2, stop=stop)
+        ran = []
+        failures = pool.run_folders([check.TestFolder(n, "engine", "plain", None) for n in ("a", "b")],
+                                    lambda f: ran.append(f.name))
+        self.assertEqual(ran, [])
+        self.assertEqual(len(failures), 1)
+        self.assertIn("not run", failures[0])
+        self.assertIn("tests/a", failures[0])
+        self.assertIn("tests/b", failures[0])
+
     def test_slots_and_groups_hold(self):
         folders = [check.TestFolder(n, "engine", "plain", g) for n, g in
                    [("a", None), ("b", None), ("c", None), ("pump", "coremidi"), ("protocol", "coremidi")]]
@@ -271,7 +285,9 @@ class RunFoldersTests(unittest.TestCase):
 
         folders = [check.TestFolder(n, "engine", "plain", None) for n in ("a", "b")]
         failures = pool.run_folders(folders, run_one)
-        self.assertEqual(failures, ["a broke"])
+        self.assertEqual(failures[0], "a broke")
+        self.assertEqual(len(failures), 2)
+        self.assertIn("tests/b", failures[1])
         self.assertEqual(ran, ["a"])
 
 

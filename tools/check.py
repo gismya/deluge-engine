@@ -272,6 +272,9 @@ class TestPool:
                 threads.append(t)
         for t in threads:
             t.join()
+        if pending:
+            failures.append("not run after a failure: " + ", ".join(f"tests/{f.name}" + (f" ({f.module})" if f.module
+                                                                                         else "") for f in pending))
         return failures
 
 
@@ -457,9 +460,10 @@ def changed_paths(base):
 
 
 class Checker:
-    def __init__(self, firmware_dir, jobs, test_jobs=None, stop=None):
+    def __init__(self, firmware_dir, jobs, test_jobs=None, stop=None, serial=False):
         self.firmware_dir = Path(firmware_dir).resolve() if firmware_dir else ROOT / "firmware"
         self.jobs = jobs
+        self.serial = serial
         self.stop = stop or threading.Event()
         # One pool for both suites, so asan's and release's folders together stay under test_jobs.
         self.pool = TestPool(test_jobs or default_test_jobs(), self.stop)
@@ -522,7 +526,8 @@ class Checker:
             run([self.python(unit), "-m", "unittest", *(["-v"] if verbose else []), *target], log_name(unit),
                 TEST_TIMEOUT_S, env=env)
 
-        order = sorted(units, key=lambda u: -last.get(log_name(u), float("inf")))
+        # Slowest first, so the long ones don't start last; --serial keeps the folders' order.
+        order = units if self.serial else sorted(units, key=lambda u: -last.get(log_name(u), float("inf")))
         t0 = time.monotonic()
         failures = self.pool.run_folders(order, run_one)
         for folder in folders:
@@ -738,7 +743,7 @@ def main(argv=None):
     if unknown:
         ap.error(f"unknown step(s): {', '.join(unknown)}")
     stop = threading.Event()
-    checker = Checker(a.firmware_dir, a.jobs, 1 if a.serial else a.test_jobs, stop)
+    checker = Checker(a.firmware_dir, a.jobs, 1 if a.serial else a.test_jobs, stop, serial=a.serial)
     passed = set()
     failures = run_steps(steps, {s: (lambda s=s: STEPS[s](checker)) for s in steps}, serial=a.serial, stop=stop,
                          passed=passed)
