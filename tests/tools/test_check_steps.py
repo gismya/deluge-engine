@@ -87,9 +87,10 @@ class ChangedTests(unittest.TestCase):
         steps, _reasons = check.changed_steps(list(paths))
         return steps
 
-    def test_the_gui_runs_gui_and_gui_e2e(self):
-        self.assertEqual(self.steps("gui/lib/main.dart", "gui/test/x_test.dart"), ["guards", "gui", "gui-e2e"])
-        self.assertEqual(self.steps("gui/integration_test/app_test.dart"), ["guards", "gui", "gui-e2e"])
+    def test_the_gui_runs_gui_release_and_gui_e2e(self):
+        self.assertEqual(self.steps("gui/lib/main.dart", "gui/test/x_test.dart"),
+                         ["guards", "gui", "release", "gui-e2e"])
+        self.assertEqual(self.steps("gui/integration_test/app_test.dart"), ["guards", "gui", "release", "gui-e2e"])
 
     def test_docs_only_runs_guards(self):
         self.assertEqual(self.steps("docs/spec-v2.md", "AGENTS.md", "GLOSSARY.md", "README.md"), ["guards"])
@@ -101,9 +102,9 @@ class ChangedTests(unittest.TestCase):
         self.assertEqual(self.steps("tools/engine_client.py"), ["guards", "asan", "release"])
 
     def test_parity_tools_and_references_run_piece_parity(self):
-        self.assertEqual(self.steps("tools/parity/piece.py"), ["guards", "asan", "release", "piece-parity"])
+        self.assertEqual(self.steps("tools/parity/piece.py"), ["guards", "asan", "piece-parity"])
         self.assertEqual(self.steps("parity/references/pieces/pack-techno-dub-s7.json"),
-                         ["guards", "asan", "release", "piece-parity"])
+                         ["guards", "asan", "piece-parity"])
 
     def test_the_engine_runs_both_suites_piece_parity_and_gui_e2e(self):
         self.assertEqual(self.steps("engine/core/engine.cpp"), self.ENGINE)
@@ -112,29 +113,22 @@ class ChangedTests(unittest.TestCase):
     def test_an_engine_suite_folder_runs_both_suites(self):
         self.assertEqual(self.steps("tests/send/test_send.py"), ["guards", "asan", "release"])
 
-    def test_a_pin_move_runs_the_engine_steps_and_pointer_keys(self):
-        self.assertEqual(self.steps("firmware"), ["guards", "asan", "release", "gui-e2e", "pointer-keys",
-                                                  "piece-parity"])
-        self.assertEqual(self.steps(".gitmodules"), self.steps("firmware"))
-
     def test_the_protocol_runs_every_side_that_generates_from_it(self):
-        self.assertEqual(self.steps("proto/deluge_engine.proto"), ["guards", "gui", "asan", "release"])
+        self.assertEqual(self.steps("proto/deluge_engine.proto"), ["guards", "gui", "asan", "release", "gui-e2e"])
 
     def test_steps_add_up_in_check_order(self):
         self.assertEqual(self.steps("gui/lib/main.dart", "tests/send/test_send.py", "docs/x.md"),
                          ["guards", "gui", "asan", "release", "gui-e2e"])
 
     def test_anything_unclear_runs_everything(self):
-        for path in (".github/workflows/ci.yml", "tools/check.py", "somewhere/new.txt"):
+        # check.py, a pin move, and every path the map doesn't name (the catalogue, .gitignore, .github/ too).
+        for path in ("tools/check.py", "firmware", ".gitmodules", "catalogue/sound-menu.json", ".gitignore",
+                     ".github/workflows/ci.yml", "somewhere/new.txt"):
             self.assertEqual(self.steps("docs/x.md", path), list(check.STEPS), path)
 
     def test_a_tools_data_file_runs_both_suites(self):
         # tools/requirements.txt and other non-Python files: no import to follow, so assume a suite uses them.
         self.assertEqual(self.steps("tools/requirements.txt"), ["guards", "asan", "release"])
-
-    def test_the_catalogue_runs_both_suites(self):
-        # tests/edit reads catalogue/sound-menu.json.
-        self.assertEqual(self.steps("catalogue/sound-menu.json"), ["guards", "asan", "release"])
 
     def test_no_change_runs_guards(self):
         self.assertEqual(self.steps(), ["guards"])

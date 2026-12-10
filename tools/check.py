@@ -26,9 +26,9 @@ piece-parity for asan, release and pointer-keys (AFTER). After a failure nothing
                  the few that run another way). Each folder's module docstrings say what it covers
   release        the same for build/release (-O2)
   gui-e2e        the GUI's integration tests (gui/integration_test/): builds build/release (nothing to do after the
-                 release step), builds the app with that Engine inside and drives the Piece flow (G5) and the Setup
-                 flow with a card change and an Engine kill (G7) on a card folder of pack/'s CC0 files,
-                 `--audio null`. It opens a window
+                 release step, which it waits for when chosen), builds the app with that Engine inside and drives
+                 the Piece flow (G5) and the Setup flow with a card change and an Engine kill (G7) on a card folder
+                 of pack/'s CC0 files, `--audio null`. It opens a window
   pointer-keys   the firmware's PointerKeyTests (tests/unit/pointer_keys), built natively: 64-bit, which the
                  firmware's own CI never runs (it builds its tests -m32)
   piece-parity   Piece Parity on pack/ content (E17, spec §9.3): builds the firmware's generator_render beside
@@ -42,11 +42,11 @@ on the last run first (build/check/durations.json). A folder marked `alone` in S
 realtime playback) runs with no other test folder and no build beside it. One log per folder, `<suite>-<area>.log`,
 and a summary at the end.
 
---changed (AGENTS.md's mapping, CHANGE_RULES): guards always. engine/ or CMakeLists.txt adds asan, release, gui-e2e
-and piece-parity; a pin move those and pointer-keys; gui/ gui and gui-e2e; proto/ gui, asan and release; an Engine
-suite folder, a tool one uses, a tools/ file that isn't Python or the catalogue, asan and release; Parity, asan, release
-and piece-parity; Python tools, their tests or docs, nothing more. A rename counts as both its paths. --firmware-dir,
-check.py itself or a path no rule knows runs everything.
+--changed (AGENTS.md's map, CHANGE_RULES): guards always. engine/ or CMakeLists.txt adds asan, release, gui-e2e and
+piece-parity; gui/ gui, release and gui-e2e; proto/ gui, asan, release and gui-e2e; Parity asan and piece-parity; an
+Engine suite folder, a tool one uses or a tools/ file that isn't Python, asan and release; Python tools, their tests or
+docs, nothing more. A rename counts as both its paths. check.py itself, the firmware pin, --firmware-dir or any other
+path runs everything.
 
 The gate sets DELUGE_ENGINE_STRICT_REALTIME=1: a real-time test whose every run went in late fails, not skips.
 
@@ -424,27 +424,24 @@ def _tool_module(path):
 
 
 # Each path goes to the first rule that matches it: (test, steps beside guards, why). guards always runs (the factory
-# guard). The mapping is AGENTS.md's (Checks): the steps that build or run what changed. gui-e2e builds the release
-# Engine it embeds itself (Checker.gui_e2e), so a GUI change needs no release step. A path no rule knows runs
-# everything.
-ENGINE_STEPS = ["asan", "release", "gui-e2e", "piece-parity"]
+# guard). The map is AGENTS.md's (Checks, #209's amendment): with no CI, nothing runs after --changed, so each path runs
+# every step that builds or tests what it touches, and a path the map doesn't name runs everything.
 SUITES = ["asan", "release"]
 CHANGE_RULES = [
     (lambda p, _: p == "tools/check.py", EVERYTHING, "check.py itself"),
-    (lambda p, _: p == "firmware" or p == ".gitmodules", [*ENGINE_STEPS, "pointer-keys"], "the firmware pin"),
-    (lambda p, _: p.startswith("gui/"), ["gui", "gui-e2e"], "the GUI"),
-    (lambda p, _: p.startswith("proto/"), ["gui", *SUITES],
+    (lambda p, _: p == "firmware" or p == ".gitmodules", EVERYTHING, "the firmware pin"),
+    (lambda p, _: p.startswith("gui/"), ["gui", "release", "gui-e2e"], "the GUI (gui-e2e embeds the release Engine)"),
+    (lambda p, _: p.startswith("proto/"), ["gui", *SUITES, "gui-e2e"],
      "the protocol (the Dart, C++ and Python code generate from it)"),
-    (lambda p, _: p.startswith(("parity/", "tools/parity/")), [*SUITES, "piece-parity"],
+    (lambda p, _: p.startswith(("parity/", "tools/parity/")), ["asan", "piece-parity"],
      "Parity (the smoke tier in the Engine suites, piece-parity)"),
     (lambda p, used: p.startswith("tools/") and _tool_module(p) in used(), SUITES,
      "a tool an Engine suite folder uses"),
     (lambda p, _: p.startswith("tools/") and not p.endswith(".py"), SUITES,
      "a tools/ file that isn't Python (requirements, data: no import shows who uses it)"),
     (lambda p, _: p.startswith(("tools/", "tests/tools/")), [], "Python tools and their tests"),
-    (lambda p, _: p.startswith("catalogue/"), SUITES, "the settings catalogue (guards checks it; tests/edit reads it)"),
-    (lambda p, _: p.startswith("docs/") or p.endswith(".md") or p in ("LICENSE", ".gitignore"), [], "docs"),
-    (lambda p, _: p.startswith("engine/") or p == "CMakeLists.txt", ENGINE_STEPS, "the Engine"),
+    (lambda p, _: p.startswith("docs/") or p.endswith(".md") or p == "LICENSE", [], "docs"),
+    (lambda p, _: p.startswith("engine/") or p == "CMakeLists.txt", [*SUITES, "gui-e2e", "piece-parity"], "the Engine"),
     (lambda p, _: p.startswith("tests/"), SUITES, "an Engine suite folder"),
 ]
 
