@@ -121,9 +121,9 @@ bool LiveHandler::takes(const proto::ToEngine& msg) {
 
 std::vector<std::string> LiveHandler::capabilities() const {
 	std::vector<std::string> caps = next_.capabilities();
-	caps.emplace_back("setups");
-	caps.emplace_back("audition");
-	caps.emplace_back("play_live");
+	caps.emplace_back(capabilities::kSetups);
+	caps.emplace_back(capabilities::kAudition);
+	caps.emplace_back(capabilities::kPlayLive);
 	return caps;
 }
 

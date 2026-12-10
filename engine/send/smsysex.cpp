@@ -372,7 +372,8 @@ bool sendAndAwaitReply(SysexLink& link, uint8_t msgId, std::string_view reqJson,
 			return false;
 		}
 		ParsedReply reply = parseReplyFrame(raw.data(), raw.size());
-		if (reply.ok && reply.command == kCmdJsonReply && std::find(pendingWriteOpens.begin(), pendingWriteOpens.end(), reply.msgId) != pendingWriteOpens.end()) {
+		if (reply.ok && reply.command == kCmdJsonReply
+		    && std::find(pendingWriteOpens.begin(), pendingWriteOpens.end(), reply.msgId) != pendingWriteOpens.end()) {
 			MiniJsonParser strayParser(reply.json);
 			std::string strayVerb;
 			JsonObject strayFields;

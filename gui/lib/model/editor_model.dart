@@ -3,7 +3,9 @@ import 'dart:async';
 import 'package:deluge_engine_gui/backend/backend.dart';
 import 'package:deluge_engine_gui/catalogue/catalogue.g.dart';
 import 'package:deluge_engine_gui/catalogue/values.dart';
+import 'package:deluge_engine_gui/model/recovery_copy.dart';
 import 'package:deluge_engine_gui/model/sound_paths.dart';
+import 'package:deluge_engine_gui/model/undo_stack.dart';
 import 'package:deluge_engine_gui/proto/engine.pb.dart' as pb;
 import 'package:fixnum/fixnum.dart';
 import 'package:flutter/foundation.dart';
@@ -16,13 +18,20 @@ const Duration kDragInterval = Duration(microseconds: 16667);
 /// (ADR 0001): this model shows what `SoundOpened` and `SoundChanged` report,
 /// and sends `OpenSound`, `Edit`, `CloseSound` and the keyboard's notes.
 ///
+/// It keeps what survives an Engine restart (spec-v2 §10.2): the undo stack
+/// and the recovery copy, which it opens again ([reopenRecovery]).
+///
 /// [AppModel] owns it and hands it the editor's messages ([handleEvent]).
 class EditorModel extends ChangeNotifier {
   EditorModel({
     required this.backend,
     this.onStatus,
     this.dragInterval = kDragInterval,
-  });
+    RecoveryFiles? recoveryFiles,
+    this.onRecoveryChanged,
+    DateTime Function()? now,
+  }) : recoveryFiles = recoveryFiles ?? MemoryRecoveryFiles(),
+       _now = now ?? DateTime.now;
 
   final Backend backend;
 
@@ -30,6 +39,14 @@ class EditorModel extends ChangeNotifier {
   final void Function(String message, {bool error})? onStatus;
 
   final Duration dragInterval;
+
+  /// The recovery copy's file (spec-v2 §11.8).
+  final RecoveryFiles recoveryFiles;
+
+  /// Called when [recovery] changes, so `state.json` keeps it.
+  final void Function()? onRecoveryChanged;
+
+  final DateTime Function() _now;
 
   bool _disposed = false;
 
@@ -58,10 +75,42 @@ class EditorModel extends ChangeNotifier {
   final Map<String, int> _localSeq = {};
   int _seq = 0;
 
+  // ---- The recovery copy (spec-v2 §5.7, §11.8) ----
+  EditorRecovery? _recovery;
+
+  /// What the open() waiting for its `SoundOpened` asked for.
+  _Opening? _pendingOpen;
+
+  /// When the app last sent the recovery copy to the Engine.
+  DateTime? _recoveryOpenedAt;
+
   // ---- Drags ----
   Timer? _dragTimer;
   final Map<String, pb.Value> _dragPending = {};
   final Map<String, pb.PatchCable> _dragCables = {};
+
+  /// The drag in progress, from its first step to [endDrag].
+  _DragGroup? _drag;
+
+  /// The drag the values in [_dragPending] and [_dragCables] belong to.
+  _DragGroup? _pendingGroup;
+
+  // ---- Undo (spec-v2 §11.7) ----
+  final UndoStack _undo = UndoStack();
+
+  /// The drag each drag edit's seq belongs to, until its reply comes.
+  final Map<int, _DragGroup> _seqGroup = {};
+
+  /// The seqs of undo and redo edits: their replies aren't steps.
+  final Set<int> _replaySeqs = {};
+
+  /// The edits sent and not answered yet, oldest first. The Engine answers
+  /// edits in order, with `SoundChanged` or `ErrorReply{edit}`.
+  final List<_Sent> _inFlight = [];
+
+  /// Undos and redos waiting for every edit before them to be answered, so
+  /// each takes back the step the user saw last (spec-v2 §11.7).
+  final List<_QueuedReplay> _queuedReplays = [];
 
   // ---- View ----
   bool _pickerOpen = false;
@@ -98,6 +147,15 @@ class EditorModel extends ChangeNotifier {
   /// The module the detail pane shows.
   String get module => _module;
   int? get lastNote => _lastNote;
+
+  /// What `state.json` keeps beside the recovery copy, or null with no sound.
+  EditorRecovery? get recovery => _recovery;
+
+  /// Whether [undo] has a step to take back (spec-v2 §11.7).
+  bool get canUndo => _open && _undo.canUndo;
+
+  /// Whether [redo] has an undone step to apply again.
+  bool get canRedo => _open && _undo.canRedo;
   int? get lastVelocity => _lastVelocity;
 
   /// Setting [name]'s value now: one being sent wins over the last reply.
@@ -157,7 +215,8 @@ class EditorModel extends ChangeNotifier {
   // ---- Commands ----
 
   /// Opens the preset at card [path] (spec-v2 §5.1), or preset [xml] with
-  /// [name]. [sourcePath] is the file it came from (empty for a roll).
+  /// [name]. [sourcePath] is the file it came from (empty for a roll); a
+  /// rolled sound gives its [template] and [rollNumber] (spec-v2 §11.9).
   /// [fromBinding] is the Setup Binding it was opened from (Edit on a pad).
   Future<void> open({
     String? path,
@@ -165,10 +224,13 @@ class EditorModel extends ChangeNotifier {
     String? name,
     String? sourcePath,
     BindingOrigin? fromBinding,
+    String template = '',
+    int? rollNumber,
   }) async {
     // A drag value still waiting goes to the sound it was made on, before
-    // the new one replaces it.
+    // the new one replaces it. An undo or redo still waiting doesn't.
     _flushDrag();
+    _dropQueuedReplays();
     final request = pb.OpenSound(
       name: name ?? (path != null ? shortSoundName(path) : 'Unsaved'),
       sourcePath: sourcePath ?? path ?? '',
@@ -179,16 +241,79 @@ class EditorModel extends ChangeNotifier {
       request.xml = xml ?? '';
     }
     _pendingFromBinding = fromBinding;
+    _pendingOpen = _Opening(
+      xml: path == null ? request.xml : null,
+      template: template,
+      rollNumber: rollNumber,
+    );
     _opening = true;
     _notify();
     await _send(() => backend.openSound(request), 'open the sound');
   }
 
-  /// Releases and frees the sound.
+  /// Releases and frees the sound, and deletes its recovery copy.
   Future<void> close() async {
     _clear();
+    _fromBinding = null;
+    _undo.clear();
+    _setRecovery(null);
+    recoveryFiles.delete();
     _notify();
     await _send(backend.closeSound, 'close the sound');
+  }
+
+  /// Opens the recovery copy again (spec-v2 §5.7): after an Engine restart,
+  /// and at launch, once the card is ready. The undo stack stays. If the
+  /// Engine failed within [kRecoveryFreezeWindow] of the last time, it opens
+  /// nothing, keeps the file and says so.
+  Future<void> reopenRecovery() async {
+    final r = _recovery;
+    if (_disposed || r == null || _open || _opening) return;
+    if (r.froze) {
+      onStatus?.call(
+        'The recovery copy of ${r.name} stopped the Engine, so it isn\'t '
+        'opened again. It is kept at ${recoveryFiles.path}',
+        error: true,
+      );
+      return;
+    }
+    final xml = recoveryFiles.read();
+    final request = pb.OpenSound(name: r.name, sourcePath: r.sourcePath);
+    var lostEdits = false;
+    if (xml != null) {
+      request.xml = xml;
+    } else if (r.sourcePath.isNotEmpty) {
+      // No SoundXml came yet (the Engine sends one about 1 s after an edit):
+      // its file is what's left, without the edits since it opened.
+      request.path = r.sourcePath;
+      lostEdits = r.edited;
+    } else {
+      // Nothing to open it from.
+      _setRecovery(null);
+      return;
+    }
+    _pendingOpen = _Opening(restore: r, lostEdits: lostEdits);
+    _opening = true;
+    _recoveryOpenedAt = _now();
+    _notify();
+    await _send(() => backend.openSound(request), 'reopen the sound');
+  }
+
+  /// The Engine failed (froze, crashed or exited; not a planned restart).
+  /// Within [kRecoveryFreezeWindow] of opening the recovery copy, that copy
+  /// is blamed: nothing opens next time (spec-v2 §5.7).
+  ///
+  /// The window ends when the app learns of the failure, not when it
+  /// happened: a hang shows only after the Backend's heartbeat timeout (2 s
+  /// for `EngineBackend`), so a hang from about 3 s after the open on isn't
+  /// blamed. A freeze or an exit reports at once.
+  void engineFailed() {
+    final at = _recoveryOpenedAt;
+    _recoveryOpenedAt = null;
+    final r = _recovery;
+    if (at == null || r == null) return;
+    if (_now().difference(at) >= kRecoveryFreezeWindow) return;
+    _setRecovery(r.copyWith(froze: true));
   }
 
   /// Sets Setting [name] to [v] in one non-drag `Edit`.
@@ -204,6 +329,14 @@ class EditorModel extends ChangeNotifier {
   /// went out in the last [dragInterval], else combined with the next steps
   /// and sent when it ends (spec-v2 §5.6).
   void dragValue(String name, pb.Value v) {
+    final drag = _drag ??= _DragGroup();
+    if (_pendingGroup != drag &&
+        (_dragPending.isNotEmpty || _dragCables.isNotEmpty)) {
+      // The last value of the drag before is still waiting: it goes out on
+      // its own, so each drag edit belongs to one drag.
+      _sendDrag();
+    }
+    _pendingGroup = drag;
     final s = settingNamed(name);
     if (s != null && s.storedIn == 'cable') {
       _dragCables[name] = _cableEdit(s, v.number.toInt());
@@ -219,6 +352,7 @@ class EditorModel extends ChangeNotifier {
   /// so drag edits stay [dragInterval] apart; if no drag edit went out in the
   /// last [dragInterval], nothing is waiting.
   void endDrag() {
+    _drag = null;
     if (_dragTimer == null) _flushDrag();
   }
 
@@ -241,6 +375,8 @@ class EditorModel extends ChangeNotifier {
 
   void _sendDrag() {
     final edit = _newEdit(drag: true);
+    final group = _pendingGroup;
+    if (group != null) _seqGroup[edit.seq.toInt()] = group;
     for (final e in _dragPending.entries) {
       edit.settings.add(pb.SettingValue(name: e.key, value: e.value));
       _localSeq[e.key] = edit.seq.toInt();
@@ -252,6 +388,73 @@ class EditorModel extends ChangeNotifier {
     _dragPending.clear();
     _dragCables.clear();
     unawaited(_sendEdit(edit));
+  }
+
+  /// Takes back the newest step: its old values go out as one non-drag
+  /// `Edit`, so params ramp (spec-v2 §11.7). It waits until every edit sent
+  /// before it is answered, so the step it takes is the newest one; during a
+  /// drag it does nothing.
+  Future<void> undo() => _requestReplay(back: true);
+
+  /// Applies the newest undone step again, as [undo] waits.
+  Future<void> redo() => _requestReplay(back: false);
+
+  Future<void> _requestReplay({required bool back}) {
+    if (!_open || _opening || _disposed || _drag != null) {
+      return Future<void>.value();
+    }
+    // The drag's last value goes now; the undo waits for its reply.
+    _flushDrag();
+    final queued = _QueuedReplay(back);
+    _queuedReplays.add(queued);
+    _pumpReplays();
+    return queued.done.future;
+  }
+
+  /// Sends the queued undos and redos while no edit waits for its reply.
+  void _pumpReplays() {
+    while (_queuedReplays.isNotEmpty && _inFlight.isEmpty) {
+      final q = _queuedReplays.removeAt(0);
+      q.done.complete(_sendReplay(back: q.back));
+    }
+  }
+
+  /// Forgets the undos and redos waiting: their sound is going.
+  void _dropQueuedReplays() {
+    for (final q in _queuedReplays) {
+      q.done.complete();
+    }
+    _queuedReplays.clear();
+  }
+
+  Future<void> _sendReplay({required bool back}) async {
+    // A step moves only when its edit can go out, to the sound it was made
+    // on.
+    if (!_open ||
+        _opening ||
+        _disposed ||
+        backend.status != BackendStatus.running) {
+      return;
+    }
+    final step = back ? _undo.undo() : _undo.redo();
+    if (step == null) return;
+    final edit = step.edit(back: back, seq: ++_seq);
+    final seq = edit.seq.toInt();
+    _replaySeqs.add(seq);
+    for (final sv in edit.settings) {
+      _local[sv.name] = sv.value;
+      _localSeq[sv.name] = seq;
+    }
+    _notify();
+    await _sendEdit(edit, replay: _Replay(step, back: back));
+  }
+
+  /// A refused or unsent undo or redo puts its step back where it was.
+  void _replayFailed(_Sent sent) {
+    final replay = sent.replay;
+    if (replay == null) return;
+    _replaySeqs.remove(sent.seq);
+    _undo.putBack(replay.step, back: replay.back);
   }
 
   pb.Edit _newEdit({required bool drag}) =>
@@ -274,8 +477,24 @@ class EditorModel extends ChangeNotifier {
     polarity: _cableFor(s)?.polarity ?? '',
   );
 
-  Future<void> _sendEdit(pb.Edit edit) =>
-      _send(() => backend.editSound(edit), 'send the edit');
+  /// Sends [edit] and waits in [_inFlight] for its reply. [replay] is set
+  /// for an undo or a redo.
+  Future<void> _sendEdit(pb.Edit edit, {_Replay? replay}) async {
+    if (_disposed || backend.status != BackendStatus.running) {
+      if (replay != null) _undo.putBack(replay.step, back: replay.back);
+      return;
+    }
+    final sent = _Sent(edit.seq.toInt(), replay);
+    _inFlight.add(sent);
+    try {
+      await backend.editSound(edit);
+    } catch (e) {
+      if (_disposed) return;
+      if (_inFlight.remove(sent)) _replayFailed(sent);
+      onStatus?.call('Failed to send the edit: $e', error: true);
+      _pumpReplays();
+    }
+  }
 
   /// Plays [note] on the Editor sound from the on-screen keyboard: `Note` on
   /// channel 0, "the editor", which plays even with all 16 channels bound
@@ -316,15 +535,27 @@ class EditorModel extends ChangeNotifier {
       case pb.FromEngine_Kind.soundOpened:
         _onOpened(msg.soundOpened);
       case pb.FromEngine_Kind.soundChanged:
+        final seq = msg.soundChanged.seq.toInt();
+        _inFlight.removeWhere((x) => x.seq <= seq);
         _onChanged(msg.soundChanged);
+        _pumpReplays();
+      case pb.FromEngine_Kind.soundXml:
+        // The recovery copy (spec-v2 §11.8); one for a sound since closed
+        // isn't kept.
+        if (_open && _recovery != null) recoveryFiles.write(msg.soundXml.xml);
+        return;
       case pb.FromEngine_Kind.error:
         final command = msg.error.command;
         if (command == 'open_sound') {
           _opening = false;
           _pendingFromBinding = null;
+          _pendingOpen = null;
         } else if (command == 'edit') {
           _local.clear();
           _localSeq.clear();
+          // It answers the oldest edit waiting (the Engine answers in order).
+          if (_inFlight.isNotEmpty) _replayFailed(_inFlight.removeAt(0));
+          _pumpReplays();
         } else {
           return;
         }
@@ -336,16 +567,43 @@ class EditorModel extends ChangeNotifier {
 
   void _onOpened(pb.SoundOpened o) {
     _opening = false;
+    final opening = _pendingOpen;
+    _pendingOpen = null;
+    final restore = opening?.restore;
     if (!o.ok) {
       onStatus?.call(
-        "Couldn't open ${o.name.isEmpty ? 'the sound' : o.name}: ${o.error}",
+        restore != null
+            ? "Couldn't reopen the recovery copy of ${restore.name}: ${o.error}"
+            : "Couldn't open ${o.name.isEmpty ? 'the sound' : o.name}: "
+                  '${o.error}',
         error: true,
       );
       return;
     }
     _clear();
-    _fromBinding = _pendingFromBinding;
-    _pendingFromBinding = null;
+    if (restore == null) {
+      // A sound the user opened: a new stack, and a new recovery copy. A
+      // reopened recovery copy keeps the Binding it came from.
+      _fromBinding = _pendingFromBinding;
+      _pendingFromBinding = null;
+      _undo.clear();
+      _recoveryOpenedAt = null;
+      final xml = opening?.xml;
+      if (xml != null) {
+        recoveryFiles.write(xml);
+      } else {
+        recoveryFiles.delete();
+      }
+      _setRecovery(
+        EditorRecovery(
+          name: o.name,
+          sourcePath: o.sourcePath,
+          template: opening?.template ?? '',
+          rollNumber: opening?.rollNumber,
+        ),
+      );
+    }
+    _edited = restore?.edited ?? false;
     _open = true;
     _name = o.name;
     _sourcePath = o.sourcePath;
@@ -361,10 +619,14 @@ class EditorModel extends ChangeNotifier {
       _options[opt.name] = List.unmodifiable(opt.choices);
     }
     _warnings = List.unmodifiable(o.warnings);
+    final opened = restore == null
+        ? 'Opened ${o.name}'
+        : opening!.lostEdits
+        ? 'Reopened ${o.name} from its file: the edits made just before the '
+              'Engine stopped were lost'
+        : 'Reopened ${o.name} from its recovery copy';
     onStatus?.call(
-      o.warnings.isEmpty
-          ? 'Opened ${o.name}'
-          : 'Opened ${o.name}: ${o.warnings.join('; ')}',
+      o.warnings.isEmpty ? opened : '$opened: ${o.warnings.join('; ')}',
     );
   }
 
@@ -377,7 +639,13 @@ class EditorModel extends ChangeNotifier {
     for (final cc in c.cableChanges) {
       _applyCableChange(cc);
     }
-    if (c.changes.isNotEmpty || c.cableChanges.isNotEmpty) _edited = true;
+    final changed = c.changes.isNotEmpty || c.cableChanges.isNotEmpty;
+    if (changed) {
+      _edited = true;
+      final r = _recovery;
+      if (r != null && !r.edited) _setRecovery(r.copyWith(edited: true));
+    }
+    _recordStep(c);
     if (c.hiddenChanged) {
       _hidden
         ..clear()
@@ -400,6 +668,23 @@ class EditorModel extends ChangeNotifier {
     } else if (c.voicesReleased) {
       onStatus?.call('The change released the held notes');
     }
+  }
+
+  /// Makes [c] an undo step, or adds it to its drag's step. An undo's or a
+  /// redo's reply isn't a step.
+  void _recordStep(pb.SoundChanged c) {
+    final seq = c.seq.toInt();
+    final group = _seqGroup.remove(seq);
+    if (_replaySeqs.remove(seq)) return;
+    if (c.changes.isEmpty && c.cableChanges.isEmpty) return;
+    final step = group?.step;
+    if (step != null && _undo.holds(step)) {
+      step.add(c);
+      return;
+    }
+    final next = UndoStep()..add(c);
+    group?.step = next;
+    _undo.push(next);
   }
 
   void _applyCableChange(pb.CableChange cc) {
@@ -436,6 +721,12 @@ class EditorModel extends ChangeNotifier {
     _sourcePath = path;
     _name = shortSoundName(path);
     _edited = false;
+    // The recovery copy is the saved file's now: a restart or a launch
+    // reopens it under the file's name and path, not as unsaved edits.
+    final r = _recovery;
+    if (r != null) {
+      _setRecovery(r.copyWith(name: _name, sourcePath: path, edited: false));
+    }
     _notify();
   }
 
@@ -445,7 +736,18 @@ class EditorModel extends ChangeNotifier {
     _fromBinding = origin;
   }
 
-  /// Forgets the sound, as an Engine restart does (spec-v2 §5.1).
+  void _setRecovery(EditorRecovery? r) {
+    _recovery = r;
+    onRecoveryChanged?.call();
+  }
+
+  /// Takes what `state.json` kept at launch; [reopenRecovery] opens it.
+  void loadRecovery(EditorRecovery? r) {
+    _recovery = r;
+  }
+
+  /// Forgets the sound, as an Engine restart does (spec-v2 §5.1). The undo
+  /// stack, the recovery copy and the Binding the sound came from stay.
   void reset() {
     if (!_open && !_opening) return;
     _clear();
@@ -457,13 +759,19 @@ class EditorModel extends ChangeNotifier {
     _dragTimer = null;
     _dragPending.clear();
     _dragCables.clear();
+    _drag = null;
+    _pendingGroup = null;
+    _seqGroup.clear();
+    _replaySeqs.clear();
+    _inFlight.clear();
+    _dropQueuedReplays();
     _open = false;
     _opening = false;
+    _pendingOpen = null;
     _name = '';
     _sourcePath = '';
     _kind = '';
     _edited = false;
-    _fromBinding = null;
     _values.clear();
     _cables.clear();
     _hidden.clear();
@@ -491,4 +799,56 @@ class BindingOrigin {
 
   final int channel;
   final String path;
+}
+
+/// One drag, from its first step to its end: its replies make one undo step
+/// (spec-v2 §11.7).
+class _DragGroup {
+  UndoStep? step;
+}
+
+/// What an [EditorModel.open] or [EditorModel.reopenRecovery] waits for.
+class _Opening {
+  const _Opening({
+    this.xml,
+    this.template = '',
+    this.rollNumber,
+    this.restore,
+    this.lostEdits = false,
+  });
+
+  /// A recovery reopened from its file: the edits made since have no
+  /// `SoundXml` yet and are lost.
+  final bool lostEdits;
+
+  /// The XML the sound opens from, which becomes its recovery copy.
+  final String? xml;
+  final String template;
+  final int? rollNumber;
+
+  /// The recovery copy being opened again, or null for a new sound.
+  final EditorRecovery? restore;
+}
+
+/// An undo or redo edit: its step and which way it moved.
+class _Replay {
+  const _Replay(this.step, {required this.back});
+  final UndoStep step;
+  final bool back;
+}
+
+/// An edit sent and not answered yet.
+class _Sent {
+  const _Sent(this.seq, this.replay);
+  final int seq;
+
+  /// Set for an undo or a redo.
+  final _Replay? replay;
+}
+
+/// An undo or redo waiting for the edits before it to be answered.
+class _QueuedReplay {
+  _QueuedReplay(this.back);
+  final bool back;
+  final Completer<void> done = Completer<void>();
 }

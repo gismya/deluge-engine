@@ -48,6 +48,23 @@ void main() {
       expect(storedNumber(pan, -25), -2147483648);
     });
 
+    test('std50_named scales as std50 and shows its option label', () {
+      // Rhythm (#210): stored as std50, each step's stored value named with
+      // the firmware's pattern (arpRhythmPatternNames).
+      final rhythm = _s('defaultParams.rhythm');
+      expect(rhythm.display, 'std50_named');
+      expect(storedNumber(rhythm, 25), -23);
+      expect(storedNumber(rhythm, 0), -2147483648);
+      expect(storedNumber(rhythm, 50), 2147483647);
+      expect(shownNumber(rhythm, -23), 25);
+      expect(shownNumber(rhythm, 2147483647), 50);
+      expect(formatNumber(rhythm, -2147483648), 'None');
+      expect(formatNumber(rhythm, storedNumber(rhythm, 7)), '0--0');
+      // A stored value between two steps shows the nearest step's name.
+      expect(formatNumber(rhythm, storedNumber(rhythm, 7) + 1000), '0--0');
+      expect(isChoice(rhythm), isFalse);
+    });
+
     test('knob128 is stored >> 24', () {
       final s = _s('audioCompressor.ratio');
       expect(shownNumber(s, 64 << 24), 64);

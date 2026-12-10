@@ -496,4 +496,81 @@ void main() {
       expect(env.setCards, hasLength(1));
     });
   });
+
+  group('with the recovery copy (G23, spec-v2 §11.8)', () {
+    Future<void> restart(_Env env) async {
+      await env.backend.simulateFreeze();
+      for (var i = 0; i < 5; i++) {
+        await pumpEventQueue();
+      }
+    }
+
+    test('after Save as, the record is the saved file\'s; a restart reopens '
+        'it unedited, and Save writes that file', () async {
+      final env = _Env();
+      await env.start();
+      await env.open(_richSaw);
+      await env.edit();
+      expect(env.store.saved!.editorRecovery!.edited, isTrue);
+
+      final out = await env.saving.saveAs('SYNTHS', 'Mine');
+      expect(out.ok, isTrue);
+      await pumpEventQueue();
+      final record = env.store.saved!.editorRecovery!;
+      expect(record.sourcePath, 'SYNTHS/Mine.XML');
+      expect(record.name, 'Mine');
+      expect(record.edited, isFalse);
+
+      env.backend.sentMessages.clear();
+      await restart(env);
+      final reopen = env.backend.sentMessages
+          .lastWhere((m) => m.hasOpenSound())
+          .openSound;
+      expect(reopen.sourcePath, 'SYNTHS/Mine.XML');
+      expect(reopen.name, 'Mine');
+      expect(env.editor.isOpen, isTrue);
+      expect(env.editor.sourcePath, 'SYNTHS/Mine.XML');
+      expect(env.editor.edited, isFalse);
+
+      await env.edit();
+      final again = await env.saving.save();
+      expect(again.ok, isTrue);
+      expect(env.saves.last.path, 'SYNTHS/Mine.XML');
+      expect(env.saves.last.overwrite, isTrue);
+    });
+
+    test(
+      'a sound from a Setup pad keeps its Binding across a restart',
+      () async {
+        final env = _Env(bindings: const {1: _richSaw});
+        await env.start();
+        await env.editor.open(
+          path: _richSaw,
+          fromBinding: const BindingOrigin(1, _richSaw),
+        );
+        await pumpEventQueue();
+        await env.edit();
+
+        await restart(env);
+        expect(env.editor.isOpen, isTrue);
+        expect(env.editor.fromBinding?.channel, 1);
+        await env.edit();
+        final out = await env.saving.saveAs('SYNTHS', 'Mine');
+        expect(out.offer?.channel, 1);
+      },
+    );
+
+    test('closing forgets the Binding the sound came from', () async {
+      final env = _Env(bindings: const {1: _richSaw});
+      await env.start();
+      await env.editor.open(
+        path: _richSaw,
+        fromBinding: const BindingOrigin(1, _richSaw),
+      );
+      await pumpEventQueue();
+      await env.editor.close();
+      await env.open(_richSaw);
+      expect(env.editor.fromBinding, isNull);
+    });
+  });
 }

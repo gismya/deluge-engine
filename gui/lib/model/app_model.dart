@@ -4,6 +4,7 @@ import 'dart:math';
 
 import 'package:deluge_engine_gui/backend/backend.dart';
 import 'package:deluge_engine_gui/model/editor_model.dart';
+import 'package:deluge_engine_gui/model/recovery_copy.dart';
 import 'package:deluge_engine_gui/model/piece_slots.dart';
 import 'package:deluge_engine_gui/model/render_files.dart';
 import 'package:deluge_engine_gui/model/save_flow.dart';
@@ -41,9 +42,11 @@ class AppModel extends ChangeNotifier {
     required this.backend,
     required this.store,
     RenderFiles? renderFiles,
+    RecoveryFiles? recoveryFiles,
     Random? random,
     DateTime Function()? now,
   })  : renderFiles = renderFiles ?? MemoryRenderFiles(),
+        recoveryFiles = recoveryFiles ?? MemoryRecoveryFiles(),
         _random = random ?? Random(),
         _now = now ?? DateTime.now;
 
@@ -55,13 +58,18 @@ class AppModel extends ChangeNotifier {
   late final EditorModel editor = EditorModel(
     backend: backend,
     onStatus: _editorStatus,
+    recoveryFiles: recoveryFiles,
+    onRecoveryChanged: _saveDocumentStateInBackground,
+    now: _now,
   );
+
+  /// Where the Editor sound's recovery copy lives (spec-v2 §11.8). In memory
+  /// unless given.
+  final RecoveryFiles recoveryFiles;
+  final DateTime Function() _now;
 
   /// Save, Save as and the own-files list (spec-v2 §6.2, §11.8).
   late final SoundSaving saving = SoundSaving(this);
-
-  /// The app's clock: the window-active `SetCard`'s spacing (spec-v2 §6.3).
-  final DateTime Function() _now;
 
   /// The least time between two same-folder `SetCard`s sent when the window
   /// becomes active (spec-v2 §6.3).
@@ -441,6 +449,7 @@ class AppModel extends ChangeNotifier {
       _slotAId = saved.slotAId;
       _slotBId = saved.slotBId;
       saving.own = saved.ownFiles;
+      editor.loadRecovery(saved.editorRecovery);
       _loadRenderDetails();
     }
 
@@ -479,7 +488,9 @@ class AppModel extends ChangeNotifier {
         _endAudition();
         saving.abandon();
         _cardRefreshing = false;
-        // The Engine keeps nothing across a restart (spec-v2 §5.1).
+        if (!event.planned) editor.engineFailed();
+        // The Engine keeps nothing across a restart (spec-v2 §5.1): the
+        // editor opens its recovery copy again once the card is ready.
         editor.reset();
         _editorChannelKnown = false;
         _voices = 0;
@@ -500,6 +511,7 @@ class AppModel extends ChangeNotifier {
         _endAudition();
         saving.abandon();
         _cardRefreshing = false;
+        editor.engineFailed();
         editor.reset();
         _editorChannelKnown = false;
         _voices = 0;
@@ -597,10 +609,12 @@ class AppModel extends ChangeNotifier {
             _cardError = null;
             _statusMessage = 'Engine ready';
             // With the editor, always: SetupApplied says where it plays.
-            if (_setupBindings.isNotEmpty ||
+            // Then the editor's recovery copy, if it has one (spec-v2 §5.7).
+            if (hasCapability(Capabilities.editor)) {
+              unawaited(_sendCurrentSetup().then((_) => editor.reopenRecovery()));
+            } else if (_setupBindings.isNotEmpty ||
                 _fxSong.isNotEmpty ||
-                _editorChannel != 0 ||
-                hasCapability(Capabilities.editor)) {
+                _editorChannel != 0) {
               unawaited(_sendCurrentSetup());
             }
           case pb.CardStatus_State.error:
@@ -707,10 +721,10 @@ class AppModel extends ChangeNotifier {
         if (msg.error.command == 'stop_piece') _livePlaying = true;
       case pb.FromEngine_Kind.soundOpened:
       case pb.FromEngine_Kind.soundChanged:
+      case pb.FromEngine_Kind.soundXml:
         editor.handleEvent(msg);
       case pb.FromEngine_Kind.soundSaved:
         saving.handleSaved(msg.soundSaved);
-      case pb.FromEngine_Kind.soundXml:
       case pb.FromEngine_Kind.sendProgress:
       case pb.FromEngine_Kind.sendClash:
       case pb.FromEngine_Kind.sendDone:
@@ -1518,6 +1532,7 @@ class AppModel extends ChangeNotifier {
         slotAId: _slotAId,
         slotBId: _slotBId,
         ownFiles: saving.own,
+        editorRecovery: editor.recovery,
       );
 
   Future<void> saveDocumentState() => store.save(toDocumentState());

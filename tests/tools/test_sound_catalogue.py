@@ -148,6 +148,34 @@ class Rules(unittest.TestCase):
         for name in ("sidechain.attack", "sidechain.release"):
             self.assertEqual(setting(name)["display_range"], [0, 50])
 
+    def test_arp_rhythm_holds_the_stored_param_and_names_its_pattern(self):
+        # arpeggiator/rhythm.h: an UnpatchedParam, so the menu's 0..50 is computeCurrentValueForStandardMenuItem of
+        # the stored int32 (the arp reads it the same way, arpeggiator.cpp), and it shows
+        # arpRhythmPatternNames[value] (arpeggiator_rhythms.h).
+        s = setting("defaultParams.rhythm")
+        self.assertEqual(s["range"], [-2**31, 2**31 - 1])
+        self.assertEqual(s["display"], "std50_named")
+        self.assertEqual(s["display_range"], [0, 50])
+        self.assertEqual(s["value_type"], "number")
+        opts = s["options"]
+        self.assertEqual(len(opts), 51)
+        # computeFinalValueForStandardMenuItem: 0 -> INT32_MIN, 50 -> INT32_MAX, else i * 85899345 - 2^31.
+        self.assertEqual(opts[0], {"value": -2**31, "label": "None"})
+        self.assertEqual(opts[1], {"value": 85899345 - 2**31, "label": "0--"})
+        self.assertEqual(opts[3], {"value": 3 * 85899345 - 2**31, "label": "0-0"})
+        self.assertEqual(opts[24]["label"], "0-----")
+        self.assertEqual(opts[50]["value"], 2**31 - 1)
+        self.assertEqual(len({o["label"] for o in opts}), 51)
+        for i, o in enumerate(opts):  # each stored value shows as its own index
+            self.assertEqual(((o["value"] + 2**31) * 50 + 2**31) >> 32, i, o)
+
+    def test_a_param_setting_is_scaled_as_the_menu_scales_it(self):
+        # A PatchedParam or UnpatchedParam menu item shows computeCurrentValueFor...MenuItem of the stored int32,
+        # never the stored value itself: `int` would show raw int32s and store menu indexes (#210).
+        for e in catalogue()["settings"]:
+            if e["stored_in"] in ("patched", "unpatched"):
+                self.assertIn(e["display"], ("std50", "half50", "pan25", "std50_named"), e["name"])
+
     def test_the_items_not_in_the_preset_hold_menu_values(self):
         out = [e for e in catalogue()["settings"] if e["not_in_preset"]]
         for e in out:
@@ -211,6 +239,39 @@ class Rules(unittest.TestCase):
     def test_cuts_voices_is_synth_mode_and_oscillator_type(self):
         cuts = sorted(e["name"] for e in catalogue()["settings"] if e["cuts_voices"])
         self.assertEqual(cuts, ["mode", "osc1.type", "osc2.type"])
+
+    def test_shown_if_is_a_checked_expression(self):
+        """E43: "shown when" as an expression tests/edit/test_menu_route.py holds against isRelevant()."""
+        for e in catalogue()["settings"]:
+            if e["not_in_preset"]:
+                continue
+            self.assertIsInstance(e["shown_if"], str, e["name"])
+            compile(e["shown_if"], e["name"], "eval")
+            if e["shown"] == "always":
+                self.assertEqual(e["shown_if"], "True", e["name"])
+        self.assertEqual(setting("osc1.type")["shown_if"], "mode != 'fm'")
+        self.assertEqual(setting("stutter.quantized")["shown_if"], "not useSongStutter")
+
+    def test_changes_shown_is_every_setting_a_shown_if_reads(self):
+        first = sorted(e["name"] for e in catalogue()["settings"] if e["changes_shown"])
+        self.assertEqual(first, sorted(["mode", "osc1.type", "osc2.type", "lpfMode", "hpfMode", "modFXType",
+                                        "arpeggiator.arpMode", "polyphonic", "stutter.direction"]))
+
+    def test_a_shown_if_may_read_only_the_known_state(self):
+        builder = sound_catalogue.Builder
+        settings = [dict(name="a", not_in_preset=False, shown_if="noSuchState == 1")]
+        with self.assertRaises(SystemExit):
+            builder.mark_changes_shown(settings)
+
+    def test_source_and_entered_through(self):
+        self.assertEqual(setting("osc2.retrigPhase")["source"], 1)
+        self.assertEqual(setting("modulator2.transpose")["source"], 1)
+        self.assertEqual(setting("defaultParams.oscBPulseWidth")["source"], 1)
+        self.assertEqual(setting("osc1.type")["source"], 0)
+        self.assertEqual(setting("lfo2.type")["source"], 0)
+        self.assertEqual(setting("osc1.dx7patch")["entered_through"], "osc0TypeMenu")
+        self.assertEqual(setting("osc2.dx7enginemode")["entered_through"], "osc1TypeMenu")
+        self.assertNotIn("entered_through", setting("osc1.type"))
 
     def test_roll_areas_are_the_five(self):
         areas = {e["roll_area"] for e in catalogue()["settings"]}
@@ -436,6 +497,15 @@ class Tables(unittest.TestCase):
         inc = (ROOT / sound_catalogue.OUT_INC).read_text()
         for e in catalogue()["settings"]:
             self.assertIn(json.dumps(e["name"]), inc)
+
+    def test_the_cpp_table_has_one_item_row_per_setting_in_order(self):
+        """E43: menu_route.cpp indexes the CATALOGUE_ITEM rows as editor.cpp indexes the route rows."""
+        lines = (ROOT / sound_catalogue.OUT_INC).read_text().splitlines()
+        routes = [ln.split('"')[1] for ln in lines if ln.startswith(("CATALOGUE_PATCHED(", "CATALOGUE_UNPATCHED(",
+                                                                     "CATALOGUE_CABLE(", "CATALOGUE_MENU("))]
+        items = [ln.split('"')[1] for ln in lines if ln.startswith("CATALOGUE_ITEM(")]
+        self.assertEqual(routes, items)
+        self.assertEqual(items, names())
 
 
 if __name__ == "__main__":

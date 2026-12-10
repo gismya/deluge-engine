@@ -35,7 +35,7 @@ Out of scope for v2: §16.
 
 v1 §2 holds, with these changes and additions:
 
-- **Merging in this repo** (changes v1 §2): the agent may merge its own PRs when CI is green and a review pass found nothing it must fix. **A PR that only changes documentation** (Markdown under `docs/`, `GLOSSARY.md`, `README.md`, `AGENTS.md`, skill text) may merge after its review pass without waiting for CI, once `python3 tools/check.py --only guards` passed locally (it confirms the PR holds no WAV, image or build output). Never while the PR's own CI is already red. The user gave this rule to the orchestrator on 2026-12-09: "You don't need to wait for green ci when it's only documentation changes." Everything else needs green CI.
+- **Merging in this repo** (changes v1 §2): the agent may merge its own PRs when a review pass found nothing it must fix and the local checks passed on its final head with current `main` merged in (AGENTS.md → Checks). **Changed 2026-12-10 (user):** there is no CI; the user removed the macOS runner because the tests run locally anyway. **A PR that only changes documentation** (Markdown under `docs/`, `GLOSSARY.md`, `README.md`, `AGENTS.md`, skill text) needs only `python3 tools/check.py --only guards` (it confirms the PR holds no WAV, image or build output).
 - **Firmware seams** follow v1 §2 and §4 unchanged. v2's seams are in §4.4. Never copy firmware code into this repo, not even to avoid a seam: the slicer (§13.6) is the known case.
 - **Writing to the card folder** (new): the Engine writes there only to save a sound (§6), to bring a sample in (§13.3), and for agents (§14). It writes a new file, or overwrites an own file (§6.2). It never deletes a file in the card folder, and it never writes into a card image: images change only by the v1 §3.6 refresh.
 - **Starting-sound templates are CC0 data written by hand in this repo.** Never derive one from a factory preset, a factory sample or any file on the factory card.
@@ -47,7 +47,7 @@ v1 §2 holds, with these changes and additions:
 | v1 section | Change | Here |
 |---|---|---|
 | §1 Goals | v2's goals | §1 |
-| §2 Standing rules | docs-only PRs merge without CI; writes to the card folder | §2 |
+| §2 Standing rules | the local-check merge gate (no CI); writes to the card folder | §2 |
 | §3.1 Processes | the live Engine also runs the Editor sound and a Deluge sender; render workers also roll Starting sounds | §5, §7, §8.3 |
 | §3.3 Repo layout | adds `catalogue/` (the catalogue), `templates/` (the Starting-sound templates), `engine/edit/` and `engine/roll/` (C++), `skills/` (the agent skill) | §4.1, §8.2, §14.3 |
 | §3.5 Platform layer | Apple-only code: the CoreMIDI backend gains an output and a Deluge source | §7.1 |
@@ -176,7 +176,11 @@ Edits run on the engine thread, through the v1 command queue (v1 §3.8), one at 
   2. else the Setting ships `read_only`: marked in the catalogue, shown greyed in the GUI, and listed for the user in the handoff and the state file.
 
   Never copy an item's `writeCurrentValue` body into this repo. Never park E43 over an item: it lands with the rest.
-- **Order inside one edit:** Settings that change what shows (synth mode, oscillator types, filter modes) first, then the other Settings in the order given, then cables. So an undo that restores a synth mode and the values it reset works in one step.
+- **Order inside one edit:** Settings that change what shows first, then the other Settings in the order given, then cables. So an undo that restores a synth mode and the values it reset works in one step.
+  - **Which Settings change what shows** is the catalogue's `changes_shown`: every Setting another Setting's "shown when" reads (synth mode, oscillator types, filter modes, Mod-FX type, arp mode, polyphony, stutter direction). E43 checks "shown when" against the firmware's `isRelevant()`, so the list follows the firmware.
+  - **The first pass** tries them in the order given against what shows now, then tries the refused ones again, until a round applies none. A Setting another one shows applies whichever the edit lists first.
+  - **Two Settings that can't both hold** (a Sample oscillator hides the synth mode, and ring mod offers no Sample: `{osc1.type: sample, mode: ringmod}`): the one that can apply first, in the edit's order, wins, and the other is refused. The edit's order decides, but a Setting listed first that is hidden at the start loses to one listed later that applies. A reply lists its changes in catalogue order, so an undo built from it in that order puts the synth mode before the values it reset.
+  - Errors come back in the edit's order.
 - **Ramps.** An edit marked `drag` applies at once: a drag is already many small steps. Any other change to a param (a typed value, an undo, an area roll) steps from the current value to the new one in 32 host steps 2 ms apart (about 64 ms of virtual time). A cable amount ramps the same way between two non-zero amounts. Making a cable and deleting one (amount 0) apply at once, since a ramp can't pass through 0 without deleting the cable. A new edit to the same param replaces its ramp. Fields and enums don't ramp. Generative's `setLiveRamp` isn't used: it doesn't move with the transport stopped.
 - **Settings that kill voices** (`cuts_voices`): the Engine calls `Sound::fastReleaseAllVoices`, waits 10 ms of virtual time, then applies. Held notes stay silent until their next note-on. They aren't retriggered.
 - Unison count and filter mode apply as they are. They step a sounding voice, as the Deluge's own knob does (edit-findings §2).
@@ -188,6 +192,7 @@ Edits run on the engine thread, through the v1 command queue (v1 §3.8), one at 
 - **Visibility comes from the firmware.** The Engine calls each menu item's `isRelevant()` on the Editor sound, as the Deluge's menu does, and sends the list of hidden Settings, each with the catalogue's `hidden_reason`, whenever the list changes. The catalogue's "shown when" is only documentation and a test (§4.3).
 - **Options come from the firmware too.** For each choice Setting the Engine sends the options its item's `getOptions()` offers now, as stored strings with their labels, whenever they change. Ring mod offers fewer oscillator types; the oscillator type list drops DX7 where DX7 isn't allowed. The GUI never keeps menu indices.
 - A sample Setting shows only with a sample loaded, as on the Deluge.
+- The Engine releases the voices for any change to a `cuts_voices` Setting, even where the firmware wouldn't; the editor builds sounds, and how a change between options sounds while a note is held doesn't matter (user, 2026-12-10).
 
 ### 5.6 Threads and rates
 
@@ -420,6 +425,8 @@ GUI to Engine:
 | `Note` | v1's | channel 0 plays the Editor sound |
 
 A `value` is `oneof {int64 number, string text}`. A `cable` is `{source, destination}`: the source as the file writes it, the destination by its protocol name from the catalogue (§5.3). A cable's `polarity` is `bipolar` or `unipolar`. In an `Edit`, an empty `polarity` keeps the cable's own, and a cable the edit makes gets the firmware's default for its source (`PatchCable::getDefaultPolarity`), so a drag sends only the amount. Sources without a polarity (`x`, `y`) ignore it, as the Deluge's menu does (E42).
+
+**Every `Edit` gets exactly one reply,** `SoundChanged{seq}` or `ErrorReply{edit}`, in the order the Edits came. A refusal of a whole edit (no sound open, busy with a Setup change or audition, a Piece playing live) is `ErrorReply{edit}`, decided on the engine thread in queue order. Edits are never dropped. The GUI's undo relies on it (§11.7): an undo waits until every edit before it has its reply.
 
 Engine to GUI:
 
@@ -770,7 +777,7 @@ F tickets are PRs to gismya/deluge-generative. E and G tickets are PRs to this r
 v1 §14 holds: the run never stops as a whole, no design question should need the user, the parking rules, and the Never list. The orchestrator follows [docs/agents/orchestration.md](agents/orchestration.md). v2 adds:
 
 - **H tickets** are the user's. The orchestrator labels them `ready-for-human`, never gives them to an implementer, and lists them in the state file's top section. A ticket blocked by an H ticket waits; that isn't parking.
-- **Docs-only PRs** merge after their review pass without waiting for CI, under §2's conditions.
+- **Docs-only PRs** merge after their review pass once `--only guards` passed, under §2's conditions.
 - **The playability rules are drafts.** Narrow a template's ranges instead of changing a rule; note it for H2 (§8.4).
 - **A menu item the menu route can't set** takes §5.4's fallback order, and at worst ships `read_only`. It never parks E43.
 - **A seam found during a ticket** follows §4.4: the ticket lands without that item.
