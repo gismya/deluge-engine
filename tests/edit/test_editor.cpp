@@ -1,5 +1,6 @@
 // The Editor sound through the Engine API (E42, spec-v2 §5): opening through XML, edits to params and cables, ramps,
-// refusals, the change reports, where it plays beside a Setup, Audition's channel, and the current clip.
+// refusals, the change reports, where it plays beside a Setup, Audition's channel, and the current clip. E44: the
+// Engine's own MIDI isn't rewritten to the editor's channel, and the overlay writer (spec-v2 §5.7).
 //
 //   test_editor --unit-pure           the `edit` line grammar and the script's setup (no firmware)
 //   test_editor --engine CARD TMP     CARD: a copy of firmware/pack/ (CC0)
@@ -9,6 +10,7 @@
 #include "core/engine.h"
 #include "core/test_script.h"
 #include "edit/edit_line.h"
+#include "platform/card_image.h"
 
 #include <chrono>
 #include <cmath>
@@ -513,6 +515,21 @@ void testBesideSetup(core::Engine& engine) {
 	midi(engine, 0x8E, 64, 64);
 	CHECK(engine.soundClipIsCurrent());
 	allQuiet(engine);
+	// The Engine's own MIDI (serve's `Note`, E44) isn't rewritten (spec-v2 §5.2): channel 3 has nobody, so it plays
+	// nothing, while the same message from outside plays the Editor sound.
+	{
+		const uint8_t on[3] = {0x92, 60, 100};
+		const uint8_t off[3] = {0x82, 60, 64};
+		CHECK(engine.midi(on, 3, false));
+		renderSeconds(engine, 0.05);
+		CHECK_MSG(engine.voiceCount() == 0, std::to_string(engine.voiceCount()));
+		CHECK(engine.midi(off, 3, false));
+		CHECK(engine.midi(on, 3));
+		renderSeconds(engine, 0.05);
+		CHECK(engine.soundVoiceCount() == 1);
+		CHECK(engine.midi(off, 3));
+		allQuiet(engine);
+	}
 
 	// All 16 bound: no channel; only the Engine's own editor notes play it.
 	std::vector<core::SetupBinding> all;
@@ -574,12 +591,81 @@ void testBesideSetup(core::Engine& engine) {
 	CHECK(!engine.soundOpen());
 }
 
+// 4. The overlay writer (E44, spec-v2 §5.7): the firmware's writer into the overlay, read back through FatFS.
+void testOverlayWriter(core::Engine& engine) {
+	std::string xml;
+	std::string error;
+	CHECK(!engine.soundOpen()); // testBesideSetup's unloadSetup took it
+	CHECK(!engine.writeSound("_ENGINE/EDITOR.XML", &xml, &error) && error == "no sound is open");
+
+	core::OpenSoundRequest open;
+	open.path = kSine;
+	open.name = "Sine";
+	open.sourcePath = kSine;
+	CHECK(engine.openSound(open).ok);
+	// A typed edit ramps; the writer finishes the ramp first, so the file holds the target the reply gave.
+	core::EditResult r = engine.edit(settings({num("defaultParams.lpfFrequency", 0x30000000)}));
+	CHECK_MSG(changeOf(r, "defaultParams.lpfFrequency") != nullptr, describe(r));
+	r = engine.edit(cables({cable("lfo1", "defaultParams.pan", 0x10000000)}));
+	CHECK_MSG(cableChangeOf(r, "lfo1", "defaultParams.pan") != nullptr, describe(r));
+	r = engine.edit(settings({{"osc1.type", core::EditValue::ofText("saw")}}));
+	CHECK_MSG(changeOf(r, "osc1.type") != nullptr, describe(r));
+	r = engine.edit(settings({num("defaultParams.volume", 0x20000000)}));
+	CHECK(engine.rampsRunning());
+	const core::SoundState before = engine.soundState();
+	CHECK_MSG(engine.writeSound("_ENGINE/EDITOR.XML", &xml, &error), error);
+	CHECK(!engine.rampsRunning());
+	CHECK(live(engine, "defaultParams.volume") == 0x20000000);
+	CHECK(xml.rfind("<?xml", 0) == 0 && xml.find("<sound") != std::string::npos
+	      && xml.find("</sound>") != std::string::npos);
+	CHECK(xml.find("0x20000000") != std::string::npos);
+
+	// Opening what it wrote gives the same values and cables.
+	core::OpenSoundRequest again;
+	again.xml = xml;
+	again.name = "Sine";
+	const core::SoundState reopened = engine.openSound(again);
+	CHECK_MSG(reopened.ok, reopened.error);
+	CHECK(reopened.values.size() == before.values.size());
+	for (const core::SettingValue& v : before.values) {
+		const core::SettingValue* w = valueOf(reopened.values, v.name);
+		CHECK_MSG(w != nullptr && w->value == v.value, v.name);
+	}
+	CHECK(reopened.cables.size() == before.cables.size());
+	for (const core::CableValue& c : before.cables) {
+		const core::CableValue* d = cableOf(reopened.cables, c.cable.source, c.cable.destination);
+		CHECK_MSG(d != nullptr && d->amount == c.amount && d->polarity == c.polarity,
+		          c.cable.source + "->" + c.cable.destination);
+	}
+
+	// Writing the same overlay file again and again doesn't grow the overlay (about 1000 recovery copies).
+	size_t sectorsAfterFew = 0;
+	for (int i = 0; i < 1000; ++i) {
+		engine.edit(settings({num("defaultParams.pan", (i % 2) == 0 ? 0x10000000 : -0x10000000)}, true));
+		if (!engine.writeSound("_ENGINE/EDITOR.XML", &xml, &error)) {
+			CHECK_MSG(false, error);
+			break;
+		}
+		if (i == 4) {
+			sectorsAfterFew = deluge::engine::platform::writeOverlaySectorCount();
+		}
+	}
+	const size_t sectorsAfterAll = deluge::engine::platform::writeOverlaySectorCount();
+	CHECK_MSG(sectorsAfterAll == sectorsAfterFew,
+	          std::to_string(sectorsAfterFew) + " sectors after 5 writes, " + std::to_string(sectorsAfterAll)
+	              + " after 1000");
+	CHECK(engine.closeSound(&error));
+}
+
 void testEditLines() {
 	edit::EditLine e;
 	std::string err;
 	CHECK(edit::parseEditLine("edit open SYNTHS/GENERATIVE/GEN Sine Sub.XML", &e, &err));
 	CHECK(e.kind == edit::EditLineKind::Open && e.path == "SYNTHS/GENERATIVE/GEN Sine Sub.XML");
 	CHECK(edit::parseEditLine("edit close", &e, &err) && e.kind == edit::EditLineKind::Close);
+	CHECK(edit::parseEditLine("edit save SYNTHS/MY SOUND.XML", &e, &err) && e.kind == edit::EditLineKind::Save
+	      && e.path == "SYNTHS/MY SOUND.XML");
+	CHECK(!edit::parseEditLine("edit save", &e, &err));
 	CHECK(edit::parseEditLine("edit get defaultParams.volume", &e, &err) && e.kind == edit::EditLineKind::Get
 	      && e.name == "defaultParams.volume");
 	CHECK(edit::parseEditLine("edit note on 60 90", &e, &err) && e.kind == edit::EditLineKind::Note && e.noteOn
@@ -634,6 +720,7 @@ int runEngineTests(const std::string& card, const std::string& tmp) {
 	testOpenAndEdit(engine);
 	testKeptCables(engine);
 	testBesideSetup(engine);
+	testOverlayWriter(engine);
 	CHECK(engine.voiceCount() == 0);
 	CHECK(engine.dmaOverruns() == overrunsAtBoot);
 	std::fprintf(stderr, "editor tests: %d failure(s)\n", gFailures);

@@ -2,6 +2,7 @@
 #include "edit/edit_line.h"
 
 #include <charconv>
+#include <utility>
 #include <vector>
 
 namespace deluge::engine::edit {
@@ -139,15 +140,18 @@ bool parseEditLine(std::string_view lineIn, EditLine* out, std::string* error) {
 	}
 	line = trim(line.substr(5));
 	EditLine result;
-	if (line.substr(0, 5) == "open ") {
-		result.kind = EditLineKind::Open;
-		result.path = std::string(trim(line.substr(5))); // the rest of the line: paths have spaces
-		if (result.path.empty()) {
-			*error = "edit open PATH";
-			return false;
+	for (const auto& [verb, kind] : {std::pair{std::string_view("open"), EditLineKind::Open},
+	                                 std::pair{std::string_view("save"), EditLineKind::Save}}) {
+		if (line == verb || line.substr(0, verb.size() + 1) == std::string(verb) + " ") {
+			result.kind = kind;
+			result.path = std::string(trim(line.substr(verb.size()))); // the rest of the line: paths have spaces
+			if (result.path.empty()) {
+				*error = "edit " + std::string(verb) + " PATH";
+				return false;
+			}
+			*out = std::move(result);
+			return true;
 		}
-		*out = std::move(result);
-		return true;
 	}
 	std::vector<Word> words;
 	if (!splitWords(line, &words, error)) {

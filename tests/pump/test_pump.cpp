@@ -446,13 +446,16 @@ public:
 			pump_->deliver(frame);
 		}
 	}
-	bool midi(const uint8_t* bytes, size_t len) override {
+	bool midi(const uint8_t* bytes, size_t len, bool external) override {
 		std::lock_guard<std::mutex> lock(mutex);
 		midiOnEngineThread = midiOnEngineThread && std::this_thread::get_id() == engineThread;
 		if (refuseMidi) {
 			return false;
 		}
 		midiBytes.insert(midiBytes.end(), bytes, bytes + len);
+		if (!external) {
+			ownBytes.insert(ownBytes.end(), bytes, bytes + len);
+		}
 		return true;
 	}
 	size_t midiCount() {
@@ -467,6 +470,7 @@ public:
 	std::thread::id engineThread;
 	std::mutex mutex;
 	std::vector<uint8_t> midiBytes;
+	std::vector<uint8_t> ownBytes; // the ones the pump marked as the Engine's own (postMidi's, E44)
 	bool midiOnEngineThread = true;
 
 private:
@@ -702,6 +706,9 @@ void testPumpPostMidiWaitsForAnOpenSysEx() {
 		std::lock_guard<std::mutex> lock(engine.mutex);
 		const std::vector<uint8_t> want = {0xF0, 0x7D, 0x01, 0x02, 0xF7, 0x91, 60, 100};
 		CHECK(engine.midiBytes == want);
+		// E44: postMidi's bytes are the Engine's own (never rewritten to the editor's channel); the input's aren't.
+		const std::vector<uint8_t> own = {0x91, 60, 100};
+		CHECK(engine.ownBytes == own);
 	}
 	pump.stop();
 }

@@ -390,8 +390,10 @@ public:
 
 	// Feeds raw MIDI bytes into the DIN UART stand-in so the firmware's own MIDI parser handles them (spec §3.7).
 	// When midiFollowAnyChannel() is true (default for single-preset mode), channel voice status bytes are routed
-	// to the MIDI follow channel so any MIDI channel 1..16 plays the loaded preset (spec §5).
-	bool midi(const uint8_t* bytes, size_t len);
+	// to the MIDI follow channel so any MIDI channel 1..16 plays the loaded preset (spec §5). In Setup mode, `external`
+	// MIDI (from an input) is rewritten to the editor's channel while an empty Setup's Editor sound takes every channel
+	// (spec-v2 §5.2); the Engine's own (serve's `Note`, posted by the pump: external false) never is.
+	bool midi(const uint8_t* bytes, size_t len, bool external = true);
 	bool midi(std::initializer_list<uint8_t> bytes);
 
 	void setMidiFollowAnyChannel(bool enable);
@@ -466,6 +468,13 @@ public:
 	EditResult edit(const EditRequest& request);
 	// What the Editor sound holds now, ramp targets for params that are ramping (as edit() reports them).
 	SoundState soundState() const;
+	// The overlay writer (E44, spec-v2 §5.7, §6.1 step 2 and the read of 3): finishes any running ramp (each param
+	// jumps to its target, so the file holds what the replies said), writes the Editor sound with the firmware's own
+	// writer into the overlay at `overlayPath` (StorageManager::createXMLFile, Output::writeToFile through
+	// Instrument* with the Editor clip, closeFileAfterWriting; overwriting) and reads the file back through FatFS into
+	// `xml`. Rewriting one file reuses its clusters (FatFS's cluster hole), so the overlay doesn't grow. False with why
+	// (no sound open, busy, the writer failed).
+	bool writeSound(std::string_view overlayPath, std::string* xml, std::string* error = nullptr);
 	// A Setting's value as the firmware holds it at this moment: mid-ramp, the step it has reached (tests). False for
 	// an unknown name or with no sound open.
 	bool liveSettingValue(std::string_view name, EditValue* out) const;

@@ -205,13 +205,13 @@ struct Engine::Impl {
 	// With the Editor sound open on Auto and an empty Setup (E42, spec-v2 §5.2), every channel message from outside
 	// plays it: its status byte's channel is rewritten to the editor's before the DIN stand-in (data bytes, running
 	// status and system messages pass as they are). The Engine's own notes (an audition, editorNote) go straight into
-	// the DIN ring and aren't rewritten.
+	// the DIN ring, and serve's `Note` comes through midi() as the Engine's own (external false): neither is rewritten.
 	int32_t runningChannel = -1;
 	bool runningDropped = false;
 
-	bool injectSetupMidi(const uint8_t* bytes, size_t len) {
+	bool injectSetupMidi(const uint8_t* bytes, size_t len, bool external) {
 		const int32_t audition = detail::auditionChannel();
-		const int32_t rewrite = detail::editorRewriteChannel();
+		const int32_t rewrite = external ? detail::editorRewriteChannel() : -1;
 		uint8_t stackBuf[64];
 		std::vector<uint8_t> heapBuf;
 		uint8_t* dst = stackBuf;
@@ -627,7 +627,7 @@ PresetLoadResult Engine::loadPreset(std::string_view cardPath, PresetKind kind) 
 	return result;
 }
 
-bool Engine::midi(const uint8_t* bytes, size_t len) {
+bool Engine::midi(const uint8_t* bytes, size_t len, bool external) {
 	if (!impl_->booted) {
 		return false;
 	}
@@ -638,7 +638,7 @@ bool Engine::midi(const uint8_t* bytes, size_t len) {
 		return false;
 	}
 	if (!impl_->midiFollowAnyChannel) {
-		return impl_->injectSetupMidi(bytes, len);
+		return impl_->injectSetupMidi(bytes, len, external);
 	}
 
 	// In single-preset MIDI-follow mode, route channel voice messages (0x80..0xEF) on any MIDI channel 1..16

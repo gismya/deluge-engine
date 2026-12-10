@@ -26,10 +26,27 @@
 //   loads the Setup again: SetupApplied with what loaded. StopPiece with no Piece playing does nothing. While a Piece
 //   plays, a SetSetup only changes the Setup that comes back (its SetupApplied comes then), and a preset Audition
 //   answers ErrorReply{audition}: both would load presets into the Piece's song. Notes and MIDI in go to the firmware.
+// - The editor (E44, spec-v2 §5, §10.3), capability `editor`. OpenSound, CloseSound, Edit and GetSoundXml are live-thread
+//   jobs in the same queue, so each runs after every command that came before it. **Every Edit gets exactly one reply,
+//   in the order the Edits came:** SoundChanged{seq}, or ErrorReply{edit} for a refusal of the whole edit (no card, a
+//   Piece playing live, no sound open, busy), decided when its turn comes, never early on the protocol thread; the job
+//   queue has no limit, so no Edit is dropped. OpenSound answers SoundOpened (ok false when it doesn't load), or
+//   ErrorReply{open_sound} with no card or while a Piece plays. CloseSound has no reply (one with nothing open does
+//   nothing). GetSoundXml answers SoundXml now; the recovery copy goes out as SoundXml about recoveryDelay after the
+//   last edit that changed something (spec-v2 §5.7). Both write _ENGINE/EDITOR.XML through the overlay writer.
+//   SetSetup carries the editor channel, and SetupApplied where the editor listens. Note on channel 0 plays the Editor
+//   sound (LiveFirmware::editorNote).
+// - PlayPiece keeps the Editor sound (spec-v2 §5.8): it is written to _ENGINE/EDITOR.XML (sent as SoundXml when it had
+//   edits the GUI's copy lacks), freed with the Setup, and opened again from those bytes after the Setup comes back,
+//   with no SoundOpened (its values are the same, so the GUI's undo stays valid). A sound that won't load again answers
+//   SoundOpened{ok false}. While the Piece plays, Edit and OpenSound answer ErrorReply, GetSoundXml gives the kept
+//   bytes, and CloseSound drops them. A sound that can't be written keeps the Piece from playing
+//   (ErrorReply{play_piece}).
 //
 // Portable: no firmware or Apple headers. The firmware is behind LiveFirmware (serve: engine/cli/serve_live.cpp).
 #pragma once
 
+#include "core/engine.h"
 #include "core/piece_render.h"
 #include "pump/midi_in.h"
 #include "server/devices.h"
@@ -62,10 +79,12 @@ struct LiveBindingResult {
 	std::string error; // why it failed; or, when ok, a missing sample it plays without
 };
 
-// A SetSetup: the bindings and the FX song (E36, spec §5; empty: None).
+// A SetSetup: the bindings, the FX song (E36, spec §5; empty: None) and the editor channel (E44, spec-v2 §5.2: 0 Auto,
+// 1 to 16 that channel).
 struct LiveSetup {
 	std::vector<LiveBinding> bindings;
 	std::string fxSong;
+	uint32_t editorChannel = 0;
 };
 
 struct LiveFxSongResult {
@@ -76,6 +95,8 @@ struct LiveFxSongResult {
 struct LiveSetupResult {
 	std::vector<LiveBindingResult> bindings;
 	LiveFxSongResult fxSong;
+	uint32_t editorChannel = 0;     // where the Editor sound listens (1 to 16; 0: none, all 16 bound)
+	bool editorAllChannels = false; // Auto with an empty Setup: every external channel plays it
 };
 
 struct LiveStats {
@@ -126,8 +147,9 @@ public:
 	// After boot. Run on the engine thread one at a time; `done` is called there with the outcome. It must only hand
 	// the outcome on (no I/O, no waiting).
 	virtual void setSetup(const LiveSetup& setup, std::function<void(LiveSetupResult)> done) = 0;
+	// `channel`: the channel the audition played on (spec-v2 §5.2: the highest with neither a binding nor the editor).
 	virtual void audition(const std::string& path, uint8_t note, uint8_t velocity, uint32_t ms,
-	                      std::function<void(bool ok, std::string error)> done) = 0;
+	                      std::function<void(bool ok, std::string error, uint32_t channel)> done) = 0;
 	// After boot (E19, spec §6.6). Unloads the Setup and plays `piece` in Perform with a render's lines (its length and
 	// entry text are the firmware's to fill). `done` on the engine thread once the Piece plays (gen_start), or with why
 	// it doesn't; after a failure, leavePiece() tidies up. Only while no Piece plays.
@@ -135,6 +157,16 @@ public:
 	// After boot. Leaves Perform (done at once when the firmware isn't in it). `done` on the engine thread once it has
 	// left, or with why it couldn't. The Setup stays unloaded: setSetup() loads it again.
 	virtual void leavePiece(std::function<void(bool ok, std::string error)> done) = 0;
+	// After boot, like setSetup: the Editor sound (E44, spec-v2 §5), core::Engine's openSound, closeSound and edit.
+	virtual void openSound(const core::OpenSoundRequest& request, std::function<void(core::SoundState)> done) = 0;
+	virtual void closeSound(std::function<void(bool ok, std::string error)> done) = 0;
+	virtual void edit(const core::EditRequest& request, std::function<void(core::EditResult)> done) = 0;
+	// After boot, like setSetup: the overlay writer (core::Engine::writeSound) to `overlayPath`, with the bytes it read
+	// back.
+	virtual void writeSound(const std::string& overlayPath,
+	                        std::function<void(bool ok, std::string xml, std::string error)> done) = 0;
+	// After boot, from the protocol thread: a Note for the editor (`Note` on channel 0, spec-v2 §5.2). False: dropped.
+	virtual bool editorNote(bool on, uint8_t note, uint8_t velocity) = 0;
 	// After boot. The MIDI input's bytes, from its receive thread (one producer; real-time safe). False: dropped.
 	virtual bool midiIn(const uint8_t* bytes, size_t len) = 0;
 	// After boot. One Note message as 3 MIDI bytes, from the protocol thread. False: dropped.
@@ -157,6 +189,8 @@ struct LiveConfig {
 	std::chrono::milliseconds activityInterval{100};
 	// An Audition of a preset with ms 0 plays its note this long. (A .wav with ms 0 plays to its end: PlayerHandler.)
 	uint32_t defaultAuditionMs = 1000;
+	// Spec-v2 §5.7: the recovery copy goes out this long after the last edit that changed something.
+	std::chrono::milliseconds recoveryDelay{1000};
 	// The firmware can't play what the client asks without a new process: a SetCard naming another card once it has
 	// booted, or a boot that failed after the firmware started. serve stops and exits 75, for a restart. Called from
 	// the protocol thread or the live thread.
@@ -202,6 +236,23 @@ private:
 	void boot();
 	void runSetup(const LiveSetup& setup);
 	void runAudition(const std::string& path, uint8_t note, uint8_t velocity, uint32_t ms);
+	void runOpenSound(const core::OpenSoundRequest& request);
+	void runCloseSound();
+	void runEdit(const core::EditRequest& request);
+	void runGetSoundXml();
+	void runRecoveryCopy();
+	// Live thread: the overlay writer into _ENGINE/EDITOR.XML. Empty optional when shutting down; else ok, the bytes
+	// or why not.
+	struct Written {
+		bool ok = false;
+		std::string xml;
+		std::string error;
+	};
+	std::optional<Written> writeEditorXml();
+	// Live thread, at a Piece's start: keeps the open Editor sound's bytes for after it. False (with why) when it can't.
+	bool keepSoundForPiece(std::string* error);
+	// Live thread, once the Setup is back after a Piece: opens the kept sound again.
+	void reopenKeptSound();
 	void runPlayPiece(const core::PieceRequest& piece);
 	void runStopPiece();
 	// Live thread: leaves the Piece (if one plays or a start failed in Perform) and loads the Setup again. False when
@@ -240,6 +291,17 @@ private:
 	// the firmware (from PlayPiece until StopPiece, a failed start included).
 	LiveSetup setup_;
 	bool piece_ = false;
+	// Live thread only (E44): the Editor sound as serve knows it, and the bytes kept while a Piece plays (spec-v2 §5.8).
+	struct EditorSound {
+		bool open = false;
+		std::string name;
+		std::string sourcePath;
+		uint64_t lastSeq = 0; // the last Edit that ran: what a SoundXml holds
+		bool dirty = false;   // an edit changed it since the last SoundXml
+	} sound_;
+	std::optional<core::OpenSoundRequest> keptSound_;
+	// When the recovery copy is due (live thread; runJobs waits for it as well as for jobs).
+	std::optional<std::chrono::steady_clock::time_point> recoveryDue_;
 
 	// The report thread: MidiActivity, and Devices after a MIDI input change (handed over from CoreMIDI's thread).
 	std::mutex reportMutex_;
