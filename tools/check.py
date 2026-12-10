@@ -214,7 +214,8 @@ SPECIAL_FOLDERS = {
     "tools": {"step": "guards", "python": "proto", "split": True},
     "protocol": {"python": "proto", "alone": True},
     "pump": {"alone": True},
-    "setup": {"alone": True},  # test_kit_notes: play's notes must go in on time (DELUGE_ENGINE_STRICT_REALTIME)
+    "setup": {"alone": True},
+    "send": {"python": "proto"},  # its Engine-side tests talk the protocol (E61)  # test_kit_notes: play's notes must go in on time (DELUGE_ENGINE_STRICT_REALTIME)
 }
 
 
@@ -566,8 +567,10 @@ class Checker:
         self.flutter = shutil.which("flutter")
         # The tests read the firmware (pack/, fat_image.py, deluge.cpp, the RZ/A1 headers) from here too.
         # DELUGE_ENGINE_STRICT_REALTIME: a real-time test whose runs all went in late fails rather than skips (the gate
-        # must test the live path; tests/setup/test_kit_notes.py).
-        self.env = dict(os.environ, DELUGE_FIRMWARE_DIR=str(self.firmware_dir), DELUGE_ENGINE_STRICT_REALTIME="1")
+        # must test the live path; tests/setup/test_kit_notes.py). DELUGE_ENGINE_NO_DELUGE_MIDI: no Engine a step
+        # starts (the gui-e2e app's too) can send to a real Deluge.
+        self.env = dict(os.environ, DELUGE_FIRMWARE_DIR=str(self.firmware_dir), DELUGE_ENGINE_STRICT_REALTIME="1",
+                        DELUGE_ENGINE_NO_DELUGE_MIDI="1")
         if self.ninja:
             self.env["PATH"] = str(Path(self.ninja).parent) + os.pathsep + self.env.get("PATH", "")
         self._proto_python = None

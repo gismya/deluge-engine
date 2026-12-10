@@ -2,7 +2,8 @@
 //
 // Subcommands:
 //   serve  --socket PATH [--audio null|default|NAME] [--capture WAV] [--card FOLDER] [--card-cache DIR] [--trace]
-//          [--midi-virtual-name NAME] [--no-midi]   SetCard boots the live firmware (E12)
+//          [--midi-virtual-name NAME] [--no-midi] [--deluge-udp LISTEN:SEND]   SetCard boots the live firmware (E12);
+//          SendToDeluge through CoreMIDI, or over UDP to a fake Deluge (E61)
 //   render --card FOLDER --preset PATH (--midi FILE.mid | --notes LIST) --out WAV [--audio null]
 //   tone [--audio null|default|NAME] [--capture WAV] ...   a test tone through the audio output (E21)
 //   outputs                                                the audio outputs, one per line (E21)
@@ -22,13 +23,16 @@
 #include "engine_version.h"
 #include "server/handler.h"
 #include "pump/audio_output.h"
+#include "pump/deluge_midi.h"
 #include "pump/midi_in.h"
 #include "pump/mixer.h"
 #include "pump/output_switch.h"
 #include "server/live_handler.h"
 #include "server/pieces_handler.h"
 #include "server/player_handler.h"
+#include "server/send_handler.h"
 #include "server/server.h"
+#include "send/udp_link.h"
 
 #include <atomic>
 #include <cstdio>
@@ -73,10 +77,14 @@ void printUsage() {
 	             "usage:\n"
 	             "  deluge-engine serve --socket PATH [--audio null|default|NAME] [--capture WAV] [--card FOLDER]\n"
 	             "                      [--card-cache DIR] [--trace] [--midi-virtual-name NAME] [--no-midi]\n"
+	             "                      [--deluge-udp LISTEN:SEND]\n"
 	             "      --capture WAV: with --audio null, every frame the player plays goes to WAV (tests)\n"
 	             "      SetCard boots the live firmware on the card; MIDI in: every input and the virtual input\n"
 	             "      \"Deluge Engine\" (--midi-virtual-name), until SetDevices names some; --no-midi: none.\n"
 	             "      A SetCard naming another card once the firmware runs ends serve with status 75 (restart).\n"
+	             "      SendToDeluge: through CoreMIDI to the Deluge's port (none with --no-midi), or with\n"
+	             "      --deluge-udp over UDP to a fake Deluge (tests), which turns CoreMIDI off for it.\n"
+	             "      DELUGE_ENGINE_NO_DELUGE_MIDI=1 (tools/check.py, tests): no CoreMIDI route to a Deluge.\n"
 	             "      test options: --test-worker-arg ARG (repeatable), --test-list-arg ARG (repeatable),\n"
 	             "      --worker-stall-s S (default 60), --fifo FRAMES (the live FIFO target, default 512),\n"
 	             "      --test-freeze-note N, --test-stall-note N (a Note on with\n"
@@ -100,6 +108,7 @@ int cmdServe(int argc, char** argv) {
 	deluge::engine::cli::ServeLiveOptions liveOptions;
 	std::string midiVirtualName(deluge::engine::pump::kVirtualInputName);
 	bool midiIn = true;
+	std::string delugeUdp;
 
 	for (int i = 0; i < argc; ++i) {
 		const char* arg = argv[i];
@@ -166,6 +175,20 @@ int cmdServe(int argc, char** argv) {
 		}
 		else if (std::strcmp(arg, "--no-midi") == 0) {
 			midiIn = false;
+		}
+		else if (std::strcmp(arg, "--deluge-udp") == 0) {
+			if (i + 1 >= argc || argv[i + 1][0] == '\0') {
+				std::fprintf(stderr, "serve: --deluge-udp requires LISTEN:SEND\n");
+				return 2;
+			}
+			delugeUdp = argv[++i];
+			int listen = 0;
+			int send = 0;
+			std::string udpErr;
+			if (!deluge::engine::send::parseUdpSpec(delugeUdp, &listen, &send, &udpErr)) {
+				std::fprintf(stderr, "serve: --deluge-udp: %s\n", udpErr.c_str());
+				return 2;
+			}
 		}
 		else if (std::strcmp(arg, "--midi-virtual-name") == 0) {
 			if (i + 1 >= argc || argv[i + 1][0] == '\0') {
@@ -273,7 +296,51 @@ int cmdServe(int argc, char** argv) {
 		restart = true; // the protocol or the live thread; read after runServer returns
 		deluge::engine::server::requestServerStop();
 	};
-	deluge::engine::server::LiveHandler handler(live, std::move(liveConfig), playerHandler);
+	deluge::engine::server::LiveHandler liveHandler(live, std::move(liveConfig), playerHandler);
+
+	// Send to a Deluge (E61, spec-v2 §7.1): over UDP to a fake Deluge with --deluge-udp (CoreMIDI off for it), else
+	// through CoreMIDI unless --no-midi.
+	deluge::engine::server::SendConfig sendConfig;
+	sendConfig.devices = devices;
+	sendConfig.cardFolder = [&piecesHandler] { return piecesHandler.cardFolder(); };
+	if (!delugeUdp.empty()) {
+		const std::string udpPort = "udp " + delugeUdp; // its one port, as Devices lists it
+		sendConfig.listPorts = [udpPort] { return std::vector<std::string>{udpPort}; };
+		sendConfig.openLink = [udpPort, delugeUdp](const std::string& wanted, std::string* port,
+		                                           std::string* e) -> std::unique_ptr<deluge::engine::send::SysexLink> {
+			if (!wanted.empty() && wanted != udpPort) {
+				*e = "no MIDI port named '" + wanted + "' is there now";
+				return nullptr;
+			}
+			int listen = 0;
+			int send = 0;
+			deluge::engine::send::parseUdpSpec(delugeUdp, &listen, &send, e);
+			auto link = std::make_unique<deluge::engine::send::UdpLink>();
+			if (!link->open(listen, send, e)) {
+				*e = "UDP link " + delugeUdp + ": " + *e;
+				return nullptr;
+			}
+			*port = udpPort;
+			return link;
+		};
+		std::fprintf(stderr, "serve: Send to Deluge: over UDP %s (CoreMIDI off for it)\n", delugeUdp.c_str());
+	}
+	else if (midiIn && deluge::engine::cli::delugeMidiForbidden()) {
+		std::fprintf(stderr, "serve: Send to Deluge: off (%s is set; tests use --deluge-udp)\n",
+		             deluge::engine::cli::kNoDelugeMidiEnv);
+	}
+	else if (midiIn) {
+		// Never this Engine's own virtual input, nor another Engine's under the default name.
+		const std::vector<std::string> own = {midiVirtualName, std::string(pump::kVirtualInputName)};
+		sendConfig.listPorts = [own] { return pump::delugePortCandidates(pump::listMidiDestinations(), own); };
+		sendConfig.watchPorts = [](std::function<void()> onChange) {
+			return pump::watchMidiDestinations(std::move(onChange));
+		};
+		sendConfig.openLink = [own](const std::string& wanted, std::string* port, std::string* e) {
+			return pump::openDelugeMidiLink(wanted, own, port, e);
+		};
+	}
+	deluge::engine::server::SendHandler handler(std::move(sendConfig), liveHandler);
 	const int status = deluge::engine::server::runServer(config, handler);
 	const std::string summary = live.summary();
 	if (!summary.empty()) {

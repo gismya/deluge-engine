@@ -3,8 +3,10 @@ against the fake Deluge (`deluge-engine probe --din-udp ... --pace 0 --audio nul
 
     DELUGE_ENGINE_BUILD=build/release python3 -m unittest discover -v -s tests/send -t .
 
-Every test uses `--deluge-udp` only (never CoreMIDI, never a real Deluge), runs the fake with `--audio null` and a
-timeout, and uses the CC0 card built by `tools/cc0_card.py` (never raw `firmware/pack/`).
+Every test that sends uses `--deluge-udp` (never CoreMIDI, never a real Deluge), runs the fake with `--audio null` and
+a timeout, and uses the CC0 card built by `tools/cc0_card.py` (never raw `firmware/pack/`). The guard probes in test_06
+run `send` without `--deluge-udp`, under DELUGE_ENGINE_NO_DELUGE_MIDI and with a card folder that doesn't exist, so even
+an Engine without the guard reads no file and sends nothing.
 """
 
 import json
@@ -19,6 +21,7 @@ import tempfile
 import threading
 import time
 import unittest
+import uuid
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -526,14 +529,24 @@ class SendIntegrationTests(unittest.TestCase):
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
         self._assert_survives_slot_recycling(self.late_open2_path)
 
-    def test_06_cli_rejects_coremidi_port_and_conflicting_flags(self):
-        r_port = subprocess.run(
-            [str(self.engine), "send", "--card", str(self.sender_card), "--path", self.new_path,
-             "--port", "Deluge Port 1"],
-            capture_output=True, text=True, timeout=10,
-        )
-        self.assertEqual(r_port.returncode, 2)
-        self.assertIn("--deluge-udp", r_port.stderr)
+    def test_06_cli_refuses_coremidi_under_the_guard_and_conflicting_flags(self):
+        # E61: DELUGE_ENGINE_NO_DELUGE_MIDI (tools/check.py sets it; set here too, for a run by hand) leaves `send` no
+        # CoreMIDI route: with --port (a name no port has) or without, it exits 2 naming the variable before CoreMIDI
+        # is touched. The --port probe runs first and gates the no---port one: if the guard is missing it fails the
+        # test (exit 1, not 2) before the probe that could auto-pick a port runs. And the card folder doesn't exist:
+        # `send` loads the file before it opens any port (sendCardFileVia), so even an Engine without the guard fails
+        # on the folder without touching CoreMIDI. A wrong port name is tested through the link itself
+        # (tests/pump/test_deluge_midi.cpp's loopback).
+        guarded = dict(os.environ, DELUGE_ENGINE_NO_DELUGE_MIDI="1")
+        no_card = self.dir / f"no-such-card-{uuid.uuid4().hex}"
+        self.assertFalse(no_card.exists())
+        for port in (["--port", f"E61 no such port {uuid.uuid4().hex}"], []):
+            r = subprocess.run(
+                [str(self.engine), "send", "--card", str(no_card), "--path", self.new_path, *port],
+                capture_output=True, text=True, timeout=30, env=guarded,
+            )
+            self.assertEqual(r.returncode, 2, r.stderr)
+            self.assertIn("DELUGE_ENGINE_NO_DELUGE_MIDI", r.stderr)
 
         r_both = subprocess.run(
             [str(self.engine), "send", "--card", str(self.sender_card), "--path", self.new_path,

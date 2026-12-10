@@ -273,6 +273,13 @@ class StrictRealtimeTests(unittest.TestCase):
         # A late real-time run fails, as it did on CI, instead of skipping.
         self.assertEqual(check.Checker(None, 1).env["DELUGE_ENGINE_STRICT_REALTIME"], "1")
 
+    def test_no_engine_a_step_starts_can_send_to_a_real_deluge(self):
+        self.assertEqual(check.Checker(None, 1).env["DELUGE_ENGINE_NO_DELUGE_MIDI"], "1")  # E61
+
+    def test_the_send_suite_talks_protobuf(self):
+        # test_send_serve.py imports the generated protocol (E61).
+        self.assertEqual({f.name: f for f in check.test_folders()}["send"].python, "proto")
+
     def test_no_test_asks_for_a_ci_runner(self):
         # CI is gone (#220): a branch on CI or GITHUB_ACTIONS would never run again.
         for path in sorted(check.TESTS.rglob("*.py")):
