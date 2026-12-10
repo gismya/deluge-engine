@@ -398,6 +398,24 @@ void main() {
       expect(env.editor.canUndo, isFalse);
     });
 
+    test('an undo waiting for a reply never goes to a sound opened after '
+        'it', () async {
+      final env = _Env();
+      await env.openNightBass();
+      await _set(env, _res, 30);
+      final s = _s(_res);
+      unawaited(env.editor.setValue(_res, numberValue(storedNumber(s, 35))));
+      unawaited(env.editor.undo());
+      unawaited(env.editor.open(path: 'SYNTHS/001 Sync Bass.XML'));
+      await pumpEventQueue();
+
+      final sent = env.backend.sentMessages;
+      final open = sent.lastIndexWhere((m) => m.hasOpenSound());
+      expect(sent.skip(open + 1).where((m) => m.hasEdit()), isEmpty);
+      expect(env.editor.name, '001 Sync Bass');
+      expect(env.editor.canUndo, isFalse);
+    });
+
     test('the stack keeps 200 steps', () async {
       final env = _Env();
       await env.openNightBass();

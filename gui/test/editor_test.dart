@@ -443,6 +443,39 @@ void main() {
     expect(env.sent(pb.ToEngine_Kind.edit).last.edit.drag, isFalse);
   });
 
+  testWidgets('a bar removed mid-drag ends the drag, so Undo still works', (
+    tester,
+  ) async {
+    final env = await pumpEditor(tester, open: _nightBass);
+    env.model.editor.selectModule('Filters');
+    await env.settle();
+    final track = find.descendant(
+      of: _key('bar-defaultParams.lpfResonance'),
+      matching: find.byWidgetPredicate(
+        (w) => w is GestureDetector && w.onHorizontalDragUpdate != null,
+      ),
+    );
+    final rect = tester.getRect(track);
+    final gesture = await tester.startGesture(
+      rect.centerLeft + const Offset(20, 0),
+    );
+    for (var i = 0; i < 10; i++) {
+      await gesture.moveBy(const Offset(10, 0));
+      await tester.pump(const Duration(milliseconds: 4));
+    }
+    // The row goes while the finger is still down.
+    env.model.editor.selectModule('Envelope 1');
+    await tester.pump(const Duration(milliseconds: 50));
+    expect(_key('bar-defaultParams.lpfResonance'), findsNothing);
+    await gesture.up();
+    await tester.pump(const Duration(milliseconds: 50));
+
+    expect(env.model.editor.canUndo, isTrue);
+    await env.model.editor.undo();
+    await env.settle();
+    expect(env.sent(pb.ToEngine_Kind.edit).last.edit.drag, isFalse);
+  });
+
   testWidgets('a Setting row is touch-sized', (tester) async {
     final env = await pumpEditor(tester, open: _nightBass);
     env.model.editor.selectModule('Filters');

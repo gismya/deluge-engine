@@ -217,8 +217,9 @@ class EditorModel extends ChangeNotifier {
     int? rollNumber,
   }) async {
     // A drag value still waiting goes to the sound it was made on, before
-    // the new one replaces it.
+    // the new one replaces it. An undo or redo still waiting doesn't.
     _flushDrag();
+    _dropQueuedReplays();
     final request = pb.OpenSound(
       name: name ?? (path != null ? shortSoundName(path) : 'Unsaved'),
       sourcePath: sourcePath ?? path ?? '',
@@ -386,7 +387,9 @@ class EditorModel extends ChangeNotifier {
   Future<void> redo() => _requestReplay(back: false);
 
   Future<void> _requestReplay({required bool back}) {
-    if (!_open || _disposed || _drag != null) return Future<void>.value();
+    if (!_open || _opening || _disposed || _drag != null) {
+      return Future<void>.value();
+    }
     // The drag's last value goes now; the undo waits for its reply.
     _flushDrag();
     final queued = _QueuedReplay(back);
@@ -403,9 +406,23 @@ class EditorModel extends ChangeNotifier {
     }
   }
 
+  /// Forgets the undos and redos waiting: their sound is going.
+  void _dropQueuedReplays() {
+    for (final q in _queuedReplays) {
+      q.done.complete();
+    }
+    _queuedReplays.clear();
+  }
+
   Future<void> _sendReplay({required bool back}) async {
-    // A step moves only when its edit can go out.
-    if (!_open || _disposed || backend.status != BackendStatus.running) return;
+    // A step moves only when its edit can go out, to the sound it was made
+    // on.
+    if (!_open ||
+        _opening ||
+        _disposed ||
+        backend.status != BackendStatus.running) {
+      return;
+    }
     final step = back ? _undo.undo() : _undo.redo();
     if (step == null) return;
     final edit = step.edit(back: back, seq: ++_seq);
@@ -706,10 +723,7 @@ class EditorModel extends ChangeNotifier {
     _seqGroup.clear();
     _replaySeqs.clear();
     _inFlight.clear();
-    for (final q in _queuedReplays) {
-      q.done.complete();
-    }
-    _queuedReplays.clear();
+    _dropQueuedReplays();
     _open = false;
     _opening = false;
     _pendingOpen = null;
