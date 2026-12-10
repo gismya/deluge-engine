@@ -716,52 +716,52 @@ H tickets are the user's (§19). They are labelled `ready-for-human` from the st
 
 ### 18.2 Tickets
 
-F tickets are PRs to gismya/deluge-generative. E and G tickets are PRs to this repo. H tickets are human-in-the-loop sessions with the user (`ready-for-human`). All are sub-issues of the v2 epic, with blocking links that match the last column. Each E, F and G ticket is sized for one agent session. The IDs continue v1's (F1 to F8, E1 to E38, G1 to G15), so the run's handoff files don't collide. They are names, not an order: §18.1 gives the order. The Issue column is filled when the tickets are cut.
+F tickets are PRs to gismya/deluge-generative. E and G tickets are PRs to this repo. H tickets are human-in-the-loop sessions with the user (`ready-for-human`). All are sub-issues of the v2 epic, with blocking links that match the last column. Each E, F and G ticket is sized for one agent session. The IDs continue v1's (F1 to F8, E1 to E38, G1 to G15), so the run's handoff files don't collide. They are names, not an order: §18.1 gives the order. The Issue column was filled when the tickets were cut; the epic is #159.
 
 | ID | Issue | Ticket | Spec | Blocked by |
 |---|---|---|---|---|
-| E40 | | The settings catalogue: the generator in `tools/`, the Settings rules, the cable destinations and their names, its known gaps fixed (the reverb sidechain items included), pad positions, generated Dart and C++ tables (the C++ compiled in a test), `--check` in `guards` | §4 | |
-| E41 | | Protocol v2: the messages of §10.3 to §10.6, `protocol_version` 2, capabilities, the Python client, `ErrorReply` for what isn't built yet | §10 | |
-| E42 | | The Editor sound in the Engine: open through XML, beside the Setup on the editor channel (the empty-Setup rewrite included), params and cables through `AutoParam`, ramps, change reports (Engine API and test-script `edit` lines) | §5.1-§5.4, §5.5's change reports, §5.6 | E40 |
-| E43 | | Settings that aren't params: the menu route for every field with its fallback order, fast release before voice-killing Settings, hidden Settings from `isRelevant()`, options from `getOptions()`, the catalogue's "shown when" checked | §4.3, §5.4, §5.5 | E42 |
-| E44 | | The editor in `serve`: `OpenSound`, `CloseSound`, `Edit`, the editor channel in `SetSetup`, Audition's channel; the overlay writer and the test-script `save` line; the recovery copy and `GetSoundXml`; `PlayPiece` and restarts | §5.2, §5.7, §5.8, §10.3 | E41, E43 |
-| E45 | | Saving: `SaveSound`, the path checks, the card-folder copy, `exists`, the image refresh and Catalog, late files | §6 | E44 |
-| E46 | | Parity for saved files: byte-identical re-saves, the edited sound against its saved file with measured self-variation, a saved edited synth in the smoke tier | §12 | E45 |
-| E47 | | Try in a Piece: XML and `editor` Sound picks, the worker's overlay, `RenderDone` with the XML, `PlayPiece` with XML picks | §9, §10.6 | E44 |
-| E48 | | Send to a Deluge, part 1: the smSysex client, the link interface with its UDP link, `deluge-engine send`, the fake Deluge in CI | §7.2-§7.4 | |
-| E61 | | Send to a Deluge, part 2: the CoreMIDI output and Deluge source, port discovery, the sender thread, `SendToDeluge` and `CancelSend` in `serve`, the Deluge port in `SetDevices` and `Devices` | §7.1, §10.4 | E41, E48 |
-| E49 | | Starting sounds: the template format proved on Pad and Bell, templates built into the binary, `deluge-engine roll` (the worker form), the playability script and rules, the Roll number, `Roll` and `Templates` | §8.1-§8.4, §8.6, §10.5 | E45 |
-| E50 | | The other seven templates (Bass, Lead, Pluck, Keys, Texture/Drone, FX/Noise, Blank), area rolls, saved rolls in the smoke tier | §8.1, §8.2, §8.5, §12 | E46, E49 |
-| E51 | | Stretch: trying with the Song's reverb and the bend ranges (Engine) | §15 | E44 |
-| E52 | | Kits: the catalogue's Kit items, a Kit as the Editor sound, drum names and the drum list, per-drum Settings, Kit FX, saving Kits, `EditKit` | §13.1 | H1, E45 |
-| E53 | | Samples: `ListFolder`, assigning a sample, sample Settings and the `LoopPoint` route, `GetWaveform`, `ImportSample` | §13.2, §13.3 | E52 |
-| E54 | | Wavetable and DX7 oscillators: file and wave index, `.syx` banks, the DX7 Settings in the catalogue | §13.4 | E53 |
-| E55 | | Sending with samples: only the missing ones, the size clash, Cancel | §13.5 | E53, E61 |
-| E56 | | Kit, wavetable and DX7 templates | §13.7 | E50, E53, E54 |
-| E57 | | Kit Parity for saved Kits | §13.8 | E46, E52 |
-| F9 | | S8: `Slicer::sliceIntoKit`, UI-free (likely changes Release: the user merges it) | §4.4, §13.6 | H1 |
-| E58 | | The slicer: `SliceSample` on the Editor Kit | §13.6 | F9, E53 |
-| E59 | | Agent access: the CLI verbs for Synths and Kits, `roll`'s agent form among them, and their CI script | §14.1, §14.2, §14.4 | E45, E50, E56, E57 |
-| E60 | | Agent access: the skill, for Synths and Kits | §14.3 | E59 |
-| G20 | | GUI: the Editor screen, preset bar, play strip, module list and detail rows from the catalogue, options, hidden Settings and Show hidden, the fake editor | §11.1-§11.4, §11.12 | E40, E41 |
-| G21 | | GUI: knobs and drawn shapes in the detail pane (a human check: no prototype golden) | §11.3, §11.12 | G20 |
-| G22 | | GUI: patch cables both ways and the Patch cables module | §11.5 | G20 |
-| G23 | | GUI: undo, redo and the recovery copy | §11.7, §11.8 | G20 |
-| G24 | | GUI: Save, Save as, the own-files list, Edit on a Setup pad, pointing the Binding at the saved file, the same-folder `SetCard` when the window becomes active | §6.2, §6.3, §11.2, §11.8 | G20 |
-| G25 | | GUI: Starting sounds: templates, rolls, Roll number, area rolls, the roll history | §11.9 | G20 |
-| G26 | | GUI: Try in a Piece | §11.10 | G20 |
-| G27 | | GUI: Send to Deluge and the Deluge port setting | §11.11 | G20 |
-| G28 | | GUI: the pad grid view | §11.6 | G21, G22 |
-| G29 | | End-to-end test of the editor flow | §11.12, §17 | G21, G22, G23, G24, G25, E45, E49 |
-| G30 | | Stretch: the Not saved module (GUI) | §15 | G20 |
-| G31 | | GUI: Kits: the drum list and the Kit FX module | §13.1 | H1, G20, G23, G24, E52 |
-| G32 | | GUI: the sample browser, sample Settings on a waveform, Add sample | §13.2, §13.3 | G31, E53 |
-| G33 | | GUI: the wavetable picker and DX7 bank loading | §13.4 | G32, E54 |
-| G34 | | GUI: sending with samples, progress and Cancel | §13.5 | G27, G32, E55 |
-| G35 | | GUI: the slice view | §13.6 | G32, E58 |
-| H1 | | HITL: the Kits-and-samples screens session (prototype on `prototype/editor`), which also decides the slicer. Closes with a docs PR updating §13 | §13 | |
-| H2 | | HITL: try the Starting sounds with the user, and revise the templates' ranges and the playability rules | §8.4 | G25, E50 |
-| H3 | | HITL: the hardware check: send a preset to a real Deluge and load it there | §7.3 | G27, E61 |
+| E40 | #160 | The settings catalogue: the generator in `tools/`, the Settings rules, the cable destinations and their names, its known gaps fixed (the reverb sidechain items included), pad positions, generated Dart and C++ tables (the C++ compiled in a test), `--check` in `guards` | §4 | |
+| E41 | #161 | Protocol v2: the messages of §10.3 to §10.6, `protocol_version` 2, capabilities, the Python client, `ErrorReply` for what isn't built yet | §10 | |
+| E42 | #162 | The Editor sound in the Engine: open through XML, beside the Setup on the editor channel (the empty-Setup rewrite included), params and cables through `AutoParam`, ramps, change reports (Engine API and test-script `edit` lines) | §5.1-§5.4, §5.5's change reports, §5.6 | E40 |
+| E43 | #163 | Settings that aren't params: the menu route for every field with its fallback order, fast release before voice-killing Settings, hidden Settings from `isRelevant()`, options from `getOptions()`, the catalogue's "shown when" checked | §4.3, §5.4, §5.5 | E42 |
+| E44 | #164 | The editor in `serve`: `OpenSound`, `CloseSound`, `Edit`, the editor channel in `SetSetup`, Audition's channel; the overlay writer and the test-script `save` line; the recovery copy and `GetSoundXml`; `PlayPiece` and restarts | §5.2, §5.7, §5.8, §10.3 | E41, E43 |
+| E45 | #165 | Saving: `SaveSound`, the path checks, the card-folder copy, `exists`, the image refresh and Catalog, late files | §6 | E44 |
+| E46 | #166 | Parity for saved files: byte-identical re-saves, the edited sound against its saved file with measured self-variation, a saved edited synth in the smoke tier | §12 | E45 |
+| E47 | #167 | Try in a Piece: XML and `editor` Sound picks, the worker's overlay, `RenderDone` with the XML, `PlayPiece` with XML picks | §9, §10.6 | E44 |
+| E48 | #168 | Send to a Deluge, part 1: the smSysex client, the link interface with its UDP link, `deluge-engine send`, the fake Deluge in CI | §7.2-§7.4 | |
+| E61 | #169 | Send to a Deluge, part 2: the CoreMIDI output and Deluge source, port discovery, the sender thread, `SendToDeluge` and `CancelSend` in `serve`, the Deluge port in `SetDevices` and `Devices` | §7.1, §10.4 | E41, E48 |
+| E49 | #170 | Starting sounds: the template format proved on Pad and Bell, templates built into the binary, `deluge-engine roll` (the worker form), the playability script and rules, the Roll number, `Roll` and `Templates` | §8.1-§8.4, §8.6, §10.5 | E45 |
+| E50 | #171 | The other seven templates (Bass, Lead, Pluck, Keys, Texture/Drone, FX/Noise, Blank), area rolls, saved rolls in the smoke tier | §8.1, §8.2, §8.5, §12 | E46, E49 |
+| E51 | #172 | Stretch: trying with the Song's reverb and the bend ranges (Engine) | §15 | E44 |
+| E52 | #173 | Kits: the catalogue's Kit items, a Kit as the Editor sound, drum names and the drum list, per-drum Settings, Kit FX, saving Kits, `EditKit` | §13.1 | H1, E45 |
+| E53 | #174 | Samples: `ListFolder`, assigning a sample, sample Settings and the `LoopPoint` route, `GetWaveform`, `ImportSample` | §13.2, §13.3 | E52 |
+| E54 | #175 | Wavetable and DX7 oscillators: file and wave index, `.syx` banks, the DX7 Settings in the catalogue | §13.4 | E53 |
+| E55 | #176 | Sending with samples: only the missing ones, the size clash, Cancel | §13.5 | E53, E61 |
+| E56 | #177 | Kit, wavetable and DX7 templates | §13.7 | E50, E53, E54 |
+| E57 | #178 | Kit Parity for saved Kits | §13.8 | E46, E52 |
+| F9 | #179 | S8: `Slicer::sliceIntoKit`, UI-free (likely changes Release: the user merges it) | §4.4, §13.6 | H1 |
+| E58 | #180 | The slicer: `SliceSample` on the Editor Kit | §13.6 | F9, E53 |
+| E59 | #181 | Agent access: the CLI verbs for Synths and Kits, `roll`'s agent form among them, and their CI script | §14.1, §14.2, §14.4 | E45, E50, E56, E57 |
+| E60 | #182 | Agent access: the skill, for Synths and Kits | §14.3 | E59 |
+| G20 | #183 | GUI: the Editor screen, preset bar, play strip, module list and detail rows from the catalogue, options, hidden Settings and Show hidden, the fake editor | §11.1-§11.4, §11.12 | E40, E41 |
+| G21 | #184 | GUI: knobs and drawn shapes in the detail pane (a human check: no prototype golden) | §11.3, §11.12 | G20 |
+| G22 | #185 | GUI: patch cables both ways and the Patch cables module | §11.5 | G20 |
+| G23 | #186 | GUI: undo, redo and the recovery copy | §11.7, §11.8 | G20 |
+| G24 | #187 | GUI: Save, Save as, the own-files list, Edit on a Setup pad, pointing the Binding at the saved file, the same-folder `SetCard` when the window becomes active | §6.2, §6.3, §11.2, §11.8 | G20 |
+| G25 | #188 | GUI: Starting sounds: templates, rolls, Roll number, area rolls, the roll history | §11.9 | G20 |
+| G26 | #189 | GUI: Try in a Piece | §11.10 | G20 |
+| G27 | #190 | GUI: Send to Deluge and the Deluge port setting | §11.11 | G20 |
+| G28 | #191 | GUI: the pad grid view | §11.6 | G21, G22 |
+| G29 | #192 | End-to-end test of the editor flow | §11.12, §17 | G21, G22, G23, G24, G25, E45, E49 |
+| G30 | #193 | Stretch: the Not saved module (GUI) | §15 | G20 |
+| G31 | #194 | GUI: Kits: the drum list and the Kit FX module | §13.1 | H1, G20, G23, G24, E52 |
+| G32 | #195 | GUI: the sample browser, sample Settings on a waveform, Add sample | §13.2, §13.3 | G31, E53 |
+| G33 | #196 | GUI: the wavetable picker and DX7 bank loading | §13.4 | G32, E54 |
+| G34 | #197 | GUI: sending with samples, progress and Cancel | §13.5 | G27, G32, E55 |
+| G35 | #198 | GUI: the slice view | §13.6 | G32, E58 |
+| H1 | #199 | HITL: the Kits-and-samples screens session (prototype on `prototype/editor`), which also decides the slicer. Closes with a docs PR updating §13 | §13 | |
+| H2 | #200 | HITL: try the Starting sounds with the user, and revise the templates' ranges and the playability rules | §8.4 | G25, E50 |
+| H3 | #201 | HITL: the hardware check: send a preset to a real Deluge and load it there | §7.3 | G27, E61 |
 
 42 tickets: 22 E, 16 G, 1 F, 3 H. G29 waits for E49 so its roll step runs against the real Engine. If E49 is parked, the orchestrator removes that blocking link and G29 leaves the roll step out.
 
