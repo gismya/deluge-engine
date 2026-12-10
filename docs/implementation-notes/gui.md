@@ -60,6 +60,9 @@ test. The protocol's generated Dart names are in [protocol-serve.md](protocol-se
   it keeps its "Song FX" label down to 700 dp (`_fxLabelWidth`). The top bar's tabs go compact
   (`SegmentedControl(compact: true)`) below 900 dp, only when the Backend offers `editor`, so v1's goldens don't move.
   The Setup pads have three tiers by height (full, header + name, header only). (G7, G8, G9, G15, G20)
+- **An enabled preset bar button moves the Editor's goldens.** Enabling Send changed `editor-*.png` at every size, and
+  so will the other preset bar tickets. After a merge of main, regenerate the Editor goldens rather than merging the
+  PNGs. (G27)
 
 ## Widget-test traps
 
@@ -84,6 +87,8 @@ test. The protocol's generated Dart names are in [protocol-serve.md](protocol-se
   first. (G4)
 - **`tester.enterText` alone doesn't reach the picker's search field once the picker moved to another channel.** Tap
   the field first (the integration test's `searchFor` does, and checks the text arrived). (G7)
+- **A send clash's title is also the status line.** `SendClash` puts "<path> is already on the Deluge" in the status
+  line and in the dialog's title, so a `find.text` of it finds two. Look it up under the dialog (`send-clash`). (G27)
 
 ## The fake Backend
 
@@ -99,6 +104,12 @@ test. The protocol's generated Dart names are in [protocol-serve.md](protocol-se
   Engine against it. The fake sends `SoundXml` after each edit with changes from `FakeBackend._editorCommand`, not
   `FakeEditor.handle` (its tests expect one reply per command), in a form of its own (every Setting an attribute, plus
   `patchCable` elements) that `_openSound` reads back; it isn't the firmware's file format. (G20, G23)
+- **Send to Deluge shows only with a Deluge port, not just the capability.** `FakeBackend` lists `Deluge Port 1` by
+  default, so the Editor's goldens show the button. Pass `delugePorts: const []` to hide it, and
+  `emitDevices(delugePorts: …)` to plug a Deluge in or out. `FakeDeluge` (`fake_deluge.dart`) answers sends: `files`,
+  `hold`/`release`, `nextError`, Keep both's names, and the Engine's port errors. A real Engine under
+  `DELUGE_ENGINE_NO_DELUGE_MIDI=1` without `--deluge-udp` offers no `send_to_deluge`, so the gui-e2e app never shows
+  the button. (G27)
 
 ## The model (`AppModel`)
 
