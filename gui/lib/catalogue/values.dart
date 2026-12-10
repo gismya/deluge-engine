@@ -132,8 +132,7 @@ String formatNumber(CatalogueSetting s, int stored) {
   final v = shownNumber(s, stored);
   switch (s.display) {
     case 'cable':
-      final text = (v.abs() / 100).toStringAsFixed(2);
-      return v > 0 ? '+$text' : (v < 0 ? '-$text' : text);
+      return _signedHundredths(v);
     case 'pan25':
     case 'semitones':
     case 'cents':
@@ -143,6 +142,15 @@ String formatNumber(CatalogueSetting s, int stored) {
       return v < 0 || (s.display == 'midi_channel' && v == 0) ? 'Off' : '$v';
   }
   return '$v';
+}
+
+/// A cable's stored [amount] as the Deluge shows it, -50.00 to +50.00.
+String formatCableAmount(int amount) =>
+    _signedHundredths((amount * _cableMenu + (1 << 29)) >> 30);
+
+String _signedHundredths(int v) {
+  final text = (v.abs() / 100).toStringAsFixed(2);
+  return v > 0 ? '+$text' : (v < 0 ? '-$text' : text);
 }
 
 /// One choice: the stored value as text, and its label.

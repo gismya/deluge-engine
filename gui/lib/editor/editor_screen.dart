@@ -1,0 +1,538 @@
+import 'dart:async';
+import 'dart:math' as math;
+
+import 'package:deluge_engine_gui/backend/backend.dart';
+import 'package:deluge_engine_gui/editor/detail_pane.dart';
+import 'package:deluge_engine_gui/editor/module_list.dart';
+import 'package:deluge_engine_gui/model/app_model.dart';
+import 'package:deluge_engine_gui/model/editor_model.dart';
+import 'package:deluge_engine_gui/picker/picker.dart';
+import 'package:deluge_engine_gui/setup/audition_keyboard.dart';
+import 'package:deluge_engine_gui/ui/ui.dart';
+import 'package:material_ui/material_ui.dart';
+
+/// Below this width the detail pane goes under the module list (spec-v2
+/// §11.3), and the preset bar and play strip take two rows.
+const double kEditorNarrow = 900;
+
+/// The least height of the module list and detail pane; under it the
+/// screen scrolls (G8's `FillOrScroll`).
+const double _modulesMinHeight = 300;
+
+/// The Editor screen (spec-v2 §11.2): the preset bar, the module list and
+/// detail pane (or, with no sound open, Open and Starting sound), and the
+/// play strip.
+class EditorScreen extends StatelessWidget {
+  const EditorScreen({super.key, required this.model});
+
+  final AppModel model;
+
+  @override
+  Widget build(BuildContext context) {
+    if (!model.hasCapability(Capabilities.editor)) {
+      final t = AppTokens.of(context);
+      return Center(
+        child: Text("This Backend doesn't offer the editor.", style: t.small),
+      );
+    }
+    return ListenableBuilder(
+      listenable: model.editor,
+      builder: (context, _) {
+        final e = model.editor;
+        final body = e.isOpen
+            ? _Modules(editor: e)
+            : _NothingOpen(model: model);
+        final main = FillOrScroll(
+          child: Column(
+            children: [
+              if (e.isOpen) ...[PresetBar(model: model), const Hr()],
+              Expanded(child: FillOrScroll.minHeight(_modulesMinHeight, body)),
+              const Hr(),
+              PlayStrip(model: model),
+            ],
+          ),
+        );
+        if (!e.pickerOpen) return main;
+        return PickerSplit(
+          mainFlex: 3,
+          pickerFlex: 2,
+          main: main,
+          picker: SoundPicker(
+            key: const ValueKey('editor-picker'),
+            model: model,
+            target: 'editor',
+            heading: 'Open in the editor  ·  Synth',
+            current: e.isOpen && e.sourcePath.isNotEmpty ? e.sourcePath : null,
+            kinds: const [PresetKind.synth],
+            auditionOnPick: false,
+            onPick: (path) => unawaited(openInEditor(context, model, path)),
+            actions: [
+              AppIconButton(
+                Icons.close_rounded,
+                key: const ValueKey('editor-picker-close'),
+                tooltip: 'Close the picker',
+                onTap: () => e.setPickerOpen(false),
+              ),
+            ],
+          ),
+        );
+      },
+    );
+  }
+}
+
+/// Opens [path] in the editor, asking first when the open sound has unsaved
+/// edits (spec-v2 §11.2).
+Future<void> openInEditor(
+  BuildContext context,
+  AppModel model,
+  String path,
+) async {
+  final e = model.editor;
+  if (!await confirmDiscard(context, e)) return;
+  e.setPickerOpen(false);
+  await e.open(path: path);
+}
+
+/// Closes the editor's sound, asking first when it has unsaved edits.
+Future<void> closeInEditor(BuildContext context, EditorModel e) async {
+  if (!await confirmDiscard(context, e)) return;
+  await e.close();
+}
+
+/// "Discard unsaved changes to `<name>`?" when the open sound has edits; true
+/// to go on (spec-v2 §11.2).
+Future<bool> confirmDiscard(BuildContext context, EditorModel e) async {
+  if (!e.isOpen || !e.edited) return true;
+  final t = AppTokens.of(context);
+  final ok = await showDialog<bool>(
+    context: context,
+    builder: (context) => AlertDialog(
+      backgroundColor: t.bg1,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(12),
+        side: BorderSide(color: t.lineStrong),
+      ),
+      title: Text('Discard unsaved changes to ${e.name}?', style: t.title),
+      content: Text(
+        'Its edits since it was opened are lost.',
+        style: t.small,
+      ),
+      actions: [
+        AppButton(
+          'Cancel',
+          key: const ValueKey('discard-cancel'),
+          kind: BtnKind.ghost,
+          onTap: () => Navigator.of(context).pop(false),
+        ),
+        AppButton(
+          'Discard',
+          key: const ValueKey('discard-ok'),
+          kind: BtnKind.primary,
+          onTap: () => Navigator.of(context).pop(true),
+        ),
+      ],
+    ),
+  );
+  return ok ?? false;
+}
+
+/// The module list beside the detail pane, or above it under 900 dp.
+class _Modules extends StatelessWidget {
+  const _Modules({required this.editor});
+
+  final EditorModel editor;
+
+  @override
+  Widget build(BuildContext context) => LayoutBuilder(
+    builder: (context, box) {
+      final list = ModuleList(editor: editor);
+      final pane = DetailPane(editor: editor);
+      if (box.maxWidth < kEditorNarrow) {
+        return Column(
+          children: [
+            SizedBox(height: box.maxHeight * 0.42, child: list),
+            const Hr(),
+            Expanded(child: pane),
+          ],
+        );
+      }
+      return Row(
+        children: [
+          SizedBox(width: box.maxWidth >= 1240 ? 360 : 320, child: list),
+          const Vr(),
+          Expanded(child: pane),
+        ],
+      );
+    },
+  );
+}
+
+/// With no sound open: Open (v1's picker) and Starting sound (spec-v2 §11.2).
+class _NothingOpen extends StatelessWidget {
+  const _NothingOpen({required this.model});
+
+  final AppModel model;
+
+  @override
+  Widget build(BuildContext context) {
+    final t = AppTokens.of(context);
+    final e = model.editor;
+    return Container(
+      color: t.bg0,
+      alignment: Alignment.center,
+      padding: const EdgeInsets.all(24),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Icon(Icons.piano_outlined, size: 40, color: t.text3),
+          const SizedBox(height: 12),
+          Text(
+            e.opening ? 'Opening…' : 'No sound open',
+            style: t.title,
+          ),
+          const SizedBox(height: 6),
+          Text(
+            'Open a Synth preset from the card to edit it.',
+            textAlign: TextAlign.center,
+            style: t.small,
+          ),
+          const SizedBox(height: 16),
+          Wrap(
+            spacing: 8,
+            alignment: WrapAlignment.center,
+            children: [
+              AppButton(
+                'Open',
+                key: const ValueKey('editor-open'),
+                icon: Icons.folder_open_outlined,
+                kind: BtnKind.primary,
+                onTap: () => e.setPickerOpen(true),
+              ),
+              if (model.hasCapability(Capabilities.roll))
+                const AppButton(
+                  'Starting sound',
+                  icon: Icons.casino_outlined,
+                  tooltip: 'Not in the app yet',
+                ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// The editor's preset (spec-v2 §11.2): its file (or "Unsaved"), its name,
+/// Edited or Saved, Open and Close, and the buttons the Backend offers. Their
+/// flows come with G23 to G27, so they show disabled until then.
+class PresetBar extends StatelessWidget {
+  const PresetBar({super.key, required this.model});
+
+  final AppModel model;
+
+  @override
+  Widget build(BuildContext context) {
+    final t = AppTokens.of(context);
+    final e = model.editor;
+    bool has(String c) => model.hasCapability(c);
+    return LayoutBuilder(
+      builder: (context, box) {
+        final w = box.maxWidth;
+        final narrow = w < kEditorNarrow;
+        final short = w < 1300;
+        final name = Row(
+          children: [
+            Icon(Icons.piano, size: 22, color: t.text3),
+            const SizedBox(width: 12),
+            Flexible(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    e.sourcePath.isEmpty ? 'Unsaved' : e.sourcePath,
+                    key: const ValueKey('editor-file'),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: t.cap,
+                  ),
+                  const SizedBox(height: 2),
+                  Text(
+                    e.name,
+                    key: const ValueKey('editor-name'),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: t.display.copyWith(fontSize: 20),
+                  ),
+                ],
+              ),
+            ),
+            const SizedBox(width: 10),
+            if (e.edited)
+              Tag('Edited', key: const ValueKey('editor-edited'), color: t.warn)
+            else
+              Tag('Saved', key: const ValueKey('editor-saved'), color: t.ok),
+          ],
+        );
+        const later = 'Not in the app yet';
+        final actions = <Widget>[
+          AppIconButton(
+            Icons.folder_open_outlined,
+            key: const ValueKey('editor-open-another'),
+            tooltip: 'Open another sound',
+            onTap: () => e.setPickerOpen(true),
+          ),
+          AppIconButton(
+            Icons.close_rounded,
+            key: const ValueKey('editor-close'),
+            tooltip: 'Close the sound',
+            onTap: () => unawaited(closeInEditor(context, e)),
+          ),
+          const SizedBox(width: 4),
+          if (has(Capabilities.roll)) ...[
+            AppButton(
+              short ? 'Starting sound' : 'Starting sound…',
+              icon: Icons.casino_outlined,
+              tooltip: later,
+            ),
+            const SizedBox(width: 8),
+          ],
+          if (has(Capabilities.save)) ...[
+            const AppButton('Save', icon: Icons.save_outlined, tooltip: later),
+            const SizedBox(width: 8),
+            const AppButton(
+              'Save as',
+              icon: Icons.save_as_outlined,
+              kind: BtnKind.primary,
+              tooltip: later,
+            ),
+            const SizedBox(width: 8),
+          ],
+          if (has(Capabilities.sendToDeluge)) ...[
+            AppButton(
+              short ? 'Send' : 'Send to Deluge',
+              icon: Icons.send_to_mobile_outlined,
+              tooltip: later,
+            ),
+            const SizedBox(width: 8),
+          ],
+          if (has(Capabilities.tryInPiece)) ...[
+            AppButton(
+              short ? 'Try in Piece' : 'Try in a Piece',
+              icon: Icons.queue_music_rounded,
+              tooltip: later,
+            ),
+            const SizedBox(width: 8),
+          ],
+          const AppIconButton(Icons.undo_rounded, tooltip: 'Undo (⌘Z)'),
+          const AppIconButton(Icons.redo_rounded, tooltip: 'Redo (⇧⌘Z)'),
+        ];
+        final buttons = SingleChildScrollView(
+          scrollDirection: Axis.horizontal,
+          primary: false,
+          child: Row(children: actions),
+        );
+        if (narrow) {
+          return Container(
+            color: t.bg1,
+            padding: const EdgeInsets.fromLTRB(16, 8, 16, 4),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                SizedBox(height: 52, child: name),
+                buttons,
+              ],
+            ),
+          );
+        }
+        return Container(
+          height: t.bar,
+          color: t.bg1,
+          padding: const EdgeInsets.symmetric(horizontal: 16),
+          child: Row(
+            children: [
+              Expanded(child: name),
+              const SizedBox(width: 12),
+              ConstrainedBox(
+                constraints: BoxConstraints(maxWidth: w * 0.72),
+                child: buttons,
+              ),
+            ],
+          ),
+        );
+      },
+    );
+  }
+}
+
+/// The play strip (spec-v2 §11.2): the editor channel, the last note and its
+/// velocity, a voice meter, and the audition keyboard with octave buttons.
+/// The keyboard plays the Editor sound through `Note` on channel 0.
+class PlayStrip extends StatefulWidget {
+  const PlayStrip({super.key, required this.model});
+
+  final AppModel model;
+
+  @override
+  State<PlayStrip> createState() => _PlayStripState();
+}
+
+class _PlayStripState extends State<PlayStrip> {
+  /// The keyboard's lowest key, C2.
+  int _low = 36;
+
+  static const int _lowest = 0;
+  static const int _highest = 96;
+
+  void _octave(int d) =>
+      setState(() => _low = math.min(_highest, math.max(_lowest, _low + 12 * d)));
+
+  @override
+  Widget build(BuildContext context) {
+    final t = AppTokens.of(context);
+    final model = widget.model;
+    final e = model.editor;
+    final playing = e.isOpen && model.backendStatus == BackendStatus.running;
+    final narrow = MediaQuery.sizeOf(context).width < kEditorNarrow;
+
+    final channel = Flexible(
+      child: AppMenu<int>(
+        key: const ValueKey('editor-channel'),
+        value: model.editorChannel,
+        text: _channelText(model),
+        items: {
+          for (final c in model.editorChannelChoices) c: c == 0 ? 'Auto' : 'Ch $c',
+        },
+        itemKey: (c) => ValueKey('editor-channel-$c'),
+        onChanged: (c) => unawaited(model.setEditorChannel(c)),
+      ),
+    );
+    final note = e.lastNote;
+    final activity = Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Container(
+          width: 8,
+          height: 8,
+          decoration: BoxDecoration(
+            color: note != null ? t.ok : t.bg3,
+            shape: BoxShape.circle,
+          ),
+        ),
+        const SizedBox(width: 6),
+        Text(
+          note == null
+              ? 'No notes yet'
+              : '${noteName(note)}  vel ${e.lastVelocity}',
+          key: const ValueKey('editor-last-note'),
+          style: t.numSmall,
+        ),
+        const SizedBox(width: 8),
+        Meter(value: model.voices, max: 8, segments: 6),
+      ],
+    );
+    final octaves = Column(
+      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+      children: [
+        AppIconButton(
+          Icons.keyboard_arrow_up_rounded,
+          key: const ValueKey('editor-octave-up'),
+          tooltip: 'An octave up',
+          onTap: _low < _highest ? () => _octave(1) : null,
+        ),
+        AppIconButton(
+          Icons.keyboard_arrow_down_rounded,
+          key: const ValueKey('editor-octave-down'),
+          tooltip: 'An octave down',
+          onTap: _low > _lowest ? () => _octave(-1) : null,
+        ),
+      ],
+    );
+    Widget keyboard(double height) => AuditionKeyboard(
+      key: const ValueKey('editor-keyboard'),
+      channel: 0,
+      lowNote: _low,
+      height: height,
+      enabled: playing,
+      onNote: (_, n, on) => unawaited(e.playNote(n, on: on)),
+    );
+
+    if (narrow) {
+      return Container(
+        color: t.bg1,
+        padding: const EdgeInsets.fromLTRB(16, 8, 16, 8),
+        child: Column(
+          children: [
+            SizedBox(
+              height: 48,
+              child: Row(
+                children: [
+                  channel,
+                  const SizedBox(width: 12),
+                  activity,
+                ],
+              ),
+            ),
+            const SizedBox(height: 8),
+            SizedBox(
+              height: 96,
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  octaves,
+                  const SizedBox(width: 8),
+                  Expanded(child: keyboard(96)),
+                ],
+              ),
+            ),
+          ],
+        ),
+      );
+    }
+    return Container(
+      color: t.bg1,
+      padding: const EdgeInsets.fromLTRB(16, 8, 16, 8),
+      child: SizedBox(
+        height: 96,
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            SizedBox(
+              width: 280,
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: [
+                  Row(
+                    children: [
+                      const Flexible(child: SectionLabel('Plays from')),
+                      const SizedBox(width: 8),
+                      activity,
+                    ],
+                  ),
+                  const SizedBox(height: 8),
+                  Row(children: [channel]),
+                ],
+              ),
+            ),
+            const SizedBox(width: 8),
+            octaves,
+            const SizedBox(width: 8),
+            Expanded(child: keyboard(96)),
+          ],
+        ),
+      ),
+    );
+  }
+
+  /// What the channel button says: the channel asked for and, for Auto,
+  /// where it plays now (spec-v2 §5.2).
+  static String _channelText(AppModel model) {
+    if (model.editorChannel != 0) return 'Ch ${model.editorChannel}';
+    if (model.editorKeyboardOnly) return 'Auto  ·  keyboard only';
+    if (model.editorAllChannels) return 'Auto  ·  every channel';
+    final ch = model.editorChannelApplied;
+    return ch == 0 ? 'Auto' : 'Auto  ·  ch $ch';
+  }
+}

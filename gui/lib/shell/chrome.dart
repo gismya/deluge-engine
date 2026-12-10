@@ -4,7 +4,7 @@ import 'package:deluge_engine_gui/ui/ui.dart';
 import 'package:material_ui/material_ui.dart';
 
 /// Top application bar matching the round-3 prototype (spec §8):
-/// app mark + title, `Piece | Setup` switch, card folder pill, Engine state &
+/// app mark + title, `Piece | Setup | Editor` switch, card folder pill, Engine state &
 /// voice count pill, and `{}` debug state button.
 class TopBar extends StatelessWidget {
   const TopBar({
@@ -71,9 +71,13 @@ class TopBar extends StatelessWidget {
             Padding(
               padding: const EdgeInsets.symmetric(vertical: 2),
               child: SegmentedControl<AppMode>(
-                items: const {
+                items: {
                   AppMode.piece: 'Piece',
                   AppMode.setup: 'Setup',
+                  // The GUI hides what the Backend doesn't offer (spec-v2
+                  // §10.1).
+                  if (model.hasCapability(Capabilities.editor))
+                    AppMode.editor: 'Editor',
                 },
                 value: model.mode,
                 onChanged: (m) {

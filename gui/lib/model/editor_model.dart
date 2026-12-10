@@ -59,6 +59,7 @@ class EditorModel extends ChangeNotifier {
   final Map<String, pb.PatchCable> _dragCables = {};
 
   // ---- View ----
+  bool _pickerOpen = false;
   bool _showHidden = false;
   String _module = 'Synth mode';
   int? _lastNote;
@@ -81,6 +82,9 @@ class EditorModel extends ChangeNotifier {
 
   List<pb.PatchCable> get cables => List.unmodifiable(_cables);
   bool get showHidden => _showHidden;
+
+  /// Whether the Open picker shows.
+  bool get pickerOpen => _pickerOpen;
 
   /// The module the detail pane shows.
   String get module => _module;
@@ -122,6 +126,12 @@ class EditorModel extends ChangeNotifier {
   ];
 
   // ---- View actions ----
+
+  void setPickerOpen(bool open) {
+    if (_pickerOpen == open) return;
+    _pickerOpen = open;
+    _notify();
+  }
 
   void setShowHidden(bool show) {
     if (_showHidden == show) return;
