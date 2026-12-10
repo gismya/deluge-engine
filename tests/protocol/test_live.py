@@ -257,16 +257,14 @@ class LiveServeTests(unittest.TestCase):
         """Ticket #28: a Render started while a note sounds doesn't interrupt it: no dropout in the captured output
         while it renders, and (release build) no underrun.
 
-        The FIFO is the spec's 512 frames (11.6 ms) here, and 2048 on GitHub's macOS runner, as E8's no-underrun test
-        (docs/implementation-notes.md): the runner's VM wakes threads up to ~28 ms late with the CPU idle, which no
-        512-frame FIFO survives. serve's exit line (engine_load, max_wait_ms, backend_late_wakes) is printed to tell
-        such a wake from the Render's load."""
+        The FIFO is the spec's 512 frames (11.6 ms). (GitHub's macOS runner, gone with CI, needed 2048: its VM woke
+        threads up to ~28 ms late with the CPU idle; docs/implementation-notes.md, E8.) serve's exit line
+        (engine_load, max_wait_ms, backend_late_wakes) is printed to tell such a wake from the Render's load."""
         sys.path.insert(0, str(ROOT / "tests/protocol"))
         import test_pieces  # noqa: E402  (its CC0 picks)
         capture = self.tmp / "live.wav"
         wav = self.tmp / "render.wav"
-        fifo = "2048" if os.environ.get("GITHUB_ACTIONS") else "512"
-        with Live(self.tmp, "--capture", str(capture), "--fifo", fifo) as live:
+        with Live(self.tmp, "--capture", str(capture), "--fifo", "512") as live:
             live.set_card()
             self.assertEqual(live.apply((1, SINE)), [(1, True, "")])
             live.send(note(1, 36, True))
@@ -494,10 +492,9 @@ class LivePieceTests(unittest.TestCase):
         """Ticket #34: on the null backend with file capture, PlayPiece plays 20 s of sound that isn't silent, with no
         underrun (release) and Heartbeats throughout; after StopPiece a note on the Setup's channel sounds again.
 
-        The FIFO is 512 frames here and 2048 on GitHub's macOS runner, as the other no-underrun tests (E8, E12)."""
+        The FIFO is 512 frames, as the other no-underrun tests (E8, E12)."""
         capture = self.tmp / "live.wav"
-        fifo = "2048" if os.environ.get("GITHUB_ACTIONS") else "512"
-        with Live(self.tmp, "--capture", str(capture), "--fifo", fifo) as live:
+        with Live(self.tmp, "--capture", str(capture), "--fifo", "512") as live:
             # pack/ and the FX song fixture (E36): the Setup comes back after the Piece with its FX song.
             make_fx_song_card(self.tmp / "card")
             live.set_card(self.tmp / "card")

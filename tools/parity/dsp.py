@@ -30,7 +30,11 @@ def _plan(n):
 
 
 def fft(x):
-    """The DFT of the complex (or real) sequence `x`, whose length is a power of 2. Iterative radix 2."""
+    """The DFT of the complex (or real) sequence `x`, whose length is a power of 2. Iterative radix 2.
+
+    Each stage's butterflies are looped over by block where blocks are few (late stages) and by position in the block
+    where they are (early stages), so no stage loops more than about sqrt(n) times in Python. Every output is the same
+    operations on the same values either way (w * v, then p + q and p - q), so the result is the same to the bit."""
     n = len(x)
     tw, rev = _plan(n)
     a = [complex(x[i]) for i in rev]
@@ -39,11 +43,18 @@ def fft(x):
         half = size // 2
         step = n // size
         ws = tw[::step][:half]
-        for start in range(0, n, size):
-            lo = a[start:start + half]
-            hi = [w * v for w, v in zip(ws, a[start + half:start + size])]
-            a[start:start + half] = [p + q for p, q in zip(lo, hi)]
-            a[start + half:start + size] = [p - q for p, q in zip(lo, hi)]
+        if n // size > half:
+            for j, w in enumerate(ws):  # the j-th butterfly of every block at once
+                lo = a[j::size]
+                hi = [w * v for v in a[j + half::size]]
+                a[j::size] = [p + q for p, q in zip(lo, hi)]
+                a[j + half::size] = [p - q for p, q in zip(lo, hi)]
+        else:
+            for start in range(0, n, size):
+                lo = a[start:start + half]
+                hi = [w * v for w, v in zip(ws, a[start + half:start + size])]
+                a[start:start + half] = [p + q for p, q in zip(lo, hi)]
+                a[start + half:start + size] = [p - q for p, q in zip(lo, hi)]
         size *= 2
     return a
 
@@ -64,12 +75,10 @@ def stereo_fft_powers(z):
     """From the FFT `z` of left + 1j·right (both real), the summed power |L_k|² + |R_k|² and the left channel's
     complex bin L_k, for k = 0 .. n/2."""
     n = len(z)
-    power, left = [], []
-    for k in range(n // 2 + 1):
-        a = z[k]
-        b = z[-k].conjugate() if k else z[0].conjugate()
-        power.append((abs(a) ** 2 + abs(b) ** 2) / 2.0)
-        left.append((a + b) / 2.0)
+    a = z[:n // 2 + 1]
+    b = [z[0].conjugate()] + [v.conjugate() for v in z[:n // 2 - 1:-1]]  # b[k] = conj(z[-k]), conj(z[0]) at k = 0
+    power = [(abs(p) ** 2 + abs(q) ** 2) / 2.0 for p, q in zip(a, b)]
+    left = [(p + q) / 2.0 for p, q in zip(a, b)]
     return power, left
 
 
