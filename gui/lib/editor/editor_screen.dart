@@ -4,6 +4,7 @@ import 'dart:math' as math;
 import 'package:deluge_engine_gui/backend/backend.dart';
 import 'package:deluge_engine_gui/editor/detail_pane.dart';
 import 'package:deluge_engine_gui/editor/module_list.dart';
+import 'package:deluge_engine_gui/editor/save_dialog.dart';
 import 'package:deluge_engine_gui/editor/send_dialog.dart';
 import 'package:deluge_engine_gui/model/app_model.dart';
 import 'package:deluge_engine_gui/model/editor_model.dart';
@@ -38,7 +39,7 @@ class EditorScreen extends StatelessWidget {
       );
     }
     return ListenableBuilder(
-      listenable: model.editor,
+      listenable: Listenable.merge([model.editor, model.saving]),
       builder: (context, _) {
         final e = model.editor;
         final body = e.isOpen
@@ -143,6 +144,24 @@ Future<void> openInEditor(
   if (!await confirmDiscard(context, e)) return;
   e.setPickerOpen(false);
   await e.open(path: path);
+}
+
+/// Edit on a Setup pad (spec-v2 §11.2): opens the preset channel [channel]
+/// plays in the editor, as a copy (the Binding plays on as loaded), asking
+/// first when the open sound has unsaved edits. After a save the app offers
+/// to point the Binding at the saved file.
+Future<void> editSetupPad(
+  BuildContext context,
+  AppModel model,
+  int channel,
+) async {
+  final path = model.setupBindings[channel];
+  if (path == null) return;
+  final e = model.editor;
+  if (!await confirmDiscard(context, e)) return;
+  model.setMode(AppMode.editor);
+  e.setPickerOpen(false);
+  await e.open(path: path, fromBinding: BindingOrigin(channel, path));
 }
 
 /// Closes the editor's sound, asking first when it has unsaved edits.
@@ -269,9 +288,10 @@ class _NothingOpen extends StatelessWidget {
 }
 
 /// The editor's preset (spec-v2 §11.2): its file (or "Unsaved"), its name,
-/// Edited or Saved, Open and Close, and the buttons the Backend offers. Send
-/// to Deluge shows only when a Deluge port exists (spec-v2 §11.11). The other
-/// flows come with G23 to G26, so they show disabled until then.
+/// Edited or Saved, Open and Close, and the buttons the Backend offers. Save
+/// and Save as work (G24). Send to Deluge shows only when a Deluge port exists
+/// (spec-v2 §11.11). The other flows come with G25 and G26, so they show
+/// disabled until then.
 class PresetBar extends StatelessWidget {
   const PresetBar({super.key, required this.model, required this.width});
 
@@ -289,6 +309,7 @@ class PresetBar extends StatelessWidget {
     final t = AppTokens.of(context);
     final e = model.editor;
     bool has(String c) => model.hasCapability(c);
+    final running = model.backendStatus == BackendStatus.running;
     return Builder(
       builder: (context) {
         final w = width;
@@ -352,13 +373,25 @@ class PresetBar extends StatelessWidget {
             const SizedBox(width: 8),
           ],
           if (has(Capabilities.save)) ...[
-            const AppButton('Save', icon: Icons.save_outlined, tooltip: later),
+            AppButton(
+              'Save',
+              key: const ValueKey('editor-save'),
+              icon: Icons.save_outlined,
+              tooltip: _saveTip(model),
+              onTap: model.saving.canSave
+                  ? () => unawaited(saveSound(context, model))
+                  : null,
+            ),
             const SizedBox(width: 8),
-            const AppButton(
+            AppButton(
               'Save as',
+              key: const ValueKey('editor-save-as'),
               icon: Icons.save_as_outlined,
               kind: BtnKind.primary,
-              tooltip: later,
+              tooltip: 'Save a new preset file in the card folder',
+              onTap: model.saving.busy || !running
+                  ? null
+                  : () => unawaited(saveSoundAs(context, model)),
             ),
             const SizedBox(width: 8),
           ],
@@ -422,6 +455,16 @@ class PresetBar extends StatelessWidget {
       },
     );
   }
+}
+
+/// Why Save is or isn't offered (spec-v2 §6.2).
+String _saveTip(AppModel model) {
+  final e = model.editor;
+  if (!model.saving.soundIsOwn) {
+    return 'Only files the app saved can be overwritten: use Save as';
+  }
+  if (!e.edited) return 'Nothing to save';
+  return 'Overwrite ${e.sourcePath}: you saved it with the app';
 }
 
 /// The play strip (spec-v2 §11.2): the editor channel, the last note and its

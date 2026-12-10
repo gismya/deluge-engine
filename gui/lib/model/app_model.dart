@@ -7,6 +7,7 @@ import 'package:deluge_engine_gui/model/editor_model.dart';
 import 'package:deluge_engine_gui/model/recovery_copy.dart';
 import 'package:deluge_engine_gui/model/piece_slots.dart';
 import 'package:deluge_engine_gui/model/render_files.dart';
+import 'package:deluge_engine_gui/model/save_flow.dart';
 import 'package:deluge_engine_gui/model/send_flow.dart';
 import 'package:deluge_engine_gui/model/sound_paths.dart';
 import 'package:deluge_engine_gui/model/state_store.dart';
@@ -67,6 +68,22 @@ class AppModel extends ChangeNotifier {
   /// unless given.
   final RecoveryFiles recoveryFiles;
   final DateTime Function() _now;
+
+  /// Save, Save as and the own-files list (spec-v2 §6.2, §11.8).
+  late final SoundSaving saving = SoundSaving(this);
+
+  /// The least time between two same-folder `SetCard`s sent when the window
+  /// becomes active (spec-v2 §6.3).
+  static const Duration cardRefreshInterval = Duration(seconds: 10);
+  DateTime? _lastCardRefresh;
+
+  /// A same-folder `SetCard` is under way: its `CardStatus` isn't a card
+  /// change, so the card stays ready and the Setup isn't sent again.
+  bool _cardRefreshing = false;
+
+  /// A CardStatus now is a refresh, not a card change.
+  bool get _cardRefreshQuiet =>
+      _cardRefreshing || _cardState == CardState.ready;
 
   /// Send to Deluge (spec-v2 §7, §11.11).
   late final DelugeSend delugeSend = DelugeSend(
@@ -453,6 +470,7 @@ class AppModel extends ChangeNotifier {
         ..addAll(saved.renders);
       _slotAId = saved.slotAId;
       _slotBId = saved.slotBId;
+      saving.own = saved.ownFiles;
       editor.loadRecovery(saved.editorRecovery);
       _loadRenderDetails();
     }
@@ -490,6 +508,8 @@ class AppModel extends ChangeNotifier {
         unawaited(_syncSessionToBackend());
       case BackendStatus.restarting:
         _endAudition();
+        saving.abandon();
+        _cardRefreshing = false;
         if (!event.planned) editor.engineFailed();
         // The Engine keeps nothing across a restart (spec-v2 §5.1): the
         // editor opens its recovery copy again once the card is ready.
@@ -512,6 +532,8 @@ class AppModel extends ChangeNotifier {
         }
       case BackendStatus.crashed:
         _endAudition();
+        saving.abandon();
+        _cardRefreshing = false;
         editor.engineFailed();
         editor.reset();
         delugeSend.abandon();
@@ -535,6 +557,8 @@ class AppModel extends ChangeNotifier {
         _statusMessage = _lastError ?? 'Engine error';
       case BackendStatus.stopped:
         _endAudition();
+        saving.abandon();
+        _cardRefreshing = false;
         editor.reset();
         delugeSend.abandon();
         _editorChannelKnown = false;
@@ -582,6 +606,19 @@ class AppModel extends ChangeNotifier {
       case pb.FromEngine_Kind.cardStatus:
         final cs = msg.cardStatus;
         switch (cs.whichState()) {
+          // While the card is ready, a CardStatus is a refresh of the same
+          // folder (the window-active SetCard, or the Engine's own after a
+          // save, spec-v2 §6.1 step 5): no card change. A new card sets the
+          // card to building before its SetCard goes out.
+          case pb.CardStatus_State.progress when _cardRefreshQuiet:
+            break;
+          case pb.CardStatus_State.ready when _cardRefreshQuiet:
+            _cardRefreshing = false;
+          case pb.CardStatus_State.error when _cardRefreshQuiet:
+            // The live Engine plays on with the image it booted on.
+            _cardRefreshing = false;
+            _lastError = "Couldn't refresh the card: ${cs.error.text}";
+            _statusMessage = _lastError!;
           case pb.CardStatus_State.progress:
             _cardState = CardState.building;
             _cardProgressDone = cs.progress.done;
@@ -592,6 +629,9 @@ class AppModel extends ChangeNotifier {
                 : 'Building card image…';
           case pb.CardStatus_State.ready:
             _cardState = CardState.ready;
+            // The card's Catalog is new: the window-active SetCard waits
+            // its interval from here.
+            _lastCardRefresh = _now();
             _cardError = null;
             _statusMessage = 'Engine ready';
             // With the editor, always: SetupApplied says where it plays.
@@ -613,6 +653,9 @@ class AppModel extends ChangeNotifier {
         }
       case pb.FromEngine_Kind.catalog:
         _catalog = msg.catalog;
+        // A refresh ends with its Catalog, even one a newer refresh cut
+        // short (its ready never came).
+        _cardRefreshing = false;
       case pb.FromEngine_Kind.genres:
         _genres = List<pb.GenreInfo>.unmodifiable(msg.genres.genres);
         if (_genreId == null && _genres.isNotEmpty) {
@@ -696,6 +739,7 @@ class AppModel extends ChangeNotifier {
         _lastError = '${msg.error.command}: ${msg.error.message}';
         _statusMessage = _lastError!;
         if (msg.error.command == 'audition') _endAudition();
+        if (msg.error.command == 'save_sound') saving.failed(msg.error.message);
         if (msg.error.command == 'send_to_deluge') {
           delugeSend.failed(msg.error.message);
         }
@@ -709,11 +753,12 @@ class AppModel extends ChangeNotifier {
       case pb.FromEngine_Kind.soundChanged:
       case pb.FromEngine_Kind.soundXml:
         editor.handleEvent(msg);
+      case pb.FromEngine_Kind.soundSaved:
+        saving.handleSaved(msg.soundSaved);
       case pb.FromEngine_Kind.sendProgress:
       case pb.FromEngine_Kind.sendClash:
       case pb.FromEngine_Kind.sendDone:
         delugeSend.handleEvent(msg);
-      case pb.FromEngine_Kind.soundSaved:
       case pb.FromEngine_Kind.templates:
       case pb.FromEngine_Kind.rollDone:
       case pb.FromEngine_Kind.rollFailed:
@@ -815,6 +860,36 @@ class AppModel extends ChangeNotifier {
     notifyListeners();
     await saveDocumentState();
     await _sendCurrentSetup();
+  }
+
+  /// Shows [message] in the status line ([error]: also as the last error).
+  void showStatus(String message, {bool error = false}) =>
+      _editorStatus(message, error: error);
+
+  /// The app window became active (spec-v2 §6.3): sends `SetCard` with the
+  /// same folder, at most once every [cardRefreshInterval], so the Catalog
+  /// shows files agents and the Finder added. It isn't a card change: the
+  /// card stays ready and the Engine doesn't restart.
+  Future<void> windowBecameActive() async {
+    final folder = _cardFolder;
+    if (_disposed ||
+        folder == null ||
+        _cardState != CardState.ready ||
+        _cardRefreshing ||
+        _backendStatus != BackendStatus.running) {
+      return;
+    }
+    final now = _now();
+    final last = _lastCardRefresh;
+    if (last != null && now.difference(last) < cardRefreshInterval) return;
+    _lastCardRefresh = now;
+    _cardRefreshing = true;
+    try {
+      await backend.setCard(folder);
+    } catch (_) {
+      // The Engine went away; its restart sends the card again.
+      _cardRefreshing = false;
+    }
   }
 
   void _editorStatus(String message, {bool error = false}) {
@@ -1498,6 +1573,7 @@ class AppModel extends ChangeNotifier {
         renders: List<RenderRecord>.of(_renders),
         slotAId: _slotAId,
         slotBId: _slotBId,
+        ownFiles: saving.own,
         editorRecovery: editor.recovery,
       );
 
@@ -1600,6 +1676,7 @@ class AppModel extends ChangeNotifier {
       _disposed = true;
       _endAudition();
       editor.dispose();
+      saving.dispose();
       delugeSend.dispose();
       unawaited(_eventsSub?.cancel());
       unawaited(_lifecycleSub?.cancel());

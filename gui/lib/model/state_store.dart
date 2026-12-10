@@ -1,6 +1,7 @@
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:deluge_engine_gui/model/own_files.dart';
 import 'package:deluge_engine_gui/model/recovery_copy.dart';
 import 'package:path/path.dart' as p;
 
@@ -102,6 +103,7 @@ class AppDocumentState {
     this.renders = const [],
     this.slotAId,
     this.slotBId,
+    this._ownFiles,
     this.editorRecovery,
   });
 
@@ -134,6 +136,9 @@ class AppDocumentState {
   final String? slotAId;
   final String? slotBId;
 
+  /// The files the app saved, per card folder (spec-v2 §6.2).
+  OwnFiles get ownFiles => _ownFiles ?? OwnFiles();
+  final OwnFiles? _ownFiles;
   /// The Editor sound beside its recovery copy (spec-v2 §11.8), or null
   /// when no sound is open.
   final EditorRecovery? editorRecovery;
@@ -164,6 +169,7 @@ class AppDocumentState {
         'renders': [for (final r in renders) r.toJson()],
         'slotAId': slotAId,
         'slotBId': slotBId,
+        'ownFiles': ownFiles.toJson(),
         'editor': editorRecovery?.toJson(),
       };
 
@@ -257,6 +263,7 @@ class AppDocumentState {
       renders: renders,
       slotAId: slotAId,
       slotBId: slotBId,
+      ownFiles: OwnFiles.fromJson(raw['ownFiles']),
       editorRecovery: EditorRecovery.fromJson(raw['editor']),
     );
   }

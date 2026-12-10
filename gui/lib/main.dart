@@ -96,6 +96,9 @@ class _DelugeEngineAppState extends State<DelugeEngineApp> {
     super.initState();
     unawaited(widget.model.init());
     _lifecycleListener = AppLifecycleListener(
+      // The window became active: the Catalog picks up files agents and the
+      // Finder added (spec-v2 §6.3), at most once every 10 s.
+      onResume: () => unawaited(widget.model.windowBecameActive()),
       onExitRequested: () async {
         // Renders that aren't kept go on quit (spec §6.5).
         await widget.model.quit();
