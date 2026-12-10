@@ -259,6 +259,13 @@ void main() {
       await env.tap(_key('pad-source-14-5'));
       expect(_note(tester), contains("can't take a cable"));
       expect(e.editingCable, isNull);
+      // A greyed Setting takes none either, as its row has no cable button.
+      final cables = e.cables.length;
+      await env.tap(_key('pad-4-0'));
+      expect(e.hidden.containsKey('defaultParams.modulator1Amount'), isTrue);
+      await env.tap(_key('pad-source-14-5'));
+      expect(_note(tester), contains('greyed'));
+      expect(e.cables.length, cables);
     });
 
     testWidgets('under 1240 dp the source columns leave the grid', (

@@ -12,31 +12,28 @@ const int kSourceColumn = 14;
 
 String _place(int x, int y, int layer) => '$x,$y,$layer';
 
-final Map<String, CatalogueSetting> _settingAt = () {
-  final at = <String, CatalogueSetting>{};
-  for (final s in catalogueSettings) {
-    final p = s.pad;
-    // A transpose and its cents share a pad: it edits the transpose,
-    // which comes first.
-    if (p != null) at.putIfAbsent(_place(p.x, p.y, p.layer), () => s);
-  }
-  return at;
-}();
-
 final Map<String, String> _sourceAt = {
   for (final s in patchSources)
     if (s.pad != null) _place(s.pad!.x, s.pad!.y, s.pad!.layer): s.name,
 };
 
-/// The Setting at pad ([x], [y]) on [layer] (1 or 2), or null.
+/// The Setting at pad ([x], [y]) on [layer] (1 or 2), or null. A transpose
+/// and its cents share a pad: it edits the transpose, which comes first.
 CatalogueSetting? padSettingAt(int x, int y, int layer) =>
-    _settingAt[_place(x, y, layer)];
+    padSettingsAt(x, y, layer).firstOrNull;
+
+final Map<String, List<CatalogueSetting>> _allAt = () {
+  final at = <String, List<CatalogueSetting>>{};
+  for (final s in catalogueSettings) {
+    final p = s.pad;
+    if (p != null) at.putIfAbsent(_place(p.x, p.y, p.layer), () => []).add(s);
+  }
+  return at;
+}();
 
 /// Every Setting at pad ([x], [y]) on [layer]: a transpose and its cents.
-List<CatalogueSetting> padSettingsAt(int x, int y, int layer) => [
-  for (final s in catalogueSettings)
-    if (s.pad case final p? when p.x == x && p.y == y && p.layer == layer) s,
-];
+List<CatalogueSetting> padSettingsAt(int x, int y, int layer) =>
+    _allAt[_place(x, y, layer)] ?? const [];
 
 /// The mod source at pad ([x], [y]) on [layer], or null.
 String? padSourceAt(int x, int y, int layer) => _sourceAt[_place(x, y, layer)];

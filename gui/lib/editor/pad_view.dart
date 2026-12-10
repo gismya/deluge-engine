@@ -150,6 +150,16 @@ class _PadViewState extends State<PadView> {
       setState(() => _note = "${_path(s)} can't take a cable.");
       return;
     }
+    // As the module view: a greyed row has no cable button.
+    final greyed = s.readOnly
+        ? 'Not editable in the app yet'
+        : _e.hidden[s.name];
+    if (greyed != null) {
+      setState(
+        () => _note = '${_path(s)} is greyed ($greyed): it takes no cable.',
+      );
+      return;
+    }
     var layer = _sourceLayerOf(x, y);
     var source = padSourceAt(x, y, layer)!;
     if (sourceHasSecondLayer(x, y) &&
