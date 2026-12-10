@@ -10,8 +10,8 @@ namespace deluge::engine::server {
 core::OpenSoundRequest openSoundRequestFrom(const proto::OpenSound& msg);
 core::EditRequest editRequestFrom(const proto::Edit& msg);
 
-// SoundOpened from what openSound() gave; a failed open keeps the name the GUI asked for.
-proto::FromEngine soundOpenedFrom(const core::SoundState& state, const std::string& requestedName);
+// SoundOpened from what openSound() gave; a failed open echoes the request's name and source path.
+proto::FromEngine soundOpenedFrom(const core::SoundState& state, const core::OpenSoundRequest& request);
 // SoundChanged from an edit() that ran (ok). One that didn't run is an ErrorReply{edit} instead.
 proto::FromEngine soundChangedFrom(const core::EditResult& result);
 proto::FromEngine soundXmlFrom(const std::string& xml, uint64_t seq);

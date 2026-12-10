@@ -1012,7 +1012,7 @@ void testEditorMessages() {
 	rig.openSound("SYNTHS/BAD.XML");
 	CHECK(rig.sender.waitFor(epb::FromEngine::kSoundOpened, &msg, &at));
 	CHECK(!msg.sound_opened().ok() && msg.sound_opened().error().find("not found") != std::string::npos
-	      && msg.sound_opened().name() == "Sound");
+	      && msg.sound_opened().name() == "Sound" && msg.sound_opened().source_path() == "SYNTHS/BAD.XML");
 	rig.openSound("SYNTHS/A.XML");
 	CHECK(rig.sender.waitFor(epb::FromEngine::kSoundOpened, &msg, &at));
 	const epb::SoundOpened& o = msg.sound_opened();

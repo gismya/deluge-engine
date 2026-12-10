@@ -135,6 +135,10 @@ bool runEditLine(core::Engine& engine, const std::string& line, double atSeconds
 		return true;
 	}
 	case edit::EditLineKind::Save: {
+		if (!gEditOutDir.empty() && e.path.find("..") != std::string::npos) {
+			std::fprintf(stderr, "render: edit save: --edit-out takes no path with '..': %s\n", e.path.c_str());
+			return false;
+		}
 		std::string xml;
 		if (!engine.writeSound(e.path, &xml, &error)) {
 			std::fprintf(stderr, "render: edit save %s failed: %s\n", e.path.c_str(), error.c_str());

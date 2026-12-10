@@ -131,6 +131,17 @@ class EditLinesInRenderScript(unittest.TestCase):
         self.assertIn("edit open: SAVED (", log)
         self.assertRegex(log, rf"edit get at \S+ s: defaultParams.lpfFrequency live={0x40000000} reported={0x40000000}")
 
+    def test_edit_out_refuses_a_path_with_dot_dot(self):
+        script = self.dir / "dotdot.txt"
+        script.write_text(f"edit open {SINE}\nedit save ../ESCAPE.XML\nwait 10\n", encoding="utf-8")
+        r = subprocess.run([str(build_dir() / "deluge-engine"), "render", "--card", str(PACK), "--card-cache",
+                            str(self.dir / "cache"), "--script", str(script), "--out", str(self.dir / "dotdot.wav"),
+                            "--edit-out", str(self.dir / "saves-dotdot")],
+                           capture_output=True, text=True, timeout=TEST_TIMEOUT_S)
+        self.assertNotEqual(r.returncode, 0)
+        self.assertIn("--edit-out takes no path with '..'", r.stderr)
+        self.assertFalse((self.dir / "ESCAPE.XML").exists())
+
     def test_a_typed_change_ramps_and_a_drag_steps(self):
         """The level 15 to 25 ms after a volume change: still nearer the old level while it ramps over ~64 ms, already
         at the new one after a drag (the firmware's own volume smoothing takes about 15 ms). Measured levels, not a

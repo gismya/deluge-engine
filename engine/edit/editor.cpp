@@ -1061,7 +1061,7 @@ bool Engine::writeSound(std::string_view overlayPath, std::string* xml, std::str
 	}
 	std::string why;
 	if (!readCardFile(path, xml, &why)) {
-		return refuse(why);
+		return refuse("reading back what was written: " + why);
 	}
 	return true;
 }

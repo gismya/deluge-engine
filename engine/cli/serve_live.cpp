@@ -234,8 +234,9 @@ bool ServeLive::editorNote(bool on, uint8_t note, uint8_t velocity) {
 	if (pump == nullptr) {
 		return false;
 	}
-	// On the engine thread (it reads the editor's channel there), in the command queue's order. With no sound open
-	// the Engine plays nothing.
+	// On the engine thread (it reads the editor's channel there), straight to the pump's command queue: in order with
+	// other channel-0 Notes, but not with the live thread's jobs, so it can overtake an OpenSound still queued there.
+	// With no sound open the Engine plays nothing.
 	pump->post([this, on, note, velocity] { engine_.editorNote(on, note, velocity); });
 	return true;
 }

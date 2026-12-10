@@ -78,13 +78,13 @@ core::EditRequest editRequestFrom(const proto::Edit& msg) {
 	return r;
 }
 
-proto::FromEngine soundOpenedFrom(const core::SoundState& state, const std::string& requestedName) {
+proto::FromEngine soundOpenedFrom(const core::SoundState& state, const core::OpenSoundRequest& request) {
 	proto::FromEngine out;
 	auto* o = out.mutable_sound_opened();
 	o->set_ok(state.ok);
 	o->set_error(state.error);
-	o->set_name(state.ok ? state.name : requestedName);
-	o->set_source_path(state.sourcePath);
+	o->set_name(state.ok ? state.name : request.name);
+	o->set_source_path(state.ok ? state.sourcePath : request.sourcePath);
 	o->set_kind(state.kind);
 	for (const core::SettingValue& v : state.values) {
 		auto* item = o->add_values();

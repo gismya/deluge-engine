@@ -598,7 +598,7 @@ void LiveHandler::runOpenSound(const core::OpenSoundRequest& request) {
 	else {
 		std::fprintf(stderr, "serve: editor: open failed: %s\n", outcome->value->error.c_str());
 	}
-	send(soundOpenedFrom(*outcome->value, request.name));
+	send(soundOpenedFrom(*outcome->value, request));
 }
 
 void LiveHandler::runCloseSound() {
@@ -755,7 +755,7 @@ void LiveHandler::reopenKeptSound() {
 	sound_ = EditorSound{};
 	core::SoundState failed = *outcome->value;
 	failed.error = "it didn't load again after the Piece: " + failed.error;
-	send(soundOpenedFrom(failed, request.name));
+	send(soundOpenedFrom(failed, request));
 }
 
 void LiveHandler::markActivity(const uint8_t* bytes, size_t len) {
