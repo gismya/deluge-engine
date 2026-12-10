@@ -7,6 +7,9 @@
 #include <string>
 #include <string_view>
 
+class Instrument;
+class InstrumentClip;
+
 namespace deluge::engine::core::detail {
 
 PresetKind resolvePresetKind(std::string_view cardPath, PresetKind kind);
@@ -19,6 +22,37 @@ bool setupBusy();
 
 // setup.cpp: the audition instrument's channel, 0-based; -1 when there is none.
 int32_t auditionChannel();
+
+// setup.cpp: marks a change running for its scope (as setSetup's own does): the host task isn't started, and Setup
+// changes and auditions are refused. Nests.
+class SetupBusy {
+public:
+	SetupBusy();
+	~SetupBusy();
+	SetupBusy(const SetupBusy&) = delete;
+	SetupBusy& operator=(const SetupBusy&) = delete;
+
+private:
+	bool wasBusy_;
+};
+
+// setup.cpp: the Editor sound's instrument (E42, spec-v2 §5.1, §5.2). Its channel, 0-based: where its MIDI input
+// listens (-1: no sound open, or all 16 bound); the channel every external channel message is rewritten to (-1: no
+// rewrite: no sound open, or not Auto with an empty Setup).
+int32_t editorListenChannel();
+int32_t editorRewriteChannel();
+Instrument* editorInstrument();
+InstrumentClip* editorClip();
+// Loads `path` (a card path, the overlay's _ENGINE/OPEN.XML) as the Editor sound beside the Setup, entering Setup
+// mode; an open one is released and freed once silent. Its clip becomes the current clip. The caller holds a
+// SetupBusy (the load yields to the scheduler). False with why; the old sound stays then.
+bool loadEditorInstrument(Engine& engine, const std::string& path, std::string* error);
+// Releases the Editor sound's notes; it is freed once silent.
+void releaseEditorInstrument();
+// edit/editor.cpp: unloadSetup() freed the Editor sound: forget its name, path and ramps.
+void forgetEditorSound();
+// edit/editor.cpp: the editor's timed work (ramp steps), run from render()'s loop as serviceSetup is.
+void serviceEditor();
 
 // setup.cpp: the Setup's timed work, run from render()'s loop between scheduler tasks (never inside a command): end
 // an audition's note when its time is up, and free released presets once they are silent.

@@ -23,6 +23,8 @@ struct Entry {
 	int32_t param;
 	const void* item;
 	bool read_only;
+	int64_t min; // the stored value's range (params and cable rows; 0, 0 for the menu route)
+	int64_t max;
 };
 
 struct CableDestinationEntry {
@@ -40,12 +42,13 @@ struct CableDestinationEntry {
 // The class each item is declared with must be a menu item.
 #define ITEM(item, cls) (static_cast<const ::MenuItem*>(static_cast<const cls*>(&(item))))
 
-#define CATALOGUE_PATCHED(name, param, item, cls) {"patched", name, static_cast<int32_t>(param), ITEM(item, cls), false},
-#define CATALOGUE_UNPATCHED(name, param, item, cls)                                                                    \
-	{"unpatched", name, static_cast<int32_t>(param), ITEM(item, cls), false},
-#define CATALOGUE_CABLE(name, source, destination, item, cls)                                                          \
-	{"cable", name, static_cast<int32_t>(source), ITEM(item, cls), false},
-#define CATALOGUE_MENU(name, route, item, cls, read_only) {route, name, -1, ITEM(item, cls), read_only},
+#define CATALOGUE_PATCHED(name, param, item, cls, lo, hi)                                                              \
+	{"patched", name, static_cast<int32_t>(param), ITEM(item, cls), false, lo, hi},
+#define CATALOGUE_UNPATCHED(name, param, item, cls, lo, hi)                                                            \
+	{"unpatched", name, static_cast<int32_t>(param), ITEM(item, cls), false, lo, hi},
+#define CATALOGUE_CABLE(name, source, destination, item, cls, lo, hi)                                                  \
+	{"cable", name, static_cast<int32_t>(source), ITEM(item, cls), false, lo, hi},
+#define CATALOGUE_MENU(name, route, item, cls, read_only) {route, name, -1, ITEM(item, cls), read_only, 0, 0},
 #define CATALOGUE_CABLE_DESTINATION(name, param, patch_cable_name, sources)
 const Entry kSettings[] = {
 #include "edit/catalogue.g.inc"
@@ -56,9 +59,9 @@ const Entry kSettings[] = {
 #undef CATALOGUE_MENU
 #undef CATALOGUE_CABLE_DESTINATION
 
-#define CATALOGUE_PATCHED(name, param, item, cls)
-#define CATALOGUE_UNPATCHED(name, param, item, cls)
-#define CATALOGUE_CABLE(name, source, destination, item, cls)
+#define CATALOGUE_PATCHED(name, param, item, cls, lo, hi)
+#define CATALOGUE_UNPATCHED(name, param, item, cls, lo, hi)
+#define CATALOGUE_CABLE(name, source, destination, item, cls, lo, hi)
 #define CATALOGUE_MENU(name, route, item, cls, read_only)
 #define CATALOGUE_CABLE_DESTINATION(name, param, patch_cable_name, sources)                                           \
 	{name, static_cast<int32_t>(param), patch_cable_name, sources},
@@ -76,7 +79,8 @@ int main() {
 			std::fprintf(stdout, "FAIL %s: no menu item\n", e.name);
 			failures++;
 		}
-		std::fprintf(stdout, "%s\t%s\t%d\t%d\n", e.kind, e.name, static_cast<int>(e.param), e.read_only ? 1 : 0);
+		std::fprintf(stdout, "%s\t%s\t%d\t%d\t%lld\t%lld\n", e.kind, e.name, static_cast<int>(e.param), e.read_only ? 1 : 0,
+		             static_cast<long long>(e.min), static_cast<long long>(e.max));
 	}
 	for (const CableDestinationEntry& d : kDestinations) {
 		if (d.param < 0 || d.param >= params::kNumParams) {
