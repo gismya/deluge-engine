@@ -255,7 +255,8 @@ class _PadViewState extends State<PadView> {
     }
     _made = null;
     final key = cableKey(source, target);
-    if (_e.cableNamed(key) != null) {
+    // A cable whose delete is still unanswered is gone: make it again.
+    if (_e.cableNamed(key) != null && _e.cableAmount(key) != 0) {
       // A cable the firmware refuses, kept from a file, opens too: the pane
       // greys it and offers Delete (§11.5).
       if (_e.editingCable != key) _e.editCable(key);
