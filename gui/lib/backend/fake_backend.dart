@@ -470,6 +470,22 @@ class FakeBackend extends Backend {
         _emitHeartbeat();
       case pb.ToEngine_Kind.shutdown:
         await shutdown();
+      case pb.ToEngine_Kind.openSound:
+        _emitUnimplemented('open_sound');
+      case pb.ToEngine_Kind.closeSound:
+        _emitUnimplemented('close_sound');
+      case pb.ToEngine_Kind.edit:
+        _emitUnimplemented('edit');
+      case pb.ToEngine_Kind.getSoundXml:
+        _emitUnimplemented('get_sound_xml');
+      case pb.ToEngine_Kind.saveSound:
+        _emitUnimplemented('save_sound');
+      case pb.ToEngine_Kind.sendToDeluge:
+        _emitUnimplemented('send_to_deluge');
+      case pb.ToEngine_Kind.cancelSend:
+        _emitUnimplemented('cancel_send');
+      case pb.ToEngine_Kind.roll:
+        _emitUnimplemented('roll');
       case pb.ToEngine_Kind.notSet:
         _emit(
           pb.FromEngine(
@@ -480,6 +496,17 @@ class FakeBackend extends Backend {
           ),
         );
     }
+  }
+
+  void _emitUnimplemented(String command) {
+    _emit(
+      pb.FromEngine(
+        error: pb.ErrorReply(
+          command: command,
+          message: "command '$command' is not implemented",
+        ),
+      ),
+    );
   }
 
   Future<void> _handleSetCard() async {

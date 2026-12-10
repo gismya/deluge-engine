@@ -43,16 +43,160 @@ except ModuleNotFoundError as exc:
 MAX_FRAME_BYTES = 16 * 1024 * 1024  # spec §7.1
 MAX_UNIX_SOCKET_PATH_BYTES = 100    # spec §7.1: pick under $TMPDIR if < 100 bytes, else /tmp
 
+# Capability strings advertised in Hello.capabilities (v1 spec §7.2, v2 spec-v2 §10.1).
+CAPABILITY_SETUPS = "setups"
+CAPABILITY_AUDITION = "audition"
+CAPABILITY_PIECES = "pieces"
+CAPABILITY_RENDER = "render"
+CAPABILITY_PLAY_LIVE = "play_live"
+CAPABILITY_EDITOR = "editor"
+CAPABILITY_SAVE = "save"
+CAPABILITY_SEND_TO_DELUGE = "send_to_deluge"
+CAPABILITY_ROLL = "roll"
+CAPABILITY_TRY_IN_PIECE = "try_in_piece"
+CAPABILITY_TRY_UNSAVED = "try_unsaved"
+CAPABILITY_KITS = "kits"
+
+V1_CAPABILITIES = (
+    CAPABILITY_SETUPS,
+    CAPABILITY_AUDITION,
+    CAPABILITY_PIECES,
+    CAPABILITY_RENDER,
+    CAPABILITY_PLAY_LIVE,
+)
+V2_CAPABILITIES = (
+    CAPABILITY_EDITOR,
+    CAPABILITY_SAVE,
+    CAPABILITY_SEND_TO_DELUGE,
+    CAPABILITY_ROLL,
+    CAPABILITY_TRY_IN_PIECE,
+    CAPABILITY_TRY_UNSAVED,
+    CAPABILITY_KITS,
+)
+
 
 class ProtocolError(RuntimeError):
     pass
 
 
-def setup_message(bindings, fx_song=""):
-    """A SetSetup (spec §7.4): `bindings` as (channel, card path) pairs, `fx_song` the Setup's FX song, a card path
-    such as "SONGS/MY SONG.XML", or "" for None (the blank song's defaults; spec §5)."""
+def setup_message(bindings, fx_song="", editor_channel=0):
+    """A SetSetup (spec §7.4, spec-v2 §10.3): `bindings` as (channel, card path) pairs, `fx_song` the Setup's FX
+    song (empty for None), `editor_channel` 0 for Auto or 1..16."""
     return pb.ToEngine(set_setup=pb.SetSetup(
-        bindings=[pb.SetupBinding(channel=channel, path=path) for channel, path in bindings], fx_song=fx_song))
+        bindings=[pb.SetupBinding(channel=channel, path=path) for channel, path in bindings],
+        fx_song=fx_song,
+        editor_channel=editor_channel,
+    ))
+
+
+def set_devices_message(audio_output="", midi_inputs=(), deluge_port=""):
+    """A SetDevices (spec §7.4, spec-v2 §10.4)."""
+    return pb.ToEngine(set_devices=pb.SetDevices(
+        audio_output=audio_output,
+        midi_inputs=list(midi_inputs),
+        deluge_port=deluge_port,
+    ))
+
+
+def value_message(value):
+    """Convert an int, str, or pb.Value to pb.Value (spec-v2 §10.3)."""
+    if isinstance(value, pb.Value):
+        return value
+    if isinstance(value, bool):
+        raise ValueError("Value must be an int or str, not bool")
+    if isinstance(value, int):
+        return pb.Value(number=value)
+    if isinstance(value, str):
+        return pb.Value(text=value)
+    raise ValueError(f"unsupported Value type: {type(value).__name__}")
+
+
+def patch_cable_message(source, destination, amount=0, polarity="", depth_of=None):
+    """Build a PatchCable (spec-v2 §10.3)."""
+    kwargs = {
+        "cable": pb.Cable(source=source, destination=destination),
+        "amount": amount,
+        "polarity": polarity,
+    }
+    if depth_of is not None:
+        kwargs["depth_of"] = depth_of
+    return pb.PatchCable(**kwargs)
+
+
+def open_sound_message(*, path=None, xml=None, name="", source_path=""):
+    """Build an OpenSound command (spec-v2 §10.3)."""
+    if path is not None and xml is not None:
+        raise ValueError("OpenSound takes at most one of path or xml")
+    kwargs = {"name": name, "source_path": source_path}
+    if path is not None:
+        kwargs["path"] = path
+    elif xml is not None:
+        kwargs["xml"] = xml
+    return pb.ToEngine(open_sound=pb.OpenSound(**kwargs))
+
+
+def close_sound_message():
+    """Build a CloseSound command (spec-v2 §10.3)."""
+    return pb.ToEngine(close_sound=pb.CloseSound())
+
+
+def edit_message(seq=0, settings=(), cables=(), drag=False):
+    """Build an Edit command (spec-v2 §10.3). `settings` items may be (name, value) pairs or pb.SettingValue."""
+    setting_msgs = []
+    for item in settings:
+        if isinstance(item, pb.SettingValue):
+            setting_msgs.append(item)
+        else:
+            name, val = item
+            setting_msgs.append(pb.SettingValue(name=name, value=value_message(val)))
+    return pb.ToEngine(edit=pb.Edit(seq=seq, settings=setting_msgs, cables=list(cables), drag=drag))
+
+
+def get_sound_xml_message():
+    """Build a GetSoundXml command (spec-v2 §10.3)."""
+    return pb.ToEngine(get_sound_xml=pb.GetSoundXml())
+
+
+def save_sound_message(path, overwrite=False):
+    """Build a SaveSound command (spec-v2 §10.4)."""
+    return pb.ToEngine(save_sound=pb.SaveSound(path=path, overwrite=overwrite))
+
+
+def send_to_deluge_message(send_id, path, on_clash=pb.SendToDeluge.ASK):
+    """Build a SendToDeluge command (spec-v2 §10.4)."""
+    return pb.ToEngine(send_to_deluge=pb.SendToDeluge(id=send_id, path=path, on_clash=on_clash))
+
+
+def cancel_send_message(send_id):
+    """Build a CancelSend command (spec-v2 §10.4)."""
+    return pb.ToEngine(cancel_send=pb.CancelSend(id=send_id))
+
+
+def roll_message(roll_id, template_id, roll_number=None, area=None):
+    """Build a Roll command (spec-v2 §10.5)."""
+    kwargs = {"id": roll_id, "template_id": template_id}
+    if roll_number is not None:
+        kwargs["roll_number"] = roll_number
+    if area is not None:
+        kwargs["area"] = area
+    return pb.ToEngine(roll=pb.Roll(**kwargs))
+
+
+def sound_pick_message(*, part=None, lane=None, path=None, xml=None, xml_name="", editor=False):
+    """Build a SoundPick (spec §7.5, spec-v2 §10.6)."""
+    if (part is not None) == (lane is not None):
+        raise ValueError("SoundPick needs exactly one of part or lane")
+    chosen = sum(1 for x in (path is not None, xml is not None, bool(editor)) if x)
+    if chosen > 1:
+        raise ValueError("SoundPick takes at most one of path, xml, or editor")
+    kwargs = {"part": part} if part is not None else {"lane": lane}
+    if path is not None:
+        kwargs["path"] = path
+    elif xml is not None:
+        kwargs["xml"] = pb.SoundPickXml(name=xml_name, xml=xml)
+    elif editor:
+        kwargs["editor"] = pb.SoundPickEditor()
+    return pb.SoundPick(**kwargs)
 
 
 def make_socket_path(prefix="deluge-engine"):
@@ -216,12 +360,38 @@ class EngineClient:
                 return msg, skipped
             skipped.append(msg)
 
-    def set_setup(self, bindings, fx_song="", timeout=60.0):
-        """Sends setup_message(bindings, fx_song) and returns the SetupApplied that answers it (its `results` per
-        binding, and `fx_song_result`)."""
-        self.send(setup_message(bindings, fx_song))
+    def set_setup(self, bindings, fx_song="", editor_channel=0, timeout=60.0):
+        """Sends setup_message(bindings, fx_song, editor_channel) and returns the SetupApplied that answers it."""
+        self.send(setup_message(bindings, fx_song, editor_channel=editor_channel))
         msg, _ = self.recv_until(lambda m: m.WhichOneof("kind") == "setup_applied", timeout=timeout)
         return msg.setup_applied
+
+    def set_devices(self, audio_output="", midi_inputs=(), deluge_port=""):
+        self.send(set_devices_message(audio_output=audio_output, midi_inputs=midi_inputs, deluge_port=deluge_port))
+
+    def open_sound(self, *, path=None, xml=None, name="", source_path=""):
+        self.send(open_sound_message(path=path, xml=xml, name=name, source_path=source_path))
+
+    def close_sound(self):
+        self.send(close_sound_message())
+
+    def edit(self, seq=0, settings=(), cables=(), drag=False):
+        self.send(edit_message(seq=seq, settings=settings, cables=cables, drag=drag))
+
+    def get_sound_xml(self):
+        self.send(get_sound_xml_message())
+
+    def save_sound(self, path, overwrite=False):
+        self.send(save_sound_message(path, overwrite=overwrite))
+
+    def send_to_deluge(self, send_id, path, on_clash=pb.SendToDeluge.ASK):
+        self.send(send_to_deluge_message(send_id, path, on_clash=on_clash))
+
+    def cancel_send(self, send_id):
+        self.send(cancel_send_message(send_id))
+
+    def roll(self, roll_id, template_id, roll_number=None, area=None):
+        self.send(roll_message(roll_id, template_id, roll_number=roll_number, area=area))
 
     def shutdown(self, timeout=5.0):
         """Send Shutdown, wait for clean process exit, and return the exit code."""

@@ -14,23 +14,22 @@ import 'dart:core' as $core;
 
 import 'package:protobuf/protobuf.dart' as $pb;
 
-/// Single source of truth for the protocol version checked in Hello (spec §7.2).
-/// v1 requires an exact match; raise this when adding a new message kind (spec §7.6).
+/// Single source of truth for the protocol version checked in Hello (spec §7.2, spec-v2 §10.1).
+/// Requires an exact match; raise this when adding a new message kind (spec §7.6).
 class ProtocolVersion extends $pb.ProtobufEnum {
   static const ProtocolVersion PROTOCOL_VERSION_UNSPECIFIED = ProtocolVersion._(
       0, _omitEnumNames ? '' : 'PROTOCOL_VERSION_UNSPECIFIED');
   static const ProtocolVersion PROTOCOL_VERSION_CURRENT =
-      ProtocolVersion._(1, _omitEnumNames ? '' : 'PROTOCOL_VERSION_CURRENT');
+      ProtocolVersion._(2, _omitEnumNames ? '' : 'PROTOCOL_VERSION_CURRENT');
 
   static const $core.List<ProtocolVersion> values = <ProtocolVersion>[
     PROTOCOL_VERSION_UNSPECIFIED,
     PROTOCOL_VERSION_CURRENT,
   ];
 
-  static final $core.List<ProtocolVersion?> _byValue =
-      $pb.ProtobufEnum.$_initByValueList(values, 1);
-  static ProtocolVersion? valueOf($core.int value) =>
-      value < 0 || value >= _byValue.length ? null : _byValue[value];
+  static final $core.Map<$core.int, ProtocolVersion> _byValue =
+      $pb.ProtobufEnum.initByValue(values);
+  static ProtocolVersion? valueOf($core.int value) => _byValue[value];
 
   const ProtocolVersion._(super.value, super.name);
 }
@@ -53,6 +52,28 @@ class ErrorReply_Reason extends $pb.ProtobufEnum {
       value < 0 || value >= _byValue.length ? null : _byValue[value];
 
   const ErrorReply_Reason._(super.value, super.name);
+}
+
+class SendToDeluge_OnClash extends $pb.ProtobufEnum {
+  static const SendToDeluge_OnClash ASK =
+      SendToDeluge_OnClash._(0, _omitEnumNames ? '' : 'ASK');
+  static const SendToDeluge_OnClash REPLACE =
+      SendToDeluge_OnClash._(1, _omitEnumNames ? '' : 'REPLACE');
+  static const SendToDeluge_OnClash KEEP_BOTH =
+      SendToDeluge_OnClash._(2, _omitEnumNames ? '' : 'KEEP_BOTH');
+
+  static const $core.List<SendToDeluge_OnClash> values = <SendToDeluge_OnClash>[
+    ASK,
+    REPLACE,
+    KEEP_BOTH,
+  ];
+
+  static final $core.List<SendToDeluge_OnClash?> _byValue =
+      $pb.ProtobufEnum.$_initByValueList(values, 2);
+  static SendToDeluge_OnClash? valueOf($core.int value) =>
+      value < 0 || value >= _byValue.length ? null : _byValue[value];
+
+  const SendToDeluge_OnClash._(super.value, super.name);
 }
 
 const $core.bool _omitEnumNames =

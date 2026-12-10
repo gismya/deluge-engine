@@ -20,14 +20,14 @@ const ProtocolVersion$json = {
   '1': 'ProtocolVersion',
   '2': [
     {'1': 'PROTOCOL_VERSION_UNSPECIFIED', '2': 0},
-    {'1': 'PROTOCOL_VERSION_CURRENT', '2': 1},
+    {'1': 'PROTOCOL_VERSION_CURRENT', '2': 2},
   ],
 };
 
 /// Descriptor for `ProtocolVersion`. Decode as a `google.protobuf.EnumDescriptorProto`.
 final $typed_data.Uint8List protocolVersionDescriptor = $convert.base64Decode(
     'Cg9Qcm90b2NvbFZlcnNpb24SIAocUFJPVE9DT0xfVkVSU0lPTl9VTlNQRUNJRklFRBAAEhwKGF'
-    'BST1RPQ09MX1ZFUlNJT05fQ1VSUkVOVBAB');
+    'BST1RPQ09MX1ZFUlNJT05fQ1VSUkVOVBAC');
 
 @$core.Deprecated('Use toEngineDescriptor instead')
 const ToEngine$json = {
@@ -150,6 +150,78 @@ const ToEngine$json = {
       '9': 0,
       '10': 'stopPiece'
     },
+    {
+      '1': 'open_sound',
+      '3': 14,
+      '4': 1,
+      '5': 11,
+      '6': '.deluge.engine.proto.OpenSound',
+      '9': 0,
+      '10': 'openSound'
+    },
+    {
+      '1': 'close_sound',
+      '3': 15,
+      '4': 1,
+      '5': 11,
+      '6': '.deluge.engine.proto.CloseSound',
+      '9': 0,
+      '10': 'closeSound'
+    },
+    {
+      '1': 'edit',
+      '3': 16,
+      '4': 1,
+      '5': 11,
+      '6': '.deluge.engine.proto.Edit',
+      '9': 0,
+      '10': 'edit'
+    },
+    {
+      '1': 'get_sound_xml',
+      '3': 17,
+      '4': 1,
+      '5': 11,
+      '6': '.deluge.engine.proto.GetSoundXml',
+      '9': 0,
+      '10': 'getSoundXml'
+    },
+    {
+      '1': 'save_sound',
+      '3': 18,
+      '4': 1,
+      '5': 11,
+      '6': '.deluge.engine.proto.SaveSound',
+      '9': 0,
+      '10': 'saveSound'
+    },
+    {
+      '1': 'send_to_deluge',
+      '3': 19,
+      '4': 1,
+      '5': 11,
+      '6': '.deluge.engine.proto.SendToDeluge',
+      '9': 0,
+      '10': 'sendToDeluge'
+    },
+    {
+      '1': 'cancel_send',
+      '3': 20,
+      '4': 1,
+      '5': 11,
+      '6': '.deluge.engine.proto.CancelSend',
+      '9': 0,
+      '10': 'cancelSend'
+    },
+    {
+      '1': 'roll',
+      '3': 21,
+      '4': 1,
+      '5': 11,
+      '6': '.deluge.engine.proto.Roll',
+      '9': 0,
+      '10': 'roll'
+    },
   ],
   '8': [
     {'1': 'kind'},
@@ -172,7 +244,16 @@ final $typed_data.Uint8List toEngineDescriptor = $convert.base64Decode(
     'VlaxIvCgRzdG9wGAsgASgLMhkuZGVsdWdlLmVuZ2luZS5wcm90by5TdG9wSABSBHN0b3ASPwoK'
     'cGxheV9waWVjZRgMIAEoCzIeLmRlbHVnZS5lbmdpbmUucHJvdG8uUGxheVBpZWNlSABSCXBsYX'
     'lQaWVjZRI/CgpzdG9wX3BpZWNlGA0gASgLMh4uZGVsdWdlLmVuZ2luZS5wcm90by5TdG9wUGll'
-    'Y2VIAFIJc3RvcFBpZWNlQgYKBGtpbmQ=');
+    'Y2VIAFIJc3RvcFBpZWNlEj8KCm9wZW5fc291bmQYDiABKAsyHi5kZWx1Z2UuZW5naW5lLnByb3'
+    'RvLk9wZW5Tb3VuZEgAUglvcGVuU291bmQSQgoLY2xvc2Vfc291bmQYDyABKAsyHy5kZWx1Z2Uu'
+    'ZW5naW5lLnByb3RvLkNsb3NlU291bmRIAFIKY2xvc2VTb3VuZBIvCgRlZGl0GBAgASgLMhkuZG'
+    'VsdWdlLmVuZ2luZS5wcm90by5FZGl0SABSBGVkaXQSRgoNZ2V0X3NvdW5kX3htbBgRIAEoCzIg'
+    'LmRlbHVnZS5lbmdpbmUucHJvdG8uR2V0U291bmRYbWxIAFILZ2V0U291bmRYbWwSPwoKc2F2ZV'
+    '9zb3VuZBgSIAEoCzIeLmRlbHVnZS5lbmdpbmUucHJvdG8uU2F2ZVNvdW5kSABSCXNhdmVTb3Vu'
+    'ZBJJCg5zZW5kX3RvX2RlbHVnZRgTIAEoCzIhLmRlbHVnZS5lbmdpbmUucHJvdG8uU2VuZFRvRG'
+    'VsdWdlSABSDHNlbmRUb0RlbHVnZRJCCgtjYW5jZWxfc2VuZBgUIAEoCzIfLmRlbHVnZS5lbmdp'
+    'bmUucHJvdG8uQ2FuY2VsU2VuZEgAUgpjYW5jZWxTZW5kEi8KBHJvbGwYFSABKAsyGS5kZWx1Z2'
+    'UuZW5naW5lLnByb3RvLlJvbGxIAFIEcm9sbEIGCgRraW5k');
 
 @$core.Deprecated('Use fromEngineDescriptor instead')
 const FromEngine$json = {
@@ -304,6 +385,96 @@ const FromEngine$json = {
       '9': 0,
       '10': 'error'
     },
+    {
+      '1': 'sound_opened',
+      '3': 15,
+      '4': 1,
+      '5': 11,
+      '6': '.deluge.engine.proto.SoundOpened',
+      '9': 0,
+      '10': 'soundOpened'
+    },
+    {
+      '1': 'sound_changed',
+      '3': 16,
+      '4': 1,
+      '5': 11,
+      '6': '.deluge.engine.proto.SoundChanged',
+      '9': 0,
+      '10': 'soundChanged'
+    },
+    {
+      '1': 'sound_xml',
+      '3': 17,
+      '4': 1,
+      '5': 11,
+      '6': '.deluge.engine.proto.SoundXml',
+      '9': 0,
+      '10': 'soundXml'
+    },
+    {
+      '1': 'sound_saved',
+      '3': 18,
+      '4': 1,
+      '5': 11,
+      '6': '.deluge.engine.proto.SoundSaved',
+      '9': 0,
+      '10': 'soundSaved'
+    },
+    {
+      '1': 'send_progress',
+      '3': 19,
+      '4': 1,
+      '5': 11,
+      '6': '.deluge.engine.proto.SendProgress',
+      '9': 0,
+      '10': 'sendProgress'
+    },
+    {
+      '1': 'send_clash',
+      '3': 20,
+      '4': 1,
+      '5': 11,
+      '6': '.deluge.engine.proto.SendClash',
+      '9': 0,
+      '10': 'sendClash'
+    },
+    {
+      '1': 'send_done',
+      '3': 21,
+      '4': 1,
+      '5': 11,
+      '6': '.deluge.engine.proto.SendDone',
+      '9': 0,
+      '10': 'sendDone'
+    },
+    {
+      '1': 'templates',
+      '3': 22,
+      '4': 1,
+      '5': 11,
+      '6': '.deluge.engine.proto.Templates',
+      '9': 0,
+      '10': 'templates'
+    },
+    {
+      '1': 'roll_done',
+      '3': 23,
+      '4': 1,
+      '5': 11,
+      '6': '.deluge.engine.proto.RollDone',
+      '9': 0,
+      '10': 'rollDone'
+    },
+    {
+      '1': 'roll_failed',
+      '3': 24,
+      '4': 1,
+      '5': 11,
+      '6': '.deluge.engine.proto.RollFailed',
+      '9': 0,
+      '10': 'rollFailed'
+    },
   ],
   '8': [
     {'1': 'kind'},
@@ -328,7 +499,19 @@ final $typed_data.Uint8List fromEngineDescriptor = $convert.base64Decode(
     '1yZW5kZXJfZmFpbGVkGAwgASgLMiEuZGVsdWdlLmVuZ2luZS5wcm90by5SZW5kZXJGYWlsZWRI'
     'AFIMcmVuZGVyRmFpbGVkEjsKCHBvc2l0aW9uGA0gASgLMh0uZGVsdWdlLmVuZ2luZS5wcm90by'
     '5Qb3NpdGlvbkgAUghwb3NpdGlvbhI3CgVlcnJvchgOIAEoCzIfLmRlbHVnZS5lbmdpbmUucHJv'
-    'dG8uRXJyb3JSZXBseUgAUgVlcnJvckIGCgRraW5k');
+    'dG8uRXJyb3JSZXBseUgAUgVlcnJvchJFCgxzb3VuZF9vcGVuZWQYDyABKAsyIC5kZWx1Z2UuZW'
+    '5naW5lLnByb3RvLlNvdW5kT3BlbmVkSABSC3NvdW5kT3BlbmVkEkgKDXNvdW5kX2NoYW5nZWQY'
+    'ECABKAsyIS5kZWx1Z2UuZW5naW5lLnByb3RvLlNvdW5kQ2hhbmdlZEgAUgxzb3VuZENoYW5nZW'
+    'QSPAoJc291bmRfeG1sGBEgASgLMh0uZGVsdWdlLmVuZ2luZS5wcm90by5Tb3VuZFhtbEgAUghz'
+    'b3VuZFhtbBJCCgtzb3VuZF9zYXZlZBgSIAEoCzIfLmRlbHVnZS5lbmdpbmUucHJvdG8uU291bm'
+    'RTYXZlZEgAUgpzb3VuZFNhdmVkEkgKDXNlbmRfcHJvZ3Jlc3MYEyABKAsyIS5kZWx1Z2UuZW5n'
+    'aW5lLnByb3RvLlNlbmRQcm9ncmVzc0gAUgxzZW5kUHJvZ3Jlc3MSPwoKc2VuZF9jbGFzaBgUIA'
+    'EoCzIeLmRlbHVnZS5lbmdpbmUucHJvdG8uU2VuZENsYXNoSABSCXNlbmRDbGFzaBI8CglzZW5k'
+    'X2RvbmUYFSABKAsyHS5kZWx1Z2UuZW5naW5lLnByb3RvLlNlbmREb25lSABSCHNlbmREb25lEj'
+    '4KCXRlbXBsYXRlcxgWIAEoCzIeLmRlbHVnZS5lbmdpbmUucHJvdG8uVGVtcGxhdGVzSABSCXRl'
+    'bXBsYXRlcxI8Cglyb2xsX2RvbmUYFyABKAsyHS5kZWx1Z2UuZW5naW5lLnByb3RvLlJvbGxEb2'
+    '5lSABSCHJvbGxEb25lEkIKC3JvbGxfZmFpbGVkGBggASgLMh8uZGVsdWdlLmVuZ2luZS5wcm90'
+    'by5Sb2xsRmFpbGVkSABSCnJvbGxGYWlsZWRCBgoEa2luZA==');
 
 @$core.Deprecated('Use setCardDescriptor instead')
 const SetCard$json = {
@@ -369,13 +552,15 @@ const SetSetup$json = {
       '10': 'bindings'
     },
     {'1': 'fx_song', '3': 2, '4': 1, '5': 9, '10': 'fxSong'},
+    {'1': 'editor_channel', '3': 3, '4': 1, '5': 13, '10': 'editorChannel'},
   ],
 };
 
 /// Descriptor for `SetSetup`. Decode as a `google.protobuf.DescriptorProto`.
 final $typed_data.Uint8List setSetupDescriptor = $convert.base64Decode(
     'CghTZXRTZXR1cBI9CghiaW5kaW5ncxgBIAMoCzIhLmRlbHVnZS5lbmdpbmUucHJvdG8uU2V0dX'
-    'BCaW5kaW5nUghiaW5kaW5ncxIXCgdmeF9zb25nGAIgASgJUgZmeFNvbmc=');
+    'BCaW5kaW5nUghiaW5kaW5ncxIXCgdmeF9zb25nGAIgASgJUgZmeFNvbmcSJQoOZWRpdG9yX2No'
+    'YW5uZWwYAyABKA1SDWVkaXRvckNoYW5uZWw=');
 
 @$core.Deprecated('Use auditionDescriptor instead')
 const Audition$json = {
@@ -415,13 +600,15 @@ const SetDevices$json = {
   '2': [
     {'1': 'audio_output', '3': 1, '4': 1, '5': 9, '10': 'audioOutput'},
     {'1': 'midi_inputs', '3': 2, '4': 3, '5': 9, '10': 'midiInputs'},
+    {'1': 'deluge_port', '3': 3, '4': 1, '5': 9, '10': 'delugePort'},
   ],
 };
 
 /// Descriptor for `SetDevices`. Decode as a `google.protobuf.DescriptorProto`.
 final $typed_data.Uint8List setDevicesDescriptor = $convert.base64Decode(
     'CgpTZXREZXZpY2VzEiEKDGF1ZGlvX291dHB1dBgBIAEoCVILYXVkaW9PdXRwdXQSHwoLbWlkaV'
-    '9pbnB1dHMYAiADKAlSCm1pZGlJbnB1dHM=');
+    '9pbnB1dHMYAiADKAlSCm1pZGlJbnB1dHMSHwoLZGVsdWdlX3BvcnQYAyABKAlSCmRlbHVnZVBv'
+    'cnQ=');
 
 @$core.Deprecated('Use shutdownDescriptor instead')
 const Shutdown$json = {
@@ -432,23 +619,66 @@ const Shutdown$json = {
 final $typed_data.Uint8List shutdownDescriptor =
     $convert.base64Decode('CghTaHV0ZG93bg==');
 
+@$core.Deprecated('Use soundPickXmlDescriptor instead')
+const SoundPickXml$json = {
+  '1': 'SoundPickXml',
+  '2': [
+    {'1': 'name', '3': 1, '4': 1, '5': 9, '10': 'name'},
+    {'1': 'xml', '3': 2, '4': 1, '5': 9, '10': 'xml'},
+  ],
+};
+
+/// Descriptor for `SoundPickXml`. Decode as a `google.protobuf.DescriptorProto`.
+final $typed_data.Uint8List soundPickXmlDescriptor = $convert.base64Decode(
+    'CgxTb3VuZFBpY2tYbWwSEgoEbmFtZRgBIAEoCVIEbmFtZRIQCgN4bWwYAiABKAlSA3htbA==');
+
+@$core.Deprecated('Use soundPickEditorDescriptor instead')
+const SoundPickEditor$json = {
+  '1': 'SoundPickEditor',
+};
+
+/// Descriptor for `SoundPickEditor`. Decode as a `google.protobuf.DescriptorProto`.
+final $typed_data.Uint8List soundPickEditorDescriptor =
+    $convert.base64Decode('Cg9Tb3VuZFBpY2tFZGl0b3I=');
+
 @$core.Deprecated('Use soundPickDescriptor instead')
 const SoundPick$json = {
   '1': 'SoundPick',
   '2': [
     {'1': 'part', '3': 1, '4': 1, '5': 13, '9': 0, '10': 'part'},
     {'1': 'lane', '3': 2, '4': 1, '5': 13, '9': 0, '10': 'lane'},
-    {'1': 'path', '3': 3, '4': 1, '5': 9, '10': 'path'},
+    {'1': 'path', '3': 3, '4': 1, '5': 9, '9': 1, '10': 'path'},
+    {
+      '1': 'xml',
+      '3': 4,
+      '4': 1,
+      '5': 11,
+      '6': '.deluge.engine.proto.SoundPickXml',
+      '9': 1,
+      '10': 'xml'
+    },
+    {
+      '1': 'editor',
+      '3': 5,
+      '4': 1,
+      '5': 11,
+      '6': '.deluge.engine.proto.SoundPickEditor',
+      '9': 1,
+      '10': 'editor'
+    },
   ],
   '8': [
     {'1': 'target'},
+    {'1': 'sound'},
   ],
 };
 
 /// Descriptor for `SoundPick`. Decode as a `google.protobuf.DescriptorProto`.
 final $typed_data.Uint8List soundPickDescriptor = $convert.base64Decode(
     'CglTb3VuZFBpY2sSFAoEcGFydBgBIAEoDUgAUgRwYXJ0EhQKBGxhbmUYAiABKA1IAFIEbGFuZR'
-    'ISCgRwYXRoGAMgASgJUgRwYXRoQggKBnRhcmdldA==');
+    'IUCgRwYXRoGAMgASgJSAFSBHBhdGgSNQoDeG1sGAQgASgLMiEuZGVsdWdlLmVuZ2luZS5wcm90'
+    'by5Tb3VuZFBpY2tYbWxIAVIDeG1sEj4KBmVkaXRvchgFIAEoCzIkLmRlbHVnZS5lbmdpbmUucH'
+    'JvdG8uU291bmRQaWNrRWRpdG9ySAFSBmVkaXRvckIICgZ0YXJnZXRCBwoFc291bmQ=');
 
 @$core.Deprecated('Use recipeDescriptor instead')
 const Recipe$json = {
@@ -930,6 +1160,14 @@ const SetupApplied$json = {
       '6': '.deluge.engine.proto.FxSongResult',
       '10': 'fxSongResult'
     },
+    {'1': 'editor_channel', '3': 3, '4': 1, '5': 13, '10': 'editorChannel'},
+    {
+      '1': 'editor_all_channels',
+      '3': 4,
+      '4': 1,
+      '5': 8,
+      '10': 'editorAllChannels'
+    },
   ],
 };
 
@@ -937,7 +1175,9 @@ const SetupApplied$json = {
 final $typed_data.Uint8List setupAppliedDescriptor = $convert.base64Decode(
     'CgxTZXR1cEFwcGxpZWQSPAoHcmVzdWx0cxgBIAMoCzIiLmRlbHVnZS5lbmdpbmUucHJvdG8uQm'
     'luZGluZ1Jlc3VsdFIHcmVzdWx0cxJHCg5meF9zb25nX3Jlc3VsdBgCIAEoCzIhLmRlbHVnZS5l'
-    'bmdpbmUucHJvdG8uRnhTb25nUmVzdWx0UgxmeFNvbmdSZXN1bHQ=');
+    'bmdpbmUucHJvdG8uRnhTb25nUmVzdWx0UgxmeFNvbmdSZXN1bHQSJQoOZWRpdG9yX2NoYW5uZW'
+    'wYAyABKA1SDWVkaXRvckNoYW5uZWwSLgoTZWRpdG9yX2FsbF9jaGFubmVscxgEIAEoCFIRZWRp'
+    'dG9yQWxsQ2hhbm5lbHM=');
 
 @$core.Deprecated('Use midiActivityDescriptor instead')
 const MidiActivity$json = {
@@ -957,13 +1197,15 @@ const Devices$json = {
   '2': [
     {'1': 'audio_outputs', '3': 1, '4': 3, '5': 9, '10': 'audioOutputs'},
     {'1': 'midi_inputs', '3': 2, '4': 3, '5': 9, '10': 'midiInputs'},
+    {'1': 'deluge_ports', '3': 3, '4': 3, '5': 9, '10': 'delugePorts'},
   ],
 };
 
 /// Descriptor for `Devices`. Decode as a `google.protobuf.DescriptorProto`.
 final $typed_data.Uint8List devicesDescriptor = $convert.base64Decode(
     'CgdEZXZpY2VzEiMKDWF1ZGlvX291dHB1dHMYASADKAlSDGF1ZGlvT3V0cHV0cxIfCgttaWRpX2'
-    'lucHV0cxgCIAMoCVIKbWlkaUlucHV0cw==');
+    'lucHV0cxgCIAMoCVIKbWlkaUlucHV0cxIhCgxkZWx1Z2VfcG9ydHMYAyADKAlSC2RlbHVnZVBv'
+    'cnRz');
 
 @$core.Deprecated('Use freezeDescriptor instead')
 const Freeze$json = {
@@ -1161,3 +1403,673 @@ const Position$json = {
 final $typed_data.Uint8List positionDescriptor = $convert.base64Decode(
     'CghQb3NpdGlvbhIZCgh3YXZfcGF0aBgBIAEoCVIHd2F2UGF0aBIVCgZ0aW1lX3MYAiABKAFSBX'
     'RpbWVT');
+
+@$core.Deprecated('Use valueDescriptor instead')
+const Value$json = {
+  '1': 'Value',
+  '2': [
+    {'1': 'number', '3': 1, '4': 1, '5': 3, '9': 0, '10': 'number'},
+    {'1': 'text', '3': 2, '4': 1, '5': 9, '9': 0, '10': 'text'},
+  ],
+  '8': [
+    {'1': 'kind'},
+  ],
+};
+
+/// Descriptor for `Value`. Decode as a `google.protobuf.DescriptorProto`.
+final $typed_data.Uint8List valueDescriptor = $convert.base64Decode(
+    'CgVWYWx1ZRIYCgZudW1iZXIYASABKANIAFIGbnVtYmVyEhQKBHRleHQYAiABKAlIAFIEdGV4dE'
+    'IGCgRraW5k');
+
+@$core.Deprecated('Use settingValueDescriptor instead')
+const SettingValue$json = {
+  '1': 'SettingValue',
+  '2': [
+    {'1': 'name', '3': 1, '4': 1, '5': 9, '10': 'name'},
+    {
+      '1': 'value',
+      '3': 2,
+      '4': 1,
+      '5': 11,
+      '6': '.deluge.engine.proto.Value',
+      '10': 'value'
+    },
+  ],
+};
+
+/// Descriptor for `SettingValue`. Decode as a `google.protobuf.DescriptorProto`.
+final $typed_data.Uint8List settingValueDescriptor = $convert.base64Decode(
+    'CgxTZXR0aW5nVmFsdWUSEgoEbmFtZRgBIAEoCVIEbmFtZRIwCgV2YWx1ZRgCIAEoCzIaLmRlbH'
+    'VnZS5lbmdpbmUucHJvdG8uVmFsdWVSBXZhbHVl');
+
+@$core.Deprecated('Use cableDescriptor instead')
+const Cable$json = {
+  '1': 'Cable',
+  '2': [
+    {'1': 'source', '3': 1, '4': 1, '5': 9, '10': 'source'},
+    {'1': 'destination', '3': 2, '4': 1, '5': 9, '10': 'destination'},
+  ],
+};
+
+/// Descriptor for `Cable`. Decode as a `google.protobuf.DescriptorProto`.
+final $typed_data.Uint8List cableDescriptor = $convert.base64Decode(
+    'CgVDYWJsZRIWCgZzb3VyY2UYASABKAlSBnNvdXJjZRIgCgtkZXN0aW5hdGlvbhgCIAEoCVILZG'
+    'VzdGluYXRpb24=');
+
+@$core.Deprecated('Use patchCableDescriptor instead')
+const PatchCable$json = {
+  '1': 'PatchCable',
+  '2': [
+    {
+      '1': 'cable',
+      '3': 1,
+      '4': 1,
+      '5': 11,
+      '6': '.deluge.engine.proto.Cable',
+      '10': 'cable'
+    },
+    {
+      '1': 'depth_of',
+      '3': 2,
+      '4': 1,
+      '5': 9,
+      '9': 0,
+      '10': 'depthOf',
+      '17': true
+    },
+    {'1': 'amount', '3': 3, '4': 1, '5': 3, '10': 'amount'},
+    {'1': 'polarity', '3': 4, '4': 1, '5': 9, '10': 'polarity'},
+  ],
+  '8': [
+    {'1': '_depth_of'},
+  ],
+};
+
+/// Descriptor for `PatchCable`. Decode as a `google.protobuf.DescriptorProto`.
+final $typed_data.Uint8List patchCableDescriptor = $convert.base64Decode(
+    'CgpQYXRjaENhYmxlEjAKBWNhYmxlGAEgASgLMhouZGVsdWdlLmVuZ2luZS5wcm90by5DYWJsZV'
+    'IFY2FibGUSHgoIZGVwdGhfb2YYAiABKAlIAFIHZGVwdGhPZogBARIWCgZhbW91bnQYAyABKANS'
+    'BmFtb3VudBIaCghwb2xhcml0eRgEIAEoCVIIcG9sYXJpdHlCCwoJX2RlcHRoX29m');
+
+@$core.Deprecated('Use openSoundDescriptor instead')
+const OpenSound$json = {
+  '1': 'OpenSound',
+  '2': [
+    {'1': 'path', '3': 1, '4': 1, '5': 9, '9': 0, '10': 'path'},
+    {'1': 'xml', '3': 2, '4': 1, '5': 9, '9': 0, '10': 'xml'},
+    {'1': 'name', '3': 3, '4': 1, '5': 9, '10': 'name'},
+    {'1': 'source_path', '3': 4, '4': 1, '5': 9, '10': 'sourcePath'},
+  ],
+  '8': [
+    {'1': 'source'},
+  ],
+};
+
+/// Descriptor for `OpenSound`. Decode as a `google.protobuf.DescriptorProto`.
+final $typed_data.Uint8List openSoundDescriptor = $convert.base64Decode(
+    'CglPcGVuU291bmQSFAoEcGF0aBgBIAEoCUgAUgRwYXRoEhIKA3htbBgCIAEoCUgAUgN4bWwSEg'
+    'oEbmFtZRgDIAEoCVIEbmFtZRIfCgtzb3VyY2VfcGF0aBgEIAEoCVIKc291cmNlUGF0aEIICgZz'
+    'b3VyY2U=');
+
+@$core.Deprecated('Use closeSoundDescriptor instead')
+const CloseSound$json = {
+  '1': 'CloseSound',
+};
+
+/// Descriptor for `CloseSound`. Decode as a `google.protobuf.DescriptorProto`.
+final $typed_data.Uint8List closeSoundDescriptor =
+    $convert.base64Decode('CgpDbG9zZVNvdW5k');
+
+@$core.Deprecated('Use editDescriptor instead')
+const Edit$json = {
+  '1': 'Edit',
+  '2': [
+    {'1': 'seq', '3': 1, '4': 1, '5': 4, '10': 'seq'},
+    {
+      '1': 'settings',
+      '3': 2,
+      '4': 3,
+      '5': 11,
+      '6': '.deluge.engine.proto.SettingValue',
+      '10': 'settings'
+    },
+    {
+      '1': 'cables',
+      '3': 3,
+      '4': 3,
+      '5': 11,
+      '6': '.deluge.engine.proto.PatchCable',
+      '10': 'cables'
+    },
+    {'1': 'drag', '3': 4, '4': 1, '5': 8, '10': 'drag'},
+  ],
+};
+
+/// Descriptor for `Edit`. Decode as a `google.protobuf.DescriptorProto`.
+final $typed_data.Uint8List editDescriptor = $convert.base64Decode(
+    'CgRFZGl0EhAKA3NlcRgBIAEoBFIDc2VxEj0KCHNldHRpbmdzGAIgAygLMiEuZGVsdWdlLmVuZ2'
+    'luZS5wcm90by5TZXR0aW5nVmFsdWVSCHNldHRpbmdzEjcKBmNhYmxlcxgDIAMoCzIfLmRlbHVn'
+    'ZS5lbmdpbmUucHJvdG8uUGF0Y2hDYWJsZVIGY2FibGVzEhIKBGRyYWcYBCABKAhSBGRyYWc=');
+
+@$core.Deprecated('Use getSoundXmlDescriptor instead')
+const GetSoundXml$json = {
+  '1': 'GetSoundXml',
+};
+
+/// Descriptor for `GetSoundXml`. Decode as a `google.protobuf.DescriptorProto`.
+final $typed_data.Uint8List getSoundXmlDescriptor =
+    $convert.base64Decode('CgtHZXRTb3VuZFhtbA==');
+
+@$core.Deprecated('Use hiddenSettingDescriptor instead')
+const HiddenSetting$json = {
+  '1': 'HiddenSetting',
+  '2': [
+    {'1': 'name', '3': 1, '4': 1, '5': 9, '10': 'name'},
+    {'1': 'reason', '3': 2, '4': 1, '5': 9, '10': 'reason'},
+  ],
+};
+
+/// Descriptor for `HiddenSetting`. Decode as a `google.protobuf.DescriptorProto`.
+final $typed_data.Uint8List hiddenSettingDescriptor = $convert.base64Decode(
+    'Cg1IaWRkZW5TZXR0aW5nEhIKBG5hbWUYASABKAlSBG5hbWUSFgoGcmVhc29uGAIgASgJUgZyZW'
+    'Fzb24=');
+
+@$core.Deprecated('Use optionChoiceDescriptor instead')
+const OptionChoice$json = {
+  '1': 'OptionChoice',
+  '2': [
+    {'1': 'value', '3': 1, '4': 1, '5': 9, '10': 'value'},
+    {'1': 'label', '3': 2, '4': 1, '5': 9, '10': 'label'},
+  ],
+};
+
+/// Descriptor for `OptionChoice`. Decode as a `google.protobuf.DescriptorProto`.
+final $typed_data.Uint8List optionChoiceDescriptor = $convert.base64Decode(
+    'CgxPcHRpb25DaG9pY2USFAoFdmFsdWUYASABKAlSBXZhbHVlEhQKBWxhYmVsGAIgASgJUgVsYW'
+    'JlbA==');
+
+@$core.Deprecated('Use settingOptionsDescriptor instead')
+const SettingOptions$json = {
+  '1': 'SettingOptions',
+  '2': [
+    {'1': 'name', '3': 1, '4': 1, '5': 9, '10': 'name'},
+    {
+      '1': 'choices',
+      '3': 2,
+      '4': 3,
+      '5': 11,
+      '6': '.deluge.engine.proto.OptionChoice',
+      '10': 'choices'
+    },
+  ],
+};
+
+/// Descriptor for `SettingOptions`. Decode as a `google.protobuf.DescriptorProto`.
+final $typed_data.Uint8List settingOptionsDescriptor = $convert.base64Decode(
+    'Cg5TZXR0aW5nT3B0aW9ucxISCgRuYW1lGAEgASgJUgRuYW1lEjsKB2Nob2ljZXMYAiADKAsyIS'
+    '5kZWx1Z2UuZW5naW5lLnByb3RvLk9wdGlvbkNob2ljZVIHY2hvaWNlcw==');
+
+@$core.Deprecated('Use soundOpenedDescriptor instead')
+const SoundOpened$json = {
+  '1': 'SoundOpened',
+  '2': [
+    {'1': 'ok', '3': 1, '4': 1, '5': 8, '10': 'ok'},
+    {'1': 'error', '3': 2, '4': 1, '5': 9, '10': 'error'},
+    {'1': 'name', '3': 3, '4': 1, '5': 9, '10': 'name'},
+    {'1': 'source_path', '3': 4, '4': 1, '5': 9, '10': 'sourcePath'},
+    {'1': 'kind', '3': 5, '4': 1, '5': 9, '10': 'kind'},
+    {
+      '1': 'values',
+      '3': 6,
+      '4': 3,
+      '5': 11,
+      '6': '.deluge.engine.proto.SettingValue',
+      '10': 'values'
+    },
+    {
+      '1': 'cables',
+      '3': 7,
+      '4': 3,
+      '5': 11,
+      '6': '.deluge.engine.proto.PatchCable',
+      '10': 'cables'
+    },
+    {
+      '1': 'hidden',
+      '3': 8,
+      '4': 3,
+      '5': 11,
+      '6': '.deluge.engine.proto.HiddenSetting',
+      '10': 'hidden'
+    },
+    {
+      '1': 'options',
+      '3': 9,
+      '4': 3,
+      '5': 11,
+      '6': '.deluge.engine.proto.SettingOptions',
+      '10': 'options'
+    },
+    {'1': 'warnings', '3': 10, '4': 3, '5': 9, '10': 'warnings'},
+  ],
+};
+
+/// Descriptor for `SoundOpened`. Decode as a `google.protobuf.DescriptorProto`.
+final $typed_data.Uint8List soundOpenedDescriptor = $convert.base64Decode(
+    'CgtTb3VuZE9wZW5lZBIOCgJvaxgBIAEoCFICb2sSFAoFZXJyb3IYAiABKAlSBWVycm9yEhIKBG'
+    '5hbWUYAyABKAlSBG5hbWUSHwoLc291cmNlX3BhdGgYBCABKAlSCnNvdXJjZVBhdGgSEgoEa2lu'
+    'ZBgFIAEoCVIEa2luZBI5CgZ2YWx1ZXMYBiADKAsyIS5kZWx1Z2UuZW5naW5lLnByb3RvLlNldH'
+    'RpbmdWYWx1ZVIGdmFsdWVzEjcKBmNhYmxlcxgHIAMoCzIfLmRlbHVnZS5lbmdpbmUucHJvdG8u'
+    'UGF0Y2hDYWJsZVIGY2FibGVzEjoKBmhpZGRlbhgIIAMoCzIiLmRlbHVnZS5lbmdpbmUucHJvdG'
+    '8uSGlkZGVuU2V0dGluZ1IGaGlkZGVuEj0KB29wdGlvbnMYCSADKAsyIy5kZWx1Z2UuZW5naW5l'
+    'LnByb3RvLlNldHRpbmdPcHRpb25zUgdvcHRpb25zEhoKCHdhcm5pbmdzGAogAygJUgh3YXJuaW'
+    '5ncw==');
+
+@$core.Deprecated('Use settingChangeDescriptor instead')
+const SettingChange$json = {
+  '1': 'SettingChange',
+  '2': [
+    {'1': 'name', '3': 1, '4': 1, '5': 9, '10': 'name'},
+    {
+      '1': 'old_value',
+      '3': 2,
+      '4': 1,
+      '5': 11,
+      '6': '.deluge.engine.proto.Value',
+      '10': 'oldValue'
+    },
+    {
+      '1': 'new_value',
+      '3': 3,
+      '4': 1,
+      '5': 11,
+      '6': '.deluge.engine.proto.Value',
+      '10': 'newValue'
+    },
+  ],
+};
+
+/// Descriptor for `SettingChange`. Decode as a `google.protobuf.DescriptorProto`.
+final $typed_data.Uint8List settingChangeDescriptor = $convert.base64Decode(
+    'Cg1TZXR0aW5nQ2hhbmdlEhIKBG5hbWUYASABKAlSBG5hbWUSNwoJb2xkX3ZhbHVlGAIgASgLMh'
+    'ouZGVsdWdlLmVuZ2luZS5wcm90by5WYWx1ZVIIb2xkVmFsdWUSNwoJbmV3X3ZhbHVlGAMgASgL'
+    'MhouZGVsdWdlLmVuZ2luZS5wcm90by5WYWx1ZVIIbmV3VmFsdWU=');
+
+@$core.Deprecated('Use cableChangeDescriptor instead')
+const CableChange$json = {
+  '1': 'CableChange',
+  '2': [
+    {
+      '1': 'cable',
+      '3': 1,
+      '4': 1,
+      '5': 11,
+      '6': '.deluge.engine.proto.Cable',
+      '10': 'cable'
+    },
+    {
+      '1': 'depth_of',
+      '3': 2,
+      '4': 1,
+      '5': 9,
+      '9': 0,
+      '10': 'depthOf',
+      '17': true
+    },
+    {'1': 'old_amount', '3': 3, '4': 1, '5': 3, '10': 'oldAmount'},
+    {'1': 'new_amount', '3': 4, '4': 1, '5': 3, '10': 'newAmount'},
+    {'1': 'old_polarity', '3': 5, '4': 1, '5': 9, '10': 'oldPolarity'},
+    {'1': 'new_polarity', '3': 6, '4': 1, '5': 9, '10': 'newPolarity'},
+  ],
+  '8': [
+    {'1': '_depth_of'},
+  ],
+};
+
+/// Descriptor for `CableChange`. Decode as a `google.protobuf.DescriptorProto`.
+final $typed_data.Uint8List cableChangeDescriptor = $convert.base64Decode(
+    'CgtDYWJsZUNoYW5nZRIwCgVjYWJsZRgBIAEoCzIaLmRlbHVnZS5lbmdpbmUucHJvdG8uQ2FibG'
+    'VSBWNhYmxlEh4KCGRlcHRoX29mGAIgASgJSABSB2RlcHRoT2aIAQESHQoKb2xkX2Ftb3VudBgD'
+    'IAEoA1IJb2xkQW1vdW50Eh0KCm5ld19hbW91bnQYBCABKANSCW5ld0Ftb3VudBIhCgxvbGRfcG'
+    '9sYXJpdHkYBSABKAlSC29sZFBvbGFyaXR5EiEKDG5ld19wb2xhcml0eRgGIAEoCVILbmV3UG9s'
+    'YXJpdHlCCwoJX2RlcHRoX29m');
+
+@$core.Deprecated('Use editErrorDescriptor instead')
+const EditError$json = {
+  '1': 'EditError',
+  '2': [
+    {'1': 'name', '3': 1, '4': 1, '5': 9, '10': 'name'},
+    {'1': 'message', '3': 2, '4': 1, '5': 9, '10': 'message'},
+  ],
+};
+
+/// Descriptor for `EditError`. Decode as a `google.protobuf.DescriptorProto`.
+final $typed_data.Uint8List editErrorDescriptor = $convert.base64Decode(
+    'CglFZGl0RXJyb3ISEgoEbmFtZRgBIAEoCVIEbmFtZRIYCgdtZXNzYWdlGAIgASgJUgdtZXNzYW'
+    'dl');
+
+@$core.Deprecated('Use soundChangedDescriptor instead')
+const SoundChanged$json = {
+  '1': 'SoundChanged',
+  '2': [
+    {'1': 'seq', '3': 1, '4': 1, '5': 4, '10': 'seq'},
+    {
+      '1': 'changes',
+      '3': 2,
+      '4': 3,
+      '5': 11,
+      '6': '.deluge.engine.proto.SettingChange',
+      '10': 'changes'
+    },
+    {
+      '1': 'cable_changes',
+      '3': 3,
+      '4': 3,
+      '5': 11,
+      '6': '.deluge.engine.proto.CableChange',
+      '10': 'cableChanges'
+    },
+    {
+      '1': 'hidden',
+      '3': 4,
+      '4': 3,
+      '5': 11,
+      '6': '.deluge.engine.proto.HiddenSetting',
+      '10': 'hidden'
+    },
+    {'1': 'hidden_changed', '3': 5, '4': 1, '5': 8, '10': 'hiddenChanged'},
+    {
+      '1': 'options',
+      '3': 6,
+      '4': 3,
+      '5': 11,
+      '6': '.deluge.engine.proto.SettingOptions',
+      '10': 'options'
+    },
+    {'1': 'voices_released', '3': 7, '4': 1, '5': 8, '10': 'voicesReleased'},
+    {
+      '1': 'errors',
+      '3': 8,
+      '4': 3,
+      '5': 11,
+      '6': '.deluge.engine.proto.EditError',
+      '10': 'errors'
+    },
+  ],
+};
+
+/// Descriptor for `SoundChanged`. Decode as a `google.protobuf.DescriptorProto`.
+final $typed_data.Uint8List soundChangedDescriptor = $convert.base64Decode(
+    'CgxTb3VuZENoYW5nZWQSEAoDc2VxGAEgASgEUgNzZXESPAoHY2hhbmdlcxgCIAMoCzIiLmRlbH'
+    'VnZS5lbmdpbmUucHJvdG8uU2V0dGluZ0NoYW5nZVIHY2hhbmdlcxJFCg1jYWJsZV9jaGFuZ2Vz'
+    'GAMgAygLMiAuZGVsdWdlLmVuZ2luZS5wcm90by5DYWJsZUNoYW5nZVIMY2FibGVDaGFuZ2VzEj'
+    'oKBmhpZGRlbhgEIAMoCzIiLmRlbHVnZS5lbmdpbmUucHJvdG8uSGlkZGVuU2V0dGluZ1IGaGlk'
+    'ZGVuEiUKDmhpZGRlbl9jaGFuZ2VkGAUgASgIUg1oaWRkZW5DaGFuZ2VkEj0KB29wdGlvbnMYBi'
+    'ADKAsyIy5kZWx1Z2UuZW5naW5lLnByb3RvLlNldHRpbmdPcHRpb25zUgdvcHRpb25zEicKD3Zv'
+    'aWNlc19yZWxlYXNlZBgHIAEoCFIOdm9pY2VzUmVsZWFzZWQSNgoGZXJyb3JzGAggAygLMh4uZG'
+    'VsdWdlLmVuZ2luZS5wcm90by5FZGl0RXJyb3JSBmVycm9ycw==');
+
+@$core.Deprecated('Use soundXmlDescriptor instead')
+const SoundXml$json = {
+  '1': 'SoundXml',
+  '2': [
+    {'1': 'xml', '3': 1, '4': 1, '5': 9, '10': 'xml'},
+    {'1': 'seq', '3': 2, '4': 1, '5': 4, '10': 'seq'},
+  ],
+};
+
+/// Descriptor for `SoundXml`. Decode as a `google.protobuf.DescriptorProto`.
+final $typed_data.Uint8List soundXmlDescriptor = $convert.base64Decode(
+    'CghTb3VuZFhtbBIQCgN4bWwYASABKAlSA3htbBIQCgNzZXEYAiABKARSA3NlcQ==');
+
+@$core.Deprecated('Use saveSoundDescriptor instead')
+const SaveSound$json = {
+  '1': 'SaveSound',
+  '2': [
+    {'1': 'path', '3': 1, '4': 1, '5': 9, '10': 'path'},
+    {'1': 'overwrite', '3': 2, '4': 1, '5': 8, '10': 'overwrite'},
+  ],
+};
+
+/// Descriptor for `SaveSound`. Decode as a `google.protobuf.DescriptorProto`.
+final $typed_data.Uint8List saveSoundDescriptor = $convert.base64Decode(
+    'CglTYXZlU291bmQSEgoEcGF0aBgBIAEoCVIEcGF0aBIcCglvdmVyd3JpdGUYAiABKAhSCW92ZX'
+    'J3cml0ZQ==');
+
+@$core.Deprecated('Use sendToDelugeDescriptor instead')
+const SendToDeluge$json = {
+  '1': 'SendToDeluge',
+  '2': [
+    {'1': 'id', '3': 1, '4': 1, '5': 9, '10': 'id'},
+    {'1': 'path', '3': 2, '4': 1, '5': 9, '10': 'path'},
+    {
+      '1': 'on_clash',
+      '3': 3,
+      '4': 1,
+      '5': 14,
+      '6': '.deluge.engine.proto.SendToDeluge.OnClash',
+      '10': 'onClash'
+    },
+  ],
+  '4': [SendToDeluge_OnClash$json],
+};
+
+@$core.Deprecated('Use sendToDelugeDescriptor instead')
+const SendToDeluge_OnClash$json = {
+  '1': 'OnClash',
+  '2': [
+    {'1': 'ASK', '2': 0},
+    {'1': 'REPLACE', '2': 1},
+    {'1': 'KEEP_BOTH', '2': 2},
+  ],
+};
+
+/// Descriptor for `SendToDeluge`. Decode as a `google.protobuf.DescriptorProto`.
+final $typed_data.Uint8List sendToDelugeDescriptor = $convert.base64Decode(
+    'CgxTZW5kVG9EZWx1Z2USDgoCaWQYASABKAlSAmlkEhIKBHBhdGgYAiABKAlSBHBhdGgSRAoIb2'
+    '5fY2xhc2gYAyABKA4yKS5kZWx1Z2UuZW5naW5lLnByb3RvLlNlbmRUb0RlbHVnZS5PbkNsYXNo'
+    'UgdvbkNsYXNoIi4KB09uQ2xhc2gSBwoDQVNLEAASCwoHUkVQTEFDRRABEg0KCUtFRVBfQk9USB'
+    'AC');
+
+@$core.Deprecated('Use cancelSendDescriptor instead')
+const CancelSend$json = {
+  '1': 'CancelSend',
+  '2': [
+    {'1': 'id', '3': 1, '4': 1, '5': 9, '10': 'id'},
+  ],
+};
+
+/// Descriptor for `CancelSend`. Decode as a `google.protobuf.DescriptorProto`.
+final $typed_data.Uint8List cancelSendDescriptor =
+    $convert.base64Decode('CgpDYW5jZWxTZW5kEg4KAmlkGAEgASgJUgJpZA==');
+
+@$core.Deprecated('Use soundSavedDescriptor instead')
+const SoundSaved$json = {
+  '1': 'SoundSaved',
+  '2': [
+    {'1': 'path', '3': 1, '4': 1, '5': 9, '10': 'path'},
+    {'1': 'ok', '3': 2, '4': 1, '5': 8, '10': 'ok'},
+    {'1': 'error', '3': 3, '4': 1, '5': 9, '10': 'error'},
+  ],
+};
+
+/// Descriptor for `SoundSaved`. Decode as a `google.protobuf.DescriptorProto`.
+final $typed_data.Uint8List soundSavedDescriptor = $convert.base64Decode(
+    'CgpTb3VuZFNhdmVkEhIKBHBhdGgYASABKAlSBHBhdGgSDgoCb2sYAiABKAhSAm9rEhQKBWVycm'
+    '9yGAMgASgJUgVlcnJvcg==');
+
+@$core.Deprecated('Use sendProgressDescriptor instead')
+const SendProgress$json = {
+  '1': 'SendProgress',
+  '2': [
+    {'1': 'id', '3': 1, '4': 1, '5': 9, '10': 'id'},
+    {'1': 'done_bytes', '3': 2, '4': 1, '5': 4, '10': 'doneBytes'},
+    {'1': 'total_bytes', '3': 3, '4': 1, '5': 4, '10': 'totalBytes'},
+  ],
+};
+
+/// Descriptor for `SendProgress`. Decode as a `google.protobuf.DescriptorProto`.
+final $typed_data.Uint8List sendProgressDescriptor = $convert.base64Decode(
+    'CgxTZW5kUHJvZ3Jlc3MSDgoCaWQYASABKAlSAmlkEh0KCmRvbmVfYnl0ZXMYAiABKARSCWRvbm'
+    'VCeXRlcxIfCgt0b3RhbF9ieXRlcxgDIAEoBFIKdG90YWxCeXRlcw==');
+
+@$core.Deprecated('Use sendClashDescriptor instead')
+const SendClash$json = {
+  '1': 'SendClash',
+  '2': [
+    {'1': 'id', '3': 1, '4': 1, '5': 9, '10': 'id'},
+    {'1': 'path', '3': 2, '4': 1, '5': 9, '10': 'path'},
+  ],
+};
+
+/// Descriptor for `SendClash`. Decode as a `google.protobuf.DescriptorProto`.
+final $typed_data.Uint8List sendClashDescriptor = $convert.base64Decode(
+    'CglTZW5kQ2xhc2gSDgoCaWQYASABKAlSAmlkEhIKBHBhdGgYAiABKAlSBHBhdGg=');
+
+@$core.Deprecated('Use sendDoneDescriptor instead')
+const SendDone$json = {
+  '1': 'SendDone',
+  '2': [
+    {'1': 'id', '3': 1, '4': 1, '5': 9, '10': 'id'},
+    {'1': 'ok', '3': 2, '4': 1, '5': 8, '10': 'ok'},
+    {'1': 'error', '3': 3, '4': 1, '5': 9, '10': 'error'},
+    {'1': 'deluge_path', '3': 4, '4': 1, '5': 9, '10': 'delugePath'},
+  ],
+};
+
+/// Descriptor for `SendDone`. Decode as a `google.protobuf.DescriptorProto`.
+final $typed_data.Uint8List sendDoneDescriptor = $convert.base64Decode(
+    'CghTZW5kRG9uZRIOCgJpZBgBIAEoCVICaWQSDgoCb2sYAiABKAhSAm9rEhQKBWVycm9yGAMgAS'
+    'gJUgVlcnJvchIfCgtkZWx1Z2VfcGF0aBgEIAEoCVIKZGVsdWdlUGF0aA==');
+
+@$core.Deprecated('Use rollDescriptor instead')
+const Roll$json = {
+  '1': 'Roll',
+  '2': [
+    {'1': 'id', '3': 1, '4': 1, '5': 9, '10': 'id'},
+    {'1': 'template_id', '3': 2, '4': 1, '5': 9, '10': 'templateId'},
+    {
+      '1': 'roll_number',
+      '3': 3,
+      '4': 1,
+      '5': 13,
+      '9': 0,
+      '10': 'rollNumber',
+      '17': true
+    },
+    {'1': 'area', '3': 4, '4': 1, '5': 9, '9': 1, '10': 'area', '17': true},
+  ],
+  '8': [
+    {'1': '_roll_number'},
+    {'1': '_area'},
+  ],
+};
+
+/// Descriptor for `Roll`. Decode as a `google.protobuf.DescriptorProto`.
+final $typed_data.Uint8List rollDescriptor = $convert.base64Decode(
+    'CgRSb2xsEg4KAmlkGAEgASgJUgJpZBIfCgt0ZW1wbGF0ZV9pZBgCIAEoCVIKdGVtcGxhdGVJZB'
+    'IkCgtyb2xsX251bWJlchgDIAEoDUgAUgpyb2xsTnVtYmVyiAEBEhcKBGFyZWEYBCABKAlIAVIE'
+    'YXJlYYgBAUIOCgxfcm9sbF9udW1iZXJCBwoFX2FyZWE=');
+
+@$core.Deprecated('Use templateInfoDescriptor instead')
+const TemplateInfo$json = {
+  '1': 'TemplateInfo',
+  '2': [
+    {'1': 'id', '3': 1, '4': 1, '5': 9, '10': 'id'},
+    {'1': 'name', '3': 2, '4': 1, '5': 9, '10': 'name'},
+    {'1': 'areas', '3': 3, '4': 3, '5': 9, '10': 'areas'},
+  ],
+};
+
+/// Descriptor for `TemplateInfo`. Decode as a `google.protobuf.DescriptorProto`.
+final $typed_data.Uint8List templateInfoDescriptor = $convert.base64Decode(
+    'CgxUZW1wbGF0ZUluZm8SDgoCaWQYASABKAlSAmlkEhIKBG5hbWUYAiABKAlSBG5hbWUSFAoFYX'
+    'JlYXMYAyADKAlSBWFyZWFz');
+
+@$core.Deprecated('Use templatesDescriptor instead')
+const Templates$json = {
+  '1': 'Templates',
+  '2': [
+    {
+      '1': 'templates',
+      '3': 1,
+      '4': 3,
+      '5': 11,
+      '6': '.deluge.engine.proto.TemplateInfo',
+      '10': 'templates'
+    },
+  ],
+};
+
+/// Descriptor for `Templates`. Decode as a `google.protobuf.DescriptorProto`.
+final $typed_data.Uint8List templatesDescriptor = $convert.base64Decode(
+    'CglUZW1wbGF0ZXMSPwoJdGVtcGxhdGVzGAEgAygLMiEuZGVsdWdlLmVuZ2luZS5wcm90by5UZW'
+    '1wbGF0ZUluZm9SCXRlbXBsYXRlcw==');
+
+@$core.Deprecated('Use rollMetricsDescriptor instead')
+const RollMetrics$json = {
+  '1': 'RollMetrics',
+  '2': [
+    {'1': 'peak_dbfs', '3': 1, '4': 1, '5': 1, '10': 'peakDbfs'},
+    {'1': 'rms_dbfs', '3': 2, '4': 1, '5': 1, '10': 'rmsDbfs'},
+    {'1': 'min_note_rms_dbfs', '3': 3, '4': 1, '5': 1, '10': 'minNoteRmsDbfs'},
+    {'1': 'tail_rms_dbfs', '3': 4, '4': 1, '5': 1, '10': 'tailRmsDbfs'},
+  ],
+};
+
+/// Descriptor for `RollMetrics`. Decode as a `google.protobuf.DescriptorProto`.
+final $typed_data.Uint8List rollMetricsDescriptor = $convert.base64Decode(
+    'CgtSb2xsTWV0cmljcxIbCglwZWFrX2RiZnMYASABKAFSCHBlYWtEYmZzEhkKCHJtc19kYmZzGA'
+    'IgASgBUgdybXNEYmZzEikKEW1pbl9ub3RlX3Jtc19kYmZzGAMgASgBUg5taW5Ob3RlUm1zRGJm'
+    'cxIiCg10YWlsX3Jtc19kYmZzGAQgASgBUgt0YWlsUm1zRGJmcw==');
+
+@$core.Deprecated('Use rollDoneDescriptor instead')
+const RollDone$json = {
+  '1': 'RollDone',
+  '2': [
+    {'1': 'id', '3': 1, '4': 1, '5': 9, '10': 'id'},
+    {'1': 'template_id', '3': 2, '4': 1, '5': 9, '10': 'templateId'},
+    {'1': 'roll_number', '3': 3, '4': 1, '5': 13, '10': 'rollNumber'},
+    {'1': 'xml', '3': 4, '4': 1, '5': 9, '10': 'xml'},
+    {
+      '1': 'area_edit',
+      '3': 5,
+      '4': 1,
+      '5': 11,
+      '6': '.deluge.engine.proto.Edit',
+      '10': 'areaEdit'
+    },
+    {'1': 'draws', '3': 6, '4': 1, '5': 13, '10': 'draws'},
+    {
+      '1': 'metrics',
+      '3': 7,
+      '4': 1,
+      '5': 11,
+      '6': '.deluge.engine.proto.RollMetrics',
+      '10': 'metrics'
+    },
+  ],
+};
+
+/// Descriptor for `RollDone`. Decode as a `google.protobuf.DescriptorProto`.
+final $typed_data.Uint8List rollDoneDescriptor = $convert.base64Decode(
+    'CghSb2xsRG9uZRIOCgJpZBgBIAEoCVICaWQSHwoLdGVtcGxhdGVfaWQYAiABKAlSCnRlbXBsYX'
+    'RlSWQSHwoLcm9sbF9udW1iZXIYAyABKA1SCnJvbGxOdW1iZXISEAoDeG1sGAQgASgJUgN4bWwS'
+    'NgoJYXJlYV9lZGl0GAUgASgLMhkuZGVsdWdlLmVuZ2luZS5wcm90by5FZGl0UghhcmVhRWRpdB'
+    'IUCgVkcmF3cxgGIAEoDVIFZHJhd3MSOgoHbWV0cmljcxgHIAEoCzIgLmRlbHVnZS5lbmdpbmUu'
+    'cHJvdG8uUm9sbE1ldHJpY3NSB21ldHJpY3M=');
+
+@$core.Deprecated('Use rollFailedDescriptor instead')
+const RollFailed$json = {
+  '1': 'RollFailed',
+  '2': [
+    {'1': 'id', '3': 1, '4': 1, '5': 9, '10': 'id'},
+    {'1': 'error', '3': 2, '4': 1, '5': 9, '10': 'error'},
+    {'1': 'freeze_code', '3': 3, '4': 1, '5': 9, '10': 'freezeCode'},
+  ],
+};
+
+/// Descriptor for `RollFailed`. Decode as a `google.protobuf.DescriptorProto`.
+final $typed_data.Uint8List rollFailedDescriptor = $convert.base64Decode(
+    'CgpSb2xsRmFpbGVkEg4KAmlkGAEgASgJUgJpZBIUCgVlcnJvchgCIAEoCVIFZXJyb3ISHwoLZn'
+    'JlZXplX2NvZGUYAyABKAlSCmZyZWV6ZUNvZGU=');

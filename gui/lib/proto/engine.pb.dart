@@ -35,6 +35,14 @@ enum ToEngine_Kind {
   stop,
   playPiece,
   stopPiece,
+  openSound,
+  closeSound,
+  edit,
+  getSoundXml,
+  saveSound,
+  sendToDeluge,
+  cancelSend,
+  roll,
   notSet
 }
 
@@ -53,6 +61,14 @@ class ToEngine extends $pb.GeneratedMessage {
     Stop? stop,
     PlayPiece? playPiece,
     StopPiece? stopPiece,
+    OpenSound? openSound,
+    CloseSound? closeSound,
+    Edit? edit,
+    GetSoundXml? getSoundXml,
+    SaveSound? saveSound,
+    SendToDeluge? sendToDeluge,
+    CancelSend? cancelSend,
+    Roll? roll,
   }) {
     final result = ToEngine._();
     if (setCard != null) result.setCard = setCard;
@@ -68,6 +84,14 @@ class ToEngine extends $pb.GeneratedMessage {
     if (stop != null) result.stop = stop;
     if (playPiece != null) result.playPiece = playPiece;
     if (stopPiece != null) result.stopPiece = stopPiece;
+    if (openSound != null) result.openSound = openSound;
+    if (closeSound != null) result.closeSound = closeSound;
+    if (edit != null) result.edit = edit;
+    if (getSoundXml != null) result.getSoundXml = getSoundXml;
+    if (saveSound != null) result.saveSound = saveSound;
+    if (sendToDeluge != null) result.sendToDeluge = sendToDeluge;
+    if (cancelSend != null) result.cancelSend = cancelSend;
+    if (roll != null) result.roll = roll;
     return result;
   }
 
@@ -94,6 +118,14 @@ class ToEngine extends $pb.GeneratedMessage {
     11: ToEngine_Kind.stop,
     12: ToEngine_Kind.playPiece,
     13: ToEngine_Kind.stopPiece,
+    14: ToEngine_Kind.openSound,
+    15: ToEngine_Kind.closeSound,
+    16: ToEngine_Kind.edit,
+    17: ToEngine_Kind.getSoundXml,
+    18: ToEngine_Kind.saveSound,
+    19: ToEngine_Kind.sendToDeluge,
+    20: ToEngine_Kind.cancelSend,
+    21: ToEngine_Kind.roll,
     0: ToEngine_Kind.notSet
   };
   static final $pb.BuilderInfo _i = $pb.BuilderInfo(
@@ -101,7 +133,29 @@ class ToEngine extends $pb.GeneratedMessage {
       package:
           const $pb.PackageName(_omitMessageNames ? '' : 'deluge.engine.proto'),
       createEmptyInstance: ToEngine.$_createMessage)
-    ..oo(0, [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13])
+    ..oo(0, [
+      1,
+      2,
+      3,
+      4,
+      5,
+      6,
+      7,
+      8,
+      9,
+      10,
+      11,
+      12,
+      13,
+      14,
+      15,
+      16,
+      17,
+      18,
+      19,
+      20,
+      21
+    ])
     ..aOM<SetCard>(1, _omitFieldNames ? '' : 'setCard',
         subBuilder: SetCard.$_createMessage)
     ..aOM<SetSetup>(2, _omitFieldNames ? '' : 'setSetup',
@@ -128,6 +182,22 @@ class ToEngine extends $pb.GeneratedMessage {
         subBuilder: PlayPiece.$_createMessage)
     ..aOM<StopPiece>(13, _omitFieldNames ? '' : 'stopPiece',
         subBuilder: StopPiece.$_createMessage)
+    ..aOM<OpenSound>(14, _omitFieldNames ? '' : 'openSound',
+        subBuilder: OpenSound.$_createMessage)
+    ..aOM<CloseSound>(15, _omitFieldNames ? '' : 'closeSound',
+        subBuilder: CloseSound.$_createMessage)
+    ..aOM<Edit>(16, _omitFieldNames ? '' : 'edit',
+        subBuilder: Edit.$_createMessage)
+    ..aOM<GetSoundXml>(17, _omitFieldNames ? '' : 'getSoundXml',
+        subBuilder: GetSoundXml.$_createMessage)
+    ..aOM<SaveSound>(18, _omitFieldNames ? '' : 'saveSound',
+        subBuilder: SaveSound.$_createMessage)
+    ..aOM<SendToDeluge>(19, _omitFieldNames ? '' : 'sendToDeluge',
+        subBuilder: SendToDeluge.$_createMessage)
+    ..aOM<CancelSend>(20, _omitFieldNames ? '' : 'cancelSend',
+        subBuilder: CancelSend.$_createMessage)
+    ..aOM<Roll>(21, _omitFieldNames ? '' : 'roll',
+        subBuilder: Roll.$_createMessage)
     ..hasRequiredFields = false;
 
   @$core.Deprecated('See https://github.com/google/protobuf.dart/issues/998.')
@@ -163,6 +233,14 @@ class ToEngine extends $pb.GeneratedMessage {
   @$pb.TagNumber(11)
   @$pb.TagNumber(12)
   @$pb.TagNumber(13)
+  @$pb.TagNumber(14)
+  @$pb.TagNumber(15)
+  @$pb.TagNumber(16)
+  @$pb.TagNumber(17)
+  @$pb.TagNumber(18)
+  @$pb.TagNumber(19)
+  @$pb.TagNumber(20)
+  @$pb.TagNumber(21)
   ToEngine_Kind whichKind() => _ToEngine_KindByTag[$_whichOneof(0)]!;
   @$pb.TagNumber(1)
   @$pb.TagNumber(2)
@@ -177,6 +255,14 @@ class ToEngine extends $pb.GeneratedMessage {
   @$pb.TagNumber(11)
   @$pb.TagNumber(12)
   @$pb.TagNumber(13)
+  @$pb.TagNumber(14)
+  @$pb.TagNumber(15)
+  @$pb.TagNumber(16)
+  @$pb.TagNumber(17)
+  @$pb.TagNumber(18)
+  @$pb.TagNumber(19)
+  @$pb.TagNumber(20)
+  @$pb.TagNumber(21)
   void clearKind() => $_clearField($_whichOneof(0));
 
   /// Card, Setup, devices, lifecycle (spec §7.4)
@@ -323,6 +409,97 @@ class ToEngine extends $pb.GeneratedMessage {
   void clearStopPiece() => $_clearField(13);
   @$pb.TagNumber(13)
   StopPiece ensureStopPiece() => $_ensure(12);
+
+  /// Editor (spec-v2 §10.3)
+  @$pb.TagNumber(14)
+  OpenSound get openSound => $_getN(13);
+  @$pb.TagNumber(14)
+  set openSound(OpenSound value) => $_setField(14, value);
+  @$pb.TagNumber(14)
+  $core.bool hasOpenSound() => $_has(13);
+  @$pb.TagNumber(14)
+  void clearOpenSound() => $_clearField(14);
+  @$pb.TagNumber(14)
+  OpenSound ensureOpenSound() => $_ensure(13);
+
+  @$pb.TagNumber(15)
+  CloseSound get closeSound => $_getN(14);
+  @$pb.TagNumber(15)
+  set closeSound(CloseSound value) => $_setField(15, value);
+  @$pb.TagNumber(15)
+  $core.bool hasCloseSound() => $_has(14);
+  @$pb.TagNumber(15)
+  void clearCloseSound() => $_clearField(15);
+  @$pb.TagNumber(15)
+  CloseSound ensureCloseSound() => $_ensure(14);
+
+  @$pb.TagNumber(16)
+  Edit get edit => $_getN(15);
+  @$pb.TagNumber(16)
+  set edit(Edit value) => $_setField(16, value);
+  @$pb.TagNumber(16)
+  $core.bool hasEdit() => $_has(15);
+  @$pb.TagNumber(16)
+  void clearEdit() => $_clearField(16);
+  @$pb.TagNumber(16)
+  Edit ensureEdit() => $_ensure(15);
+
+  @$pb.TagNumber(17)
+  GetSoundXml get getSoundXml => $_getN(16);
+  @$pb.TagNumber(17)
+  set getSoundXml(GetSoundXml value) => $_setField(17, value);
+  @$pb.TagNumber(17)
+  $core.bool hasGetSoundXml() => $_has(16);
+  @$pb.TagNumber(17)
+  void clearGetSoundXml() => $_clearField(17);
+  @$pb.TagNumber(17)
+  GetSoundXml ensureGetSoundXml() => $_ensure(16);
+
+  /// Saving and sending (spec-v2 §10.4)
+  @$pb.TagNumber(18)
+  SaveSound get saveSound => $_getN(17);
+  @$pb.TagNumber(18)
+  set saveSound(SaveSound value) => $_setField(18, value);
+  @$pb.TagNumber(18)
+  $core.bool hasSaveSound() => $_has(17);
+  @$pb.TagNumber(18)
+  void clearSaveSound() => $_clearField(18);
+  @$pb.TagNumber(18)
+  SaveSound ensureSaveSound() => $_ensure(17);
+
+  @$pb.TagNumber(19)
+  SendToDeluge get sendToDeluge => $_getN(18);
+  @$pb.TagNumber(19)
+  set sendToDeluge(SendToDeluge value) => $_setField(19, value);
+  @$pb.TagNumber(19)
+  $core.bool hasSendToDeluge() => $_has(18);
+  @$pb.TagNumber(19)
+  void clearSendToDeluge() => $_clearField(19);
+  @$pb.TagNumber(19)
+  SendToDeluge ensureSendToDeluge() => $_ensure(18);
+
+  @$pb.TagNumber(20)
+  CancelSend get cancelSend => $_getN(19);
+  @$pb.TagNumber(20)
+  set cancelSend(CancelSend value) => $_setField(20, value);
+  @$pb.TagNumber(20)
+  $core.bool hasCancelSend() => $_has(19);
+  @$pb.TagNumber(20)
+  void clearCancelSend() => $_clearField(20);
+  @$pb.TagNumber(20)
+  CancelSend ensureCancelSend() => $_ensure(19);
+
+  /// Starting sounds (spec-v2 §10.5)
+  @$pb.TagNumber(21)
+  Roll get roll => $_getN(20);
+  @$pb.TagNumber(21)
+  set roll(Roll value) => $_setField(21, value);
+  @$pb.TagNumber(21)
+  $core.bool hasRoll() => $_has(20);
+  @$pb.TagNumber(21)
+  void clearRoll() => $_clearField(21);
+  @$pb.TagNumber(21)
+  Roll ensureRoll() => $_ensure(20);
 }
 
 enum FromEngine_Kind {
@@ -340,6 +517,16 @@ enum FromEngine_Kind {
   renderFailed,
   position,
   error,
+  soundOpened,
+  soundChanged,
+  soundXml,
+  soundSaved,
+  sendProgress,
+  sendClash,
+  sendDone,
+  templates,
+  rollDone,
+  rollFailed,
   notSet
 }
 
@@ -359,6 +546,16 @@ class FromEngine extends $pb.GeneratedMessage {
     RenderFailed? renderFailed,
     Position? position,
     ErrorReply? error,
+    SoundOpened? soundOpened,
+    SoundChanged? soundChanged,
+    SoundXml? soundXml,
+    SoundSaved? soundSaved,
+    SendProgress? sendProgress,
+    SendClash? sendClash,
+    SendDone? sendDone,
+    Templates? templates,
+    RollDone? rollDone,
+    RollFailed? rollFailed,
   }) {
     final result = FromEngine._();
     if (hello != null) result.hello = hello;
@@ -375,6 +572,16 @@ class FromEngine extends $pb.GeneratedMessage {
     if (renderFailed != null) result.renderFailed = renderFailed;
     if (position != null) result.position = position;
     if (error != null) result.error = error;
+    if (soundOpened != null) result.soundOpened = soundOpened;
+    if (soundChanged != null) result.soundChanged = soundChanged;
+    if (soundXml != null) result.soundXml = soundXml;
+    if (soundSaved != null) result.soundSaved = soundSaved;
+    if (sendProgress != null) result.sendProgress = sendProgress;
+    if (sendClash != null) result.sendClash = sendClash;
+    if (sendDone != null) result.sendDone = sendDone;
+    if (templates != null) result.templates = templates;
+    if (rollDone != null) result.rollDone = rollDone;
+    if (rollFailed != null) result.rollFailed = rollFailed;
     return result;
   }
 
@@ -402,6 +609,16 @@ class FromEngine extends $pb.GeneratedMessage {
     12: FromEngine_Kind.renderFailed,
     13: FromEngine_Kind.position,
     14: FromEngine_Kind.error,
+    15: FromEngine_Kind.soundOpened,
+    16: FromEngine_Kind.soundChanged,
+    17: FromEngine_Kind.soundXml,
+    18: FromEngine_Kind.soundSaved,
+    19: FromEngine_Kind.sendProgress,
+    20: FromEngine_Kind.sendClash,
+    21: FromEngine_Kind.sendDone,
+    22: FromEngine_Kind.templates,
+    23: FromEngine_Kind.rollDone,
+    24: FromEngine_Kind.rollFailed,
     0: FromEngine_Kind.notSet
   };
   static final $pb.BuilderInfo _i = $pb.BuilderInfo(
@@ -409,7 +626,32 @@ class FromEngine extends $pb.GeneratedMessage {
       package:
           const $pb.PackageName(_omitMessageNames ? '' : 'deluge.engine.proto'),
       createEmptyInstance: FromEngine.$_createMessage)
-    ..oo(0, [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14])
+    ..oo(0, [
+      1,
+      2,
+      3,
+      4,
+      5,
+      6,
+      7,
+      8,
+      9,
+      10,
+      11,
+      12,
+      13,
+      14,
+      15,
+      16,
+      17,
+      18,
+      19,
+      20,
+      21,
+      22,
+      23,
+      24
+    ])
     ..aOM<Hello>(1, _omitFieldNames ? '' : 'hello',
         subBuilder: Hello.$_createMessage)
     ..aOM<Heartbeat>(2, _omitFieldNames ? '' : 'heartbeat',
@@ -438,6 +680,26 @@ class FromEngine extends $pb.GeneratedMessage {
         subBuilder: Position.$_createMessage)
     ..aOM<ErrorReply>(14, _omitFieldNames ? '' : 'error',
         subBuilder: ErrorReply.$_createMessage)
+    ..aOM<SoundOpened>(15, _omitFieldNames ? '' : 'soundOpened',
+        subBuilder: SoundOpened.$_createMessage)
+    ..aOM<SoundChanged>(16, _omitFieldNames ? '' : 'soundChanged',
+        subBuilder: SoundChanged.$_createMessage)
+    ..aOM<SoundXml>(17, _omitFieldNames ? '' : 'soundXml',
+        subBuilder: SoundXml.$_createMessage)
+    ..aOM<SoundSaved>(18, _omitFieldNames ? '' : 'soundSaved',
+        subBuilder: SoundSaved.$_createMessage)
+    ..aOM<SendProgress>(19, _omitFieldNames ? '' : 'sendProgress',
+        subBuilder: SendProgress.$_createMessage)
+    ..aOM<SendClash>(20, _omitFieldNames ? '' : 'sendClash',
+        subBuilder: SendClash.$_createMessage)
+    ..aOM<SendDone>(21, _omitFieldNames ? '' : 'sendDone',
+        subBuilder: SendDone.$_createMessage)
+    ..aOM<Templates>(22, _omitFieldNames ? '' : 'templates',
+        subBuilder: Templates.$_createMessage)
+    ..aOM<RollDone>(23, _omitFieldNames ? '' : 'rollDone',
+        subBuilder: RollDone.$_createMessage)
+    ..aOM<RollFailed>(24, _omitFieldNames ? '' : 'rollFailed',
+        subBuilder: RollFailed.$_createMessage)
     ..hasRequiredFields = false;
 
   @$core.Deprecated('See https://github.com/google/protobuf.dart/issues/998.')
@@ -474,6 +736,16 @@ class FromEngine extends $pb.GeneratedMessage {
   @$pb.TagNumber(12)
   @$pb.TagNumber(13)
   @$pb.TagNumber(14)
+  @$pb.TagNumber(15)
+  @$pb.TagNumber(16)
+  @$pb.TagNumber(17)
+  @$pb.TagNumber(18)
+  @$pb.TagNumber(19)
+  @$pb.TagNumber(20)
+  @$pb.TagNumber(21)
+  @$pb.TagNumber(22)
+  @$pb.TagNumber(23)
+  @$pb.TagNumber(24)
   FromEngine_Kind whichKind() => _FromEngine_KindByTag[$_whichOneof(0)]!;
   @$pb.TagNumber(1)
   @$pb.TagNumber(2)
@@ -489,6 +761,16 @@ class FromEngine extends $pb.GeneratedMessage {
   @$pb.TagNumber(12)
   @$pb.TagNumber(13)
   @$pb.TagNumber(14)
+  @$pb.TagNumber(15)
+  @$pb.TagNumber(16)
+  @$pb.TagNumber(17)
+  @$pb.TagNumber(18)
+  @$pb.TagNumber(19)
+  @$pb.TagNumber(20)
+  @$pb.TagNumber(21)
+  @$pb.TagNumber(22)
+  @$pb.TagNumber(23)
+  @$pb.TagNumber(24)
   void clearKind() => $_clearField($_whichOneof(0));
 
   /// Session, card, Setup, devices, status (spec §7.2, §7.4, §7.7)
@@ -647,6 +929,119 @@ class FromEngine extends $pb.GeneratedMessage {
   void clearError() => $_clearField(14);
   @$pb.TagNumber(14)
   ErrorReply ensureError() => $_ensure(13);
+
+  /// Editor (spec-v2 §10.3)
+  @$pb.TagNumber(15)
+  SoundOpened get soundOpened => $_getN(14);
+  @$pb.TagNumber(15)
+  set soundOpened(SoundOpened value) => $_setField(15, value);
+  @$pb.TagNumber(15)
+  $core.bool hasSoundOpened() => $_has(14);
+  @$pb.TagNumber(15)
+  void clearSoundOpened() => $_clearField(15);
+  @$pb.TagNumber(15)
+  SoundOpened ensureSoundOpened() => $_ensure(14);
+
+  @$pb.TagNumber(16)
+  SoundChanged get soundChanged => $_getN(15);
+  @$pb.TagNumber(16)
+  set soundChanged(SoundChanged value) => $_setField(16, value);
+  @$pb.TagNumber(16)
+  $core.bool hasSoundChanged() => $_has(15);
+  @$pb.TagNumber(16)
+  void clearSoundChanged() => $_clearField(16);
+  @$pb.TagNumber(16)
+  SoundChanged ensureSoundChanged() => $_ensure(15);
+
+  @$pb.TagNumber(17)
+  SoundXml get soundXml => $_getN(16);
+  @$pb.TagNumber(17)
+  set soundXml(SoundXml value) => $_setField(17, value);
+  @$pb.TagNumber(17)
+  $core.bool hasSoundXml() => $_has(16);
+  @$pb.TagNumber(17)
+  void clearSoundXml() => $_clearField(17);
+  @$pb.TagNumber(17)
+  SoundXml ensureSoundXml() => $_ensure(16);
+
+  /// Saving and sending (spec-v2 §10.4)
+  @$pb.TagNumber(18)
+  SoundSaved get soundSaved => $_getN(17);
+  @$pb.TagNumber(18)
+  set soundSaved(SoundSaved value) => $_setField(18, value);
+  @$pb.TagNumber(18)
+  $core.bool hasSoundSaved() => $_has(17);
+  @$pb.TagNumber(18)
+  void clearSoundSaved() => $_clearField(18);
+  @$pb.TagNumber(18)
+  SoundSaved ensureSoundSaved() => $_ensure(17);
+
+  @$pb.TagNumber(19)
+  SendProgress get sendProgress => $_getN(18);
+  @$pb.TagNumber(19)
+  set sendProgress(SendProgress value) => $_setField(19, value);
+  @$pb.TagNumber(19)
+  $core.bool hasSendProgress() => $_has(18);
+  @$pb.TagNumber(19)
+  void clearSendProgress() => $_clearField(19);
+  @$pb.TagNumber(19)
+  SendProgress ensureSendProgress() => $_ensure(18);
+
+  @$pb.TagNumber(20)
+  SendClash get sendClash => $_getN(19);
+  @$pb.TagNumber(20)
+  set sendClash(SendClash value) => $_setField(20, value);
+  @$pb.TagNumber(20)
+  $core.bool hasSendClash() => $_has(19);
+  @$pb.TagNumber(20)
+  void clearSendClash() => $_clearField(20);
+  @$pb.TagNumber(20)
+  SendClash ensureSendClash() => $_ensure(19);
+
+  @$pb.TagNumber(21)
+  SendDone get sendDone => $_getN(20);
+  @$pb.TagNumber(21)
+  set sendDone(SendDone value) => $_setField(21, value);
+  @$pb.TagNumber(21)
+  $core.bool hasSendDone() => $_has(20);
+  @$pb.TagNumber(21)
+  void clearSendDone() => $_clearField(21);
+  @$pb.TagNumber(21)
+  SendDone ensureSendDone() => $_ensure(20);
+
+  /// Starting sounds (spec-v2 §10.5)
+  @$pb.TagNumber(22)
+  Templates get templates => $_getN(21);
+  @$pb.TagNumber(22)
+  set templates(Templates value) => $_setField(22, value);
+  @$pb.TagNumber(22)
+  $core.bool hasTemplates() => $_has(21);
+  @$pb.TagNumber(22)
+  void clearTemplates() => $_clearField(22);
+  @$pb.TagNumber(22)
+  Templates ensureTemplates() => $_ensure(21);
+
+  @$pb.TagNumber(23)
+  RollDone get rollDone => $_getN(22);
+  @$pb.TagNumber(23)
+  set rollDone(RollDone value) => $_setField(23, value);
+  @$pb.TagNumber(23)
+  $core.bool hasRollDone() => $_has(22);
+  @$pb.TagNumber(23)
+  void clearRollDone() => $_clearField(23);
+  @$pb.TagNumber(23)
+  RollDone ensureRollDone() => $_ensure(22);
+
+  @$pb.TagNumber(24)
+  RollFailed get rollFailed => $_getN(23);
+  @$pb.TagNumber(24)
+  set rollFailed(RollFailed value) => $_setField(24, value);
+  @$pb.TagNumber(24)
+  $core.bool hasRollFailed() => $_has(23);
+  @$pb.TagNumber(24)
+  void clearRollFailed() => $_clearField(24);
+  @$pb.TagNumber(24)
+  RollFailed ensureRollFailed() => $_ensure(23);
 }
 
 class SetCard extends $pb.GeneratedMessage {
@@ -779,10 +1174,12 @@ class SetSetup extends $pb.GeneratedMessage {
   factory SetSetup({
     $core.Iterable<SetupBinding>? bindings,
     $core.String? fxSong,
+    $core.int? editorChannel,
   }) {
     final result = SetSetup._();
     if (bindings != null) result.bindings.addAll(bindings);
     if (fxSong != null) result.fxSong = fxSong;
+    if (editorChannel != null) result.editorChannel = editorChannel;
     return result;
   }
 
@@ -803,6 +1200,8 @@ class SetSetup extends $pb.GeneratedMessage {
     ..pPM<SetupBinding>(1, _omitFieldNames ? '' : 'bindings',
         subBuilder: SetupBinding.$_createMessage)
     ..aOS(2, _omitFieldNames ? '' : 'fxSong')
+    ..aI(3, _omitFieldNames ? '' : 'editorChannel',
+        fieldType: $pb.PbFieldType.OU3)
     ..hasRequiredFields = false;
 
   @$core.Deprecated('See https://github.com/google/protobuf.dart/issues/998.')
@@ -838,6 +1237,16 @@ class SetSetup extends $pb.GeneratedMessage {
   $core.bool hasFxSong() => $_has(1);
   @$pb.TagNumber(2)
   void clearFxSong() => $_clearField(2);
+
+  /// Editor channel (spec-v2 §5.2, §10.3): 0 = Auto (highest unbound channel), 1..16 = explicit MIDI channel.
+  @$pb.TagNumber(3)
+  $core.int get editorChannel => $_getIZ(2);
+  @$pb.TagNumber(3)
+  set editorChannel($core.int value) => $_setUnsignedInt32(2, value);
+  @$pb.TagNumber(3)
+  $core.bool hasEditorChannel() => $_has(2);
+  @$pb.TagNumber(3)
+  void clearEditorChannel() => $_clearField(3);
 }
 
 class Audition extends $pb.GeneratedMessage {
@@ -1028,10 +1437,12 @@ class SetDevices extends $pb.GeneratedMessage {
   factory SetDevices({
     $core.String? audioOutput,
     $core.Iterable<$core.String>? midiInputs,
+    $core.String? delugePort,
   }) {
     final result = SetDevices._();
     if (audioOutput != null) result.audioOutput = audioOutput;
     if (midiInputs != null) result.midiInputs.addAll(midiInputs);
+    if (delugePort != null) result.delugePort = delugePort;
     return result;
   }
 
@@ -1051,6 +1462,7 @@ class SetDevices extends $pb.GeneratedMessage {
       createEmptyInstance: SetDevices.$_createMessage)
     ..aOS(1, _omitFieldNames ? '' : 'audioOutput')
     ..pPS(2, _omitFieldNames ? '' : 'midiInputs')
+    ..aOS(3, _omitFieldNames ? '' : 'delugePort')
     ..hasRequiredFields = false;
 
   @$core.Deprecated('See https://github.com/google/protobuf.dart/issues/998.')
@@ -1084,6 +1496,15 @@ class SetDevices extends $pb.GeneratedMessage {
 
   @$pb.TagNumber(2)
   $pb.PbList<$core.String> get midiInputs => $_getList(1);
+
+  @$pb.TagNumber(3)
+  $core.String get delugePort => $_getSZ(2);
+  @$pb.TagNumber(3)
+  set delugePort($core.String value) => $_setString(2, value);
+  @$pb.TagNumber(3)
+  $core.bool hasDelugePort() => $_has(2);
+  @$pb.TagNumber(3)
+  void clearDelugePort() => $_clearField(3);
 }
 
 class Shutdown extends $pb.GeneratedMessage {
@@ -1126,18 +1547,136 @@ class Shutdown extends $pb.GeneratedMessage {
   static Shutdown? _defaultInstance;
 }
 
+class SoundPickXml extends $pb.GeneratedMessage {
+  factory SoundPickXml({
+    $core.String? name,
+    $core.String? xml,
+  }) {
+    final result = SoundPickXml._();
+    if (name != null) result.name = name;
+    if (xml != null) result.xml = xml;
+    return result;
+  }
+
+  SoundPickXml._();
+
+  factory SoundPickXml.fromBuffer($core.List<$core.int> data,
+          [$pb.ExtensionRegistry registry = $pb.ExtensionRegistry.EMPTY]) =>
+      SoundPickXml()..mergeFromBuffer(data, registry);
+  factory SoundPickXml.fromJson($core.String json,
+          [$pb.ExtensionRegistry registry = $pb.ExtensionRegistry.EMPTY]) =>
+      SoundPickXml()..mergeFromJson(json, registry);
+
+  static final $pb.BuilderInfo _i = $pb.BuilderInfo(
+      _omitMessageNames ? '' : 'SoundPickXml',
+      package:
+          const $pb.PackageName(_omitMessageNames ? '' : 'deluge.engine.proto'),
+      createEmptyInstance: SoundPickXml.$_createMessage)
+    ..aOS(1, _omitFieldNames ? '' : 'name')
+    ..aOS(2, _omitFieldNames ? '' : 'xml')
+    ..hasRequiredFields = false;
+
+  @$core.Deprecated('See https://github.com/google/protobuf.dart/issues/998.')
+  SoundPickXml clone() => deepCopy();
+  @$core.Deprecated('See https://github.com/google/protobuf.dart/issues/998.')
+  SoundPickXml copyWith(void Function(SoundPickXml) updates) =>
+      super.copyWith((message) => updates(message as SoundPickXml))
+          as SoundPickXml;
+
+  @$core.override
+  $pb.BuilderInfo get info_ => _i;
+
+  @$core.pragma('dart2js:noInline')
+  @$core.Deprecated('Use SoundPickXml() / SoundPickXml.new instead')
+  static SoundPickXml create() => SoundPickXml._();
+  static $pb.GeneratedMessage $_createMessage() => SoundPickXml._();
+  @$core.override
+  SoundPickXml createEmptyInstance() => SoundPickXml._();
+  @$core.pragma('dart2js:noInline')
+  static SoundPickXml getDefault() =>
+      _defaultInstance ??= $pb.GeneratedMessage.$_defaultFor<SoundPickXml>(
+          SoundPickXml.$_createMessage);
+  static SoundPickXml? _defaultInstance;
+
+  @$pb.TagNumber(1)
+  $core.String get name => $_getSZ(0);
+  @$pb.TagNumber(1)
+  set name($core.String value) => $_setString(0, value);
+  @$pb.TagNumber(1)
+  $core.bool hasName() => $_has(0);
+  @$pb.TagNumber(1)
+  void clearName() => $_clearField(1);
+
+  @$pb.TagNumber(2)
+  $core.String get xml => $_getSZ(1);
+  @$pb.TagNumber(2)
+  set xml($core.String value) => $_setString(1, value);
+  @$pb.TagNumber(2)
+  $core.bool hasXml() => $_has(1);
+  @$pb.TagNumber(2)
+  void clearXml() => $_clearField(2);
+}
+
+class SoundPickEditor extends $pb.GeneratedMessage {
+  factory SoundPickEditor() => SoundPickEditor._();
+
+  SoundPickEditor._();
+
+  factory SoundPickEditor.fromBuffer($core.List<$core.int> data,
+          [$pb.ExtensionRegistry registry = $pb.ExtensionRegistry.EMPTY]) =>
+      SoundPickEditor()..mergeFromBuffer(data, registry);
+  factory SoundPickEditor.fromJson($core.String json,
+          [$pb.ExtensionRegistry registry = $pb.ExtensionRegistry.EMPTY]) =>
+      SoundPickEditor()..mergeFromJson(json, registry);
+
+  static final $pb.BuilderInfo _i = $pb.BuilderInfo(
+      _omitMessageNames ? '' : 'SoundPickEditor',
+      package:
+          const $pb.PackageName(_omitMessageNames ? '' : 'deluge.engine.proto'),
+      createEmptyInstance: SoundPickEditor.$_createMessage)
+    ..hasRequiredFields = false;
+
+  @$core.Deprecated('See https://github.com/google/protobuf.dart/issues/998.')
+  SoundPickEditor clone() => deepCopy();
+  @$core.Deprecated('See https://github.com/google/protobuf.dart/issues/998.')
+  SoundPickEditor copyWith(void Function(SoundPickEditor) updates) =>
+      super.copyWith((message) => updates(message as SoundPickEditor))
+          as SoundPickEditor;
+
+  @$core.override
+  $pb.BuilderInfo get info_ => _i;
+
+  @$core.pragma('dart2js:noInline')
+  @$core.Deprecated('Use SoundPickEditor() / SoundPickEditor.new instead')
+  static SoundPickEditor create() => SoundPickEditor._();
+  static $pb.GeneratedMessage $_createMessage() => SoundPickEditor._();
+  @$core.override
+  SoundPickEditor createEmptyInstance() => SoundPickEditor._();
+  @$core.pragma('dart2js:noInline')
+  static SoundPickEditor getDefault() =>
+      _defaultInstance ??= $pb.GeneratedMessage.$_defaultFor<SoundPickEditor>(
+          SoundPickEditor.$_createMessage);
+  static SoundPickEditor? _defaultInstance;
+}
+
 enum SoundPick_Target { part, lane, notSet }
+
+enum SoundPick_Sound { path, xml, editor, notSet }
 
 class SoundPick extends $pb.GeneratedMessage {
   factory SoundPick({
     $core.int? part,
     $core.int? lane,
     $core.String? path,
+    SoundPickXml? xml,
+    SoundPickEditor? editor,
   }) {
     final result = SoundPick._();
     if (part != null) result.part = part;
     if (lane != null) result.lane = lane;
     if (path != null) result.path = path;
+    if (xml != null) result.xml = xml;
+    if (editor != null) result.editor = editor;
     return result;
   }
 
@@ -1155,15 +1694,26 @@ class SoundPick extends $pb.GeneratedMessage {
     2: SoundPick_Target.lane,
     0: SoundPick_Target.notSet
   };
+  static const $core.Map<$core.int, SoundPick_Sound> _SoundPick_SoundByTag = {
+    3: SoundPick_Sound.path,
+    4: SoundPick_Sound.xml,
+    5: SoundPick_Sound.editor,
+    0: SoundPick_Sound.notSet
+  };
   static final $pb.BuilderInfo _i = $pb.BuilderInfo(
       _omitMessageNames ? '' : 'SoundPick',
       package:
           const $pb.PackageName(_omitMessageNames ? '' : 'deluge.engine.proto'),
       createEmptyInstance: SoundPick.$_createMessage)
     ..oo(0, [1, 2])
+    ..oo(1, [3, 4, 5])
     ..aI(1, _omitFieldNames ? '' : 'part', fieldType: $pb.PbFieldType.OU3)
     ..aI(2, _omitFieldNames ? '' : 'lane', fieldType: $pb.PbFieldType.OU3)
     ..aOS(3, _omitFieldNames ? '' : 'path')
+    ..aOM<SoundPickXml>(4, _omitFieldNames ? '' : 'xml',
+        subBuilder: SoundPickXml.$_createMessage)
+    ..aOM<SoundPickEditor>(5, _omitFieldNames ? '' : 'editor',
+        subBuilder: SoundPickEditor.$_createMessage)
     ..hasRequiredFields = false;
 
   @$core.Deprecated('See https://github.com/google/protobuf.dart/issues/998.')
@@ -1193,6 +1743,15 @@ class SoundPick extends $pb.GeneratedMessage {
   @$pb.TagNumber(2)
   void clearTarget() => $_clearField($_whichOneof(0));
 
+  @$pb.TagNumber(3)
+  @$pb.TagNumber(4)
+  @$pb.TagNumber(5)
+  SoundPick_Sound whichSound() => _SoundPick_SoundByTag[$_whichOneof(1)]!;
+  @$pb.TagNumber(3)
+  @$pb.TagNumber(4)
+  @$pb.TagNumber(5)
+  void clearSound() => $_clearField($_whichOneof(1));
+
   @$pb.TagNumber(1)
   $core.int get part => $_getIZ(0);
   @$pb.TagNumber(1)
@@ -1219,6 +1778,28 @@ class SoundPick extends $pb.GeneratedMessage {
   $core.bool hasPath() => $_has(2);
   @$pb.TagNumber(3)
   void clearPath() => $_clearField(3);
+
+  @$pb.TagNumber(4)
+  SoundPickXml get xml => $_getN(3);
+  @$pb.TagNumber(4)
+  set xml(SoundPickXml value) => $_setField(4, value);
+  @$pb.TagNumber(4)
+  $core.bool hasXml() => $_has(3);
+  @$pb.TagNumber(4)
+  void clearXml() => $_clearField(4);
+  @$pb.TagNumber(4)
+  SoundPickXml ensureXml() => $_ensure(3);
+
+  @$pb.TagNumber(5)
+  SoundPickEditor get editor => $_getN(4);
+  @$pb.TagNumber(5)
+  set editor(SoundPickEditor value) => $_setField(5, value);
+  @$pb.TagNumber(5)
+  $core.bool hasEditor() => $_has(4);
+  @$pb.TagNumber(5)
+  void clearEditor() => $_clearField(5);
+  @$pb.TagNumber(5)
+  SoundPickEditor ensureEditor() => $_ensure(4);
 }
 
 class Recipe extends $pb.GeneratedMessage {
@@ -1875,6 +2456,8 @@ class Hello extends $pb.GeneratedMessage {
   @$pb.TagNumber(3)
   void clearFirmwareCommit() => $_clearField(3);
 
+  /// Subset of v1: "setups", "audition", "pieces", "render", "play_live";
+  /// v2 (spec-v2 §10.1): "editor", "save", "send_to_deluge", "roll", "try_in_piece", "try_unsaved", "kits".
   @$pb.TagNumber(4)
   $pb.PbList<$core.String> get capabilities => $_getList(3);
 }
@@ -2894,10 +3477,14 @@ class SetupApplied extends $pb.GeneratedMessage {
   factory SetupApplied({
     $core.Iterable<BindingResult>? results,
     FxSongResult? fxSongResult,
+    $core.int? editorChannel,
+    $core.bool? editorAllChannels,
   }) {
     final result = SetupApplied._();
     if (results != null) result.results.addAll(results);
     if (fxSongResult != null) result.fxSongResult = fxSongResult;
+    if (editorChannel != null) result.editorChannel = editorChannel;
+    if (editorAllChannels != null) result.editorAllChannels = editorAllChannels;
     return result;
   }
 
@@ -2919,6 +3506,9 @@ class SetupApplied extends $pb.GeneratedMessage {
         subBuilder: BindingResult.$_createMessage)
     ..aOM<FxSongResult>(2, _omitFieldNames ? '' : 'fxSongResult',
         subBuilder: FxSongResult.$_createMessage)
+    ..aI(3, _omitFieldNames ? '' : 'editorChannel',
+        fieldType: $pb.PbFieldType.OU3)
+    ..aOB(4, _omitFieldNames ? '' : 'editorAllChannels')
     ..hasRequiredFields = false;
 
   @$core.Deprecated('See https://github.com/google/protobuf.dart/issues/998.')
@@ -2956,6 +3546,26 @@ class SetupApplied extends $pb.GeneratedMessage {
   void clearFxSongResult() => $_clearField(2);
   @$pb.TagNumber(2)
   FxSongResult ensureFxSongResult() => $_ensure(1);
+
+  /// Editor channel the Editor sound listens on (spec-v2 §5.2, §10.3): 1..16, or 0 for none (all 16 channels bound).
+  @$pb.TagNumber(3)
+  $core.int get editorChannel => $_getIZ(2);
+  @$pb.TagNumber(3)
+  set editorChannel($core.int value) => $_setUnsignedInt32(2, value);
+  @$pb.TagNumber(3)
+  $core.bool hasEditorChannel() => $_has(2);
+  @$pb.TagNumber(3)
+  void clearEditorChannel() => $_clearField(3);
+
+  /// True when Auto has an empty Setup and the host rewrites every external channel to editor_channel (spec-v2 §5.2).
+  @$pb.TagNumber(4)
+  $core.bool get editorAllChannels => $_getBF(3);
+  @$pb.TagNumber(4)
+  set editorAllChannels($core.bool value) => $_setBool(3, value);
+  @$pb.TagNumber(4)
+  $core.bool hasEditorAllChannels() => $_has(3);
+  @$pb.TagNumber(4)
+  void clearEditorAllChannels() => $_clearField(4);
 }
 
 class MidiActivity extends $pb.GeneratedMessage {
@@ -3020,10 +3630,12 @@ class Devices extends $pb.GeneratedMessage {
   factory Devices({
     $core.Iterable<$core.String>? audioOutputs,
     $core.Iterable<$core.String>? midiInputs,
+    $core.Iterable<$core.String>? delugePorts,
   }) {
     final result = Devices._();
     if (audioOutputs != null) result.audioOutputs.addAll(audioOutputs);
     if (midiInputs != null) result.midiInputs.addAll(midiInputs);
+    if (delugePorts != null) result.delugePorts.addAll(delugePorts);
     return result;
   }
 
@@ -3043,6 +3655,7 @@ class Devices extends $pb.GeneratedMessage {
       createEmptyInstance: Devices.$_createMessage)
     ..pPS(1, _omitFieldNames ? '' : 'audioOutputs')
     ..pPS(2, _omitFieldNames ? '' : 'midiInputs')
+    ..pPS(3, _omitFieldNames ? '' : 'delugePorts')
     ..hasRequiredFields = false;
 
   @$core.Deprecated('See https://github.com/google/protobuf.dart/issues/998.')
@@ -3070,6 +3683,9 @@ class Devices extends $pb.GeneratedMessage {
 
   @$pb.TagNumber(2)
   $pb.PbList<$core.String> get midiInputs => $_getList(1);
+
+  @$pb.TagNumber(3)
+  $pb.PbList<$core.String> get delugePorts => $_getList(2);
 }
 
 class Freeze extends $pb.GeneratedMessage {
@@ -3870,6 +4486,2473 @@ class Position extends $pb.GeneratedMessage {
   $core.bool hasTimeS() => $_has(1);
   @$pb.TagNumber(2)
   void clearTimeS() => $_clearField(2);
+}
+
+enum Value_Kind { number, text, notSet }
+
+/// Stored Setting value (spec-v2 §5.3, §10.3): raw integer for params/numeric fields, or the file's string for
+/// enums/text.
+class Value extends $pb.GeneratedMessage {
+  factory Value({
+    $fixnum.Int64? number,
+    $core.String? text,
+  }) {
+    final result = Value._();
+    if (number != null) result.number = number;
+    if (text != null) result.text = text;
+    return result;
+  }
+
+  Value._();
+
+  factory Value.fromBuffer($core.List<$core.int> data,
+          [$pb.ExtensionRegistry registry = $pb.ExtensionRegistry.EMPTY]) =>
+      Value()..mergeFromBuffer(data, registry);
+  factory Value.fromJson($core.String json,
+          [$pb.ExtensionRegistry registry = $pb.ExtensionRegistry.EMPTY]) =>
+      Value()..mergeFromJson(json, registry);
+
+  static const $core.Map<$core.int, Value_Kind> _Value_KindByTag = {
+    1: Value_Kind.number,
+    2: Value_Kind.text,
+    0: Value_Kind.notSet
+  };
+  static final $pb.BuilderInfo _i = $pb.BuilderInfo(
+      _omitMessageNames ? '' : 'Value',
+      package:
+          const $pb.PackageName(_omitMessageNames ? '' : 'deluge.engine.proto'),
+      createEmptyInstance: Value.$_createMessage)
+    ..oo(0, [1, 2])
+    ..aInt64(1, _omitFieldNames ? '' : 'number')
+    ..aOS(2, _omitFieldNames ? '' : 'text')
+    ..hasRequiredFields = false;
+
+  @$core.Deprecated('See https://github.com/google/protobuf.dart/issues/998.')
+  Value clone() => deepCopy();
+  @$core.Deprecated('See https://github.com/google/protobuf.dart/issues/998.')
+  Value copyWith(void Function(Value) updates) =>
+      super.copyWith((message) => updates(message as Value)) as Value;
+
+  @$core.override
+  $pb.BuilderInfo get info_ => _i;
+
+  @$core.pragma('dart2js:noInline')
+  @$core.Deprecated('Use Value() / Value.new instead')
+  static Value create() => Value._();
+  static $pb.GeneratedMessage $_createMessage() => Value._();
+  @$core.override
+  Value createEmptyInstance() => Value._();
+  @$core.pragma('dart2js:noInline')
+  static Value getDefault() => _defaultInstance ??=
+      $pb.GeneratedMessage.$_defaultFor<Value>(Value.$_createMessage);
+  static Value? _defaultInstance;
+
+  @$pb.TagNumber(1)
+  @$pb.TagNumber(2)
+  Value_Kind whichKind() => _Value_KindByTag[$_whichOneof(0)]!;
+  @$pb.TagNumber(1)
+  @$pb.TagNumber(2)
+  void clearKind() => $_clearField($_whichOneof(0));
+
+  @$pb.TagNumber(1)
+  $fixnum.Int64 get number => $_getI64(0);
+  @$pb.TagNumber(1)
+  set number($fixnum.Int64 value) => $_setInt64(0, value);
+  @$pb.TagNumber(1)
+  $core.bool hasNumber() => $_has(0);
+  @$pb.TagNumber(1)
+  void clearNumber() => $_clearField(1);
+
+  @$pb.TagNumber(2)
+  $core.String get text => $_getSZ(1);
+  @$pb.TagNumber(2)
+  set text($core.String value) => $_setString(1, value);
+  @$pb.TagNumber(2)
+  $core.bool hasText() => $_has(1);
+  @$pb.TagNumber(2)
+  void clearText() => $_clearField(2);
+}
+
+class SettingValue extends $pb.GeneratedMessage {
+  factory SettingValue({
+    $core.String? name,
+    Value? value,
+  }) {
+    final result = SettingValue._();
+    if (name != null) result.name = name;
+    if (value != null) result.value = value;
+    return result;
+  }
+
+  SettingValue._();
+
+  factory SettingValue.fromBuffer($core.List<$core.int> data,
+          [$pb.ExtensionRegistry registry = $pb.ExtensionRegistry.EMPTY]) =>
+      SettingValue()..mergeFromBuffer(data, registry);
+  factory SettingValue.fromJson($core.String json,
+          [$pb.ExtensionRegistry registry = $pb.ExtensionRegistry.EMPTY]) =>
+      SettingValue()..mergeFromJson(json, registry);
+
+  static final $pb.BuilderInfo _i = $pb.BuilderInfo(
+      _omitMessageNames ? '' : 'SettingValue',
+      package:
+          const $pb.PackageName(_omitMessageNames ? '' : 'deluge.engine.proto'),
+      createEmptyInstance: SettingValue.$_createMessage)
+    ..aOS(1, _omitFieldNames ? '' : 'name')
+    ..aOM<Value>(2, _omitFieldNames ? '' : 'value',
+        subBuilder: Value.$_createMessage)
+    ..hasRequiredFields = false;
+
+  @$core.Deprecated('See https://github.com/google/protobuf.dart/issues/998.')
+  SettingValue clone() => deepCopy();
+  @$core.Deprecated('See https://github.com/google/protobuf.dart/issues/998.')
+  SettingValue copyWith(void Function(SettingValue) updates) =>
+      super.copyWith((message) => updates(message as SettingValue))
+          as SettingValue;
+
+  @$core.override
+  $pb.BuilderInfo get info_ => _i;
+
+  @$core.pragma('dart2js:noInline')
+  @$core.Deprecated('Use SettingValue() / SettingValue.new instead')
+  static SettingValue create() => SettingValue._();
+  static $pb.GeneratedMessage $_createMessage() => SettingValue._();
+  @$core.override
+  SettingValue createEmptyInstance() => SettingValue._();
+  @$core.pragma('dart2js:noInline')
+  static SettingValue getDefault() =>
+      _defaultInstance ??= $pb.GeneratedMessage.$_defaultFor<SettingValue>(
+          SettingValue.$_createMessage);
+  static SettingValue? _defaultInstance;
+
+  @$pb.TagNumber(1)
+  $core.String get name => $_getSZ(0);
+  @$pb.TagNumber(1)
+  set name($core.String value) => $_setString(0, value);
+  @$pb.TagNumber(1)
+  $core.bool hasName() => $_has(0);
+  @$pb.TagNumber(1)
+  void clearName() => $_clearField(1);
+
+  @$pb.TagNumber(2)
+  Value get value => $_getN(1);
+  @$pb.TagNumber(2)
+  set value(Value value) => $_setField(2, value);
+  @$pb.TagNumber(2)
+  $core.bool hasValue() => $_has(1);
+  @$pb.TagNumber(2)
+  void clearValue() => $_clearField(2);
+  @$pb.TagNumber(2)
+  Value ensureValue() => $_ensure(1);
+}
+
+/// Patch cable identifier (spec-v2 §5.3, §10.3): source as written in the preset file, destination by its catalogue
+/// protocol name.
+class Cable extends $pb.GeneratedMessage {
+  factory Cable({
+    $core.String? source,
+    $core.String? destination,
+  }) {
+    final result = Cable._();
+    if (source != null) result.source = source;
+    if (destination != null) result.destination = destination;
+    return result;
+  }
+
+  Cable._();
+
+  factory Cable.fromBuffer($core.List<$core.int> data,
+          [$pb.ExtensionRegistry registry = $pb.ExtensionRegistry.EMPTY]) =>
+      Cable()..mergeFromBuffer(data, registry);
+  factory Cable.fromJson($core.String json,
+          [$pb.ExtensionRegistry registry = $pb.ExtensionRegistry.EMPTY]) =>
+      Cable()..mergeFromJson(json, registry);
+
+  static final $pb.BuilderInfo _i = $pb.BuilderInfo(
+      _omitMessageNames ? '' : 'Cable',
+      package:
+          const $pb.PackageName(_omitMessageNames ? '' : 'deluge.engine.proto'),
+      createEmptyInstance: Cable.$_createMessage)
+    ..aOS(1, _omitFieldNames ? '' : 'source')
+    ..aOS(2, _omitFieldNames ? '' : 'destination')
+    ..hasRequiredFields = false;
+
+  @$core.Deprecated('See https://github.com/google/protobuf.dart/issues/998.')
+  Cable clone() => deepCopy();
+  @$core.Deprecated('See https://github.com/google/protobuf.dart/issues/998.')
+  Cable copyWith(void Function(Cable) updates) =>
+      super.copyWith((message) => updates(message as Cable)) as Cable;
+
+  @$core.override
+  $pb.BuilderInfo get info_ => _i;
+
+  @$core.pragma('dart2js:noInline')
+  @$core.Deprecated('Use Cable() / Cable.new instead')
+  static Cable create() => Cable._();
+  static $pb.GeneratedMessage $_createMessage() => Cable._();
+  @$core.override
+  Cable createEmptyInstance() => Cable._();
+  @$core.pragma('dart2js:noInline')
+  static Cable getDefault() => _defaultInstance ??=
+      $pb.GeneratedMessage.$_defaultFor<Cable>(Cable.$_createMessage);
+  static Cable? _defaultInstance;
+
+  @$pb.TagNumber(1)
+  $core.String get source => $_getSZ(0);
+  @$pb.TagNumber(1)
+  set source($core.String value) => $_setString(0, value);
+  @$pb.TagNumber(1)
+  $core.bool hasSource() => $_has(0);
+  @$pb.TagNumber(1)
+  void clearSource() => $_clearField(1);
+
+  @$pb.TagNumber(2)
+  $core.String get destination => $_getSZ(1);
+  @$pb.TagNumber(2)
+  set destination($core.String value) => $_setString(1, value);
+  @$pb.TagNumber(2)
+  $core.bool hasDestination() => $_has(1);
+  @$pb.TagNumber(2)
+  void clearDestination() => $_clearField(2);
+}
+
+class PatchCable extends $pb.GeneratedMessage {
+  factory PatchCable({
+    Cable? cable,
+    $core.String? depthOf,
+    $fixnum.Int64? amount,
+    $core.String? polarity,
+  }) {
+    final result = PatchCable._();
+    if (cable != null) result.cable = cable;
+    if (depthOf != null) result.depthOf = depthOf;
+    if (amount != null) result.amount = amount;
+    if (polarity != null) result.polarity = polarity;
+    return result;
+  }
+
+  PatchCable._();
+
+  factory PatchCable.fromBuffer($core.List<$core.int> data,
+          [$pb.ExtensionRegistry registry = $pb.ExtensionRegistry.EMPTY]) =>
+      PatchCable()..mergeFromBuffer(data, registry);
+  factory PatchCable.fromJson($core.String json,
+          [$pb.ExtensionRegistry registry = $pb.ExtensionRegistry.EMPTY]) =>
+      PatchCable()..mergeFromJson(json, registry);
+
+  static final $pb.BuilderInfo _i = $pb.BuilderInfo(
+      _omitMessageNames ? '' : 'PatchCable',
+      package:
+          const $pb.PackageName(_omitMessageNames ? '' : 'deluge.engine.proto'),
+      createEmptyInstance: PatchCable.$_createMessage)
+    ..aOM<Cable>(1, _omitFieldNames ? '' : 'cable',
+        subBuilder: Cable.$_createMessage)
+    ..aOS(2, _omitFieldNames ? '' : 'depthOf')
+    ..aInt64(3, _omitFieldNames ? '' : 'amount')
+    ..aOS(4, _omitFieldNames ? '' : 'polarity')
+    ..hasRequiredFields = false;
+
+  @$core.Deprecated('See https://github.com/google/protobuf.dart/issues/998.')
+  PatchCable clone() => deepCopy();
+  @$core.Deprecated('See https://github.com/google/protobuf.dart/issues/998.')
+  PatchCable copyWith(void Function(PatchCable) updates) =>
+      super.copyWith((message) => updates(message as PatchCable)) as PatchCable;
+
+  @$core.override
+  $pb.BuilderInfo get info_ => _i;
+
+  @$core.pragma('dart2js:noInline')
+  @$core.Deprecated('Use PatchCable() / PatchCable.new instead')
+  static PatchCable create() => PatchCable._();
+  static $pb.GeneratedMessage $_createMessage() => PatchCable._();
+  @$core.override
+  PatchCable createEmptyInstance() => PatchCable._();
+  @$core.pragma('dart2js:noInline')
+  static PatchCable getDefault() => _defaultInstance ??=
+      $pb.GeneratedMessage.$_defaultFor<PatchCable>(PatchCable.$_createMessage);
+  static PatchCable? _defaultInstance;
+
+  @$pb.TagNumber(1)
+  Cable get cable => $_getN(0);
+  @$pb.TagNumber(1)
+  set cable(Cable value) => $_setField(1, value);
+  @$pb.TagNumber(1)
+  $core.bool hasCable() => $_has(0);
+  @$pb.TagNumber(1)
+  void clearCable() => $_clearField(1);
+  @$pb.TagNumber(1)
+  Cable ensureCable() => $_ensure(0);
+
+  /// When set, this cable controls the depth of the cable (depth_of -> cable.destination) (spec-v2 §5.3).
+  @$pb.TagNumber(2)
+  $core.String get depthOf => $_getSZ(1);
+  @$pb.TagNumber(2)
+  set depthOf($core.String value) => $_setString(1, value);
+  @$pb.TagNumber(2)
+  $core.bool hasDepthOf() => $_has(1);
+  @$pb.TagNumber(2)
+  void clearDepthOf() => $_clearField(2);
+
+  @$pb.TagNumber(3)
+  $fixnum.Int64 get amount => $_getI64(2);
+  @$pb.TagNumber(3)
+  set amount($fixnum.Int64 value) => $_setInt64(2, value);
+  @$pb.TagNumber(3)
+  $core.bool hasAmount() => $_has(2);
+  @$pb.TagNumber(3)
+  void clearAmount() => $_clearField(3);
+
+  @$pb.TagNumber(4)
+  $core.String get polarity => $_getSZ(3);
+  @$pb.TagNumber(4)
+  set polarity($core.String value) => $_setString(3, value);
+  @$pb.TagNumber(4)
+  $core.bool hasPolarity() => $_has(3);
+  @$pb.TagNumber(4)
+  void clearPolarity() => $_clearField(4);
+}
+
+enum OpenSound_Source { path, xml, notSet }
+
+class OpenSound extends $pb.GeneratedMessage {
+  factory OpenSound({
+    $core.String? path,
+    $core.String? xml,
+    $core.String? name,
+    $core.String? sourcePath,
+  }) {
+    final result = OpenSound._();
+    if (path != null) result.path = path;
+    if (xml != null) result.xml = xml;
+    if (name != null) result.name = name;
+    if (sourcePath != null) result.sourcePath = sourcePath;
+    return result;
+  }
+
+  OpenSound._();
+
+  factory OpenSound.fromBuffer($core.List<$core.int> data,
+          [$pb.ExtensionRegistry registry = $pb.ExtensionRegistry.EMPTY]) =>
+      OpenSound()..mergeFromBuffer(data, registry);
+  factory OpenSound.fromJson($core.String json,
+          [$pb.ExtensionRegistry registry = $pb.ExtensionRegistry.EMPTY]) =>
+      OpenSound()..mergeFromJson(json, registry);
+
+  static const $core.Map<$core.int, OpenSound_Source> _OpenSound_SourceByTag = {
+    1: OpenSound_Source.path,
+    2: OpenSound_Source.xml,
+    0: OpenSound_Source.notSet
+  };
+  static final $pb.BuilderInfo _i = $pb.BuilderInfo(
+      _omitMessageNames ? '' : 'OpenSound',
+      package:
+          const $pb.PackageName(_omitMessageNames ? '' : 'deluge.engine.proto'),
+      createEmptyInstance: OpenSound.$_createMessage)
+    ..oo(0, [1, 2])
+    ..aOS(1, _omitFieldNames ? '' : 'path')
+    ..aOS(2, _omitFieldNames ? '' : 'xml')
+    ..aOS(3, _omitFieldNames ? '' : 'name')
+    ..aOS(4, _omitFieldNames ? '' : 'sourcePath')
+    ..hasRequiredFields = false;
+
+  @$core.Deprecated('See https://github.com/google/protobuf.dart/issues/998.')
+  OpenSound clone() => deepCopy();
+  @$core.Deprecated('See https://github.com/google/protobuf.dart/issues/998.')
+  OpenSound copyWith(void Function(OpenSound) updates) =>
+      super.copyWith((message) => updates(message as OpenSound)) as OpenSound;
+
+  @$core.override
+  $pb.BuilderInfo get info_ => _i;
+
+  @$core.pragma('dart2js:noInline')
+  @$core.Deprecated('Use OpenSound() / OpenSound.new instead')
+  static OpenSound create() => OpenSound._();
+  static $pb.GeneratedMessage $_createMessage() => OpenSound._();
+  @$core.override
+  OpenSound createEmptyInstance() => OpenSound._();
+  @$core.pragma('dart2js:noInline')
+  static OpenSound getDefault() => _defaultInstance ??=
+      $pb.GeneratedMessage.$_defaultFor<OpenSound>(OpenSound.$_createMessage);
+  static OpenSound? _defaultInstance;
+
+  @$pb.TagNumber(1)
+  @$pb.TagNumber(2)
+  OpenSound_Source whichSource() => _OpenSound_SourceByTag[$_whichOneof(0)]!;
+  @$pb.TagNumber(1)
+  @$pb.TagNumber(2)
+  void clearSource() => $_clearField($_whichOneof(0));
+
+  @$pb.TagNumber(1)
+  $core.String get path => $_getSZ(0);
+  @$pb.TagNumber(1)
+  set path($core.String value) => $_setString(0, value);
+  @$pb.TagNumber(1)
+  $core.bool hasPath() => $_has(0);
+  @$pb.TagNumber(1)
+  void clearPath() => $_clearField(1);
+
+  @$pb.TagNumber(2)
+  $core.String get xml => $_getSZ(1);
+  @$pb.TagNumber(2)
+  set xml($core.String value) => $_setString(1, value);
+  @$pb.TagNumber(2)
+  $core.bool hasXml() => $_has(1);
+  @$pb.TagNumber(2)
+  void clearXml() => $_clearField(2);
+
+  @$pb.TagNumber(3)
+  $core.String get name => $_getSZ(2);
+  @$pb.TagNumber(3)
+  set name($core.String value) => $_setString(2, value);
+  @$pb.TagNumber(3)
+  $core.bool hasName() => $_has(2);
+  @$pb.TagNumber(3)
+  void clearName() => $_clearField(3);
+
+  @$pb.TagNumber(4)
+  $core.String get sourcePath => $_getSZ(3);
+  @$pb.TagNumber(4)
+  set sourcePath($core.String value) => $_setString(3, value);
+  @$pb.TagNumber(4)
+  $core.bool hasSourcePath() => $_has(3);
+  @$pb.TagNumber(4)
+  void clearSourcePath() => $_clearField(4);
+}
+
+class CloseSound extends $pb.GeneratedMessage {
+  factory CloseSound() => CloseSound._();
+
+  CloseSound._();
+
+  factory CloseSound.fromBuffer($core.List<$core.int> data,
+          [$pb.ExtensionRegistry registry = $pb.ExtensionRegistry.EMPTY]) =>
+      CloseSound()..mergeFromBuffer(data, registry);
+  factory CloseSound.fromJson($core.String json,
+          [$pb.ExtensionRegistry registry = $pb.ExtensionRegistry.EMPTY]) =>
+      CloseSound()..mergeFromJson(json, registry);
+
+  static final $pb.BuilderInfo _i = $pb.BuilderInfo(
+      _omitMessageNames ? '' : 'CloseSound',
+      package:
+          const $pb.PackageName(_omitMessageNames ? '' : 'deluge.engine.proto'),
+      createEmptyInstance: CloseSound.$_createMessage)
+    ..hasRequiredFields = false;
+
+  @$core.Deprecated('See https://github.com/google/protobuf.dart/issues/998.')
+  CloseSound clone() => deepCopy();
+  @$core.Deprecated('See https://github.com/google/protobuf.dart/issues/998.')
+  CloseSound copyWith(void Function(CloseSound) updates) =>
+      super.copyWith((message) => updates(message as CloseSound)) as CloseSound;
+
+  @$core.override
+  $pb.BuilderInfo get info_ => _i;
+
+  @$core.pragma('dart2js:noInline')
+  @$core.Deprecated('Use CloseSound() / CloseSound.new instead')
+  static CloseSound create() => CloseSound._();
+  static $pb.GeneratedMessage $_createMessage() => CloseSound._();
+  @$core.override
+  CloseSound createEmptyInstance() => CloseSound._();
+  @$core.pragma('dart2js:noInline')
+  static CloseSound getDefault() => _defaultInstance ??=
+      $pb.GeneratedMessage.$_defaultFor<CloseSound>(CloseSound.$_createMessage);
+  static CloseSound? _defaultInstance;
+}
+
+class Edit extends $pb.GeneratedMessage {
+  factory Edit({
+    $fixnum.Int64? seq,
+    $core.Iterable<SettingValue>? settings,
+    $core.Iterable<PatchCable>? cables,
+    $core.bool? drag,
+  }) {
+    final result = Edit._();
+    if (seq != null) result.seq = seq;
+    if (settings != null) result.settings.addAll(settings);
+    if (cables != null) result.cables.addAll(cables);
+    if (drag != null) result.drag = drag;
+    return result;
+  }
+
+  Edit._();
+
+  factory Edit.fromBuffer($core.List<$core.int> data,
+          [$pb.ExtensionRegistry registry = $pb.ExtensionRegistry.EMPTY]) =>
+      Edit()..mergeFromBuffer(data, registry);
+  factory Edit.fromJson($core.String json,
+          [$pb.ExtensionRegistry registry = $pb.ExtensionRegistry.EMPTY]) =>
+      Edit()..mergeFromJson(json, registry);
+
+  static final $pb.BuilderInfo _i = $pb.BuilderInfo(
+      _omitMessageNames ? '' : 'Edit',
+      package:
+          const $pb.PackageName(_omitMessageNames ? '' : 'deluge.engine.proto'),
+      createEmptyInstance: Edit.$_createMessage)
+    ..a<$fixnum.Int64>(1, _omitFieldNames ? '' : 'seq', $pb.PbFieldType.OU6,
+        defaultOrMaker: $fixnum.Int64.ZERO)
+    ..pPM<SettingValue>(2, _omitFieldNames ? '' : 'settings',
+        subBuilder: SettingValue.$_createMessage)
+    ..pPM<PatchCable>(3, _omitFieldNames ? '' : 'cables',
+        subBuilder: PatchCable.$_createMessage)
+    ..aOB(4, _omitFieldNames ? '' : 'drag')
+    ..hasRequiredFields = false;
+
+  @$core.Deprecated('See https://github.com/google/protobuf.dart/issues/998.')
+  Edit clone() => deepCopy();
+  @$core.Deprecated('See https://github.com/google/protobuf.dart/issues/998.')
+  Edit copyWith(void Function(Edit) updates) =>
+      super.copyWith((message) => updates(message as Edit)) as Edit;
+
+  @$core.override
+  $pb.BuilderInfo get info_ => _i;
+
+  @$core.pragma('dart2js:noInline')
+  @$core.Deprecated('Use Edit() / Edit.new instead')
+  static Edit create() => Edit._();
+  static $pb.GeneratedMessage $_createMessage() => Edit._();
+  @$core.override
+  Edit createEmptyInstance() => Edit._();
+  @$core.pragma('dart2js:noInline')
+  static Edit getDefault() => _defaultInstance ??=
+      $pb.GeneratedMessage.$_defaultFor<Edit>(Edit.$_createMessage);
+  static Edit? _defaultInstance;
+
+  @$pb.TagNumber(1)
+  $fixnum.Int64 get seq => $_getI64(0);
+  @$pb.TagNumber(1)
+  set seq($fixnum.Int64 value) => $_setInt64(0, value);
+  @$pb.TagNumber(1)
+  $core.bool hasSeq() => $_has(0);
+  @$pb.TagNumber(1)
+  void clearSeq() => $_clearField(1);
+
+  @$pb.TagNumber(2)
+  $pb.PbList<SettingValue> get settings => $_getList(1);
+
+  @$pb.TagNumber(3)
+  $pb.PbList<PatchCable> get cables => $_getList(2);
+
+  @$pb.TagNumber(4)
+  $core.bool get drag => $_getBF(3);
+  @$pb.TagNumber(4)
+  set drag($core.bool value) => $_setBool(3, value);
+  @$pb.TagNumber(4)
+  $core.bool hasDrag() => $_has(3);
+  @$pb.TagNumber(4)
+  void clearDrag() => $_clearField(4);
+}
+
+class GetSoundXml extends $pb.GeneratedMessage {
+  factory GetSoundXml() => GetSoundXml._();
+
+  GetSoundXml._();
+
+  factory GetSoundXml.fromBuffer($core.List<$core.int> data,
+          [$pb.ExtensionRegistry registry = $pb.ExtensionRegistry.EMPTY]) =>
+      GetSoundXml()..mergeFromBuffer(data, registry);
+  factory GetSoundXml.fromJson($core.String json,
+          [$pb.ExtensionRegistry registry = $pb.ExtensionRegistry.EMPTY]) =>
+      GetSoundXml()..mergeFromJson(json, registry);
+
+  static final $pb.BuilderInfo _i = $pb.BuilderInfo(
+      _omitMessageNames ? '' : 'GetSoundXml',
+      package:
+          const $pb.PackageName(_omitMessageNames ? '' : 'deluge.engine.proto'),
+      createEmptyInstance: GetSoundXml.$_createMessage)
+    ..hasRequiredFields = false;
+
+  @$core.Deprecated('See https://github.com/google/protobuf.dart/issues/998.')
+  GetSoundXml clone() => deepCopy();
+  @$core.Deprecated('See https://github.com/google/protobuf.dart/issues/998.')
+  GetSoundXml copyWith(void Function(GetSoundXml) updates) =>
+      super.copyWith((message) => updates(message as GetSoundXml))
+          as GetSoundXml;
+
+  @$core.override
+  $pb.BuilderInfo get info_ => _i;
+
+  @$core.pragma('dart2js:noInline')
+  @$core.Deprecated('Use GetSoundXml() / GetSoundXml.new instead')
+  static GetSoundXml create() => GetSoundXml._();
+  static $pb.GeneratedMessage $_createMessage() => GetSoundXml._();
+  @$core.override
+  GetSoundXml createEmptyInstance() => GetSoundXml._();
+  @$core.pragma('dart2js:noInline')
+  static GetSoundXml getDefault() =>
+      _defaultInstance ??= $pb.GeneratedMessage.$_defaultFor<GetSoundXml>(
+          GetSoundXml.$_createMessage);
+  static GetSoundXml? _defaultInstance;
+}
+
+class HiddenSetting extends $pb.GeneratedMessage {
+  factory HiddenSetting({
+    $core.String? name,
+    $core.String? reason,
+  }) {
+    final result = HiddenSetting._();
+    if (name != null) result.name = name;
+    if (reason != null) result.reason = reason;
+    return result;
+  }
+
+  HiddenSetting._();
+
+  factory HiddenSetting.fromBuffer($core.List<$core.int> data,
+          [$pb.ExtensionRegistry registry = $pb.ExtensionRegistry.EMPTY]) =>
+      HiddenSetting()..mergeFromBuffer(data, registry);
+  factory HiddenSetting.fromJson($core.String json,
+          [$pb.ExtensionRegistry registry = $pb.ExtensionRegistry.EMPTY]) =>
+      HiddenSetting()..mergeFromJson(json, registry);
+
+  static final $pb.BuilderInfo _i = $pb.BuilderInfo(
+      _omitMessageNames ? '' : 'HiddenSetting',
+      package:
+          const $pb.PackageName(_omitMessageNames ? '' : 'deluge.engine.proto'),
+      createEmptyInstance: HiddenSetting.$_createMessage)
+    ..aOS(1, _omitFieldNames ? '' : 'name')
+    ..aOS(2, _omitFieldNames ? '' : 'reason')
+    ..hasRequiredFields = false;
+
+  @$core.Deprecated('See https://github.com/google/protobuf.dart/issues/998.')
+  HiddenSetting clone() => deepCopy();
+  @$core.Deprecated('See https://github.com/google/protobuf.dart/issues/998.')
+  HiddenSetting copyWith(void Function(HiddenSetting) updates) =>
+      super.copyWith((message) => updates(message as HiddenSetting))
+          as HiddenSetting;
+
+  @$core.override
+  $pb.BuilderInfo get info_ => _i;
+
+  @$core.pragma('dart2js:noInline')
+  @$core.Deprecated('Use HiddenSetting() / HiddenSetting.new instead')
+  static HiddenSetting create() => HiddenSetting._();
+  static $pb.GeneratedMessage $_createMessage() => HiddenSetting._();
+  @$core.override
+  HiddenSetting createEmptyInstance() => HiddenSetting._();
+  @$core.pragma('dart2js:noInline')
+  static HiddenSetting getDefault() =>
+      _defaultInstance ??= $pb.GeneratedMessage.$_defaultFor<HiddenSetting>(
+          HiddenSetting.$_createMessage);
+  static HiddenSetting? _defaultInstance;
+
+  @$pb.TagNumber(1)
+  $core.String get name => $_getSZ(0);
+  @$pb.TagNumber(1)
+  set name($core.String value) => $_setString(0, value);
+  @$pb.TagNumber(1)
+  $core.bool hasName() => $_has(0);
+  @$pb.TagNumber(1)
+  void clearName() => $_clearField(1);
+
+  @$pb.TagNumber(2)
+  $core.String get reason => $_getSZ(1);
+  @$pb.TagNumber(2)
+  set reason($core.String value) => $_setString(1, value);
+  @$pb.TagNumber(2)
+  $core.bool hasReason() => $_has(1);
+  @$pb.TagNumber(2)
+  void clearReason() => $_clearField(2);
+}
+
+class OptionChoice extends $pb.GeneratedMessage {
+  factory OptionChoice({
+    $core.String? value,
+    $core.String? label,
+  }) {
+    final result = OptionChoice._();
+    if (value != null) result.value = value;
+    if (label != null) result.label = label;
+    return result;
+  }
+
+  OptionChoice._();
+
+  factory OptionChoice.fromBuffer($core.List<$core.int> data,
+          [$pb.ExtensionRegistry registry = $pb.ExtensionRegistry.EMPTY]) =>
+      OptionChoice()..mergeFromBuffer(data, registry);
+  factory OptionChoice.fromJson($core.String json,
+          [$pb.ExtensionRegistry registry = $pb.ExtensionRegistry.EMPTY]) =>
+      OptionChoice()..mergeFromJson(json, registry);
+
+  static final $pb.BuilderInfo _i = $pb.BuilderInfo(
+      _omitMessageNames ? '' : 'OptionChoice',
+      package:
+          const $pb.PackageName(_omitMessageNames ? '' : 'deluge.engine.proto'),
+      createEmptyInstance: OptionChoice.$_createMessage)
+    ..aOS(1, _omitFieldNames ? '' : 'value')
+    ..aOS(2, _omitFieldNames ? '' : 'label')
+    ..hasRequiredFields = false;
+
+  @$core.Deprecated('See https://github.com/google/protobuf.dart/issues/998.')
+  OptionChoice clone() => deepCopy();
+  @$core.Deprecated('See https://github.com/google/protobuf.dart/issues/998.')
+  OptionChoice copyWith(void Function(OptionChoice) updates) =>
+      super.copyWith((message) => updates(message as OptionChoice))
+          as OptionChoice;
+
+  @$core.override
+  $pb.BuilderInfo get info_ => _i;
+
+  @$core.pragma('dart2js:noInline')
+  @$core.Deprecated('Use OptionChoice() / OptionChoice.new instead')
+  static OptionChoice create() => OptionChoice._();
+  static $pb.GeneratedMessage $_createMessage() => OptionChoice._();
+  @$core.override
+  OptionChoice createEmptyInstance() => OptionChoice._();
+  @$core.pragma('dart2js:noInline')
+  static OptionChoice getDefault() =>
+      _defaultInstance ??= $pb.GeneratedMessage.$_defaultFor<OptionChoice>(
+          OptionChoice.$_createMessage);
+  static OptionChoice? _defaultInstance;
+
+  @$pb.TagNumber(1)
+  $core.String get value => $_getSZ(0);
+  @$pb.TagNumber(1)
+  set value($core.String value) => $_setString(0, value);
+  @$pb.TagNumber(1)
+  $core.bool hasValue() => $_has(0);
+  @$pb.TagNumber(1)
+  void clearValue() => $_clearField(1);
+
+  @$pb.TagNumber(2)
+  $core.String get label => $_getSZ(1);
+  @$pb.TagNumber(2)
+  set label($core.String value) => $_setString(1, value);
+  @$pb.TagNumber(2)
+  $core.bool hasLabel() => $_has(1);
+  @$pb.TagNumber(2)
+  void clearLabel() => $_clearField(2);
+}
+
+class SettingOptions extends $pb.GeneratedMessage {
+  factory SettingOptions({
+    $core.String? name,
+    $core.Iterable<OptionChoice>? choices,
+  }) {
+    final result = SettingOptions._();
+    if (name != null) result.name = name;
+    if (choices != null) result.choices.addAll(choices);
+    return result;
+  }
+
+  SettingOptions._();
+
+  factory SettingOptions.fromBuffer($core.List<$core.int> data,
+          [$pb.ExtensionRegistry registry = $pb.ExtensionRegistry.EMPTY]) =>
+      SettingOptions()..mergeFromBuffer(data, registry);
+  factory SettingOptions.fromJson($core.String json,
+          [$pb.ExtensionRegistry registry = $pb.ExtensionRegistry.EMPTY]) =>
+      SettingOptions()..mergeFromJson(json, registry);
+
+  static final $pb.BuilderInfo _i = $pb.BuilderInfo(
+      _omitMessageNames ? '' : 'SettingOptions',
+      package:
+          const $pb.PackageName(_omitMessageNames ? '' : 'deluge.engine.proto'),
+      createEmptyInstance: SettingOptions.$_createMessage)
+    ..aOS(1, _omitFieldNames ? '' : 'name')
+    ..pPM<OptionChoice>(2, _omitFieldNames ? '' : 'choices',
+        subBuilder: OptionChoice.$_createMessage)
+    ..hasRequiredFields = false;
+
+  @$core.Deprecated('See https://github.com/google/protobuf.dart/issues/998.')
+  SettingOptions clone() => deepCopy();
+  @$core.Deprecated('See https://github.com/google/protobuf.dart/issues/998.')
+  SettingOptions copyWith(void Function(SettingOptions) updates) =>
+      super.copyWith((message) => updates(message as SettingOptions))
+          as SettingOptions;
+
+  @$core.override
+  $pb.BuilderInfo get info_ => _i;
+
+  @$core.pragma('dart2js:noInline')
+  @$core.Deprecated('Use SettingOptions() / SettingOptions.new instead')
+  static SettingOptions create() => SettingOptions._();
+  static $pb.GeneratedMessage $_createMessage() => SettingOptions._();
+  @$core.override
+  SettingOptions createEmptyInstance() => SettingOptions._();
+  @$core.pragma('dart2js:noInline')
+  static SettingOptions getDefault() =>
+      _defaultInstance ??= $pb.GeneratedMessage.$_defaultFor<SettingOptions>(
+          SettingOptions.$_createMessage);
+  static SettingOptions? _defaultInstance;
+
+  @$pb.TagNumber(1)
+  $core.String get name => $_getSZ(0);
+  @$pb.TagNumber(1)
+  set name($core.String value) => $_setString(0, value);
+  @$pb.TagNumber(1)
+  $core.bool hasName() => $_has(0);
+  @$pb.TagNumber(1)
+  void clearName() => $_clearField(1);
+
+  @$pb.TagNumber(2)
+  $pb.PbList<OptionChoice> get choices => $_getList(1);
+}
+
+class SoundOpened extends $pb.GeneratedMessage {
+  factory SoundOpened({
+    $core.bool? ok,
+    $core.String? error,
+    $core.String? name,
+    $core.String? sourcePath,
+    $core.String? kind,
+    $core.Iterable<SettingValue>? values,
+    $core.Iterable<PatchCable>? cables,
+    $core.Iterable<HiddenSetting>? hidden,
+    $core.Iterable<SettingOptions>? options,
+    $core.Iterable<$core.String>? warnings,
+  }) {
+    final result = SoundOpened._();
+    if (ok != null) result.ok = ok;
+    if (error != null) result.error = error;
+    if (name != null) result.name = name;
+    if (sourcePath != null) result.sourcePath = sourcePath;
+    if (kind != null) result.kind = kind;
+    if (values != null) result.values.addAll(values);
+    if (cables != null) result.cables.addAll(cables);
+    if (hidden != null) result.hidden.addAll(hidden);
+    if (options != null) result.options.addAll(options);
+    if (warnings != null) result.warnings.addAll(warnings);
+    return result;
+  }
+
+  SoundOpened._();
+
+  factory SoundOpened.fromBuffer($core.List<$core.int> data,
+          [$pb.ExtensionRegistry registry = $pb.ExtensionRegistry.EMPTY]) =>
+      SoundOpened()..mergeFromBuffer(data, registry);
+  factory SoundOpened.fromJson($core.String json,
+          [$pb.ExtensionRegistry registry = $pb.ExtensionRegistry.EMPTY]) =>
+      SoundOpened()..mergeFromJson(json, registry);
+
+  static final $pb.BuilderInfo _i = $pb.BuilderInfo(
+      _omitMessageNames ? '' : 'SoundOpened',
+      package:
+          const $pb.PackageName(_omitMessageNames ? '' : 'deluge.engine.proto'),
+      createEmptyInstance: SoundOpened.$_createMessage)
+    ..aOB(1, _omitFieldNames ? '' : 'ok')
+    ..aOS(2, _omitFieldNames ? '' : 'error')
+    ..aOS(3, _omitFieldNames ? '' : 'name')
+    ..aOS(4, _omitFieldNames ? '' : 'sourcePath')
+    ..aOS(5, _omitFieldNames ? '' : 'kind')
+    ..pPM<SettingValue>(6, _omitFieldNames ? '' : 'values',
+        subBuilder: SettingValue.$_createMessage)
+    ..pPM<PatchCable>(7, _omitFieldNames ? '' : 'cables',
+        subBuilder: PatchCable.$_createMessage)
+    ..pPM<HiddenSetting>(8, _omitFieldNames ? '' : 'hidden',
+        subBuilder: HiddenSetting.$_createMessage)
+    ..pPM<SettingOptions>(9, _omitFieldNames ? '' : 'options',
+        subBuilder: SettingOptions.$_createMessage)
+    ..pPS(10, _omitFieldNames ? '' : 'warnings')
+    ..hasRequiredFields = false;
+
+  @$core.Deprecated('See https://github.com/google/protobuf.dart/issues/998.')
+  SoundOpened clone() => deepCopy();
+  @$core.Deprecated('See https://github.com/google/protobuf.dart/issues/998.')
+  SoundOpened copyWith(void Function(SoundOpened) updates) =>
+      super.copyWith((message) => updates(message as SoundOpened))
+          as SoundOpened;
+
+  @$core.override
+  $pb.BuilderInfo get info_ => _i;
+
+  @$core.pragma('dart2js:noInline')
+  @$core.Deprecated('Use SoundOpened() / SoundOpened.new instead')
+  static SoundOpened create() => SoundOpened._();
+  static $pb.GeneratedMessage $_createMessage() => SoundOpened._();
+  @$core.override
+  SoundOpened createEmptyInstance() => SoundOpened._();
+  @$core.pragma('dart2js:noInline')
+  static SoundOpened getDefault() =>
+      _defaultInstance ??= $pb.GeneratedMessage.$_defaultFor<SoundOpened>(
+          SoundOpened.$_createMessage);
+  static SoundOpened? _defaultInstance;
+
+  @$pb.TagNumber(1)
+  $core.bool get ok => $_getBF(0);
+  @$pb.TagNumber(1)
+  set ok($core.bool value) => $_setBool(0, value);
+  @$pb.TagNumber(1)
+  $core.bool hasOk() => $_has(0);
+  @$pb.TagNumber(1)
+  void clearOk() => $_clearField(1);
+
+  @$pb.TagNumber(2)
+  $core.String get error => $_getSZ(1);
+  @$pb.TagNumber(2)
+  set error($core.String value) => $_setString(1, value);
+  @$pb.TagNumber(2)
+  $core.bool hasError() => $_has(1);
+  @$pb.TagNumber(2)
+  void clearError() => $_clearField(2);
+
+  @$pb.TagNumber(3)
+  $core.String get name => $_getSZ(2);
+  @$pb.TagNumber(3)
+  set name($core.String value) => $_setString(2, value);
+  @$pb.TagNumber(3)
+  $core.bool hasName() => $_has(2);
+  @$pb.TagNumber(3)
+  void clearName() => $_clearField(3);
+
+  @$pb.TagNumber(4)
+  $core.String get sourcePath => $_getSZ(3);
+  @$pb.TagNumber(4)
+  set sourcePath($core.String value) => $_setString(3, value);
+  @$pb.TagNumber(4)
+  $core.bool hasSourcePath() => $_has(3);
+  @$pb.TagNumber(4)
+  void clearSourcePath() => $_clearField(4);
+
+  @$pb.TagNumber(5)
+  $core.String get kind => $_getSZ(4);
+  @$pb.TagNumber(5)
+  set kind($core.String value) => $_setString(4, value);
+  @$pb.TagNumber(5)
+  $core.bool hasKind() => $_has(4);
+  @$pb.TagNumber(5)
+  void clearKind() => $_clearField(5);
+
+  @$pb.TagNumber(6)
+  $pb.PbList<SettingValue> get values => $_getList(5);
+
+  @$pb.TagNumber(7)
+  $pb.PbList<PatchCable> get cables => $_getList(6);
+
+  @$pb.TagNumber(8)
+  $pb.PbList<HiddenSetting> get hidden => $_getList(7);
+
+  @$pb.TagNumber(9)
+  $pb.PbList<SettingOptions> get options => $_getList(8);
+
+  @$pb.TagNumber(10)
+  $pb.PbList<$core.String> get warnings => $_getList(9);
+}
+
+class SettingChange extends $pb.GeneratedMessage {
+  factory SettingChange({
+    $core.String? name,
+    Value? oldValue,
+    Value? newValue,
+  }) {
+    final result = SettingChange._();
+    if (name != null) result.name = name;
+    if (oldValue != null) result.oldValue = oldValue;
+    if (newValue != null) result.newValue = newValue;
+    return result;
+  }
+
+  SettingChange._();
+
+  factory SettingChange.fromBuffer($core.List<$core.int> data,
+          [$pb.ExtensionRegistry registry = $pb.ExtensionRegistry.EMPTY]) =>
+      SettingChange()..mergeFromBuffer(data, registry);
+  factory SettingChange.fromJson($core.String json,
+          [$pb.ExtensionRegistry registry = $pb.ExtensionRegistry.EMPTY]) =>
+      SettingChange()..mergeFromJson(json, registry);
+
+  static final $pb.BuilderInfo _i = $pb.BuilderInfo(
+      _omitMessageNames ? '' : 'SettingChange',
+      package:
+          const $pb.PackageName(_omitMessageNames ? '' : 'deluge.engine.proto'),
+      createEmptyInstance: SettingChange.$_createMessage)
+    ..aOS(1, _omitFieldNames ? '' : 'name')
+    ..aOM<Value>(2, _omitFieldNames ? '' : 'oldValue',
+        subBuilder: Value.$_createMessage)
+    ..aOM<Value>(3, _omitFieldNames ? '' : 'newValue',
+        subBuilder: Value.$_createMessage)
+    ..hasRequiredFields = false;
+
+  @$core.Deprecated('See https://github.com/google/protobuf.dart/issues/998.')
+  SettingChange clone() => deepCopy();
+  @$core.Deprecated('See https://github.com/google/protobuf.dart/issues/998.')
+  SettingChange copyWith(void Function(SettingChange) updates) =>
+      super.copyWith((message) => updates(message as SettingChange))
+          as SettingChange;
+
+  @$core.override
+  $pb.BuilderInfo get info_ => _i;
+
+  @$core.pragma('dart2js:noInline')
+  @$core.Deprecated('Use SettingChange() / SettingChange.new instead')
+  static SettingChange create() => SettingChange._();
+  static $pb.GeneratedMessage $_createMessage() => SettingChange._();
+  @$core.override
+  SettingChange createEmptyInstance() => SettingChange._();
+  @$core.pragma('dart2js:noInline')
+  static SettingChange getDefault() =>
+      _defaultInstance ??= $pb.GeneratedMessage.$_defaultFor<SettingChange>(
+          SettingChange.$_createMessage);
+  static SettingChange? _defaultInstance;
+
+  @$pb.TagNumber(1)
+  $core.String get name => $_getSZ(0);
+  @$pb.TagNumber(1)
+  set name($core.String value) => $_setString(0, value);
+  @$pb.TagNumber(1)
+  $core.bool hasName() => $_has(0);
+  @$pb.TagNumber(1)
+  void clearName() => $_clearField(1);
+
+  /// Named old_value / new_value rather than old / new so C++ and Dart do not clash with the `new` keyword.
+  @$pb.TagNumber(2)
+  Value get oldValue => $_getN(1);
+  @$pb.TagNumber(2)
+  set oldValue(Value value) => $_setField(2, value);
+  @$pb.TagNumber(2)
+  $core.bool hasOldValue() => $_has(1);
+  @$pb.TagNumber(2)
+  void clearOldValue() => $_clearField(2);
+  @$pb.TagNumber(2)
+  Value ensureOldValue() => $_ensure(1);
+
+  @$pb.TagNumber(3)
+  Value get newValue => $_getN(2);
+  @$pb.TagNumber(3)
+  set newValue(Value value) => $_setField(3, value);
+  @$pb.TagNumber(3)
+  $core.bool hasNewValue() => $_has(2);
+  @$pb.TagNumber(3)
+  void clearNewValue() => $_clearField(3);
+  @$pb.TagNumber(3)
+  Value ensureNewValue() => $_ensure(2);
+}
+
+class CableChange extends $pb.GeneratedMessage {
+  factory CableChange({
+    Cable? cable,
+    $core.String? depthOf,
+    $fixnum.Int64? oldAmount,
+    $fixnum.Int64? newAmount,
+    $core.String? oldPolarity,
+    $core.String? newPolarity,
+  }) {
+    final result = CableChange._();
+    if (cable != null) result.cable = cable;
+    if (depthOf != null) result.depthOf = depthOf;
+    if (oldAmount != null) result.oldAmount = oldAmount;
+    if (newAmount != null) result.newAmount = newAmount;
+    if (oldPolarity != null) result.oldPolarity = oldPolarity;
+    if (newPolarity != null) result.newPolarity = newPolarity;
+    return result;
+  }
+
+  CableChange._();
+
+  factory CableChange.fromBuffer($core.List<$core.int> data,
+          [$pb.ExtensionRegistry registry = $pb.ExtensionRegistry.EMPTY]) =>
+      CableChange()..mergeFromBuffer(data, registry);
+  factory CableChange.fromJson($core.String json,
+          [$pb.ExtensionRegistry registry = $pb.ExtensionRegistry.EMPTY]) =>
+      CableChange()..mergeFromJson(json, registry);
+
+  static final $pb.BuilderInfo _i = $pb.BuilderInfo(
+      _omitMessageNames ? '' : 'CableChange',
+      package:
+          const $pb.PackageName(_omitMessageNames ? '' : 'deluge.engine.proto'),
+      createEmptyInstance: CableChange.$_createMessage)
+    ..aOM<Cable>(1, _omitFieldNames ? '' : 'cable',
+        subBuilder: Cable.$_createMessage)
+    ..aOS(2, _omitFieldNames ? '' : 'depthOf')
+    ..aInt64(3, _omitFieldNames ? '' : 'oldAmount')
+    ..aInt64(4, _omitFieldNames ? '' : 'newAmount')
+    ..aOS(5, _omitFieldNames ? '' : 'oldPolarity')
+    ..aOS(6, _omitFieldNames ? '' : 'newPolarity')
+    ..hasRequiredFields = false;
+
+  @$core.Deprecated('See https://github.com/google/protobuf.dart/issues/998.')
+  CableChange clone() => deepCopy();
+  @$core.Deprecated('See https://github.com/google/protobuf.dart/issues/998.')
+  CableChange copyWith(void Function(CableChange) updates) =>
+      super.copyWith((message) => updates(message as CableChange))
+          as CableChange;
+
+  @$core.override
+  $pb.BuilderInfo get info_ => _i;
+
+  @$core.pragma('dart2js:noInline')
+  @$core.Deprecated('Use CableChange() / CableChange.new instead')
+  static CableChange create() => CableChange._();
+  static $pb.GeneratedMessage $_createMessage() => CableChange._();
+  @$core.override
+  CableChange createEmptyInstance() => CableChange._();
+  @$core.pragma('dart2js:noInline')
+  static CableChange getDefault() =>
+      _defaultInstance ??= $pb.GeneratedMessage.$_defaultFor<CableChange>(
+          CableChange.$_createMessage);
+  static CableChange? _defaultInstance;
+
+  @$pb.TagNumber(1)
+  Cable get cable => $_getN(0);
+  @$pb.TagNumber(1)
+  set cable(Cable value) => $_setField(1, value);
+  @$pb.TagNumber(1)
+  $core.bool hasCable() => $_has(0);
+  @$pb.TagNumber(1)
+  void clearCable() => $_clearField(1);
+  @$pb.TagNumber(1)
+  Cable ensureCable() => $_ensure(0);
+
+  @$pb.TagNumber(2)
+  $core.String get depthOf => $_getSZ(1);
+  @$pb.TagNumber(2)
+  set depthOf($core.String value) => $_setString(1, value);
+  @$pb.TagNumber(2)
+  $core.bool hasDepthOf() => $_has(1);
+  @$pb.TagNumber(2)
+  void clearDepthOf() => $_clearField(2);
+
+  @$pb.TagNumber(3)
+  $fixnum.Int64 get oldAmount => $_getI64(2);
+  @$pb.TagNumber(3)
+  set oldAmount($fixnum.Int64 value) => $_setInt64(2, value);
+  @$pb.TagNumber(3)
+  $core.bool hasOldAmount() => $_has(2);
+  @$pb.TagNumber(3)
+  void clearOldAmount() => $_clearField(3);
+
+  @$pb.TagNumber(4)
+  $fixnum.Int64 get newAmount => $_getI64(3);
+  @$pb.TagNumber(4)
+  set newAmount($fixnum.Int64 value) => $_setInt64(3, value);
+  @$pb.TagNumber(4)
+  $core.bool hasNewAmount() => $_has(3);
+  @$pb.TagNumber(4)
+  void clearNewAmount() => $_clearField(4);
+
+  @$pb.TagNumber(5)
+  $core.String get oldPolarity => $_getSZ(4);
+  @$pb.TagNumber(5)
+  set oldPolarity($core.String value) => $_setString(4, value);
+  @$pb.TagNumber(5)
+  $core.bool hasOldPolarity() => $_has(4);
+  @$pb.TagNumber(5)
+  void clearOldPolarity() => $_clearField(5);
+
+  @$pb.TagNumber(6)
+  $core.String get newPolarity => $_getSZ(5);
+  @$pb.TagNumber(6)
+  set newPolarity($core.String value) => $_setString(5, value);
+  @$pb.TagNumber(6)
+  $core.bool hasNewPolarity() => $_has(5);
+  @$pb.TagNumber(6)
+  void clearNewPolarity() => $_clearField(6);
+}
+
+class EditError extends $pb.GeneratedMessage {
+  factory EditError({
+    $core.String? name,
+    $core.String? message,
+  }) {
+    final result = EditError._();
+    if (name != null) result.name = name;
+    if (message != null) result.message = message;
+    return result;
+  }
+
+  EditError._();
+
+  factory EditError.fromBuffer($core.List<$core.int> data,
+          [$pb.ExtensionRegistry registry = $pb.ExtensionRegistry.EMPTY]) =>
+      EditError()..mergeFromBuffer(data, registry);
+  factory EditError.fromJson($core.String json,
+          [$pb.ExtensionRegistry registry = $pb.ExtensionRegistry.EMPTY]) =>
+      EditError()..mergeFromJson(json, registry);
+
+  static final $pb.BuilderInfo _i = $pb.BuilderInfo(
+      _omitMessageNames ? '' : 'EditError',
+      package:
+          const $pb.PackageName(_omitMessageNames ? '' : 'deluge.engine.proto'),
+      createEmptyInstance: EditError.$_createMessage)
+    ..aOS(1, _omitFieldNames ? '' : 'name')
+    ..aOS(2, _omitFieldNames ? '' : 'message')
+    ..hasRequiredFields = false;
+
+  @$core.Deprecated('See https://github.com/google/protobuf.dart/issues/998.')
+  EditError clone() => deepCopy();
+  @$core.Deprecated('See https://github.com/google/protobuf.dart/issues/998.')
+  EditError copyWith(void Function(EditError) updates) =>
+      super.copyWith((message) => updates(message as EditError)) as EditError;
+
+  @$core.override
+  $pb.BuilderInfo get info_ => _i;
+
+  @$core.pragma('dart2js:noInline')
+  @$core.Deprecated('Use EditError() / EditError.new instead')
+  static EditError create() => EditError._();
+  static $pb.GeneratedMessage $_createMessage() => EditError._();
+  @$core.override
+  EditError createEmptyInstance() => EditError._();
+  @$core.pragma('dart2js:noInline')
+  static EditError getDefault() => _defaultInstance ??=
+      $pb.GeneratedMessage.$_defaultFor<EditError>(EditError.$_createMessage);
+  static EditError? _defaultInstance;
+
+  @$pb.TagNumber(1)
+  $core.String get name => $_getSZ(0);
+  @$pb.TagNumber(1)
+  set name($core.String value) => $_setString(0, value);
+  @$pb.TagNumber(1)
+  $core.bool hasName() => $_has(0);
+  @$pb.TagNumber(1)
+  void clearName() => $_clearField(1);
+
+  @$pb.TagNumber(2)
+  $core.String get message => $_getSZ(1);
+  @$pb.TagNumber(2)
+  set message($core.String value) => $_setString(1, value);
+  @$pb.TagNumber(2)
+  $core.bool hasMessage() => $_has(1);
+  @$pb.TagNumber(2)
+  void clearMessage() => $_clearField(2);
+}
+
+class SoundChanged extends $pb.GeneratedMessage {
+  factory SoundChanged({
+    $fixnum.Int64? seq,
+    $core.Iterable<SettingChange>? changes,
+    $core.Iterable<CableChange>? cableChanges,
+    $core.Iterable<HiddenSetting>? hidden,
+    $core.bool? hiddenChanged,
+    $core.Iterable<SettingOptions>? options,
+    $core.bool? voicesReleased,
+    $core.Iterable<EditError>? errors,
+  }) {
+    final result = SoundChanged._();
+    if (seq != null) result.seq = seq;
+    if (changes != null) result.changes.addAll(changes);
+    if (cableChanges != null) result.cableChanges.addAll(cableChanges);
+    if (hidden != null) result.hidden.addAll(hidden);
+    if (hiddenChanged != null) result.hiddenChanged = hiddenChanged;
+    if (options != null) result.options.addAll(options);
+    if (voicesReleased != null) result.voicesReleased = voicesReleased;
+    if (errors != null) result.errors.addAll(errors);
+    return result;
+  }
+
+  SoundChanged._();
+
+  factory SoundChanged.fromBuffer($core.List<$core.int> data,
+          [$pb.ExtensionRegistry registry = $pb.ExtensionRegistry.EMPTY]) =>
+      SoundChanged()..mergeFromBuffer(data, registry);
+  factory SoundChanged.fromJson($core.String json,
+          [$pb.ExtensionRegistry registry = $pb.ExtensionRegistry.EMPTY]) =>
+      SoundChanged()..mergeFromJson(json, registry);
+
+  static final $pb.BuilderInfo _i = $pb.BuilderInfo(
+      _omitMessageNames ? '' : 'SoundChanged',
+      package:
+          const $pb.PackageName(_omitMessageNames ? '' : 'deluge.engine.proto'),
+      createEmptyInstance: SoundChanged.$_createMessage)
+    ..a<$fixnum.Int64>(1, _omitFieldNames ? '' : 'seq', $pb.PbFieldType.OU6,
+        defaultOrMaker: $fixnum.Int64.ZERO)
+    ..pPM<SettingChange>(2, _omitFieldNames ? '' : 'changes',
+        subBuilder: SettingChange.$_createMessage)
+    ..pPM<CableChange>(3, _omitFieldNames ? '' : 'cableChanges',
+        subBuilder: CableChange.$_createMessage)
+    ..pPM<HiddenSetting>(4, _omitFieldNames ? '' : 'hidden',
+        subBuilder: HiddenSetting.$_createMessage)
+    ..aOB(5, _omitFieldNames ? '' : 'hiddenChanged')
+    ..pPM<SettingOptions>(6, _omitFieldNames ? '' : 'options',
+        subBuilder: SettingOptions.$_createMessage)
+    ..aOB(7, _omitFieldNames ? '' : 'voicesReleased')
+    ..pPM<EditError>(8, _omitFieldNames ? '' : 'errors',
+        subBuilder: EditError.$_createMessage)
+    ..hasRequiredFields = false;
+
+  @$core.Deprecated('See https://github.com/google/protobuf.dart/issues/998.')
+  SoundChanged clone() => deepCopy();
+  @$core.Deprecated('See https://github.com/google/protobuf.dart/issues/998.')
+  SoundChanged copyWith(void Function(SoundChanged) updates) =>
+      super.copyWith((message) => updates(message as SoundChanged))
+          as SoundChanged;
+
+  @$core.override
+  $pb.BuilderInfo get info_ => _i;
+
+  @$core.pragma('dart2js:noInline')
+  @$core.Deprecated('Use SoundChanged() / SoundChanged.new instead')
+  static SoundChanged create() => SoundChanged._();
+  static $pb.GeneratedMessage $_createMessage() => SoundChanged._();
+  @$core.override
+  SoundChanged createEmptyInstance() => SoundChanged._();
+  @$core.pragma('dart2js:noInline')
+  static SoundChanged getDefault() =>
+      _defaultInstance ??= $pb.GeneratedMessage.$_defaultFor<SoundChanged>(
+          SoundChanged.$_createMessage);
+  static SoundChanged? _defaultInstance;
+
+  @$pb.TagNumber(1)
+  $fixnum.Int64 get seq => $_getI64(0);
+  @$pb.TagNumber(1)
+  set seq($fixnum.Int64 value) => $_setInt64(0, value);
+  @$pb.TagNumber(1)
+  $core.bool hasSeq() => $_has(0);
+  @$pb.TagNumber(1)
+  void clearSeq() => $_clearField(1);
+
+  @$pb.TagNumber(2)
+  $pb.PbList<SettingChange> get changes => $_getList(1);
+
+  @$pb.TagNumber(3)
+  $pb.PbList<CableChange> get cableChanges => $_getList(2);
+
+  @$pb.TagNumber(4)
+  $pb.PbList<HiddenSetting> get hidden => $_getList(3);
+
+  @$pb.TagNumber(5)
+  $core.bool get hiddenChanged => $_getBF(4);
+  @$pb.TagNumber(5)
+  set hiddenChanged($core.bool value) => $_setBool(4, value);
+  @$pb.TagNumber(5)
+  $core.bool hasHiddenChanged() => $_has(4);
+  @$pb.TagNumber(5)
+  void clearHiddenChanged() => $_clearField(5);
+
+  @$pb.TagNumber(6)
+  $pb.PbList<SettingOptions> get options => $_getList(5);
+
+  @$pb.TagNumber(7)
+  $core.bool get voicesReleased => $_getBF(6);
+  @$pb.TagNumber(7)
+  set voicesReleased($core.bool value) => $_setBool(6, value);
+  @$pb.TagNumber(7)
+  $core.bool hasVoicesReleased() => $_has(6);
+  @$pb.TagNumber(7)
+  void clearVoicesReleased() => $_clearField(7);
+
+  @$pb.TagNumber(8)
+  $pb.PbList<EditError> get errors => $_getList(7);
+}
+
+class SoundXml extends $pb.GeneratedMessage {
+  factory SoundXml({
+    $core.String? xml,
+    $fixnum.Int64? seq,
+  }) {
+    final result = SoundXml._();
+    if (xml != null) result.xml = xml;
+    if (seq != null) result.seq = seq;
+    return result;
+  }
+
+  SoundXml._();
+
+  factory SoundXml.fromBuffer($core.List<$core.int> data,
+          [$pb.ExtensionRegistry registry = $pb.ExtensionRegistry.EMPTY]) =>
+      SoundXml()..mergeFromBuffer(data, registry);
+  factory SoundXml.fromJson($core.String json,
+          [$pb.ExtensionRegistry registry = $pb.ExtensionRegistry.EMPTY]) =>
+      SoundXml()..mergeFromJson(json, registry);
+
+  static final $pb.BuilderInfo _i = $pb.BuilderInfo(
+      _omitMessageNames ? '' : 'SoundXml',
+      package:
+          const $pb.PackageName(_omitMessageNames ? '' : 'deluge.engine.proto'),
+      createEmptyInstance: SoundXml.$_createMessage)
+    ..aOS(1, _omitFieldNames ? '' : 'xml')
+    ..a<$fixnum.Int64>(2, _omitFieldNames ? '' : 'seq', $pb.PbFieldType.OU6,
+        defaultOrMaker: $fixnum.Int64.ZERO)
+    ..hasRequiredFields = false;
+
+  @$core.Deprecated('See https://github.com/google/protobuf.dart/issues/998.')
+  SoundXml clone() => deepCopy();
+  @$core.Deprecated('See https://github.com/google/protobuf.dart/issues/998.')
+  SoundXml copyWith(void Function(SoundXml) updates) =>
+      super.copyWith((message) => updates(message as SoundXml)) as SoundXml;
+
+  @$core.override
+  $pb.BuilderInfo get info_ => _i;
+
+  @$core.pragma('dart2js:noInline')
+  @$core.Deprecated('Use SoundXml() / SoundXml.new instead')
+  static SoundXml create() => SoundXml._();
+  static $pb.GeneratedMessage $_createMessage() => SoundXml._();
+  @$core.override
+  SoundXml createEmptyInstance() => SoundXml._();
+  @$core.pragma('dart2js:noInline')
+  static SoundXml getDefault() => _defaultInstance ??=
+      $pb.GeneratedMessage.$_defaultFor<SoundXml>(SoundXml.$_createMessage);
+  static SoundXml? _defaultInstance;
+
+  @$pb.TagNumber(1)
+  $core.String get xml => $_getSZ(0);
+  @$pb.TagNumber(1)
+  set xml($core.String value) => $_setString(0, value);
+  @$pb.TagNumber(1)
+  $core.bool hasXml() => $_has(0);
+  @$pb.TagNumber(1)
+  void clearXml() => $_clearField(1);
+
+  @$pb.TagNumber(2)
+  $fixnum.Int64 get seq => $_getI64(1);
+  @$pb.TagNumber(2)
+  set seq($fixnum.Int64 value) => $_setInt64(1, value);
+  @$pb.TagNumber(2)
+  $core.bool hasSeq() => $_has(1);
+  @$pb.TagNumber(2)
+  void clearSeq() => $_clearField(2);
+}
+
+class SaveSound extends $pb.GeneratedMessage {
+  factory SaveSound({
+    $core.String? path,
+    $core.bool? overwrite,
+  }) {
+    final result = SaveSound._();
+    if (path != null) result.path = path;
+    if (overwrite != null) result.overwrite = overwrite;
+    return result;
+  }
+
+  SaveSound._();
+
+  factory SaveSound.fromBuffer($core.List<$core.int> data,
+          [$pb.ExtensionRegistry registry = $pb.ExtensionRegistry.EMPTY]) =>
+      SaveSound()..mergeFromBuffer(data, registry);
+  factory SaveSound.fromJson($core.String json,
+          [$pb.ExtensionRegistry registry = $pb.ExtensionRegistry.EMPTY]) =>
+      SaveSound()..mergeFromJson(json, registry);
+
+  static final $pb.BuilderInfo _i = $pb.BuilderInfo(
+      _omitMessageNames ? '' : 'SaveSound',
+      package:
+          const $pb.PackageName(_omitMessageNames ? '' : 'deluge.engine.proto'),
+      createEmptyInstance: SaveSound.$_createMessage)
+    ..aOS(1, _omitFieldNames ? '' : 'path')
+    ..aOB(2, _omitFieldNames ? '' : 'overwrite')
+    ..hasRequiredFields = false;
+
+  @$core.Deprecated('See https://github.com/google/protobuf.dart/issues/998.')
+  SaveSound clone() => deepCopy();
+  @$core.Deprecated('See https://github.com/google/protobuf.dart/issues/998.')
+  SaveSound copyWith(void Function(SaveSound) updates) =>
+      super.copyWith((message) => updates(message as SaveSound)) as SaveSound;
+
+  @$core.override
+  $pb.BuilderInfo get info_ => _i;
+
+  @$core.pragma('dart2js:noInline')
+  @$core.Deprecated('Use SaveSound() / SaveSound.new instead')
+  static SaveSound create() => SaveSound._();
+  static $pb.GeneratedMessage $_createMessage() => SaveSound._();
+  @$core.override
+  SaveSound createEmptyInstance() => SaveSound._();
+  @$core.pragma('dart2js:noInline')
+  static SaveSound getDefault() => _defaultInstance ??=
+      $pb.GeneratedMessage.$_defaultFor<SaveSound>(SaveSound.$_createMessage);
+  static SaveSound? _defaultInstance;
+
+  @$pb.TagNumber(1)
+  $core.String get path => $_getSZ(0);
+  @$pb.TagNumber(1)
+  set path($core.String value) => $_setString(0, value);
+  @$pb.TagNumber(1)
+  $core.bool hasPath() => $_has(0);
+  @$pb.TagNumber(1)
+  void clearPath() => $_clearField(1);
+
+  @$pb.TagNumber(2)
+  $core.bool get overwrite => $_getBF(1);
+  @$pb.TagNumber(2)
+  set overwrite($core.bool value) => $_setBool(1, value);
+  @$pb.TagNumber(2)
+  $core.bool hasOverwrite() => $_has(1);
+  @$pb.TagNumber(2)
+  void clearOverwrite() => $_clearField(2);
+}
+
+class SendToDeluge extends $pb.GeneratedMessage {
+  factory SendToDeluge({
+    $core.String? id,
+    $core.String? path,
+    SendToDeluge_OnClash? onClash,
+  }) {
+    final result = SendToDeluge._();
+    if (id != null) result.id = id;
+    if (path != null) result.path = path;
+    if (onClash != null) result.onClash = onClash;
+    return result;
+  }
+
+  SendToDeluge._();
+
+  factory SendToDeluge.fromBuffer($core.List<$core.int> data,
+          [$pb.ExtensionRegistry registry = $pb.ExtensionRegistry.EMPTY]) =>
+      SendToDeluge()..mergeFromBuffer(data, registry);
+  factory SendToDeluge.fromJson($core.String json,
+          [$pb.ExtensionRegistry registry = $pb.ExtensionRegistry.EMPTY]) =>
+      SendToDeluge()..mergeFromJson(json, registry);
+
+  static final $pb.BuilderInfo _i = $pb.BuilderInfo(
+      _omitMessageNames ? '' : 'SendToDeluge',
+      package:
+          const $pb.PackageName(_omitMessageNames ? '' : 'deluge.engine.proto'),
+      createEmptyInstance: SendToDeluge.$_createMessage)
+    ..aOS(1, _omitFieldNames ? '' : 'id')
+    ..aOS(2, _omitFieldNames ? '' : 'path')
+    ..aE<SendToDeluge_OnClash>(3, _omitFieldNames ? '' : 'onClash',
+        enumValues: SendToDeluge_OnClash.values)
+    ..hasRequiredFields = false;
+
+  @$core.Deprecated('See https://github.com/google/protobuf.dart/issues/998.')
+  SendToDeluge clone() => deepCopy();
+  @$core.Deprecated('See https://github.com/google/protobuf.dart/issues/998.')
+  SendToDeluge copyWith(void Function(SendToDeluge) updates) =>
+      super.copyWith((message) => updates(message as SendToDeluge))
+          as SendToDeluge;
+
+  @$core.override
+  $pb.BuilderInfo get info_ => _i;
+
+  @$core.pragma('dart2js:noInline')
+  @$core.Deprecated('Use SendToDeluge() / SendToDeluge.new instead')
+  static SendToDeluge create() => SendToDeluge._();
+  static $pb.GeneratedMessage $_createMessage() => SendToDeluge._();
+  @$core.override
+  SendToDeluge createEmptyInstance() => SendToDeluge._();
+  @$core.pragma('dart2js:noInline')
+  static SendToDeluge getDefault() =>
+      _defaultInstance ??= $pb.GeneratedMessage.$_defaultFor<SendToDeluge>(
+          SendToDeluge.$_createMessage);
+  static SendToDeluge? _defaultInstance;
+
+  @$pb.TagNumber(1)
+  $core.String get id => $_getSZ(0);
+  @$pb.TagNumber(1)
+  set id($core.String value) => $_setString(0, value);
+  @$pb.TagNumber(1)
+  $core.bool hasId() => $_has(0);
+  @$pb.TagNumber(1)
+  void clearId() => $_clearField(1);
+
+  @$pb.TagNumber(2)
+  $core.String get path => $_getSZ(1);
+  @$pb.TagNumber(2)
+  set path($core.String value) => $_setString(1, value);
+  @$pb.TagNumber(2)
+  $core.bool hasPath() => $_has(1);
+  @$pb.TagNumber(2)
+  void clearPath() => $_clearField(2);
+
+  @$pb.TagNumber(3)
+  SendToDeluge_OnClash get onClash => $_getN(2);
+  @$pb.TagNumber(3)
+  set onClash(SendToDeluge_OnClash value) => $_setField(3, value);
+  @$pb.TagNumber(3)
+  $core.bool hasOnClash() => $_has(2);
+  @$pb.TagNumber(3)
+  void clearOnClash() => $_clearField(3);
+}
+
+class CancelSend extends $pb.GeneratedMessage {
+  factory CancelSend({
+    $core.String? id,
+  }) {
+    final result = CancelSend._();
+    if (id != null) result.id = id;
+    return result;
+  }
+
+  CancelSend._();
+
+  factory CancelSend.fromBuffer($core.List<$core.int> data,
+          [$pb.ExtensionRegistry registry = $pb.ExtensionRegistry.EMPTY]) =>
+      CancelSend()..mergeFromBuffer(data, registry);
+  factory CancelSend.fromJson($core.String json,
+          [$pb.ExtensionRegistry registry = $pb.ExtensionRegistry.EMPTY]) =>
+      CancelSend()..mergeFromJson(json, registry);
+
+  static final $pb.BuilderInfo _i = $pb.BuilderInfo(
+      _omitMessageNames ? '' : 'CancelSend',
+      package:
+          const $pb.PackageName(_omitMessageNames ? '' : 'deluge.engine.proto'),
+      createEmptyInstance: CancelSend.$_createMessage)
+    ..aOS(1, _omitFieldNames ? '' : 'id')
+    ..hasRequiredFields = false;
+
+  @$core.Deprecated('See https://github.com/google/protobuf.dart/issues/998.')
+  CancelSend clone() => deepCopy();
+  @$core.Deprecated('See https://github.com/google/protobuf.dart/issues/998.')
+  CancelSend copyWith(void Function(CancelSend) updates) =>
+      super.copyWith((message) => updates(message as CancelSend)) as CancelSend;
+
+  @$core.override
+  $pb.BuilderInfo get info_ => _i;
+
+  @$core.pragma('dart2js:noInline')
+  @$core.Deprecated('Use CancelSend() / CancelSend.new instead')
+  static CancelSend create() => CancelSend._();
+  static $pb.GeneratedMessage $_createMessage() => CancelSend._();
+  @$core.override
+  CancelSend createEmptyInstance() => CancelSend._();
+  @$core.pragma('dart2js:noInline')
+  static CancelSend getDefault() => _defaultInstance ??=
+      $pb.GeneratedMessage.$_defaultFor<CancelSend>(CancelSend.$_createMessage);
+  static CancelSend? _defaultInstance;
+
+  @$pb.TagNumber(1)
+  $core.String get id => $_getSZ(0);
+  @$pb.TagNumber(1)
+  set id($core.String value) => $_setString(0, value);
+  @$pb.TagNumber(1)
+  $core.bool hasId() => $_has(0);
+  @$pb.TagNumber(1)
+  void clearId() => $_clearField(1);
+}
+
+class SoundSaved extends $pb.GeneratedMessage {
+  factory SoundSaved({
+    $core.String? path,
+    $core.bool? ok,
+    $core.String? error,
+  }) {
+    final result = SoundSaved._();
+    if (path != null) result.path = path;
+    if (ok != null) result.ok = ok;
+    if (error != null) result.error = error;
+    return result;
+  }
+
+  SoundSaved._();
+
+  factory SoundSaved.fromBuffer($core.List<$core.int> data,
+          [$pb.ExtensionRegistry registry = $pb.ExtensionRegistry.EMPTY]) =>
+      SoundSaved()..mergeFromBuffer(data, registry);
+  factory SoundSaved.fromJson($core.String json,
+          [$pb.ExtensionRegistry registry = $pb.ExtensionRegistry.EMPTY]) =>
+      SoundSaved()..mergeFromJson(json, registry);
+
+  static final $pb.BuilderInfo _i = $pb.BuilderInfo(
+      _omitMessageNames ? '' : 'SoundSaved',
+      package:
+          const $pb.PackageName(_omitMessageNames ? '' : 'deluge.engine.proto'),
+      createEmptyInstance: SoundSaved.$_createMessage)
+    ..aOS(1, _omitFieldNames ? '' : 'path')
+    ..aOB(2, _omitFieldNames ? '' : 'ok')
+    ..aOS(3, _omitFieldNames ? '' : 'error')
+    ..hasRequiredFields = false;
+
+  @$core.Deprecated('See https://github.com/google/protobuf.dart/issues/998.')
+  SoundSaved clone() => deepCopy();
+  @$core.Deprecated('See https://github.com/google/protobuf.dart/issues/998.')
+  SoundSaved copyWith(void Function(SoundSaved) updates) =>
+      super.copyWith((message) => updates(message as SoundSaved)) as SoundSaved;
+
+  @$core.override
+  $pb.BuilderInfo get info_ => _i;
+
+  @$core.pragma('dart2js:noInline')
+  @$core.Deprecated('Use SoundSaved() / SoundSaved.new instead')
+  static SoundSaved create() => SoundSaved._();
+  static $pb.GeneratedMessage $_createMessage() => SoundSaved._();
+  @$core.override
+  SoundSaved createEmptyInstance() => SoundSaved._();
+  @$core.pragma('dart2js:noInline')
+  static SoundSaved getDefault() => _defaultInstance ??=
+      $pb.GeneratedMessage.$_defaultFor<SoundSaved>(SoundSaved.$_createMessage);
+  static SoundSaved? _defaultInstance;
+
+  @$pb.TagNumber(1)
+  $core.String get path => $_getSZ(0);
+  @$pb.TagNumber(1)
+  set path($core.String value) => $_setString(0, value);
+  @$pb.TagNumber(1)
+  $core.bool hasPath() => $_has(0);
+  @$pb.TagNumber(1)
+  void clearPath() => $_clearField(1);
+
+  @$pb.TagNumber(2)
+  $core.bool get ok => $_getBF(1);
+  @$pb.TagNumber(2)
+  set ok($core.bool value) => $_setBool(1, value);
+  @$pb.TagNumber(2)
+  $core.bool hasOk() => $_has(1);
+  @$pb.TagNumber(2)
+  void clearOk() => $_clearField(2);
+
+  @$pb.TagNumber(3)
+  $core.String get error => $_getSZ(2);
+  @$pb.TagNumber(3)
+  set error($core.String value) => $_setString(2, value);
+  @$pb.TagNumber(3)
+  $core.bool hasError() => $_has(2);
+  @$pb.TagNumber(3)
+  void clearError() => $_clearField(3);
+}
+
+class SendProgress extends $pb.GeneratedMessage {
+  factory SendProgress({
+    $core.String? id,
+    $fixnum.Int64? doneBytes,
+    $fixnum.Int64? totalBytes,
+  }) {
+    final result = SendProgress._();
+    if (id != null) result.id = id;
+    if (doneBytes != null) result.doneBytes = doneBytes;
+    if (totalBytes != null) result.totalBytes = totalBytes;
+    return result;
+  }
+
+  SendProgress._();
+
+  factory SendProgress.fromBuffer($core.List<$core.int> data,
+          [$pb.ExtensionRegistry registry = $pb.ExtensionRegistry.EMPTY]) =>
+      SendProgress()..mergeFromBuffer(data, registry);
+  factory SendProgress.fromJson($core.String json,
+          [$pb.ExtensionRegistry registry = $pb.ExtensionRegistry.EMPTY]) =>
+      SendProgress()..mergeFromJson(json, registry);
+
+  static final $pb.BuilderInfo _i = $pb.BuilderInfo(
+      _omitMessageNames ? '' : 'SendProgress',
+      package:
+          const $pb.PackageName(_omitMessageNames ? '' : 'deluge.engine.proto'),
+      createEmptyInstance: SendProgress.$_createMessage)
+    ..aOS(1, _omitFieldNames ? '' : 'id')
+    ..a<$fixnum.Int64>(
+        2, _omitFieldNames ? '' : 'doneBytes', $pb.PbFieldType.OU6,
+        defaultOrMaker: $fixnum.Int64.ZERO)
+    ..a<$fixnum.Int64>(
+        3, _omitFieldNames ? '' : 'totalBytes', $pb.PbFieldType.OU6,
+        defaultOrMaker: $fixnum.Int64.ZERO)
+    ..hasRequiredFields = false;
+
+  @$core.Deprecated('See https://github.com/google/protobuf.dart/issues/998.')
+  SendProgress clone() => deepCopy();
+  @$core.Deprecated('See https://github.com/google/protobuf.dart/issues/998.')
+  SendProgress copyWith(void Function(SendProgress) updates) =>
+      super.copyWith((message) => updates(message as SendProgress))
+          as SendProgress;
+
+  @$core.override
+  $pb.BuilderInfo get info_ => _i;
+
+  @$core.pragma('dart2js:noInline')
+  @$core.Deprecated('Use SendProgress() / SendProgress.new instead')
+  static SendProgress create() => SendProgress._();
+  static $pb.GeneratedMessage $_createMessage() => SendProgress._();
+  @$core.override
+  SendProgress createEmptyInstance() => SendProgress._();
+  @$core.pragma('dart2js:noInline')
+  static SendProgress getDefault() =>
+      _defaultInstance ??= $pb.GeneratedMessage.$_defaultFor<SendProgress>(
+          SendProgress.$_createMessage);
+  static SendProgress? _defaultInstance;
+
+  @$pb.TagNumber(1)
+  $core.String get id => $_getSZ(0);
+  @$pb.TagNumber(1)
+  set id($core.String value) => $_setString(0, value);
+  @$pb.TagNumber(1)
+  $core.bool hasId() => $_has(0);
+  @$pb.TagNumber(1)
+  void clearId() => $_clearField(1);
+
+  @$pb.TagNumber(2)
+  $fixnum.Int64 get doneBytes => $_getI64(1);
+  @$pb.TagNumber(2)
+  set doneBytes($fixnum.Int64 value) => $_setInt64(1, value);
+  @$pb.TagNumber(2)
+  $core.bool hasDoneBytes() => $_has(1);
+  @$pb.TagNumber(2)
+  void clearDoneBytes() => $_clearField(2);
+
+  @$pb.TagNumber(3)
+  $fixnum.Int64 get totalBytes => $_getI64(2);
+  @$pb.TagNumber(3)
+  set totalBytes($fixnum.Int64 value) => $_setInt64(2, value);
+  @$pb.TagNumber(3)
+  $core.bool hasTotalBytes() => $_has(2);
+  @$pb.TagNumber(3)
+  void clearTotalBytes() => $_clearField(3);
+}
+
+class SendClash extends $pb.GeneratedMessage {
+  factory SendClash({
+    $core.String? id,
+    $core.String? path,
+  }) {
+    final result = SendClash._();
+    if (id != null) result.id = id;
+    if (path != null) result.path = path;
+    return result;
+  }
+
+  SendClash._();
+
+  factory SendClash.fromBuffer($core.List<$core.int> data,
+          [$pb.ExtensionRegistry registry = $pb.ExtensionRegistry.EMPTY]) =>
+      SendClash()..mergeFromBuffer(data, registry);
+  factory SendClash.fromJson($core.String json,
+          [$pb.ExtensionRegistry registry = $pb.ExtensionRegistry.EMPTY]) =>
+      SendClash()..mergeFromJson(json, registry);
+
+  static final $pb.BuilderInfo _i = $pb.BuilderInfo(
+      _omitMessageNames ? '' : 'SendClash',
+      package:
+          const $pb.PackageName(_omitMessageNames ? '' : 'deluge.engine.proto'),
+      createEmptyInstance: SendClash.$_createMessage)
+    ..aOS(1, _omitFieldNames ? '' : 'id')
+    ..aOS(2, _omitFieldNames ? '' : 'path')
+    ..hasRequiredFields = false;
+
+  @$core.Deprecated('See https://github.com/google/protobuf.dart/issues/998.')
+  SendClash clone() => deepCopy();
+  @$core.Deprecated('See https://github.com/google/protobuf.dart/issues/998.')
+  SendClash copyWith(void Function(SendClash) updates) =>
+      super.copyWith((message) => updates(message as SendClash)) as SendClash;
+
+  @$core.override
+  $pb.BuilderInfo get info_ => _i;
+
+  @$core.pragma('dart2js:noInline')
+  @$core.Deprecated('Use SendClash() / SendClash.new instead')
+  static SendClash create() => SendClash._();
+  static $pb.GeneratedMessage $_createMessage() => SendClash._();
+  @$core.override
+  SendClash createEmptyInstance() => SendClash._();
+  @$core.pragma('dart2js:noInline')
+  static SendClash getDefault() => _defaultInstance ??=
+      $pb.GeneratedMessage.$_defaultFor<SendClash>(SendClash.$_createMessage);
+  static SendClash? _defaultInstance;
+
+  @$pb.TagNumber(1)
+  $core.String get id => $_getSZ(0);
+  @$pb.TagNumber(1)
+  set id($core.String value) => $_setString(0, value);
+  @$pb.TagNumber(1)
+  $core.bool hasId() => $_has(0);
+  @$pb.TagNumber(1)
+  void clearId() => $_clearField(1);
+
+  @$pb.TagNumber(2)
+  $core.String get path => $_getSZ(1);
+  @$pb.TagNumber(2)
+  set path($core.String value) => $_setString(1, value);
+  @$pb.TagNumber(2)
+  $core.bool hasPath() => $_has(1);
+  @$pb.TagNumber(2)
+  void clearPath() => $_clearField(2);
+}
+
+class SendDone extends $pb.GeneratedMessage {
+  factory SendDone({
+    $core.String? id,
+    $core.bool? ok,
+    $core.String? error,
+    $core.String? delugePath,
+  }) {
+    final result = SendDone._();
+    if (id != null) result.id = id;
+    if (ok != null) result.ok = ok;
+    if (error != null) result.error = error;
+    if (delugePath != null) result.delugePath = delugePath;
+    return result;
+  }
+
+  SendDone._();
+
+  factory SendDone.fromBuffer($core.List<$core.int> data,
+          [$pb.ExtensionRegistry registry = $pb.ExtensionRegistry.EMPTY]) =>
+      SendDone()..mergeFromBuffer(data, registry);
+  factory SendDone.fromJson($core.String json,
+          [$pb.ExtensionRegistry registry = $pb.ExtensionRegistry.EMPTY]) =>
+      SendDone()..mergeFromJson(json, registry);
+
+  static final $pb.BuilderInfo _i = $pb.BuilderInfo(
+      _omitMessageNames ? '' : 'SendDone',
+      package:
+          const $pb.PackageName(_omitMessageNames ? '' : 'deluge.engine.proto'),
+      createEmptyInstance: SendDone.$_createMessage)
+    ..aOS(1, _omitFieldNames ? '' : 'id')
+    ..aOB(2, _omitFieldNames ? '' : 'ok')
+    ..aOS(3, _omitFieldNames ? '' : 'error')
+    ..aOS(4, _omitFieldNames ? '' : 'delugePath')
+    ..hasRequiredFields = false;
+
+  @$core.Deprecated('See https://github.com/google/protobuf.dart/issues/998.')
+  SendDone clone() => deepCopy();
+  @$core.Deprecated('See https://github.com/google/protobuf.dart/issues/998.')
+  SendDone copyWith(void Function(SendDone) updates) =>
+      super.copyWith((message) => updates(message as SendDone)) as SendDone;
+
+  @$core.override
+  $pb.BuilderInfo get info_ => _i;
+
+  @$core.pragma('dart2js:noInline')
+  @$core.Deprecated('Use SendDone() / SendDone.new instead')
+  static SendDone create() => SendDone._();
+  static $pb.GeneratedMessage $_createMessage() => SendDone._();
+  @$core.override
+  SendDone createEmptyInstance() => SendDone._();
+  @$core.pragma('dart2js:noInline')
+  static SendDone getDefault() => _defaultInstance ??=
+      $pb.GeneratedMessage.$_defaultFor<SendDone>(SendDone.$_createMessage);
+  static SendDone? _defaultInstance;
+
+  @$pb.TagNumber(1)
+  $core.String get id => $_getSZ(0);
+  @$pb.TagNumber(1)
+  set id($core.String value) => $_setString(0, value);
+  @$pb.TagNumber(1)
+  $core.bool hasId() => $_has(0);
+  @$pb.TagNumber(1)
+  void clearId() => $_clearField(1);
+
+  @$pb.TagNumber(2)
+  $core.bool get ok => $_getBF(1);
+  @$pb.TagNumber(2)
+  set ok($core.bool value) => $_setBool(1, value);
+  @$pb.TagNumber(2)
+  $core.bool hasOk() => $_has(1);
+  @$pb.TagNumber(2)
+  void clearOk() => $_clearField(2);
+
+  @$pb.TagNumber(3)
+  $core.String get error => $_getSZ(2);
+  @$pb.TagNumber(3)
+  set error($core.String value) => $_setString(2, value);
+  @$pb.TagNumber(3)
+  $core.bool hasError() => $_has(2);
+  @$pb.TagNumber(3)
+  void clearError() => $_clearField(3);
+
+  @$pb.TagNumber(4)
+  $core.String get delugePath => $_getSZ(3);
+  @$pb.TagNumber(4)
+  set delugePath($core.String value) => $_setString(3, value);
+  @$pb.TagNumber(4)
+  $core.bool hasDelugePath() => $_has(3);
+  @$pb.TagNumber(4)
+  void clearDelugePath() => $_clearField(4);
+}
+
+class Roll extends $pb.GeneratedMessage {
+  factory Roll({
+    $core.String? id,
+    $core.String? templateId,
+    $core.int? rollNumber,
+    $core.String? area,
+  }) {
+    final result = Roll._();
+    if (id != null) result.id = id;
+    if (templateId != null) result.templateId = templateId;
+    if (rollNumber != null) result.rollNumber = rollNumber;
+    if (area != null) result.area = area;
+    return result;
+  }
+
+  Roll._();
+
+  factory Roll.fromBuffer($core.List<$core.int> data,
+          [$pb.ExtensionRegistry registry = $pb.ExtensionRegistry.EMPTY]) =>
+      Roll()..mergeFromBuffer(data, registry);
+  factory Roll.fromJson($core.String json,
+          [$pb.ExtensionRegistry registry = $pb.ExtensionRegistry.EMPTY]) =>
+      Roll()..mergeFromJson(json, registry);
+
+  static final $pb.BuilderInfo _i = $pb.BuilderInfo(
+      _omitMessageNames ? '' : 'Roll',
+      package:
+          const $pb.PackageName(_omitMessageNames ? '' : 'deluge.engine.proto'),
+      createEmptyInstance: Roll.$_createMessage)
+    ..aOS(1, _omitFieldNames ? '' : 'id')
+    ..aOS(2, _omitFieldNames ? '' : 'templateId')
+    ..aI(3, _omitFieldNames ? '' : 'rollNumber', fieldType: $pb.PbFieldType.OU3)
+    ..aOS(4, _omitFieldNames ? '' : 'area')
+    ..hasRequiredFields = false;
+
+  @$core.Deprecated('See https://github.com/google/protobuf.dart/issues/998.')
+  Roll clone() => deepCopy();
+  @$core.Deprecated('See https://github.com/google/protobuf.dart/issues/998.')
+  Roll copyWith(void Function(Roll) updates) =>
+      super.copyWith((message) => updates(message as Roll)) as Roll;
+
+  @$core.override
+  $pb.BuilderInfo get info_ => _i;
+
+  @$core.pragma('dart2js:noInline')
+  @$core.Deprecated('Use Roll() / Roll.new instead')
+  static Roll create() => Roll._();
+  static $pb.GeneratedMessage $_createMessage() => Roll._();
+  @$core.override
+  Roll createEmptyInstance() => Roll._();
+  @$core.pragma('dart2js:noInline')
+  static Roll getDefault() => _defaultInstance ??=
+      $pb.GeneratedMessage.$_defaultFor<Roll>(Roll.$_createMessage);
+  static Roll? _defaultInstance;
+
+  @$pb.TagNumber(1)
+  $core.String get id => $_getSZ(0);
+  @$pb.TagNumber(1)
+  set id($core.String value) => $_setString(0, value);
+  @$pb.TagNumber(1)
+  $core.bool hasId() => $_has(0);
+  @$pb.TagNumber(1)
+  void clearId() => $_clearField(1);
+
+  /// Named template_id rather than template so C++ does not clash with the `template` keyword.
+  @$pb.TagNumber(2)
+  $core.String get templateId => $_getSZ(1);
+  @$pb.TagNumber(2)
+  set templateId($core.String value) => $_setString(1, value);
+  @$pb.TagNumber(2)
+  $core.bool hasTemplateId() => $_has(1);
+  @$pb.TagNumber(2)
+  void clearTemplateId() => $_clearField(2);
+
+  @$pb.TagNumber(3)
+  $core.int get rollNumber => $_getIZ(2);
+  @$pb.TagNumber(3)
+  set rollNumber($core.int value) => $_setUnsignedInt32(2, value);
+  @$pb.TagNumber(3)
+  $core.bool hasRollNumber() => $_has(2);
+  @$pb.TagNumber(3)
+  void clearRollNumber() => $_clearField(3);
+
+  @$pb.TagNumber(4)
+  $core.String get area => $_getSZ(3);
+  @$pb.TagNumber(4)
+  set area($core.String value) => $_setString(3, value);
+  @$pb.TagNumber(4)
+  $core.bool hasArea() => $_has(3);
+  @$pb.TagNumber(4)
+  void clearArea() => $_clearField(4);
+}
+
+class TemplateInfo extends $pb.GeneratedMessage {
+  factory TemplateInfo({
+    $core.String? id,
+    $core.String? name,
+    $core.Iterable<$core.String>? areas,
+  }) {
+    final result = TemplateInfo._();
+    if (id != null) result.id = id;
+    if (name != null) result.name = name;
+    if (areas != null) result.areas.addAll(areas);
+    return result;
+  }
+
+  TemplateInfo._();
+
+  factory TemplateInfo.fromBuffer($core.List<$core.int> data,
+          [$pb.ExtensionRegistry registry = $pb.ExtensionRegistry.EMPTY]) =>
+      TemplateInfo()..mergeFromBuffer(data, registry);
+  factory TemplateInfo.fromJson($core.String json,
+          [$pb.ExtensionRegistry registry = $pb.ExtensionRegistry.EMPTY]) =>
+      TemplateInfo()..mergeFromJson(json, registry);
+
+  static final $pb.BuilderInfo _i = $pb.BuilderInfo(
+      _omitMessageNames ? '' : 'TemplateInfo',
+      package:
+          const $pb.PackageName(_omitMessageNames ? '' : 'deluge.engine.proto'),
+      createEmptyInstance: TemplateInfo.$_createMessage)
+    ..aOS(1, _omitFieldNames ? '' : 'id')
+    ..aOS(2, _omitFieldNames ? '' : 'name')
+    ..pPS(3, _omitFieldNames ? '' : 'areas')
+    ..hasRequiredFields = false;
+
+  @$core.Deprecated('See https://github.com/google/protobuf.dart/issues/998.')
+  TemplateInfo clone() => deepCopy();
+  @$core.Deprecated('See https://github.com/google/protobuf.dart/issues/998.')
+  TemplateInfo copyWith(void Function(TemplateInfo) updates) =>
+      super.copyWith((message) => updates(message as TemplateInfo))
+          as TemplateInfo;
+
+  @$core.override
+  $pb.BuilderInfo get info_ => _i;
+
+  @$core.pragma('dart2js:noInline')
+  @$core.Deprecated('Use TemplateInfo() / TemplateInfo.new instead')
+  static TemplateInfo create() => TemplateInfo._();
+  static $pb.GeneratedMessage $_createMessage() => TemplateInfo._();
+  @$core.override
+  TemplateInfo createEmptyInstance() => TemplateInfo._();
+  @$core.pragma('dart2js:noInline')
+  static TemplateInfo getDefault() =>
+      _defaultInstance ??= $pb.GeneratedMessage.$_defaultFor<TemplateInfo>(
+          TemplateInfo.$_createMessage);
+  static TemplateInfo? _defaultInstance;
+
+  @$pb.TagNumber(1)
+  $core.String get id => $_getSZ(0);
+  @$pb.TagNumber(1)
+  set id($core.String value) => $_setString(0, value);
+  @$pb.TagNumber(1)
+  $core.bool hasId() => $_has(0);
+  @$pb.TagNumber(1)
+  void clearId() => $_clearField(1);
+
+  @$pb.TagNumber(2)
+  $core.String get name => $_getSZ(1);
+  @$pb.TagNumber(2)
+  set name($core.String value) => $_setString(1, value);
+  @$pb.TagNumber(2)
+  $core.bool hasName() => $_has(1);
+  @$pb.TagNumber(2)
+  void clearName() => $_clearField(2);
+
+  @$pb.TagNumber(3)
+  $pb.PbList<$core.String> get areas => $_getList(2);
+}
+
+class Templates extends $pb.GeneratedMessage {
+  factory Templates({
+    $core.Iterable<TemplateInfo>? templates,
+  }) {
+    final result = Templates._();
+    if (templates != null) result.templates.addAll(templates);
+    return result;
+  }
+
+  Templates._();
+
+  factory Templates.fromBuffer($core.List<$core.int> data,
+          [$pb.ExtensionRegistry registry = $pb.ExtensionRegistry.EMPTY]) =>
+      Templates()..mergeFromBuffer(data, registry);
+  factory Templates.fromJson($core.String json,
+          [$pb.ExtensionRegistry registry = $pb.ExtensionRegistry.EMPTY]) =>
+      Templates()..mergeFromJson(json, registry);
+
+  static final $pb.BuilderInfo _i = $pb.BuilderInfo(
+      _omitMessageNames ? '' : 'Templates',
+      package:
+          const $pb.PackageName(_omitMessageNames ? '' : 'deluge.engine.proto'),
+      createEmptyInstance: Templates.$_createMessage)
+    ..pPM<TemplateInfo>(1, _omitFieldNames ? '' : 'templates',
+        subBuilder: TemplateInfo.$_createMessage)
+    ..hasRequiredFields = false;
+
+  @$core.Deprecated('See https://github.com/google/protobuf.dart/issues/998.')
+  Templates clone() => deepCopy();
+  @$core.Deprecated('See https://github.com/google/protobuf.dart/issues/998.')
+  Templates copyWith(void Function(Templates) updates) =>
+      super.copyWith((message) => updates(message as Templates)) as Templates;
+
+  @$core.override
+  $pb.BuilderInfo get info_ => _i;
+
+  @$core.pragma('dart2js:noInline')
+  @$core.Deprecated('Use Templates() / Templates.new instead')
+  static Templates create() => Templates._();
+  static $pb.GeneratedMessage $_createMessage() => Templates._();
+  @$core.override
+  Templates createEmptyInstance() => Templates._();
+  @$core.pragma('dart2js:noInline')
+  static Templates getDefault() => _defaultInstance ??=
+      $pb.GeneratedMessage.$_defaultFor<Templates>(Templates.$_createMessage);
+  static Templates? _defaultInstance;
+
+  @$pb.TagNumber(1)
+  $pb.PbList<TemplateInfo> get templates => $_getList(0);
+}
+
+class RollMetrics extends $pb.GeneratedMessage {
+  factory RollMetrics({
+    $core.double? peakDbfs,
+    $core.double? rmsDbfs,
+    $core.double? minNoteRmsDbfs,
+    $core.double? tailRmsDbfs,
+  }) {
+    final result = RollMetrics._();
+    if (peakDbfs != null) result.peakDbfs = peakDbfs;
+    if (rmsDbfs != null) result.rmsDbfs = rmsDbfs;
+    if (minNoteRmsDbfs != null) result.minNoteRmsDbfs = minNoteRmsDbfs;
+    if (tailRmsDbfs != null) result.tailRmsDbfs = tailRmsDbfs;
+    return result;
+  }
+
+  RollMetrics._();
+
+  factory RollMetrics.fromBuffer($core.List<$core.int> data,
+          [$pb.ExtensionRegistry registry = $pb.ExtensionRegistry.EMPTY]) =>
+      RollMetrics()..mergeFromBuffer(data, registry);
+  factory RollMetrics.fromJson($core.String json,
+          [$pb.ExtensionRegistry registry = $pb.ExtensionRegistry.EMPTY]) =>
+      RollMetrics()..mergeFromJson(json, registry);
+
+  static final $pb.BuilderInfo _i = $pb.BuilderInfo(
+      _omitMessageNames ? '' : 'RollMetrics',
+      package:
+          const $pb.PackageName(_omitMessageNames ? '' : 'deluge.engine.proto'),
+      createEmptyInstance: RollMetrics.$_createMessage)
+    ..aD(1, _omitFieldNames ? '' : 'peakDbfs')
+    ..aD(2, _omitFieldNames ? '' : 'rmsDbfs')
+    ..aD(3, _omitFieldNames ? '' : 'minNoteRmsDbfs')
+    ..aD(4, _omitFieldNames ? '' : 'tailRmsDbfs')
+    ..hasRequiredFields = false;
+
+  @$core.Deprecated('See https://github.com/google/protobuf.dart/issues/998.')
+  RollMetrics clone() => deepCopy();
+  @$core.Deprecated('See https://github.com/google/protobuf.dart/issues/998.')
+  RollMetrics copyWith(void Function(RollMetrics) updates) =>
+      super.copyWith((message) => updates(message as RollMetrics))
+          as RollMetrics;
+
+  @$core.override
+  $pb.BuilderInfo get info_ => _i;
+
+  @$core.pragma('dart2js:noInline')
+  @$core.Deprecated('Use RollMetrics() / RollMetrics.new instead')
+  static RollMetrics create() => RollMetrics._();
+  static $pb.GeneratedMessage $_createMessage() => RollMetrics._();
+  @$core.override
+  RollMetrics createEmptyInstance() => RollMetrics._();
+  @$core.pragma('dart2js:noInline')
+  static RollMetrics getDefault() =>
+      _defaultInstance ??= $pb.GeneratedMessage.$_defaultFor<RollMetrics>(
+          RollMetrics.$_createMessage);
+  static RollMetrics? _defaultInstance;
+
+  @$pb.TagNumber(1)
+  $core.double get peakDbfs => $_getN(0);
+  @$pb.TagNumber(1)
+  set peakDbfs($core.double value) => $_setDouble(0, value);
+  @$pb.TagNumber(1)
+  $core.bool hasPeakDbfs() => $_has(0);
+  @$pb.TagNumber(1)
+  void clearPeakDbfs() => $_clearField(1);
+
+  @$pb.TagNumber(2)
+  $core.double get rmsDbfs => $_getN(1);
+  @$pb.TagNumber(2)
+  set rmsDbfs($core.double value) => $_setDouble(1, value);
+  @$pb.TagNumber(2)
+  $core.bool hasRmsDbfs() => $_has(1);
+  @$pb.TagNumber(2)
+  void clearRmsDbfs() => $_clearField(2);
+
+  @$pb.TagNumber(3)
+  $core.double get minNoteRmsDbfs => $_getN(2);
+  @$pb.TagNumber(3)
+  set minNoteRmsDbfs($core.double value) => $_setDouble(2, value);
+  @$pb.TagNumber(3)
+  $core.bool hasMinNoteRmsDbfs() => $_has(2);
+  @$pb.TagNumber(3)
+  void clearMinNoteRmsDbfs() => $_clearField(3);
+
+  @$pb.TagNumber(4)
+  $core.double get tailRmsDbfs => $_getN(3);
+  @$pb.TagNumber(4)
+  set tailRmsDbfs($core.double value) => $_setDouble(3, value);
+  @$pb.TagNumber(4)
+  $core.bool hasTailRmsDbfs() => $_has(3);
+  @$pb.TagNumber(4)
+  void clearTailRmsDbfs() => $_clearField(4);
+}
+
+class RollDone extends $pb.GeneratedMessage {
+  factory RollDone({
+    $core.String? id,
+    $core.String? templateId,
+    $core.int? rollNumber,
+    $core.String? xml,
+    Edit? areaEdit,
+    $core.int? draws,
+    RollMetrics? metrics,
+  }) {
+    final result = RollDone._();
+    if (id != null) result.id = id;
+    if (templateId != null) result.templateId = templateId;
+    if (rollNumber != null) result.rollNumber = rollNumber;
+    if (xml != null) result.xml = xml;
+    if (areaEdit != null) result.areaEdit = areaEdit;
+    if (draws != null) result.draws = draws;
+    if (metrics != null) result.metrics = metrics;
+    return result;
+  }
+
+  RollDone._();
+
+  factory RollDone.fromBuffer($core.List<$core.int> data,
+          [$pb.ExtensionRegistry registry = $pb.ExtensionRegistry.EMPTY]) =>
+      RollDone()..mergeFromBuffer(data, registry);
+  factory RollDone.fromJson($core.String json,
+          [$pb.ExtensionRegistry registry = $pb.ExtensionRegistry.EMPTY]) =>
+      RollDone()..mergeFromJson(json, registry);
+
+  static final $pb.BuilderInfo _i = $pb.BuilderInfo(
+      _omitMessageNames ? '' : 'RollDone',
+      package:
+          const $pb.PackageName(_omitMessageNames ? '' : 'deluge.engine.proto'),
+      createEmptyInstance: RollDone.$_createMessage)
+    ..aOS(1, _omitFieldNames ? '' : 'id')
+    ..aOS(2, _omitFieldNames ? '' : 'templateId')
+    ..aI(3, _omitFieldNames ? '' : 'rollNumber', fieldType: $pb.PbFieldType.OU3)
+    ..aOS(4, _omitFieldNames ? '' : 'xml')
+    ..aOM<Edit>(5, _omitFieldNames ? '' : 'areaEdit',
+        subBuilder: Edit.$_createMessage)
+    ..aI(6, _omitFieldNames ? '' : 'draws', fieldType: $pb.PbFieldType.OU3)
+    ..aOM<RollMetrics>(7, _omitFieldNames ? '' : 'metrics',
+        subBuilder: RollMetrics.$_createMessage)
+    ..hasRequiredFields = false;
+
+  @$core.Deprecated('See https://github.com/google/protobuf.dart/issues/998.')
+  RollDone clone() => deepCopy();
+  @$core.Deprecated('See https://github.com/google/protobuf.dart/issues/998.')
+  RollDone copyWith(void Function(RollDone) updates) =>
+      super.copyWith((message) => updates(message as RollDone)) as RollDone;
+
+  @$core.override
+  $pb.BuilderInfo get info_ => _i;
+
+  @$core.pragma('dart2js:noInline')
+  @$core.Deprecated('Use RollDone() / RollDone.new instead')
+  static RollDone create() => RollDone._();
+  static $pb.GeneratedMessage $_createMessage() => RollDone._();
+  @$core.override
+  RollDone createEmptyInstance() => RollDone._();
+  @$core.pragma('dart2js:noInline')
+  static RollDone getDefault() => _defaultInstance ??=
+      $pb.GeneratedMessage.$_defaultFor<RollDone>(RollDone.$_createMessage);
+  static RollDone? _defaultInstance;
+
+  @$pb.TagNumber(1)
+  $core.String get id => $_getSZ(0);
+  @$pb.TagNumber(1)
+  set id($core.String value) => $_setString(0, value);
+  @$pb.TagNumber(1)
+  $core.bool hasId() => $_has(0);
+  @$pb.TagNumber(1)
+  void clearId() => $_clearField(1);
+
+  @$pb.TagNumber(2)
+  $core.String get templateId => $_getSZ(1);
+  @$pb.TagNumber(2)
+  set templateId($core.String value) => $_setString(1, value);
+  @$pb.TagNumber(2)
+  $core.bool hasTemplateId() => $_has(1);
+  @$pb.TagNumber(2)
+  void clearTemplateId() => $_clearField(2);
+
+  @$pb.TagNumber(3)
+  $core.int get rollNumber => $_getIZ(2);
+  @$pb.TagNumber(3)
+  set rollNumber($core.int value) => $_setUnsignedInt32(2, value);
+  @$pb.TagNumber(3)
+  $core.bool hasRollNumber() => $_has(2);
+  @$pb.TagNumber(3)
+  void clearRollNumber() => $_clearField(3);
+
+  @$pb.TagNumber(4)
+  $core.String get xml => $_getSZ(3);
+  @$pb.TagNumber(4)
+  set xml($core.String value) => $_setString(3, value);
+  @$pb.TagNumber(4)
+  $core.bool hasXml() => $_has(3);
+  @$pb.TagNumber(4)
+  void clearXml() => $_clearField(4);
+
+  @$pb.TagNumber(5)
+  Edit get areaEdit => $_getN(4);
+  @$pb.TagNumber(5)
+  set areaEdit(Edit value) => $_setField(5, value);
+  @$pb.TagNumber(5)
+  $core.bool hasAreaEdit() => $_has(4);
+  @$pb.TagNumber(5)
+  void clearAreaEdit() => $_clearField(5);
+  @$pb.TagNumber(5)
+  Edit ensureAreaEdit() => $_ensure(4);
+
+  @$pb.TagNumber(6)
+  $core.int get draws => $_getIZ(5);
+  @$pb.TagNumber(6)
+  set draws($core.int value) => $_setUnsignedInt32(5, value);
+  @$pb.TagNumber(6)
+  $core.bool hasDraws() => $_has(5);
+  @$pb.TagNumber(6)
+  void clearDraws() => $_clearField(6);
+
+  @$pb.TagNumber(7)
+  RollMetrics get metrics => $_getN(6);
+  @$pb.TagNumber(7)
+  set metrics(RollMetrics value) => $_setField(7, value);
+  @$pb.TagNumber(7)
+  $core.bool hasMetrics() => $_has(6);
+  @$pb.TagNumber(7)
+  void clearMetrics() => $_clearField(7);
+  @$pb.TagNumber(7)
+  RollMetrics ensureMetrics() => $_ensure(6);
+}
+
+class RollFailed extends $pb.GeneratedMessage {
+  factory RollFailed({
+    $core.String? id,
+    $core.String? error,
+    $core.String? freezeCode,
+  }) {
+    final result = RollFailed._();
+    if (id != null) result.id = id;
+    if (error != null) result.error = error;
+    if (freezeCode != null) result.freezeCode = freezeCode;
+    return result;
+  }
+
+  RollFailed._();
+
+  factory RollFailed.fromBuffer($core.List<$core.int> data,
+          [$pb.ExtensionRegistry registry = $pb.ExtensionRegistry.EMPTY]) =>
+      RollFailed()..mergeFromBuffer(data, registry);
+  factory RollFailed.fromJson($core.String json,
+          [$pb.ExtensionRegistry registry = $pb.ExtensionRegistry.EMPTY]) =>
+      RollFailed()..mergeFromJson(json, registry);
+
+  static final $pb.BuilderInfo _i = $pb.BuilderInfo(
+      _omitMessageNames ? '' : 'RollFailed',
+      package:
+          const $pb.PackageName(_omitMessageNames ? '' : 'deluge.engine.proto'),
+      createEmptyInstance: RollFailed.$_createMessage)
+    ..aOS(1, _omitFieldNames ? '' : 'id')
+    ..aOS(2, _omitFieldNames ? '' : 'error')
+    ..aOS(3, _omitFieldNames ? '' : 'freezeCode')
+    ..hasRequiredFields = false;
+
+  @$core.Deprecated('See https://github.com/google/protobuf.dart/issues/998.')
+  RollFailed clone() => deepCopy();
+  @$core.Deprecated('See https://github.com/google/protobuf.dart/issues/998.')
+  RollFailed copyWith(void Function(RollFailed) updates) =>
+      super.copyWith((message) => updates(message as RollFailed)) as RollFailed;
+
+  @$core.override
+  $pb.BuilderInfo get info_ => _i;
+
+  @$core.pragma('dart2js:noInline')
+  @$core.Deprecated('Use RollFailed() / RollFailed.new instead')
+  static RollFailed create() => RollFailed._();
+  static $pb.GeneratedMessage $_createMessage() => RollFailed._();
+  @$core.override
+  RollFailed createEmptyInstance() => RollFailed._();
+  @$core.pragma('dart2js:noInline')
+  static RollFailed getDefault() => _defaultInstance ??=
+      $pb.GeneratedMessage.$_defaultFor<RollFailed>(RollFailed.$_createMessage);
+  static RollFailed? _defaultInstance;
+
+  @$pb.TagNumber(1)
+  $core.String get id => $_getSZ(0);
+  @$pb.TagNumber(1)
+  set id($core.String value) => $_setString(0, value);
+  @$pb.TagNumber(1)
+  $core.bool hasId() => $_has(0);
+  @$pb.TagNumber(1)
+  void clearId() => $_clearField(1);
+
+  @$pb.TagNumber(2)
+  $core.String get error => $_getSZ(1);
+  @$pb.TagNumber(2)
+  set error($core.String value) => $_setString(1, value);
+  @$pb.TagNumber(2)
+  $core.bool hasError() => $_has(1);
+  @$pb.TagNumber(2)
+  void clearError() => $_clearField(2);
+
+  @$pb.TagNumber(3)
+  $core.String get freezeCode => $_getSZ(2);
+  @$pb.TagNumber(3)
+  set freezeCode($core.String value) => $_setString(2, value);
+  @$pb.TagNumber(3)
+  $core.bool hasFreezeCode() => $_has(2);
+  @$pb.TagNumber(3)
+  void clearFreezeCode() => $_clearField(3);
 }
 
 const $core.bool _omitFieldNames =

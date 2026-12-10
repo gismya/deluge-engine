@@ -506,6 +506,11 @@ Scanned all 502 compiled firmware TUs (`src/deluge`, `src/OSLikeStuff`, `src/fat
 - **Generative's `AutoParam::setLiveRamp` didn't move a value with the transport stopped.** Step from the host instead.
 - **Moving `lpfFrequency` off fully open, or patching a cable to it, starts the low-pass from a cold state mid-note** (`sound.cpp:2532` skips it at ≥ `0x7FFFFFD2`): a step in the signal whatever the size of the move.
 
+## E41: protocol v2 (`proto/engine.proto`, spec-v2 §10)
+
+- **Avoid C++ and Dart keywords in proto field names.** `SettingChange` uses `old_value` / `new_value` (not `old` / `new`, which become `new_()` in C++ and `new_3` in Dart), and `Roll` / `RollDone` use `template_id` (not `template`, which becomes `template_()` in C++). After running `tools/gen_proto.py`, grep `gui/lib/proto/engine.pb.dart` for `_[0-9]+\b` to verify no new field was silently renamed by `protoc-gen-dart` (only v1's `freeze_9` has a tag suffix).
+- **Refuse unimplemented `SoundPick` oneof arms explicitly.** Moving `SoundPick.path` (tag 3) into `oneof sound` with `xml` (4) and `editor` (5) is wire-compatible, and `pick.path()` returns `""` when `xml` or `editor` is set. `pieceRequestFromRecipe()` checks `pick.has_xml() || pick.has_editor()` and returns an error until E47 implements them so they are not silently dropped as empty paths.
+
 ## E48: Send to a Deluge, part 1 (`engine/send/`, `deluge-engine send`)
 
 - **`smSysex::assignSession` replies with command `0x04` and `msgId = 0`, not `0x05`.** Every other smSysex verb calls `startReply()` (`0x05 <reqMsgId>`), but `assignSession()` (`firmware/src/deluge/storage/smsysex.cpp:745`) calls `startDirect()` (`0x04 0x00`) and echoes `"tag"`. A client that accepts only `0x05` times out on `session` with "no file API". Match `^session` on `"tag"` with command `0x04` (and tolerate `0x05`).
