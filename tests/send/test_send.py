@@ -520,9 +520,11 @@ class SendIntegrationTests(unittest.TestCase):
     def test_06_cli_refuses_coremidi_under_the_guard_and_conflicting_flags(self):
         # E61: DELUGE_ENGINE_NO_DELUGE_MIDI (tools/check.py sets it; set here too, for a run by hand) leaves `send` no
         # CoreMIDI route: with --port (a name no port has) or without, it exits 2 naming the variable before CoreMIDI
-        # is touched. The card folder doesn't exist, so an Engine without the guard (a stale build, a broken guard)
-        # fails reading it before any SysEx goes out (sender.cpp checks the folder first). A wrong port name is
-        # tested through the link itself (tests/pump/test_deluge_midi.cpp's loopback).
+        # is touched. The --port probe runs first and gates the no---port one: if the guard is missing it fails the
+        # test (exit 1, not 2) before the probe that could auto-pick a port runs. And the card folder doesn't exist:
+        # `send` loads the file before it opens any port (sendCardFileVia), so even an Engine without the guard fails
+        # on the folder without touching CoreMIDI. A wrong port name is tested through the link itself
+        # (tests/pump/test_deluge_midi.cpp's loopback).
         guarded = dict(os.environ, DELUGE_ENGINE_NO_DELUGE_MIDI="1")
         no_card = self.dir / f"no-such-card-{uuid.uuid4().hex}"
         self.assertFalse(no_card.exists())

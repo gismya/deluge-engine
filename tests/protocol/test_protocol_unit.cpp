@@ -15,6 +15,8 @@
 #include <cstdio>
 #include <cstdlib>
 #include <functional>
+#include <filesystem>
+#include <fstream>
 #include <mutex>
 #include <optional>
 #include <sstream>
@@ -1069,8 +1071,20 @@ void testSendHandler() {
 	CHECK(done && !done->send_done().ok() && done->send_done().error().find("SetCard") != std::string::npos);
 	CHECK(wantedSeen.empty());
 
-	// SetDevices: its deluge_port is the one the next send asks for, and it goes on to `next` too.
+	// A card folder that isn't there: SendDone says so, and still no link is opened (the file loads first).
 	card = "/nonexistent-card";
+	send.mutable_send_to_deluge()->set_id("s1b");
+	h.handle(send, sink);
+	done = sink.waitFor([](const epb::FromEngine& m) { return m.has_send_done() && m.send_done().id() == "s1b"; });
+	CHECK(done && !done->send_done().ok() && done->send_done().error().find("card folder not found") != std::string::npos);
+	CHECK(wantedSeen.empty());
+
+	// SetDevices: its deluge_port is the one the next send asks for, and it goes on to `next` too.
+	const std::filesystem::path cardDir =
+	    std::filesystem::temp_directory_path() / ("e61-handler-" + std::to_string(static_cast<long>(::getpid())));
+	std::filesystem::create_directories(cardDir / "SYNTHS");
+	std::ofstream(cardDir / "SYNTHS" / "A.XML") << "<sound/>";
+	card = cardDir.string();
 	epb::ToEngine set;
 	set.mutable_set_devices()->set_deluge_port("Deluge Port 2");
 	h.handle(set, sink);
@@ -1087,6 +1101,7 @@ void testSendHandler() {
 	CHECK(next.passed.size() == 2 && next.passed[1] == epb::ToEngine::kNote);
 	h.onShutdown();
 	CHECK(changed == nullptr); // the watch ended
+	std::filesystem::remove_all(cardDir);
 }
 
 } // namespace

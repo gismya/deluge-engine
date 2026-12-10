@@ -111,9 +111,10 @@ int cmdSend(int argc, char** argv) {
 		return 2;
 	}
 
+	// The link opens only after the file has loaded (sendCardFileVia): a bad --card or --path fails without touching
+	// CoreMIDI or the UDP port.
 	std::string err;
-	std::unique_ptr<snd::SysexLink> link;
-	std::string port;
+	snd::LinkFactory openLink;
 	if (hasUdp) {
 		int listenPort = 0;
 		int sendPort = 0;
@@ -121,28 +122,31 @@ int cmdSend(int argc, char** argv) {
 			std::fprintf(stderr, "send: %s\n", err.c_str());
 			return 2;
 		}
-		auto udp = std::make_unique<snd::UdpLink>();
-		if (!udp->open(listenPort, sendPort, &err)) {
-			std::fprintf(stderr, "send: failed to open UDP link %s: %s\n", udpSpec.c_str(), err.c_str());
-			return 1;
-		}
-		link = std::move(udp);
-		port = "udp " + udpSpec;
+		openLink = [&, listenPort, sendPort](std::string* e) -> std::unique_ptr<snd::SysexLink> {
+			auto udp = std::make_unique<snd::UdpLink>();
+			if (!udp->open(listenPort, sendPort, e)) {
+				*e = "failed to open UDP link " + udpSpec + ": " + *e;
+				return nullptr;
+			}
+			return udp;
+		};
 	}
 	else {
-		// Never a Deluge Engine's own virtual input, though its name has "Deluge" in it.
-		link = deluge::engine::pump::openDelugeMidiLink(portName, {std::string(deluge::engine::pump::kVirtualInputName)},
-		                                                &port, &err);
-		if (!link) {
-			std::fprintf(stderr, "send: %s\n", err.c_str());
-			return 1;
-		}
-		std::fprintf(stderr, "send: through MIDI port '%s'\n", port.c_str());
+		openLink = [&](std::string* e) -> std::unique_ptr<snd::SysexLink> {
+			// Never a Deluge Engine's own virtual input, though its name has "Deluge" in it.
+			std::string port;
+			auto link = deluge::engine::pump::openDelugeMidiLink(
+			    portName, {std::string(deluge::engine::pump::kVirtualInputName)}, &port, e);
+			if (link) {
+				std::fprintf(stderr, "send: through MIDI port '%s'\n", port.c_str());
+			}
+			return link;
+		};
 	}
 
 	snd::SendOptions opts;
 	opts.onClash = onClash;
-	const snd::SendResult res = snd::sendCardFile(*link, cardFolder, cardPath, opts);
+	const snd::SendResult res = snd::sendCardFileVia(openLink, cardFolder, cardPath, opts);
 	if (res.status == snd::SendStatus::Ok) {
 		std::printf("sent %s (%llu bytes)\n", res.delugePath.c_str(), static_cast<unsigned long long>(res.bytesSent));
 		return 0;

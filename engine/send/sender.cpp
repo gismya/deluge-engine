@@ -474,58 +474,90 @@ SendResult sendBytes(SysexLink& link, std::string_view cardPath, const uint8_t* 
 	                               "close failed: " + closeDetail);
 	return res;
 }
-SendResult sendCardFile(SysexLink& link, std::string_view cardFolder, std::string_view cardPath,
-                        const SendOptions& options) {
-	SendResult res;
+bool loadCardFile(std::string_view cardFolder, std::string_view cardPath, CardFile* out, std::string* errorOut) {
 	std::string normPath;
-	if (!normalizeCardPath(cardPath, &normPath, &res.error)) {
-		res.status = SendStatus::Error;
-		return res;
+	if (!normalizeCardPath(cardPath, &normPath, errorOut)) {
+		return false;
 	}
-	res.delugePath = normPath;
-
 	std::error_code ec;
 	const std::filesystem::path root = std::filesystem::weakly_canonical(std::filesystem::path(cardFolder), ec);
 	if (ec || !std::filesystem::is_directory(root, ec)) {
-		res.status = SendStatus::Error;
-		res.error = "card folder not found: " + std::string(cardFolder);
-		return res;
+		*errorOut = "card folder not found: " + std::string(cardFolder);
+		return false;
 	}
 	const std::filesystem::path fullPath = std::filesystem::weakly_canonical(root / normPath, ec);
 	if (ec || !std::filesystem::is_regular_file(fullPath, ec)) {
-		res.status = SendStatus::Error;
-		res.error = "file not found in card folder: " + normPath;
-		return res;
+		*errorOut = "file not found in card folder: " + normPath;
+		return false;
 	}
 	// Ensure resolved path does not escape cardFolder (e.g., via symlink).
 	const auto rel = fullPath.lexically_relative(root);
 	if (rel.empty() || *rel.begin() == "..") {
-		res.status = SendStatus::Error;
-		res.error = "path escapes card folder: " + normPath;
-		return res;
+		*errorOut = "path escapes card folder: " + normPath;
+		return false;
 	}
 
 	std::ifstream in(fullPath, std::ios::binary | std::ios::ate);
 	if (!in) {
-		res.status = SendStatus::Error;
-		res.error = "failed to open file: " + fullPath.string();
-		return res;
+		*errorOut = "failed to open file: " + fullPath.string();
+		return false;
 	}
 	const std::streamsize fileSize = in.tellg();
 	if (fileSize < 0) {
-		res.status = SendStatus::Error;
-		res.error = "failed to stat file: " + fullPath.string();
-		return res;
+		*errorOut = "failed to stat file: " + fullPath.string();
+		return false;
 	}
 	in.seekg(0, std::ios::beg);
 	std::vector<uint8_t> bytes(static_cast<size_t>(fileSize));
 	if (fileSize > 0 && !in.read(reinterpret_cast<char*>(bytes.data()), fileSize)) {
+		*errorOut = "failed to read file: " + fullPath.string();
+		return false;
+	}
+	out->cardPath = std::move(normPath);
+	out->bytes = std::move(bytes);
+	return true;
+}
+
+namespace {
+
+SendResult loadFailed(std::string_view cardPath, std::string error) {
+	SendResult res;
+	res.status = SendStatus::Error;
+	std::string norm;
+	if (normalizeCardPath(cardPath, &norm, nullptr)) {
+		res.delugePath = norm;
+	}
+	res.error = std::move(error);
+	return res;
+}
+
+} // namespace
+
+SendResult sendCardFile(SysexLink& link, std::string_view cardFolder, std::string_view cardPath,
+                        const SendOptions& options) {
+	CardFile file;
+	std::string err;
+	if (!loadCardFile(cardFolder, cardPath, &file, &err)) {
+		return loadFailed(cardPath, std::move(err));
+	}
+	return sendBytes(link, file.cardPath, file.bytes.data(), file.bytes.size(), options);
+}
+
+SendResult sendCardFileVia(const LinkFactory& openLink, std::string_view cardFolder, std::string_view cardPath,
+                           const SendOptions& options) {
+	CardFile file;
+	std::string err;
+	if (!loadCardFile(cardFolder, cardPath, &file, &err)) {
+		return loadFailed(cardPath, std::move(err));
+	}
+	std::unique_ptr<SysexLink> link = openLink(&err);
+	if (!link) {
+		SendResult res;
 		res.status = SendStatus::Error;
-		res.error = "failed to read file: " + fullPath.string();
+		res.error = std::move(err);
 		return res;
 	}
-
-	return sendBytes(link, normPath, bytes.data(), bytes.size(), options);
+	return sendBytes(*link, file.cardPath, file.bytes.data(), file.bytes.size(), options);
 }
 
 bool readFile(SysexLink& link, std::string_view cardPath, std::vector<uint8_t>* dataOut,

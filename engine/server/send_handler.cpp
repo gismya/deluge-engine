@@ -167,14 +167,9 @@ void SendHandler::runOne(const Job& job) {
 		std::lock_guard<std::mutex> lock(mutex_);
 		wanted = wantedPort_;
 	}
+	// The link opens only after the file has loaded (sendCardFileVia): a missing file never touches CoreMIDI.
 	std::string port;
-	std::string err;
-	std::unique_ptr<snd::SysexLink> link = config_.openLink(wanted, &port, &err);
-	if (!link) {
-		std::fprintf(stderr, "serve: send %s: %s\n", job.path.c_str(), err.c_str());
-		sendDone(job.id, false, err, "");
-		return;
-	}
+	const snd::LinkFactory openLink = [&](std::string* err) { return config_.openLink(wanted, &port, err); };
 
 	snd::SendOptions options;
 	options.onClash = clashPolicy(job.onClash);
@@ -196,8 +191,8 @@ void SendHandler::runOne(const Job& job) {
 		progress->set_total_bytes(p.totalBytes);
 		send(out);
 	};
-	const snd::SendResult res = snd::sendCardFile(*link, folder, job.path, options);
-	link.reset(); // the Deluge's SysEx goes to the firmware again
+	// The link closes inside: the Deluge's SysEx goes to the firmware again.
+	const snd::SendResult res = snd::sendCardFileVia(openLink, folder, job.path, options);
 
 	switch (res.status) {
 	case snd::SendStatus::Ok:
