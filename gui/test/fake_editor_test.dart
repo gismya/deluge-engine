@@ -162,6 +162,35 @@ void main() {
     expect(e.valueOf('osc1.type')!.text, type);
   });
 
+  test('a mode change after the oscillator type it shows still applies', () {
+    final e = FakeEditor();
+    _open(e, path: 'SYNTHS/FM Bell.XML');
+    // osc1.type is listed first, while FM still hides it.
+    final c = _edit(e, {'osc1.type': _t('square'), 'mode': _t('subtractive')});
+    expect(c.errors, isEmpty);
+    expect(e.valueOf('mode')!.text, 'subtractive');
+    expect(e.valueOf('osc1.type')!.text, 'square');
+  });
+
+  for (final order in const [
+    ['osc1.type', 'mode'],
+    ['mode', 'osc1.type'],
+  ]) {
+    test('from a Sample oscillator, ${order.join(' and ')} to FM apply in one '
+        'edit', () {
+      final e = FakeEditor();
+      _open(e);
+      // A Sample oscillator hides the synth mode.
+      final sample = _edit(e, {'osc1.type': _t('sample')}, seq: 2);
+      expect(_hidden(sample.hidden), contains('mode'));
+      final values = {'osc1.type': _t('square'), 'mode': _t('fm')};
+      final c = _edit(e, {for (final n in order) n: values[n]!}, seq: 3);
+      expect(c.errors, isEmpty);
+      expect(e.valueOf('mode')!.text, 'fm');
+      expect(e.valueOf('osc1.type')!.text, 'square');
+    });
+  }
+
   test('a value out of range is clamped', () {
     final e = FakeEditor();
     _open(e);

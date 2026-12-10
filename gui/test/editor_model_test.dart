@@ -232,6 +232,34 @@ void main() {
       });
     });
 
+    test('a drag value still waiting goes to its own sound, not the next '
+        'one opened', () {
+      fakeAsync((async) {
+        final env = _Env();
+        env.start();
+        async.flushMicrotasks();
+        env.editor.open(path: nightBass);
+        async.flushMicrotasks();
+        final s = settingNamed('defaultParams.lpfFrequency')!;
+        env.editor.dragValue(s.name, numberValue(storedNumber(s, 10)));
+        async.elapse(const Duration(milliseconds: 2));
+        env.editor.dragValue(s.name, numberValue(storedNumber(s, 30)));
+        env.editor.endDrag();
+        env.editor.open(path: 'SYNTHS/001 Sync Bass.XML');
+        async.elapse(const Duration(milliseconds: 50));
+
+        final sent = env.backend.sentMessages;
+        final secondOpen = sent.lastIndexWhere((m) => m.hasOpenSound());
+        expect(sent.skip(secondOpen + 1).where((m) => m.hasEdit()), isEmpty);
+        final drags = sent.where((m) => m.hasEdit()).toList();
+        expect(
+          shownNumber(s, drags.last.edit.settings.single.value.number.toInt()),
+          30,
+        );
+        env.model.dispose();
+      });
+    });
+
     test('the bar follows a drag before the Engine answers', () async {
       final env = _Env();
       await env.start();

@@ -421,24 +421,54 @@ class FakeEditor {
     final hiddenBefore = _hidden();
     final optionsBefore = _options();
     final before = Map<String, pb.Value>.of(_values);
-    final errors = <pb.EditError>[];
     var released = false;
 
-    final ordered = [
-      for (final s in edit.settings)
-        if (_showsFirst.contains(s.name)) s,
-      for (final s in edit.settings)
-        if (!_showsFirst.contains(s.name)) s,
-    ];
-    for (final sv in ordered) {
-      final error = _apply(sv);
-      if (error != null) {
-        errors.add(pb.EditError(name: sv.name, message: error));
-      } else if (settingNamed(sv.name)!.cutsVoices &&
+    // The first pass: the Settings that change what shows. Each is tried
+    // against what shows now, and one refused is tried again once the others
+    // have applied, so the result doesn't depend on the order the edit lists
+    // them in (spec-v2 §5.4).
+    final refused = <String, String>{};
+    void applied(pb.SettingValue sv) {
+      refused.remove(sv.name);
+      if (settingNamed(sv.name)!.cutsVoices &&
           valueText(before[sv.name] ?? pb.Value()) != valueText(sv.value)) {
         released = true;
       }
     }
+
+    var pending = [
+      for (final sv in edit.settings)
+        if (_showsFirst.contains(sv.name)) sv,
+    ];
+    while (pending.isNotEmpty) {
+      final next = <pb.SettingValue>[];
+      for (final sv in pending) {
+        final error = _apply(sv);
+        if (error == null) {
+          applied(sv);
+        } else {
+          refused[sv.name] = error;
+          next.add(sv);
+        }
+      }
+      if (next.length == pending.length) break;
+      pending = next;
+    }
+    // Then the rest, in the order given, against what shows after the pass.
+    for (final sv in edit.settings) {
+      if (_showsFirst.contains(sv.name)) continue;
+      final error = _apply(sv);
+      if (error == null) {
+        applied(sv);
+      } else {
+        refused[sv.name] = error;
+      }
+    }
+    final errors = [
+      for (final sv in edit.settings)
+        if (refused.remove(sv.name) case final message?)
+          pb.EditError(name: sv.name, message: message),
+    ];
 
     final cableChanges = <pb.CableChange>[];
     for (final c in edit.cables) {
@@ -474,9 +504,10 @@ class FakeEditor {
     );
   }
 
-  /// Applies one Setting; returns why it was refused, or null. A Setting is
-  /// refused as hidden only if it's hidden now, after the Settings that change
-  /// what shows (spec-v2 §5.4: "hidden after the first pass").
+  /// Applies one Setting against what shows now; returns why it was refused,
+  /// or null. `_edit` calls it for the Settings that change what shows until
+  /// none more applies, then for the rest, so a Setting is refused as hidden
+  /// only if it's hidden after the first pass (spec-v2 §5.4).
   String? _apply(pb.SettingValue sv) {
     final s = settingNamed(sv.name);
     if (s == null || s.notInPreset || s.storedIn == 'cable') {

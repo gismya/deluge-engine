@@ -155,6 +155,9 @@ class EditorModel extends ChangeNotifier {
     String? name,
     String? sourcePath,
   }) async {
+    // A drag value still waiting goes to the sound it was made on, before
+    // the new one replaces it.
+    _flushDrag();
     final request = pb.OpenSound(
       name: name ?? (path != null ? shortSoundName(path) : 'Unsaved'),
       sourcePath: sourcePath ?? path ?? '',
