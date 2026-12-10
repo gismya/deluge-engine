@@ -108,8 +108,9 @@ size_t umpToMidi1(const uint32_t* words, size_t available, uint8_t out[8], size_
 class MidiReceiver {
 public:
 	explicit MidiReceiver(MidiSink& sink) : sink_(sink) {}
-	// One packet's words (one or more whole UMP messages).
-	void receive(const uint32_t* words, size_t count);
+	// One packet's words (one or more whole UMP messages). `dropSysex`: skip the SysEx7 messages (they came from the
+	// Deluge while a send runs, and go to the sender's link instead, spec-v2 §7.1); they count as neither.
+	void receive(const uint32_t* words, size_t count, bool dropSysex = false);
 	// After close() returns, receive() no longer calls the sink, and no call is still inside it. Idempotent.
 	void close();
 	uint64_t bytesReceived() const { return received_.load(std::memory_order_relaxed); }

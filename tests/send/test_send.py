@@ -19,6 +19,7 @@ import tempfile
 import threading
 import time
 import unittest
+import uuid
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -514,14 +515,16 @@ class SendIntegrationTests(unittest.TestCase):
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
         self._assert_survives_slot_recycling(self.late_open2_path)
 
-    def test_06_cli_rejects_coremidi_port_and_conflicting_flags(self):
+    def test_06_cli_port_that_is_not_there_and_conflicting_flags(self):
+        # E61: --port goes through CoreMIDI. A name no port has (never a real one: AGENTS.md, spec-v2 §7.1) fails
+        # before any port opens, and says which name. Where CoreMIDI can't be reached it fails too, saying so.
+        missing = f"E61 no such port {uuid.uuid4().hex}"
         r_port = subprocess.run(
-            [str(self.engine), "send", "--card", str(self.sender_card), "--path", self.new_path,
-             "--port", "Deluge Port 1"],
-            capture_output=True, text=True, timeout=10,
+            [str(self.engine), "send", "--card", str(self.sender_card), "--path", self.new_path, "--port", missing],
+            capture_output=True, text=True, timeout=30,
         )
-        self.assertEqual(r_port.returncode, 2)
-        self.assertIn("--deluge-udp", r_port.stderr)
+        self.assertEqual(r_port.returncode, 1, r_port.stderr)
+        self.assertTrue(missing in r_port.stderr or "CoreMIDI" in r_port.stderr, r_port.stderr)
 
         r_both = subprocess.run(
             [str(self.engine), "send", "--card", str(self.sender_card), "--path", self.new_path,

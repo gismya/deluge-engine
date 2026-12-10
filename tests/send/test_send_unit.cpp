@@ -56,6 +56,8 @@ public:
 		// Write opens from this 0-based try on fail with FR_DENIED and create nothing (-1: never).
 		int failWriteOpenFromTry = -1;
 		bool useJsonReplyForSession = false; // firmware uses 0x04/msgId 0; test both
+		// `close` of this fid answers FR_DISK_ERR and leaves the handle open (0: never).
+		uint32_t failCloseFid = 0;
 	};
 
 	Faults faults;
@@ -251,7 +253,10 @@ public:
 			}
 			int err = snd::kFrOk;
 			auto it = openFiles.find(fid);
-			if (it == openFiles.end() || !it->second.open) {
+			if (faults.failCloseFid != 0 && fid == faults.failCloseFid) {
+				err = 1; // FR_DISK_ERR
+			}
+			else if (it == openFiles.end() || !it->second.open) {
 				err = snd::kFrInvalidObject;
 			}
 			else {
@@ -709,7 +714,9 @@ void testCancelDuringUnansweredWriteOpenStillRetriesAndDeletes() {
 	opts.timeout = std::chrono::milliseconds(20);
 	opts.isCancelled = [&mock]() { return mock.writeOpenCalls > 0; };
 	const auto res = snd::sendBytes(mock, "SYNTHS/CancelOpen.XML", payload.data(), payload.size(), opts);
-	CHECK(res.status == snd::SendStatus::Error);
+	CHECK(res.status == snd::SendStatus::Cancelled); // CancelSend reads as cancelled (spec-v2 §7.2)
+	CHECK(res.error.find("cancelled") != std::string::npos);
+	CHECK(res.error.find("partial file removed") != std::string::npos);
 	CHECK(mock.writeOpenCalls == 2);
 	CHECK(mock.deleteCalls == 1);
 	CHECK(mock.files.find("/SYNTHS/CancelOpen.XML") == mock.files.end());
@@ -733,6 +740,24 @@ void testBothWriteOpenRepliesLateLeaveNoHandle() {
 	                                     [](const std::string& l) { return l.rfind("write:", 0) == 0; });
 	const auto closeSecondFid = std::find(mock.log.begin(), mock.log.end(), std::string("close:2"));
 	CHECK(closeSecondFid != mock.log.end() && closeSecondFid < firstWrite);
+}
+
+// A stray write handle that won't close stops the send before any block: left open, it would write its stale
+// directory entry over the sent file. The error says so.
+void testStrayWriteHandleThatWontCloseFailsTheSend() {
+	MockDelugeLink mock;
+	mock.faults.lateReplyVerb = "open_w";
+	mock.faults.lateReplies = 2;
+	mock.faults.failCloseFid = 2; // the second try's handle, the stray one
+
+	std::vector<uint8_t> payload(1300, 0x3B);
+	snd::SendOptions opts;
+	opts.timeout = std::chrono::milliseconds(20);
+	const auto res = snd::sendBytes(mock, "SYNTHS/StrayStuck.XML", payload.data(), payload.size(), opts);
+	CHECK(res.status == snd::SendStatus::Error);
+	CHECK(res.error.find("stray write handle 2") != std::string::npos);
+	CHECK(res.error.find("FR_DISK_ERR") != std::string::npos);
+	CHECK(std::none_of(mock.log.begin(), mock.log.end(), [](const std::string& l) { return l.rfind("write:", 0) == 0; }));
 }
 
 // Cancelled while a write `open` reply is late: every handle either try opened is closed, under Fail and Replace.
@@ -1030,6 +1055,7 @@ int main() {
 	testWrongVerbWithSameMsgIdIsSkipped();
 	testCancelDuringUnansweredWriteOpenStillRetriesAndDeletes();
 	testBothWriteOpenRepliesLateLeaveNoHandle();
+	testStrayWriteHandleThatWontCloseFailsTheSend();
 	testCancelAfterLateWriteOpenLeavesNoHandle(snd::ClashPolicy::Fail);
 	testCancelAfterLateWriteOpenLeavesNoHandle(snd::ClashPolicy::Replace);
 	testTimedOutThenFailedWriteOpenDeletesFile();

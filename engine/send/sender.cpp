@@ -121,49 +121,57 @@ ExistsStatus probeExists(SmSysexClient& client, std::string_view delugePath, con
 // A write open that timed out may have left a handle open on the Deluge, and a handle left open writes its stale
 // directory entry (an empty file, or into a deleted slot) when the firmware recycles its slot. Its late reply names
 // it (SmSysexClient::takeStrayWriteFids). Pings first if some write open is still waiting, so every such reply has
-// come, then closes every stray handle but `keepFid`. False when the Deluge didn't answer the ping.
+// come, then closes every stray handle but `keepFid`. False, with what went wrong in `errorOut` ("; "-joined), when
+// the Deluge didn't answer the ping or a stray handle didn't close.
 bool settleStrayWriteOpens(SmSysexClient& client, uint32_t keepFid, std::chrono::milliseconds timeout,
                            std::string* errorOut) {
-	bool settled = true;
+	std::vector<std::string> problems;
 	if (client.hasPendingWriteOpens()) {
 		const SimpleReply first = client.ping(timeout);
 		if (!first.transportOk) {
 			const SimpleReply retry = client.ping(timeout, retryOf(first));
 			if (!retry.transportOk && !retry.earlier.answered) {
-				*errorOut = "the Deluge did not answer a ping: " + retry.error;
-				settled = false;
+				problems.push_back("the Deluge did not answer a ping: " + retry.error);
 			}
 		}
 	}
 	for (const uint32_t stray : client.takeStrayWriteFids()) {
-		if (stray != keepFid) {
-			std::string ignored;
-			(void)closeWithRetry(client, stray, timeout, &ignored);
+		if (stray == keepFid) {
+			continue;
+		}
+		if (std::string detail; !closeWithRetry(client, stray, timeout, &detail)) {
+			problems.push_back("failed to close stray write handle " + std::to_string(stray) + " (" + detail + ")");
 		}
 	}
-	return settled;
+	for (const std::string& problem : problems) {
+		*errorOut += (errorOut->empty() ? "" : "; ") + problem;
+	}
+	return problems.empty();
 }
 
 std::string cleanupPartialFile(SmSysexClient& client, uint32_t fid, bool closeFirst, std::string_view delugePath,
                                std::chrono::milliseconds timeout, const std::string& reason) {
-	// Close stray write handles before the delete, so none later writes into the deleted directory slot.
-	std::string ignored;
-	(void)settleStrayWriteOpens(client, fid, timeout, &ignored);
+	// Close stray write handles before the delete, so none later writes into the deleted directory slot. When one
+	// won't close, the message says so (`reason` may already say it: then once).
+	std::string settleErr;
+	(void)settleStrayWriteOpens(client, fid, timeout, &settleErr);
+	const std::string stray = settleErr.empty() || reason.find(settleErr) != std::string::npos ? "" : "; " + settleErr;
 	if (closeFirst && fid != 0) {
+		std::string ignored;
 		(void)closeWithRetry(client, fid, timeout, &ignored);
 	}
 
 	const auto removed = [](int err) { return err == kFrOk || err == kFrNoFile; };
 	const SimpleReply first = client.deleteFile(delugePath, timeout);
 	if (first.transportOk && removed(first.err)) {
-		return reason + "; partial file removed";
+		return reason + stray + "; partial file removed";
 	}
 	const SimpleReply retry = client.deleteFile(delugePath, timeout, retryOf(first));
 	if ((retry.earlier.answered && removed(retry.earlier.err)) || (retry.transportOk && removed(retry.err))) {
-		return reason + "; partial file removed";
+		return reason + stray + "; partial file removed";
 	}
 	const std::string delDetail = !retry.transportOk ? retry.error : formatFresult(retry.err);
-	return reason + "; failed to remove partial file (" + delDetail + ")";
+	return reason + stray + "; failed to remove partial file (" + delDetail + ")";
 }
 
 } // namespace
@@ -357,18 +365,23 @@ SendResult sendBytes(SysexLink& link, std::string_view cardPath, const uint8_t* 
 		}
 	}
 	if (fid == 0) {
-		res.status = SendStatus::Error;
-		res.error = openReason;
+		// A cancel that came while the open's tries ran reads as cancelled (CancelSend, spec-v2 §7.2); the cleanup is
+		// the same.
+		const bool wasCancelled = cancelled(options);
+		res.status = wasCancelled ? SendStatus::Cancelled : SendStatus::Error;
+		const std::string reason = wasCancelled ? "cancelled (" + openReason + ")" : openReason;
+		res.error = reason;
 		if (!openTimedOut) {
 			return res;
 		}
 		// An open that timed out may have created the file: remove it, unless it may be the user's own (Replace).
 		if (!replacing) {
-			res.error = cleanupPartialFile(client, 0, /*closeFirst=*/false, wirePath, options.timeout, openReason);
+			res.error = cleanupPartialFile(client, 0, /*closeFirst=*/false, wirePath, options.timeout, reason);
 		}
 		else {
-			std::string ignored;
-			(void)settleStrayWriteOpens(client, 0, options.timeout, &ignored);
+			if (std::string settleErr; !settleStrayWriteOpens(client, 0, options.timeout, &settleErr)) {
+				res.error += "; " + settleErr;
+			}
 			res.error += "; the open may have emptied the file on the Deluge";
 		}
 		return res;

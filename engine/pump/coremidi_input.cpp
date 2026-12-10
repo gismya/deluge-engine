@@ -1,55 +1,29 @@
-// The CoreMIDI backend (E9, spec §3.5, §3.8): with coreaudio_output.cpp, the only Apple code in the Engine.
+// The CoreMIDI backend's input (E9, spec §3.5, §3.8): with coreaudio_output.cpp and the other coremidi_*.cpp files,
+// the only Apple code in the Engine.
 //
-// One CoreMIDI client per process (the hub), made on a thread of its own that runs a CFRunLoop: CoreMIDI delivers a
-// client's notifications on the run loop that was current when the process first called MIDIClientCreate, so a
-// process whose main thread never runs one (the CLI, serve) would otherwise never hear of an input coming or going.
-// Each MidiInput makes an input port (MIDI 1.0 protocol: CoreMIDI hands it UMP words it converts from any source) and
-// the virtual destination on that client. Their receive blocks run on CoreMIDI's receive thread and only call
-// MidiReceiver::receive (atomics, the sink's lock-free push).
+// One CoreMIDI client per process (the hub, coremidi_hub.cpp), made on a thread of its own that runs a CFRunLoop:
+// CoreMIDI delivers a client's notifications on the run loop that was current when the process first called
+// MIDIClientCreate, so a process whose main thread never runs one (the CLI, serve) would otherwise never hear of an
+// input coming or going. Each MidiInput makes an input port (MIDI 1.0 protocol: CoreMIDI hands it UMP words it
+// converts from any source) and the virtual destination on that client. Their receive blocks run on CoreMIDI's receive
+// thread and only call MidiReceiver::receive (atomics, the sink's lock-free push).
+#include "pump/coremidi_hub.h"
 #include "pump/midi_in.h"
 
 #include <CoreFoundation/CoreFoundation.h>
 #include <CoreMIDI/CoreMIDI.h>
 
 #include <algorithm>
-#include <chrono>
-#include <condition_variable>
-#include <map>
+#include <cstdint>
 #include <mutex>
 #include <set>
-#include <thread>
 
 namespace deluge::engine::pump {
 
 namespace {
 
-constexpr auto kHubStartTimeout = std::chrono::seconds(5);
-
-std::string osError(const char* what, OSStatus st) {
-	return std::string(what) + " failed (OSStatus " + std::to_string(static_cast<int>(st)) + ")";
-}
-
 CFStringRef cfString(const std::string& s) {
 	return CFStringCreateWithCString(nullptr, s.c_str(), kCFStringEncodingUTF8);
-}
-
-std::string stringProperty(MIDIObjectRef obj, CFStringRef property) {
-	CFStringRef value = nullptr;
-	if (MIDIObjectGetStringProperty(obj, property, &value) != noErr || value == nullptr) {
-		return {};
-	}
-	std::string out;
-	const CFIndex len = CFStringGetLength(value);
-	const CFIndex max = CFStringGetMaximumSizeForEncoding(len, kCFStringEncodingUTF8) + 1;
-	out.resize(static_cast<size_t>(max));
-	if (CFStringGetCString(value, out.data(), max, kCFStringEncodingUTF8)) {
-		out.resize(std::char_traits<char>::length(out.c_str()));
-	}
-	else {
-		out.clear();
-	}
-	CFRelease(value);
-	return out;
 }
 
 struct FoundSource {
@@ -71,10 +45,7 @@ std::vector<FoundSource> sources() {
 		}
 		FoundSource s;
 		s.ref = ref;
-		s.info.name = stringProperty(ref, kMIDIPropertyDisplayName);
-		if (s.info.name.empty()) {
-			s.info.name = stringProperty(ref, kMIDIPropertyName);
-		}
+		s.info.name = coremidi::endpointName(ref);
 		SInt32 id = 0;
 		MIDIObjectGetIntegerProperty(ref, kMIDIPropertyUniqueID, &id);
 		s.info.uniqueId = id;
@@ -92,124 +63,6 @@ std::vector<MidiInputDevice> infos(const std::vector<FoundSource>& found) {
 	return out;
 }
 
-// The process's CoreMIDI client and the run-loop thread its notifications arrive on. Made on first use, never
-// destroyed (its thread runs until the process exits).
-class Hub {
-public:
-	static Hub& get() {
-		static Hub* hub = new Hub(); // leaked on purpose: no teardown order to get wrong at exit
-		return *hub;
-	}
-
-	// The client, or 0 with `err` when CoreMIDI couldn't be reached.
-	MIDIClientRef client(std::string* err) {
-		std::lock_guard<std::mutex> lock(startMutex_); // the thread may still finish after a start that timed out
-		if (client_ == 0 && err != nullptr) {
-			*err = error_;
-		}
-		return client_;
-	}
-
-	// `fn` runs on the hub's thread after every change notification, with listenersMutex_ held; `removed` is the
-	// source a removal notification names (0 otherwise). Remove before `fn`'s captures go: when removeListener
-	// returns, `fn` isn't running and won't run again. Never call these from inside `fn`.
-	using Listener = std::function<void(MIDIEndpointRef removed)>;
-	int addListener(Listener fn) {
-		std::lock_guard<std::mutex> lock(listenersMutex_);
-		listeners_[++nextId_] = std::move(fn);
-		return nextId_;
-	}
-	void removeListener(int id) {
-		std::lock_guard<std::mutex> lock(listenersMutex_);
-		listeners_.erase(id);
-	}
-	// Runs `fn` once on the hub's thread, soon (CFRunLoopPerformBlock).
-	void post(std::function<void()> fn) {
-		CFRunLoopRef rl = nullptr;
-		{
-			std::lock_guard<std::mutex> lock(startMutex_);
-			rl = runLoop_;
-		}
-		if (rl == nullptr) {
-			return;
-		}
-		CFRunLoopPerformBlock(rl, kCFRunLoopDefaultMode, ^{
-		  fn();
-		});
-		CFRunLoopWakeUp(rl);
-	}
-
-private:
-	Hub() {
-		std::unique_lock<std::mutex> lock(startMutex_);
-		std::thread([this] { run(); }).detach();
-		if (!started_.wait_for(lock, kHubStartTimeout, [this] { return startDone_; })) {
-			error_ = "CoreMIDI didn't answer within 5 s (MIDIClientCreate)";
-		}
-	}
-
-	void run() {
-		CFRunLoopRef rl = CFRunLoopGetCurrent();
-		// A run loop with no source returns at once: keep a timer in it that never fires.
-		CFRunLoopTimerRef keepAlive = CFRunLoopTimerCreateWithHandler(nullptr, 1e300, 1e300, 0, 0, ^(CFRunLoopTimerRef) {
-		                                                              });
-		CFRunLoopAddTimer(rl, keepAlive, kCFRunLoopDefaultMode);
-		MIDIClientRef client = 0;
-		CFStringRef name = cfString("deluge-engine");
-		const OSStatus st = MIDIClientCreateWithBlock(name, &client, ^(const MIDINotification* n) {
-		  switch (n->messageID) {
-		  case kMIDIMsgObjectRemoved: {
-			  const auto* r = reinterpret_cast<const MIDIObjectAddRemoveNotification*>(n);
-			  notify(r->childType == kMIDIObjectType_Source ? static_cast<MIDIEndpointRef>(r->child) : 0);
-			  break;
-		  }
-		  case kMIDIMsgSetupChanged:
-		  case kMIDIMsgObjectAdded:
-		  case kMIDIMsgPropertyChanged:
-			  notify(0);
-			  break;
-		  default:
-			  break;
-		  }
-		});
-		CFRelease(name);
-		{
-			std::lock_guard<std::mutex> lock(startMutex_);
-			if (st == noErr) {
-				client_ = client;
-				runLoop_ = rl;
-			}
-			else if (error_.empty()) {
-				error_ = osError("MIDIClientCreate", st);
-			}
-			startDone_ = true;
-		}
-		started_.notify_all();
-		if (st != noErr) {
-			return;
-		}
-		CFRunLoopRun();
-	}
-
-	void notify(MIDIEndpointRef removed) {
-		std::lock_guard<std::mutex> lock(listenersMutex_);
-		for (auto& [id, fn] : listeners_) {
-			fn(removed);
-		}
-	}
-
-	std::mutex startMutex_;
-	std::condition_variable started_;
-	bool startDone_ = false;
-	std::string error_;
-	MIDIClientRef client_ = 0;
-	CFRunLoopRef runLoop_ = nullptr;
-
-	std::mutex listenersMutex_;
-	std::map<int, Listener> listeners_;
-	int nextId_ = 0;
-};
-
 // A stable unique ID for the virtual input, from its name, so other apps remember their connection to it across
 // launches. Two processes with the same name collide; the second keeps the random ID CoreMIDI gave it.
 SInt32 stableId(const std::string& name) {
@@ -226,16 +79,19 @@ public:
 	    : options_(std::move(options)), receiver_(std::make_shared<MidiReceiver>(sink)) {}
 
 	bool open(std::string* err) {
-		Hub& hub = Hub::get();
-		const MIDIClientRef client = hub.client(err);
+		const MIDIClientRef client = coremidi::client(err);
 		if (client == 0) {
 			return false;
 		}
 		std::shared_ptr<MidiReceiver> receiver = receiver_; // the blocks keep it alive as long as CoreMIDI holds them
-		MIDIReceiveBlock onEvents = ^(const MIDIEventList* list, void*) {
+		// A source is connected with its own ref as the refCon (the virtual input's events come with none): SysEx from
+		// the source the Deluge link has diverted goes to the link only (spec-v2 §7.1).
+		MIDIReceiveBlock onEvents = ^(const MIDIEventList* list, void* srcRefCon) {
+		  const auto source = static_cast<MIDIEndpointRef>(reinterpret_cast<uintptr_t>(srcRefCon));
+		  const bool dropSysex = source != 0 && source == coremidi::divertedSysexSource().load();
 		  const MIDIEventPacket* p = &list->packet[0];
 		  for (UInt32 i = 0; i < list->numPackets; ++i) {
-			  receiver->receive(p->words, p->wordCount);
+			  receiver->receive(p->words, p->wordCount, dropSysex);
 			  p = MIDIEventPacketNext(p);
 		  }
 		};
@@ -244,7 +100,7 @@ public:
 		CFRelease(portName);
 		if (st != noErr) {
 			port_ = 0;
-			*err = osError("MIDIInputPortCreateWithProtocol", st);
+			*err = coremidi::osError("MIDIInputPortCreateWithProtocol", st);
 			return false;
 		}
 		if (!options_.virtualName.empty()) {
@@ -253,7 +109,7 @@ public:
 			CFRelease(virtualName);
 			if (st != noErr) {
 				virtual_ = 0;
-				*err = osError("making the virtual MIDI input (MIDIDestinationCreateWithProtocol)", st);
+				*err = coremidi::osError("making the virtual MIDI input (MIDIDestinationCreateWithProtocol)", st);
 				return false;
 			}
 			MIDIObjectSetIntegerProperty(virtual_, kMIDIPropertyUniqueID, stableId(options_.virtualName));
@@ -262,9 +118,9 @@ public:
 			std::lock_guard<std::mutex> lock(mutex_);
 			tracker_.update(infos(sources()));
 		}
-		listener_ = hub.addListener([this](MIDIEndpointRef removed) { inputsChanged(removed); });
+		listener_ = coremidi::addListener([this](MIDIEndpointRef removed) { inputsChanged(removed); });
 		// A change between the list above and the listener would never be reported: look again on the hub's thread.
-		hub.post([this, alive = alive_] {
+		coremidi::post([this, alive = alive_] {
 			std::lock_guard<std::mutex> lock(alive->mutex);
 			if (!alive->closed) {
 				inputsChanged(0);
@@ -275,7 +131,7 @@ public:
 
 	~CoreMidiInput() override {
 		if (listener_ != 0) {
-			Hub::get().removeListener(listener_);
+			coremidi::removeListener(listener_);
 		}
 		{
 			std::lock_guard<std::mutex> lock(alive_->mutex);
@@ -343,7 +199,8 @@ private:
 			}
 			// Keyed by endpoint, not unique ID: an ID can be missing (0) or shared, and a source made again under
 			// the same ID is a new endpoint.
-			if (connections_.erase(s.ref) != 0 || MIDIPortConnectSource(port_, s.ref, nullptr) == noErr) {
+			void* refCon = reinterpret_cast<void*>(static_cast<uintptr_t>(s.ref)); // the receive block's srcRefCon
+			if (connections_.erase(s.ref) != 0 || MIDIPortConnectSource(port_, s.ref, refCon) == noErr) {
 				next.insert(s.ref);
 				nextList.push_back(s.info);
 			}
@@ -381,7 +238,7 @@ private:
 
 std::vector<MidiInputDevice> listMidiInputs(std::string* err) {
 	std::string why;
-	if (Hub::get().client(&why) == 0) {
+	if (coremidi::client(&why) == 0) {
 		if (err != nullptr) {
 			*err = why;
 		}

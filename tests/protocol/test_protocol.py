@@ -52,10 +52,13 @@ class ProtocolServeTests(unittest.TestCase):
             self.assertEqual(hello.protocol_version, 2)
             self.assertTrue(hello.engine_version, "engine_version should be non-empty")
             self.assertTrue(hello.firmware_commit, "firmware_commit should be non-empty")
-            # E15, E12, E19; E41 adds v2 schema without advertising unimplemented v2 capabilities yet.
-            self.assertEqual(list(hello.capabilities), ["pieces", "render", "setups", "audition", "play_live"])
+            # E15, E12, E19; E41 adds v2 schema without advertising unimplemented v2 capabilities; E61 sends to a
+            # Deluge (through CoreMIDI here: no --no-midi).
+            self.assertEqual(list(hello.capabilities),
+                             ["pieces", "render", "setups", "audition", "play_live", "send_to_deluge"])
             for v2_cap in engine_client.V2_CAPABILITIES:
-                self.assertNotIn(v2_cap, hello.capabilities)
+                if v2_cap != engine_client.CAPABILITY_SEND_TO_DELUGE:
+                    self.assertNotIn(v2_cap, hello.capabilities)
 
             # E16: Devices goes out right after Hello (spec §7.4).
             first = client.recv(timeout=5.0)
@@ -105,8 +108,10 @@ class ProtocolServeTests(unittest.TestCase):
             self.assertEqual(client.shutdown(timeout=5.0), 0)
 
     def test_v2_unimplemented_commands_get_error_reply_and_new_fields_ignored(self):
-        """E41 (spec-v2 §10.3-§10.6): every new GUI->Engine command gets ErrorReply(unimplemented); new fields on
-        SetSetup and SetDevices are accepted and ignored until E44 and E61."""
+        """E41 (spec-v2 §10.3-§10.6): every new GUI->Engine command not yet implemented gets ErrorReply
+        (unimplemented); SetSetup's new field is accepted and ignored until E44, SetDevices.deluge_port is accepted
+        (E61). SendToDeluge and CancelSend (E61) are tested in tests/send/test_send_serve.py, always with --deluge-udp:
+        never here, where serve would send through CoreMIDI."""
         with engine_client.EngineClient(engine_binary(), audio="null") as client:
             # New GUI -> Engine commands must each answer ErrorReply naming the command.
             commands = [
@@ -115,8 +120,6 @@ class ProtocolServeTests(unittest.TestCase):
                 ("edit", lambda: client.edit(seq=1, settings=[("osc1.type", "saw")])),
                 ("get_sound_xml", lambda: client.get_sound_xml()),
                 ("save_sound", lambda: client.save_sound("SYNTHS/Out.XML", overwrite=False)),
-                ("send_to_deluge", lambda: client.send_to_deluge("s1", "SYNTHS/A.XML")),
-                ("cancel_send", lambda: client.cancel_send("s1")),
                 ("roll", lambda: client.roll("r1", "pad")),
             ]
             for expected_cmd, invoke in commands:
@@ -134,7 +137,7 @@ class ProtocolServeTests(unittest.TestCase):
             self.assertEqual(applied.editor_channel, 0)
             self.assertFalse(applied.editor_all_channels)
 
-            # SetDevices with deluge_port is accepted (ignored until E61); no ErrorReply follows.
+            # SetDevices with deluge_port is accepted (E61: the port the next send uses); no ErrorReply follows.
             client.set_devices(deluge_port="Deluge Port 1")
             # SoundPick xml/editor on PlayPiece is refused cleanly rather than silently dropped.
             client.send(engine_pb2.ToEngine(play_piece=engine_pb2.PlayPiece(

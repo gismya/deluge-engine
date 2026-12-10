@@ -265,7 +265,7 @@ class Checker:
             f"{name}-piece.log", TEST_TIMEOUT_S, env=env)
         run([sys.executable, "-m", "unittest", "discover", "-v", "-s", "tests/edit", "-t", "."],
             f"{name}-edit.log", TEST_TIMEOUT_S, env=env)
-        run([sys.executable, "-m", "unittest", "discover", "-v", "-s", "tests/send", "-t", "."],
+        run([self.proto_python(), "-m", "unittest", "discover", "-v", "-s", "tests/send", "-t", "."],
             f"{name}-send.log", TEST_TIMEOUT_S, env=env)
 
     def check_includes(self, build_dir):

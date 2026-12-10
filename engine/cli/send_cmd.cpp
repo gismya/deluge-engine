@@ -1,10 +1,14 @@
-// `deluge-engine send` (E48, spec-v2 §7.4): send a file from a card folder to a Deluge over smSysex JSON MIDI SysEx.
-// In E48 only `--deluge-udp LISTEN:SEND` is wired (for tests and CI against the fake Deluge); E61 adds `--port NAME`
-// and the CoreMIDI link.
+// `deluge-engine send` (E48, E61, spec-v2 §7.4): send a file from a card folder to a Deluge over smSysex JSON MIDI
+// SysEx: through CoreMIDI to `--port NAME` or the port found by name (spec-v2 §7.1), or with `--deluge-udp
+// LISTEN:SEND` over UDP to the fake Deluge (tests and CI), which turns CoreMIDI off.
 #include "cli/send_cmd.h"
 
+#include "pump/deluge_midi.h"
+#include "pump/midi_in.h"
 #include "send/sender.h"
 #include "send/udp_link.h"
+
+#include <memory>
 
 #include <cstdio>
 #include <cstring>
@@ -18,8 +22,9 @@ void printSendUsage() {
 	std::fprintf(stderr,
 	             "  deluge-engine send --card FOLDER --path CARDPATH [--port NAME | --deluge-udp LISTEN:SEND]\n"
 	             "                     [--on-clash replace|keep-both|fail]\n"
-	             "      Send a file from FOLDER to the same path on a Deluge over smSysex (spec-v2 §7.4).\n"
-	             "      Default --on-clash is fail. --deluge-udp turns CoreMIDI off (tests/CI).\n");
+	             "      Send a file from FOLDER to the same path on a Deluge over smSysex (spec-v2 §7.4). Without\n"
+	             "      --port, the MIDI port whose name has \"Deluge\" and ends in \"Port 1\" (or the only \"Deluge\"\n"
+	             "      one). Default --on-clash is fail. --deluge-udp turns CoreMIDI off (tests/CI).\n");
 }
 
 int cmdSend(int argc, char** argv) {
@@ -89,29 +94,43 @@ int cmdSend(int argc, char** argv) {
 		std::fprintf(stderr, "send: --port and --deluge-udp are mutually exclusive\n");
 		return 2;
 	}
-	if (!hasUdp) {
-		(void)portName;
-		std::fprintf(stderr, "send: CoreMIDI port is not implemented yet (use --deluge-udp LISTEN:SEND)\n");
+	if (hasPort && portName.empty()) {
+		std::fprintf(stderr, "send: --port needs a name\n");
 		return 2;
 	}
 
-	int listenPort = 0;
-	int sendPort = 0;
 	std::string err;
-	if (!snd::parseUdpSpec(udpSpec, &listenPort, &sendPort, &err)) {
-		std::fprintf(stderr, "send: %s\n", err.c_str());
-		return 2;
+	std::unique_ptr<snd::SysexLink> link;
+	std::string port;
+	if (hasUdp) {
+		int listenPort = 0;
+		int sendPort = 0;
+		if (!snd::parseUdpSpec(udpSpec, &listenPort, &sendPort, &err)) {
+			std::fprintf(stderr, "send: %s\n", err.c_str());
+			return 2;
+		}
+		auto udp = std::make_unique<snd::UdpLink>();
+		if (!udp->open(listenPort, sendPort, &err)) {
+			std::fprintf(stderr, "send: failed to open UDP link %s: %s\n", udpSpec.c_str(), err.c_str());
+			return 1;
+		}
+		link = std::move(udp);
+		port = "udp " + udpSpec;
 	}
-
-	snd::UdpLink link;
-	if (!link.open(listenPort, sendPort, &err)) {
-		std::fprintf(stderr, "send: failed to open UDP link %s: %s\n", udpSpec.c_str(), err.c_str());
-		return 1;
+	else {
+		// Never a Deluge Engine's own virtual input, though its name has "Deluge" in it.
+		link = deluge::engine::pump::openDelugeMidiLink(portName, {std::string(deluge::engine::pump::kVirtualInputName)},
+		                                                &port, &err);
+		if (!link) {
+			std::fprintf(stderr, "send: %s\n", err.c_str());
+			return 1;
+		}
+		std::fprintf(stderr, "send: through MIDI port '%s'\n", port.c_str());
 	}
 
 	snd::SendOptions opts;
 	opts.onClash = onClash;
-	const snd::SendResult res = snd::sendCardFile(link, cardFolder, cardPath, opts);
+	const snd::SendResult res = snd::sendCardFile(*link, cardFolder, cardPath, opts);
 	if (res.status == snd::SendStatus::Ok) {
 		std::printf("sent %s (%llu bytes)\n", res.delugePath.c_str(), static_cast<unsigned long long>(res.bytesSent));
 		return 0;
