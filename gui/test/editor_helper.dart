@@ -2,6 +2,7 @@ import 'package:deluge_engine_gui/backend/backend.dart';
 import 'package:deluge_engine_gui/backend/fake_backend.dart';
 import 'package:deluge_engine_gui/main.dart';
 import 'package:deluge_engine_gui/model/app_model.dart';
+import 'package:deluge_engine_gui/model/own_files.dart';
 import 'package:deluge_engine_gui/model/state_store.dart';
 import 'package:deluge_engine_gui/proto/engine.pb.dart' as pb;
 import 'package:flutter_test/flutter_test.dart';
@@ -26,6 +27,9 @@ const editorTestBindings = {
   2: 'SYNTHS/148 Warm 5th Pad.XML',
   10: 'KITS/003 TR-909.XML',
 };
+
+/// The card folder of [pumpEditor]'s app.
+const editorTestCard = '~/Music/Deluge card';
 
 /// The app on the Editor screen with a [FakeBackend] (spec-v2 §11.12).
 class EditorEnv {
@@ -66,6 +70,9 @@ Future<EditorEnv> pumpEditor(
   List<String> capabilities = editorScreenCapabilities,
   Map<int, String> bindings = editorTestBindings,
   String? open,
+  List<String> ownFiles = const [],
+  AppMode mode = AppMode.editor,
+  DateTime Function()? now,
 }) async {
   tester.view.physicalSize = size;
   tester.view.devicePixelRatio = 1;
@@ -79,12 +86,14 @@ Future<EditorEnv> pumpEditor(
     backend: backend,
     store: MemoryStateStore(
       initial: AppDocumentState(
-        cardFolder: '~/Music/Deluge card',
+        cardFolder: editorTestCard,
         setupBindings: bindings,
         midiInputs: const ['KeyStep 37'],
+        ownFiles: OwnFiles.fromJson({editorTestCard: ownFiles}),
       ),
     ),
-  )..setMode(AppMode.editor);
+    now: now,
+  )..setMode(mode);
   await tester.pumpWidget(DelugeEngineApp(model: model, ownsModel: true));
   final env = EditorEnv(tester, backend, model);
   await env.settle();

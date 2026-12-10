@@ -72,6 +72,10 @@ class DelugeSend extends ChangeNotifier {
   String? _id;
   String _path = '';
   bool _withoutEdits = false;
+
+  /// The file the send under way reads was saved over since it started: the
+  /// Deluge gets the old version, so the send doesn't show as Sent.
+  bool _savedSince = false;
   int _done = 0;
   int _total = 0;
   Completer<SendOutcome>? _waiting;
@@ -116,6 +120,7 @@ class DelugeSend extends ChangeNotifier {
     _id = id;
     _path = file;
     _withoutEdits = resend?.withoutEdits ?? editor.edited;
+    _savedSince = false;
     _done = 0;
     _total = 0;
     final waiting = _waiting = Completer<SendOutcome>();
@@ -157,7 +162,7 @@ class DelugeSend extends ChangeNotifier {
         final d = msg.sendDone;
         if (d.id != _id) return;
         if (d.ok) {
-          _sentPath = _path;
+          _sentPath = _savedSince ? null : _path;
           _sentTo = d.delugePath.isNotEmpty ? d.delugePath : _path;
           final what = _withoutEdits
               ? 'the saved file $_sentTo, without the unsaved edits'
@@ -193,6 +198,16 @@ class DelugeSend extends ChangeNotifier {
         withoutEdits: _withoutEdits,
       ),
     );
+  }
+
+  /// The app saved the sound (`SoundSaved`, G24): the Deluge holds an older
+  /// version of the file, so "Sent" ends, and a send under way that started
+  /// before the save doesn't show as Sent when it lands.
+  void fileSaved() {
+    if (busy) _savedSince = true;
+    if (_sentPath == null && !busy) return;
+    _sentPath = null;
+    if (!_disposed) notifyListeners();
   }
 
   /// The user cancelled a clash's question: nothing was sent.

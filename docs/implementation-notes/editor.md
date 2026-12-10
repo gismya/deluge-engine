@@ -37,6 +37,8 @@ Part of the [implementation notes](../implementation-notes.md): the settings cat
 - **A loaded preset's arp `notePattern` is random:** `ArpeggiatorSettings::cloneFrom` doesn't copy it into the clip,
   whose constructor drew a random one, so write → open → write isn't byte-identical. Compare saved XML with
   `notePattern` masked; a firmware fix candidate. (E44)
+- **For E45: send `SoundSaved` before the save's card refresh,** whose `CardStatus` must end with `Catalog`; the GUI
+  takes a `CardStatus` as a refresh only because the card is ready, and matches `SoundSaved.path` without case. (G24)
 
 ## The menu route (`engine/edit/menu_route.cpp`)
 

@@ -37,9 +37,14 @@ class EditorRecovery {
   /// recovery copy: the app opens nothing and keeps the file (spec-v2 §5.7).
   final bool froze;
 
-  EditorRecovery copyWith({bool? edited, bool? froze}) => EditorRecovery(
-    name: name,
-    sourcePath: sourcePath,
+  EditorRecovery copyWith({
+    String? name,
+    String? sourcePath,
+    bool? edited,
+    bool? froze,
+  }) => EditorRecovery(
+    name: name ?? this.name,
+    sourcePath: sourcePath ?? this.sourcePath,
     edited: edited ?? this.edited,
     template: template,
     rollNumber: rollNumber,

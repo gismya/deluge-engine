@@ -58,6 +58,11 @@ class EditorModel extends ChangeNotifier {
   String _sourcePath = '';
   String _kind = '';
   bool _edited = false;
+
+  /// The Setup Binding the sound was opened from (Edit on a Setup pad), and
+  /// the one asked for by the open waiting for its `SoundOpened`.
+  BindingOrigin? _fromBinding;
+  BindingOrigin? _pendingFromBinding;
   final Map<String, pb.Value> _values = {};
   final List<pb.PatchCable> _cables = [];
   final Map<String, String> _hidden = {};
@@ -130,6 +135,10 @@ class EditorModel extends ChangeNotifier {
 
   /// Whether the sound has edits since it was opened (or saved).
   bool get edited => _edited;
+
+  /// The Setup Binding the sound came from (Edit on a Setup pad, spec-v2
+  /// §11.2), or null: after a save the app offers to point it at the file.
+  BindingOrigin? get fromBinding => _fromBinding;
   List<String> get warnings => _warnings;
 
   /// Hidden Settings and why, as the Engine reported them (spec-v2 §5.5).
@@ -237,11 +246,13 @@ class EditorModel extends ChangeNotifier {
   /// Opens the preset at card [path] (spec-v2 §5.1), or preset [xml] with
   /// [name]. [sourcePath] is the file it came from (empty for a roll); a
   /// rolled sound gives its [template] and [rollNumber] (spec-v2 §11.9).
+  /// [fromBinding] is the Setup Binding it was opened from (Edit on a pad).
   Future<void> open({
     String? path,
     String? xml,
     String? name,
     String? sourcePath,
+    BindingOrigin? fromBinding,
     String template = '',
     int? rollNumber,
   }) async {
@@ -258,6 +269,7 @@ class EditorModel extends ChangeNotifier {
     } else {
       request.xml = xml ?? '';
     }
+    _pendingFromBinding = fromBinding;
     _pendingOpen = _Opening(
       xml: path == null ? request.xml : null,
       template: template,
@@ -272,6 +284,7 @@ class EditorModel extends ChangeNotifier {
   Future<void> close() async {
     _soundGeneration++;
     _clear();
+    _fromBinding = null;
     _undo.clear();
     _setRecovery(null);
     recoveryFiles.delete();
@@ -645,6 +658,7 @@ class EditorModel extends ChangeNotifier {
         final command = msg.error.command;
         if (command == 'open_sound') {
           _opening = false;
+          _pendingFromBinding = null;
           _pendingOpen = null;
         } else if (command == 'edit') {
           _local.clear();
@@ -678,7 +692,10 @@ class EditorModel extends ChangeNotifier {
     }
     _clear();
     if (restore == null) {
-      // A sound the user opened: a new stack, and a new recovery copy.
+      // A sound the user opened: a new stack, and a new recovery copy. A
+      // reopened recovery copy keeps the Binding it came from.
+      _fromBinding = _pendingFromBinding;
+      _pendingFromBinding = null;
       _soundGeneration++;
       _undo.clear();
       _recoveryOpenedAt = null;
@@ -806,6 +823,34 @@ class EditorModel extends ChangeNotifier {
     }
   }
 
+  /// The Engine saved the sound to card [path] (`SoundSaved`): the sound
+  /// takes the file's name and path, as `performSave` does (spec-v2 §6.1),
+  /// and has no unsaved edits. Edits sent after the save answer later and
+  /// mark it edited again.
+  void markSaved(String path) {
+    if (!_open) return;
+    _sourcePath = path;
+    _name = shortSoundName(path);
+    _edited = false;
+    // The record is the saved file's now: a restart or a launch reopens it
+    // under the file's name and path, not as unsaved edits. The copy's XML
+    // goes: it is the last SoundXml, which comes about 1 s after an edit and
+    // can be older than the save, so the file itself is opened instead. The
+    // next edit's SoundXml writes a new copy.
+    final r = _recovery;
+    if (r != null) {
+      recoveryFiles.delete();
+      _setRecovery(r.copyWith(name: _name, sourcePath: path, edited: false));
+    }
+    _notify();
+  }
+
+  /// Points the sound's [fromBinding] at [path] (the app re-pointed the
+  /// Binding), or forgets it with null.
+  void setFromBinding(BindingOrigin? origin) {
+    _fromBinding = origin;
+  }
+
   void _setRecovery(EditorRecovery? r) {
     _recovery = r;
     onRecoveryChanged?.call();
@@ -817,7 +862,7 @@ class EditorModel extends ChangeNotifier {
   }
 
   /// Forgets the sound, as an Engine restart does (spec-v2 §5.1). The undo
-  /// stack and the recovery copy stay.
+  /// stack, the recovery copy and the Binding the sound came from stay.
   void reset() {
     if (!_open && !_opening) return;
     _clear();
@@ -864,6 +909,14 @@ class EditorModel extends ChangeNotifier {
     _dragTimer?.cancel();
     super.dispose();
   }
+}
+
+/// A Setup Binding: channel [channel] plays [path].
+class BindingOrigin {
+  const BindingOrigin(this.channel, this.path);
+
+  final int channel;
+  final String path;
 }
 
 /// One drag, from its first step to its end: its replies make one undo step
