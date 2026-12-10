@@ -1,5 +1,6 @@
 import 'package:deluge_engine_gui/backend/backend.dart';
 import 'package:deluge_engine_gui/compare/compare.dart';
+import 'package:deluge_engine_gui/editor/editor.dart';
 import 'package:deluge_engine_gui/model/app_model.dart';
 import 'package:deluge_engine_gui/setup/setup.dart';
 import 'package:deluge_engine_gui/shell/chrome.dart';
@@ -11,8 +12,8 @@ import 'package:material_ui/material_ui.dart';
 
 typedef ScreenBuilder = Widget Function(BuildContext context, AppModel model);
 
-/// Root application shell: top bar, active screen (first launch, Piece, or
-/// Setup), freeze/restart veil, bottom status bar, and `{}` debug drawer
+/// Root application shell: top bar, active screen (first launch, Piece,
+/// Setup or Editor), freeze/restart veil, bottom status bar, and `{}` debug drawer
 /// (spec §8).
 ///
 /// The Setup screen is [SetupScreen] unless [setupBuilder] replaces it, and
@@ -80,6 +81,10 @@ class _ShellState extends State<Shell> {
         model: model,
         onClose: () => setState(() => _showSettings = false),
       );
+    }
+
+    if (model.mode == AppMode.editor) {
+      return EditorScreen(model: model);
     }
 
     if (model.mode == AppMode.setup) {

@@ -88,6 +88,7 @@ class AppDocumentState {
     this.cardFolder,
     this.setupBindings = const {},
     this.fxSong,
+    this.editorChannel = 0,
     this.genreId,
     this.seed = 12345,
     this.lengthSeconds = 60,
@@ -108,6 +109,9 @@ class AppDocumentState {
 
   /// The Setup's FX song (spec §5.1), a card path; null for None.
   final String? fxSong;
+
+  /// The editor channel (spec-v2 §5.2): 0 Auto, 1..16 a channel.
+  final int editorChannel;
 
   final String? genreId;
   final int seed;
@@ -131,6 +135,7 @@ class AppDocumentState {
           for (final e in setupBindings.entries) '${e.key}': e.value,
         },
         'setupFxSong': fxSong,
+        'setupEditorChannel': editorChannel,
         'piece': {
           'genreId': genreId,
           'seed': seed,
@@ -168,6 +173,11 @@ class AppDocumentState {
 
     final rawFxSong = raw['setupFxSong'];
     final fxSong = rawFxSong is String && rawFxSong.isNotEmpty ? rawFxSong : null;
+
+    final rawEditor = raw['setupEditorChannel'];
+    final editorChannel = rawEditor is int && rawEditor >= 0 && rawEditor <= 16
+        ? rawEditor
+        : 0;
 
     final piece = raw['piece'] is Map<String, dynamic>
         ? raw['piece'] as Map<String, dynamic>
@@ -219,6 +229,7 @@ class AppDocumentState {
       cardFolder: cardFolder,
       setupBindings: bindings,
       fxSong: fxSong,
+      editorChannel: editorChannel,
       genreId: genreId,
       seed: seed,
       lengthSeconds: lengthSeconds,
