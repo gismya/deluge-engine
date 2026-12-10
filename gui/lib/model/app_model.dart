@@ -167,6 +167,11 @@ class AppModel extends ChangeNotifier {
   int _seed = 12345;
   int _lengthSeconds = 60;
   final Map<String, String> _picks = <String, String>{};
+
+  /// The XML of every XML pick the app knows, by its token (spec-v2 §9):
+  /// the working picks' and those of the Renders' Recipes.
+  final Map<String, pb.SoundPickXml> _xmlPicks = <String, pb.SoundPickXml>{};
+  TryInPiece? _try;
   bool _autoRender = true;
   String? _selectedSlotKey;
   String _ab = 'A';
@@ -460,6 +465,7 @@ class AppModel extends ChangeNotifier {
       _picks
         ..clear()
         ..addAll(saved.picks);
+      _xmlPicks.addAll(saved.xmlPicks);
       _autoRender = saved.autoRender;
       _selectedAudioOutput = saved.audioOutput;
       _selectedMidiInputs = List<String>.of(saved.midiInputs);
@@ -709,6 +715,7 @@ class AppModel extends ChangeNotifier {
           final code = rf.freezeCode.isNotEmpty ? ' (${rf.freezeCode})' : '';
           _lastError = 'Render failed$code: ${rf.error}';
           _statusMessage = _lastError!;
+          _tryEnded(rf.id, failure: _lastError);
         }
       case pb.FromEngine_Kind.position:
         // Only the file asked for: a late Position of the last one, or one
@@ -929,6 +936,8 @@ class AppModel extends ChangeNotifier {
         !hasCapability('audition')) {
       return;
     }
+    // An XML pick has no file to audition.
+    if (isXmlPick(path)) return;
     _auditionTimer?.cancel();
     _auditioningPath = path;
     _auditionTimer = Timer(Duration(milliseconds: ms), () {
@@ -1106,6 +1115,7 @@ class AppModel extends ChangeNotifier {
 
   Future<void> _newPiece(String status) async {
     _picks.clear();
+    _try = null;
     // Renders of the old Piece are no use now.
     for (final id in _pendingRenders.keys.toList()) {
       _cancelRender(id);
@@ -1202,17 +1212,64 @@ class AppModel extends ChangeNotifier {
         if (e.value.auto) _cancelRender(e.key);
       }
     }
+    await _startRender(
+      genre,
+      auto: auto,
+      status: 'Rendering $_lengthSeconds s of ${genre.name}, seed $_seed…',
+    );
+  }
+
+  /// The working picks of [genre]'s rows as `SoundPick`s. Row [editorKey],
+  /// if given, sends the Editor sound instead (spec-v2 §9).
+  List<pb.SoundPick> _workingPicks(pb.GenreInfo genre, {String? editorKey}) {
+    final out = <pb.SoundPick>[];
+    for (final s in slotsOf(genre)) {
+      final value = _picks[s.key];
+      if (s.key == editorKey) {
+        out.add(s.pickEditor());
+      } else if (value == null) {
+        continue;
+      } else if (isXmlPick(value)) {
+        final xml = _xmlPicks[value];
+        // Without its XML, or with an Engine that takes no XML picks, the
+        // row rolls from its Palette.
+        if (xml != null && hasCapability(Capabilities.tryInPiece)) {
+          out.add(s.pickXml(xml));
+        }
+      } else {
+        out.add(s.pick(value));
+      }
+    }
+    return out;
+  }
+
+  /// Sends a `RenderPiece` of [genre] with the working picks ([tryKey]'s row
+  /// sends the Editor sound) and waits for it to be sent.
+  Future<void> _startRender(
+    pb.GenreInfo genre, {
+    required String status,
+    bool auto = false,
+    String? tryKey,
+  }) async {
     final id = 'r${_nextRenderNumber++}';
     final wavPath = renderFiles.wavPathFor(id);
-    final picks = [
-      for (final s in slotsOf(genre))
-        if (_picks[s.key] != null) s.pick(_picks[s.key]!),
-    ];
-    _pendingRenders[id] = _RenderRequest(auto: auto, genre: genre.id);
+    final picks = _workingPicks(genre, editorKey: tryKey);
+    _pendingRenders[id] = _RenderRequest(
+      auto: auto,
+      genre: genre.id,
+      tryKey: tryKey,
+    );
     _activeRenders[id] = pb.RenderProgress(id: id, totalS: _lengthSeconds.toDouble());
     _lastRenderFailure = null;
     _lastRenderFailureSlot = null;
-    _statusMessage = 'Rendering $_lengthSeconds s of ${genre.name}, seed $_seed…';
+    if (tryKey != null) {
+      _try = TryInPiece._(
+        partKey: tryKey,
+        renderId: id,
+        soundGeneration: editor.soundGeneration,
+      );
+    }
+    _statusMessage = status;
     notifyListeners();
     try {
       await backend.renderPiece(
@@ -1230,11 +1287,187 @@ class AppModel extends ChangeNotifier {
       _activeRenders.remove(id);
       _lastError = 'Failed to start a render: $e';
       _statusMessage = _lastError!;
+      _tryEnded(id, failure: _lastError);
       notifyListeners();
     }
   }
 
+  // ---- Try in a Piece (spec-v2 §9, §11.10) ----
+
+  /// The rows Try in a Piece offers: the genre's Parts with no lanes, which
+  /// take a Synth.
+  List<PieceSlot> get tryParts => [
+    for (final s in slots)
+      if (!s.isLane) s,
+  ];
+
+  /// Why Try in a Piece can't run now, or null when it can.
+  String? get tryUnavailableReason {
+    if (!hasCapability(Capabilities.render)) {
+      return "No Piece: this Engine doesn't render Pieces";
+    }
+    final genre = activeGenre;
+    if (genre == null) {
+      return _cardState == CardState.ready
+          ? 'No Piece: the card has no genres'
+          : "No Piece: the card isn't ready";
+    }
+    if (tryParts.isEmpty) return 'No Part of ${genre.name} takes a Synth';
+    if (editor.opening) return 'Opening the sound…';
+    if (!editor.isOpen) return 'Open a sound first';
+    if (_backendStatus != BackendStatus.running) {
+      return "The Engine isn't running";
+    }
+    return null;
+  }
+
+  /// The newest Try in a Piece, while the editor still has the sound it
+  /// tried; null otherwise.
+  TryInPiece? get tryState {
+    final t = _try;
+    if (t == null || t.soundGeneration != editor.soundGeneration) return null;
+    return t;
+  }
+
+  /// The progress of the newest try's render, 0 to 1, or null when it isn't
+  /// under way.
+  double? get tryProgress {
+    final t = tryState;
+    if (t == null || !t.rendering) return null;
+    final p = _activeRenders[t.renderId];
+    if (p == null || p.totalS <= 0) return 0;
+    return (p.doneS / p.totalS).clamp(0.0, 1.0);
+  }
+
+  /// The name of row [key] in the current genre.
+  String slotName(String key) => _slotName(key);
+
+  /// Renders a new B: the working Piece with Part [key] playing the Editor
+  /// sound, against the current A. With no A yet, A renders first with the
+  /// working picks (spec-v2 §9, §11.10). The Part's working pick becomes
+  /// the XML pick the render played.
+  Future<void> tryInPiece(String key) async {
+    if (!hasCapability(Capabilities.tryInPiece) ||
+        tryUnavailableReason != null) {
+      return;
+    }
+    final genre = activeGenre!;
+    if (!tryParts.any((s) => s.key == key)) return;
+    // A newer try replaces one still under way. A render it waits on is
+    // an ordinary render of the Piece, so it goes on.
+    final old = _try;
+    if (old != null && old.rendering && !old.waitsForPiece) {
+      _cancelRender(old.renderId);
+    }
+    _try = null;
+    await _advanceTry(genre, key, editor.soundGeneration);
+  }
+
+  /// Starts Part [key]'s try. B goes now when there is an A of [genre] and
+  /// every row has a working pick. Otherwise the try waits for a render of
+  /// the Piece (started when none is under way): with no A it lands as A
+  /// (spec-v2 §9), and it fills the working picks, so B differs from it
+  /// only in Part [key].
+  Future<void> _advanceTry(
+    pb.GenreInfo genre,
+    String key,
+    int soundGeneration,
+  ) async {
+    final hasA = slotADone?.recipe.genre == genre.id;
+    final picked = slotsOf(genre).every((s) => _picks.containsKey(s.key));
+    if (hasA && picked) {
+      await _startTry(genre, key);
+      return;
+    }
+    var started = Future<void>.value();
+    if (!_pendingRenders.values.any((r) => r.genre == genre.id)) {
+      started = renderB();
+    }
+    final first = _pendingRenders.entries
+        .where((e) => e.value.genre == genre.id)
+        .firstOrNull;
+    if (first == null) return;
+    _try = TryInPiece._(
+      partKey: key,
+      renderId: first.key,
+      soundGeneration: soundGeneration,
+      waitsForPiece: true,
+    );
+    _statusMessage =
+        'Rendering the Piece, then ${editor.name} as ${_slotName(key)} '
+        'in B…';
+    notifyListeners();
+    await started;
+  }
+
+  /// After the render try [t] waited on was cancelled (an auto-render
+  /// replaced it): waits on the next render of the Piece instead.
+  void _retryAfterCancel(TryInPiece t) {
+    if (_disposed || !identical(_try, t)) return;
+    _try = null;
+    final genre = activeGenre;
+    if (genre == null || !_editorStillHas(t)) {
+      notifyListeners();
+      return;
+    }
+    unawaited(_advanceTry(genre, t.partKey, t.soundGeneration));
+  }
+
+  /// Whether the editor still holds the sound try [t] tried, and isn't
+  /// opening another: an `editor` pick sent now would play another sound.
+  bool _editorStillHas(TryInPiece t) =>
+      editor.isOpen &&
+      !editor.opening &&
+      editor.soundGeneration == t.soundGeneration &&
+      _backendStatus == BackendStatus.running;
+
+  /// Renders B with Part [key] playing the Editor sound.
+  Future<void> _startTry(pb.GenreInfo genre, String key) => _startRender(
+    genre,
+    tryKey: key,
+    status: 'Trying ${editor.name} as ${_slotName(key)} in ${genre.name}…',
+  );
+
+  /// Try again (spec-v2 §11.10): renders a new B with the sound as it is
+  /// now, on the Part of the last try.
+  Future<void> tryAgain() async {
+    final t = tryState;
+    if (t != null) await tryInPiece(t.partKey);
+  }
+
+  /// Open in Piece: the Piece screen's Compare tab, with the tried Part
+  /// selected.
+  void openTryInPiece() {
+    final t = tryState;
+    if (t != null) _selectedSlotKey = t.partKey;
+    _pieceTab = PieceTab.compare;
+    _mode = AppMode.piece;
+    notifyListeners();
+  }
+
+  /// Ends the try whose render was [id], if it is the newest.
+  void _tryEnded(String id, {String? failure}) {
+    if (_try?.renderId == id) _try = _try!._ended(failure: failure);
+  }
+
+  /// Keeps the XML of [recipe]'s XML picks, so they can be sent again.
+  void _keepXmlPicks(pb.Recipe recipe) {
+    for (final p in recipe.picks) {
+      if (p.hasXml()) _xmlPicks[pickValue(p)] = p.xml;
+    }
+  }
+
   void _cancelRender(String id) {
+    final t = _try;
+    if (t != null && t.renderId == id) {
+      if (t.waitsForPiece && t.rendering) {
+        // The render that replaces it (an auto-render) starts right after
+        // this; the try waits on that one.
+        scheduleMicrotask(() => _retryAfterCancel(t));
+      } else {
+        _try = null;
+      }
+    }
     _pendingRenders.remove(id);
     _promoteLoneB();
     _activeRenders.remove(id);
@@ -1246,6 +1479,7 @@ class AppModel extends ChangeNotifier {
 
   void _dropPendingRenders() {
     for (final id in _pendingRenders.keys) {
+      if (_try?.renderId == id) _try = null;
       renderFiles.delete(renderFiles.wavPathFor(id));
     }
     _pendingRenders.clear();
@@ -1283,7 +1517,8 @@ class AppModel extends ChangeNotifier {
     // The slot it was started for, so a B that finishes before its A
     // doesn't take A's place.
     final slot = _slotFor(done.id);
-    _pendingRenders.remove(done.id);
+    final request = _pendingRenders.remove(done.id)!;
+    _keepXmlPicks(done.recipe);
     try {
       renderFiles.saveDone(done);
     } catch (e) {
@@ -1304,8 +1539,13 @@ class AppModel extends ChangeNotifier {
       ),
     );
 
-    // The Recipe as played gives every pick the working Piece lacks.
+    final tryKey = request.tryKey;
     if (done.recipe.genre == _genreId && done.recipe.seed == _seed) {
+      // Try in a Piece: the row keeps the sound as played, an XML pick
+      // (spec-v2 §11.10).
+      final played = tryKey == null ? null : picksOf(done.recipe)[tryKey];
+      if (played != null && isXmlPick(played)) _picks[tryKey!] = played;
+      // The Recipe as played gives every pick the working Piece lacks.
       for (final e in picksOf(done.recipe).entries) {
         _picks.putIfAbsent(e.key, () => e.value);
       }
@@ -1354,6 +1594,33 @@ class AppModel extends ChangeNotifier {
         '(${done.durationS.toStringAsFixed(0)} s)'
         '${warnings == 0 ? '' : ' · $warnings warning${warnings == 1 ? '' : 's'}'
             ': ${done.warnings.first}'}';
+    final t = _try;
+    if (t != null && t.renderId == done.id) {
+      if (t.waitsForPiece) {
+        // The Piece has landed: B follows, unless the editor has another
+        // sound now, or is opening one.
+        _try = null;
+        final genre = activeGenre;
+        if (!_editorStillHas(t)) {
+          _statusMessage = '$_statusMessage · Try in a Piece stopped: the '
+              'editor has another sound';
+        } else if (genre != null && genre.id == done.recipe.genre) {
+          unawaited(_startTry(genre, t.partKey));
+        }
+      } else if (filled == null) {
+        // A newer render is in B already: this one lands late.
+        _try = t._ended(late: true);
+        _statusMessage = '${renderLabel(done.id)} done, but a newer render '
+            'is in B';
+      } else {
+        _try = t._ended();
+        final played = _picks[tryKey];
+        if (played != null && isXmlPick(played)) {
+          _statusMessage = '${renderLabel(done.id)} done: '
+              '${_slotName(tryKey!)} plays ${shortSoundName(played)}';
+        }
+      }
+    }
     _applyKeepRule();
     _saveDocumentStateInBackground();
   }
@@ -1382,6 +1649,12 @@ class AppModel extends ChangeNotifier {
       if (_slotAId == r.id) _slotAId = null;
       if (_slotBId == r.id) _slotBId = null;
     }
+    // XML no working pick and no Render's Recipe names any more.
+    final used = {
+      ..._picks.values,
+      for (final d in _renderDetails.values) ...picksOf(d.recipe).values,
+    };
+    _xmlPicks.removeWhere((token, _) => !used.contains(token));
   }
 
   static int _renderNumber(String id) =>
@@ -1399,7 +1672,10 @@ class AppModel extends ChangeNotifier {
     var highest = 0;
     for (final r in _renders) {
       final done = renderFiles.loadDone(r.wavPath);
-      if (done != null) _renderDetails[r.id] = done;
+      if (done != null) {
+        _renderDetails[r.id] = done;
+        _keepXmlPicks(done.recipe);
+      }
       final n = int.tryParse(r.id.startsWith('r') ? r.id.substring(1) : '');
       if (n != null && n > highest) highest = n;
     }
@@ -1521,10 +1797,7 @@ class AppModel extends ChangeNotifier {
           pb.Recipe(
             genre: genre.id,
             seed: _seed,
-            picks: [
-              for (final s in slotsOf(genre))
-                if (_picks[s.key] != null) s.pick(_picks[s.key]!),
-            ],
+            picks: _workingPicks(genre),
           ),
         );
       }
@@ -1539,6 +1812,7 @@ class AppModel extends ChangeNotifier {
   /// Before the app quits: cancels renders, stops the player, and deletes
   /// every Render that isn't kept (spec §6.5).
   Future<void> quit() async {
+    _try = null;
     for (final id in _pendingRenders.keys.toList()) {
       _cancelRender(id);
     }
@@ -1565,6 +1839,10 @@ class AppModel extends ChangeNotifier {
         seed: _seed,
         lengthSeconds: _lengthSeconds,
         picks: Map<String, String>.of(_picks),
+        xmlPicks: {
+          for (final v in _picks.values)
+            if (_xmlPicks[v] != null) v: _xmlPicks[v]!,
+        },
         autoRender: _autoRender,
         audioOutput: _selectedAudioOutput,
         midiInputs: List<String>.of(_selectedMidiInputs),
@@ -1715,11 +1993,62 @@ class SlotStatus {
 
 /// A render the GUI asked for and still waits on.
 class _RenderRequest {
-  const _RenderRequest({required this.auto, required this.genre});
+  const _RenderRequest({required this.auto, required this.genre, this.tryKey});
   final bool auto;
 
   /// The genre it renders, which decides the slot it lands in.
   final String genre;
+
+  /// For Try in a Piece, the row that sends the Editor sound.
+  final String? tryKey;
+}
+
+/// The newest Try in a Piece (spec-v2 §11.10): the Part it put the Editor
+/// sound on, and its render.
+class TryInPiece {
+  const TryInPiece._({
+    required this.partKey,
+    required this.renderId,
+    required this.soundGeneration,
+    this.waitsForPiece = false,
+    this.rendering = true,
+    this.failure,
+    this.late = false,
+  });
+
+  /// The Part's row key, `part:N`.
+  final String partKey;
+
+  /// The render it waits on: A's while [waitsForPiece], then the one that
+  /// plays it as B.
+  final String renderId;
+
+  /// Whether A renders first, with no A yet (spec-v2 §9).
+  final bool waitsForPiece;
+
+  /// The editor's [EditorModel.soundGeneration] when it was asked for: the
+  /// editor shows the try only for that sound.
+  final int soundGeneration;
+
+  /// Whether its render is under way.
+  final bool rendering;
+
+  /// Why its render failed, or null.
+  final String? failure;
+
+  /// Whether its render finished after a newer one took B, so B doesn't
+  /// play it.
+  final bool late;
+
+  TryInPiece _ended({String? failure, bool late = false}) => TryInPiece._(
+    partKey: partKey,
+    renderId: renderId,
+    soundGeneration: soundGeneration,
+    waitsForPiece: waitsForPiece,
+    rendering: false,
+    failure: failure,
+    late: late,
+  );
 }
 
 /// How a Render is named on screen: `Render 3` for `r3`.

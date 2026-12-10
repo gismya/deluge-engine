@@ -3,6 +3,7 @@ import 'dart:io';
 
 import 'package:deluge_engine_gui/model/own_files.dart';
 import 'package:deluge_engine_gui/model/recovery_copy.dart';
+import 'package:deluge_engine_gui/proto/engine.pb.dart' as pb;
 import 'package:path/path.dart' as p;
 
 /// Metadata for a saved Piece Render, persisted inside `state.json` (spec §6.5, §7.3).
@@ -95,6 +96,7 @@ class AppDocumentState {
     this.seed = 12345,
     this.lengthSeconds = 60,
     this.picks = const {},
+    this.xmlPicks = const {},
     this.autoRender = true,
     this.audioOutput = '',
     this.midiInputs = const [],
@@ -122,6 +124,9 @@ class AppDocumentState {
   final int seed;
   final int lengthSeconds;
   final Map<String, String> picks;
+
+  /// The XML of each XML pick in [picks], by its token (spec-v2 §9).
+  final Map<String, pb.SoundPickXml> xmlPicks;
   final bool autoRender;
   final String audioOutput;
   final List<String> midiInputs;
@@ -156,6 +161,10 @@ class AppDocumentState {
           'seed': seed,
           'lengthSeconds': lengthSeconds,
           'picks': picks,
+          'xmlPicks': {
+            for (final e in xmlPicks.entries)
+              e.key: {'name': e.value.name, 'xml': e.value.xml},
+          },
           'autoRender': autoRender,
         },
         'devices': {
@@ -213,6 +222,21 @@ class AppDocumentState {
         }
       }
     }
+    final xmlPicks = <String, pb.SoundPickXml>{};
+    if (piece['xmlPicks'] is Map) {
+      for (final e in (piece['xmlPicks'] as Map).entries) {
+        final v = e.value;
+        if (e.key is String &&
+            v is Map &&
+            v['name'] is String &&
+            v['xml'] is String) {
+          xmlPicks[e.key as String] = pb.SoundPickXml(
+            name: v['name'] as String,
+            xml: v['xml'] as String,
+          );
+        }
+      }
+    }
 
     final devices = raw['devices'] is Map<String, dynamic>
         ? raw['devices'] as Map<String, dynamic>
@@ -255,6 +279,7 @@ class AppDocumentState {
       seed: seed,
       lengthSeconds: lengthSeconds,
       picks: picks,
+      xmlPicks: xmlPicks,
       autoRender: autoRender,
       audioOutput: audioOutput,
       midiInputs: midiInputs,

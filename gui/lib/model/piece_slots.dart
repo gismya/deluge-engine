@@ -1,5 +1,6 @@
 import 'dart:math';
 
+import 'package:deluge_engine_gui/model/sound_paths.dart';
 import 'package:deluge_engine_gui/proto/engine.pb.dart' as pb;
 
 /// The key of a Part's Sound pick in the working picks and `state.json`.
@@ -61,11 +62,17 @@ class PieceSlot {
       palette.every((e) => e.path.toUpperCase().startsWith('SYNTHS/'));
 
   /// The `SoundPick` that sends [path] for this row.
-  pb.SoundPick pick(String path) {
+  pb.SoundPick pick(String path) => _target()..path = path;
+
+  /// The `SoundPick` that sends preset XML [xml] for this row (spec-v2 §9).
+  pb.SoundPick pickXml(pb.SoundPickXml xml) => _target()..xml = xml;
+
+  /// The `SoundPick` that sends the Editor sound for this row (spec-v2 §9).
+  pb.SoundPick pickEditor() => _target()..editor = pb.SoundPickEditor();
+
+  pb.SoundPick _target() {
     final index = int.parse(key.substring(key.indexOf(':') + 1));
-    return isLane
-        ? pb.SoundPick(lane: index, path: path)
-        : pb.SoundPick(part: index, path: path);
+    return isLane ? pb.SoundPick(lane: index) : pb.SoundPick(part: index);
   }
 }
 
@@ -105,14 +112,21 @@ List<PieceSlot> slotsOf(pb.GenreInfo? genre) {
   return [...parts, ...lanes];
 }
 
-/// The Sound picks of [recipe] by row key.
+/// The Sound picks of [recipe] by row key: a path, or an XML pick's token
+/// ([xmlPickToken]). An `editor` pick, which only a request holds, is left
+/// out.
 Map<String, String> picksOf(pb.Recipe recipe) => {
   for (final p in recipe.picks)
-    if (p.whichTarget() == pb.SoundPick_Target.part)
-      partKey(p.part): p.path
-    else if (p.whichTarget() == pb.SoundPick_Target.lane)
-      laneKey(p.lane): p.path,
+    if (!p.hasEditor())
+      if (p.whichTarget() == pb.SoundPick_Target.part)
+        partKey(p.part): pickValue(p)
+      else if (p.whichTarget() == pb.SoundPick_Target.lane)
+        laneKey(p.lane): pickValue(p),
 };
+
+/// What the working picks hold for [p]: its path, or its XML's token.
+String pickValue(pb.SoundPick p) =>
+    p.hasXml() ? xmlPickToken(p.xml.name, p.xml.xml) : p.path;
 
 /// [notes] by the key of the row that plays them (`part:N` / `lane:N`), in
 /// their order. A note with no Part or lane is dropped.
