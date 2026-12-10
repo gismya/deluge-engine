@@ -118,6 +118,22 @@ def skipped_tests(log_text):
     return out
 
 
+def test_count(log_text):
+    """How many tests a log ran: unittest's "Ran N tests" (summed over a joined log), flutter's last "+N: All tests
+    passed!" (skips "~M" counted in), CppUTest's "OK (N tests". None when it ran none of these."""
+    ran = [int(n) for n in re.findall(r"^Ran (\d+) tests? in ", log_text, re.M)]
+    if ran:
+        return sum(ran)
+    flutter = re.findall(r"\+(\d+)(?: ~(\d+))?(?: -\d+)?: All tests passed!", log_text)
+    if flutter:
+        passed, skipped = flutter[-1]
+        return int(passed) + int(skipped or 0)
+    cpputest = re.findall(r"^OK \((\d+) tests?, ", log_text, re.M)
+    if cpputest:
+        return sum(int(n) for n in cpputest)
+    return None
+
+
 _PRINT = threading.Lock()
 RESULTS = []  # (log, "ok" or "FAIL", seconds), for the summary at the end
 
@@ -148,8 +164,10 @@ def run(cmd, log, timeout, cwd=ROOT, env=None):
         raise StepFailed(f"{log}: exit {r.returncode} after {took:.0f} s (log: {path})\n"
                          + "\n".join("    " + line for line in tail))
     RESULTS.append((log, "ok", took))
-    lines = [f"  ok  {log} ({took:.0f} s)"]
-    lines += [f"      skipped {skipped}" for skipped in skipped_tests(path.read_text(errors="replace"))]
+    text = path.read_text(errors="replace")
+    count = test_count(text)
+    lines = [f"  ok  {log} ({took:.0f} s{'' if count is None else f', {count} tests'})"]
+    lines += [f"      skipped {skipped}" for skipped in skipped_tests(text)]
     say("\n".join(lines))
 
 
@@ -505,12 +523,15 @@ class Checker:
                 TEST_TIMEOUT_S, env=env)
 
         order = sorted(units, key=lambda u: -last.get(log_name(u), float("inf")))
+        t0 = time.monotonic()
         failures = self.pool.run_folders(order, run_one)
         for folder in folders:
             if folder.split:
                 parts = sorted((LOGS / base(folder)).glob("*.log"))
                 (LOGS / f"{base(folder)}.log").write_text("".join(
                     f"==== {p.stem} ({p.relative_to(ROOT)})\n{p.read_text(errors='replace')}\n" for p in parts))
+                # The folder as a whole: from its first module's start to its last one's end.
+                RESULTS.append((f"{base(folder)}.log", "FAIL" if failures else "ok", time.monotonic() - t0))
         if failures:
             raise StepFailed("\n".join(failures))
 
@@ -677,8 +698,12 @@ def save_durations():
 
 
 def summary(wall):
+    """Each log's status, time and test count, the split folders' joined logs in place of their module logs."""
     lines = [f"== summary ({wall:.0f} s wall; logs in {LOGS.relative_to(ROOT)}/)"]
-    lines += [f"  {status:4} {took:5.0f} s  {log}" for log, status, took in RESULTS]
+    for log, status, took in RESULTS:
+        path = LOGS / log
+        count = test_count(path.read_text(errors="replace")) if path.exists() else None
+        lines.append(f"  {status:4} {took:5.0f} s  {log}" + ("" if count is None else f"  ({count} tests)"))
     return "\n".join(lines)
 
 
