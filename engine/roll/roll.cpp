@@ -59,6 +59,10 @@ RollResult rollSound(core::Engine& engine, const RollOptions& options) {
 	const Template& t = *options.tmpl;
 	SplitMix64 rng(options.rollNumber);
 	const PlayScript script = playabilityScript(t.releaseS);
+	if (options.maxDraws == 0) {
+		result.error = "a roll needs at least one draw";
+		return result;
+	}
 
 	for (uint32_t draw = 1; draw <= options.maxDraws; ++draw) {
 		if (draw > 1) {
@@ -111,6 +115,10 @@ RollResult rollSound(core::Engine& engine, const RollOptions& options) {
 		result.metrics = measure(script, audio.data(), script.frames);
 		for (std::string& rule : failedRules(result.metrics, t)) {
 			failed.push_back(std::move(rule));
+		}
+		if (!options.testFailRule.empty()
+		    && std::find(failed.begin(), failed.end(), options.testFailRule) == failed.end()) {
+			failed.push_back(options.testFailRule);
 		}
 		result.tries.push_back(DrawTry{result.draw, result.metrics, failed});
 		if (failed.empty()) {

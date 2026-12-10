@@ -479,6 +479,13 @@ A refusal of the whole save (no card, a Piece playing live, no sound open) is `E
 
 **Every `Roll` gets exactly one `RollDone` or `RollFailed` with its `id`,** never `ErrorReply` (which has no id): a Roll before a card (`"no card: send SetCard first"`), for an unknown template, or with an `area` before E50 builds area rolls answers `RollFailed` at once. A Roll without `roll_number` gets one drawn by serve, reported in `RollDone`. `Templates` goes out right after `Genres`, every time the card's lists do (a `SetCard`, a save's refresh); its `areas` are the areas the template's ranges draw in, in §8.5's order. The worker is `deluge-engine roll --card FOLDER --template ID --roll N --frames ID`: its `RollDone` or `RollFailed` comes as a frame, with `Heartbeat` frames while it works so serve's 60 s stall limit doesn't take a long roll for a hang (they aren't passed on). It waits while the `list` helper builds the card, as renders do (E49).
 
+What the GUI can rely on (E49):
+
+- **A Roll in flight when the Engine restarts gets no reply:** the GUI clears its "Rolling…" state on a restart.
+- **`Templates` is sent only after a card lists OK** (with `CardStatus` ready, `Catalog` and `Genres`), never after a card error.
+- **A running roll survives a `SetCard`:** it finishes on the card it started on. A roll still waiting for the `list` helper keeps the card folder it had when it was asked for.
+- **A new `Roll` cancels the running one even when the new one is then refused** (an unknown template, an area). The `cancelled` reply comes once the old worker has gone, so it may arrive after the new Roll's own messages: match replies by `id`.
+
 ### 10.6 Messages: Pieces
 
 `SoundPick` gains `xml{name, xml}` and `editor` beside `path`, as a `oneof` (§9). `RenderDone.recipe` returns an XML pick as `xml{name, xml}`. `PlayPiece` takes `xml` picks and refuses `editor` ones.

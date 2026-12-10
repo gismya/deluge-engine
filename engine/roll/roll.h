@@ -20,7 +20,9 @@ inline constexpr const char* kRollOverlayPath = "_ENGINE/ROLL.XML";
 struct RollOptions {
 	const Template* tmpl = nullptr;
 	uint32_t rollNumber = 0;
-	uint32_t maxDraws = kMaxDraws;
+	uint32_t maxDraws = kMaxDraws; // at least 1
+	// Tests: every draw also fails this rule ("peak", "rms", "sound" or "silence"), so the redraws run to the end.
+	std::string testFailRule;
 	// Called between render chunks (about every 0.1 s of virtual time) and between draws: a worker shows it's alive.
 	std::function<void()> onProgress;
 };

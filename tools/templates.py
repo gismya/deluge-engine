@@ -38,7 +38,9 @@ card, spec-v2 §2): a base preset `<id>.xml` and a ranges table `<id>.ranges.jso
 
 The check (`--check`, and every build): every name exists and can be set, every range and cap fits the Setting's
 display range, every choice is an option, every cable is one the firmware lets an edit make, every base file parses
-and has no comment (the firmware's reader freezes with E365 on a long one). The table it writes holds each base file
+and has no comment (the firmware's reader freezes with E365 on a long one), and the base holds every ranged Setting at
+a value its range can draw and every capped one at or below its cap (a drawn Setting the sound hides keeps the base's
+value, so the base must be a value the template allows). The table it writes holds each base file
 verbatim and each range as the stored values it can draw, so the Engine converts nothing.
 """
 
@@ -103,6 +105,53 @@ def stored_number(setting, shown):
         v = shown
     lo, hi = setting.get("range") or (None, None)
     return v if lo is None else max(lo, min(hi, v))
+
+
+def shown_number(setting, stored):
+    """What the Deluge's menu shows for `stored` (values.dart's shownNumber): the inverse of stored_number."""
+    for key, value in (setting.get("display_map") or {}).items():
+        if int(key) == stored:
+            return value
+    kind = setting["display"]
+    if kind in ("std50", "std50_named"):
+        return ((stored + 2**31) * 50 + 2**31) >> 32
+    if kind == "half50":
+        return (stored * 50 + 2**30) >> 31
+    if kind == "pan25":
+        return (stored * 50 + 2**31) >> 32
+    if kind == "knob128":
+        return stored >> 24
+    if kind == "phase":
+        return (stored % 2**32) // PHASE_STEP
+    if kind == "midi_channel":
+        return stored + 1
+    if kind == "rate_table":
+        table = setting["display_table"]
+        return min(range(len(table)), key=lambda i: abs(table[i] - stored))
+    return stored
+
+
+def base_value(sound, name):
+    """The base preset's value of Setting `name` (its path below <sound>, attributes and child tags alike, spec-v2
+    §5.3): a number (hex as the file's signed 32-bit form) or a string; None when the file doesn't hold it."""
+    *path, last = name.split(".")
+    el = sound
+    for part in path:
+        el = el.find(part)
+        if el is None:
+            return None
+    text = el.get(last)
+    if text is None:
+        child = el.find(last)
+        text = child.text.strip() if child is not None and child.text else None
+    if text is None:
+        return None
+    if re.fullmatch(r"0x[0-9A-Fa-f]{1,8}", text):
+        v = int(text, 16)
+        return v - 2**32 if v >= 2**31 else v
+    if re.fullmatch(r"-?\d+", text):
+        return int(text)
+    return text
 
 
 def cable_stored(shown):
@@ -206,6 +255,23 @@ class Checker:
             raise TemplateError(f"{where}: {key!r} is outside {setting['name']!r}'s range {allowed}")
         return stored_number(setting, shown)
 
+    def base_in_range(self, sound, setting, spec, candidates, where):
+        """The base's value of a ranged Setting must be one the range could draw, so a draw that leaves it (a Setting
+        the drawn sound hides keeps the base's value) never holds a value outside the template."""
+        have = base_value(sound, setting["name"])
+        if have is None:
+            raise TemplateError(f"{where}: the base file doesn't hold it (write every ranged Setting in the base)")
+        if "choices" in spec:
+            if have not in [stored for _, stored, _ in candidates]:
+                raise TemplateError(f"{where}: the base's value {have!r} isn't one of its choices")
+            return
+        if isinstance(have, str):
+            raise TemplateError(f"{where}: the base's value {have!r} isn't a number")
+        lo, hi = spec["display"]
+        shown = shown_number(setting, have)
+        if not lo <= shown <= hi:
+            raise TemplateError(f"{where}: the base's value shows as {shown}, outside its range {[lo, hi]}")
+
     def area(self, setting, spec, where):
         area = spec.get("area", setting.get("roll_area"))
         if area not in AREAS:
@@ -288,7 +354,9 @@ class Checker:
             if not isinstance(spec, dict):
                 raise TemplateError(f"{w}: a range is an object")
             s = self.setting(name, w)
-            out_ranges.append((name, self.area(s, spec, w), self.candidates(s, spec, w)))
+            candidates = self.candidates(s, spec, w)
+            self.base_in_range(sound, s, spec, candidates, f"{base.name}: {name}")
+            out_ranges.append((name, self.area(s, spec, w), candidates))
 
         cables = t.get("cables", {"count": [0, 0], "from": []})
         if not isinstance(cables, dict) or set(cables) != {"count", "from"} or not isinstance(cables["from"], list):
@@ -328,7 +396,11 @@ class Checker:
             allowed = display_range(s)
             if type(shown) is not int or allowed is None or not allowed[0] <= shown <= allowed[1]:
                 raise TemplateError(f"{w}: {shown!r} is outside the range {allowed}")
-            out_caps.append((name, stored_number(s, shown), str(shown)))
+            cap = stored_number(s, shown)
+            have = base_value(sound, name)
+            if isinstance(have, int) and have > cap:
+                raise TemplateError(f"{base.name}: {name} is {shown_number(s, have)}, above its cap {shown}")
+            out_caps.append((name, cap, str(shown)))
 
         return dict(id=tid, name=t["name"], xml=xml, ranges=out_ranges, cables=out_cables, cable_count=(lo, hi),
                     rms_db=float(rms), release_s=float(release), caps=out_caps)

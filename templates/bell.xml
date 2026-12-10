@@ -60,7 +60,7 @@
 		carrier1Feedback="0x80000000"
 		carrier2Feedback="0x80000000"
 		modFXRate="0x00000000"
-		modFXDepth="0x00000000"
+		modFXDepth="0xB333332A"
 		delayRate="0x00000000"
 		delayFeedback="0x80000000"
 		reverbAmount="0xB333332A"
@@ -79,7 +79,7 @@
 			attack="0x80000000"
 			decay="0x1999997E"
 			sustain="0x80000000"
-			release="0x0CCCCCB4" />
+			release="0x0F5C28DC" />
 		<envelope2
 			attack="0x80000000"
 			decay="0xFFFFFFE9"

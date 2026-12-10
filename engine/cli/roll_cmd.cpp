@@ -77,11 +77,20 @@ std::string fold(const std::string& s) {
 	return out;
 }
 
-// Whether `path` is `folder` or inside it, symlinks resolved as far as the path exists.
-bool insideFolder(const std::string& folder, const std::string& path) {
+// Whether `path` is `folder` or inside it, symlinks resolved as far as the path exists. False with `error` set when
+// either can't be resolved: the caller refuses then too.
+bool insideFolder(const std::string& folder, const std::string& path, std::string* error) {
 	std::error_code ec;
 	const fs::path f = fs::weakly_canonical(fs::absolute(folder, ec), ec);
+	if (ec) {
+		*error = "can't resolve the card folder " + folder + ": " + ec.message();
+		return false;
+	}
 	const fs::path p = fs::weakly_canonical(fs::absolute(path, ec), ec);
+	if (ec) {
+		*error = "can't resolve --out " + path + ": " + ec.message();
+		return false;
+	}
 	auto fi = f.begin();
 	auto pi = p.begin();
 	for (; fi != f.end(); ++fi, ++pi) {
@@ -198,7 +207,7 @@ bool parseRollNumber(const char* s, uint32_t* out) {
 void printRollUsage() {
 	std::fprintf(stderr,
 	             "  deluge-engine roll --card FOLDER --template ID [--roll N] --out FILE.XML [--json]\n"
-	             "                     [--card-cache DIR] [--frames ID]\n"
+	             "                     [--card-cache DIR] [--frames ID] [--audio null]\n"
 	             "      a Starting sound from a built-in template (spec-v2 8.3): its ranges drawn through the editor,\n"
 	             "      the playability rules checked on a render, drawn again on a failure (at most 20 draws).\n"
 	             "      --roll N: the Roll number (0..4294967295; without it a random one, reported). --out: a host\n"
@@ -211,7 +220,8 @@ void printRollUsage() {
 		first = false;
 	}
 	std::fprintf(stderr, ". Test options: --test-freeze-at S (freeze with code TEST at S virtual seconds),\n"
-	             "      --test-stall-at S (stop making progress at S virtual seconds)\n");
+	             "      --test-stall-at S (stop making progress at S virtual seconds),\n"
+	             "      --test-fail-rule RULE (every draw fails RULE: peak, rms, sound or silence)\n");
 }
 
 int cmdRoll(int argc, char** argv) {
@@ -225,6 +235,8 @@ int cmdRoll(int argc, char** argv) {
 	uint32_t rollNumber = 0;
 	double freezeAt = -1.0;
 	double stallAt = -1.0;
+	std::string failRule;
+	std::string audioDevice = "null";
 
 	for (int i = 0; i < argc; ++i) {
 		const std::string arg = argv[i];
@@ -237,7 +249,7 @@ int cmdRoll(int argc, char** argv) {
 		};
 		const bool valued = arg == "--card" || arg == "--card-cache" || arg == "--template" || arg == "--out"
 		                    || arg == "--frames" || arg == "--roll" || arg == "--test-freeze-at"
-		                    || arg == "--test-stall-at";
+		                    || arg == "--test-stall-at" || arg == "--test-fail-rule" || arg == "--audio";
 		const char* v = valued ? value() : nullptr;
 		if (valued && v == nullptr) {
 			return 2;
@@ -273,6 +285,16 @@ int cmdRoll(int argc, char** argv) {
 				return 2;
 			}
 		}
+		else if (arg == "--test-fail-rule") {
+			failRule = v;
+			if (failRule != "peak" && failRule != "rms" && failRule != "sound" && failRule != "silence") {
+				std::fprintf(stderr, "roll: --test-fail-rule takes peak, rms, sound or silence\n");
+				return 2;
+			}
+		}
+		else if (arg == "--audio") {
+			audioDevice = v;
+		}
 		else if (arg == "--json") {
 			json = true;
 		}
@@ -286,6 +308,10 @@ int cmdRoll(int argc, char** argv) {
 		}
 	}
 
+	if (audioDevice != "null") {
+		std::fprintf(stderr, "roll: a roll renders offline: only --audio null (got '%s')\n", audioDevice.c_str());
+		return 2;
+	}
 	const bool frames = !frameId.empty();
 	// In worker mode every way out is a frame; open them before anything can fail.
 	if (frames && !gFrames.open(frameId)) {
@@ -307,8 +333,14 @@ int cmdRoll(int argc, char** argv) {
 	if (outPath.empty() && !frames) {
 		return usage("--out FILE.XML is required");
 	}
-	if (!outPath.empty() && insideFolder(cardFolder, outPath)) {
-		return usage("--out must be outside the card folder: " + outPath);
+	if (!outPath.empty()) {
+		std::string resolveError;
+		if (insideFolder(cardFolder, outPath, &resolveError)) {
+			return usage("--out must be outside the card folder: " + outPath);
+		}
+		if (!resolveError.empty()) {
+			return usage(resolveError);
+		}
 	}
 	if (!haveRoll) {
 		rollNumber = std::random_device{}();
@@ -347,6 +379,7 @@ int cmdRoll(int argc, char** argv) {
 	roll::RollOptions options;
 	options.tmpl = tmpl;
 	options.rollNumber = rollNumber;
+	options.testFailRule = failRule;
 	options.onProgress = [&engine, freezeAt, stallAt] {
 		if (stallAt >= 0.0 && engine.virtualSeconds() >= stallAt) {
 			std::fprintf(stderr, "roll: --test-stall-at: stalling at %.3f s virtual\n", engine.virtualSeconds());

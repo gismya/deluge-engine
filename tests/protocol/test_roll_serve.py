@@ -119,6 +119,15 @@ class RollServeTests(unittest.TestCase):
                                                                    name="Dub Sub")))
             self.assertTrue(opened.ok, opened.error)
 
+    def test_a_roll_whose_every_draw_fails(self):
+        with RollLive(self.tmp, "--test-roll-arg", "--test-fail-rule", "--test-roll-arg", "rms") as live:
+            live.card_with_templates(self.card)
+            live.send(engine_client.roll_message("y", "bell", roll_number=2))
+            failed = live.rolled("y")
+            self.assertEqual(kind(failed), "roll_failed", failed)
+            self.assertIn("in 20: 'rms' failed 20 times", failed.roll_failed.error)
+            self.assertEqual(failed.roll_failed.freeze_code, "")
+
     def test_a_worker_that_stalls_is_a_hang(self):
         with RollLive(self.tmp, "--worker-stall-s", "2", "--test-roll-arg", "--test-stall-at",
                       "--test-roll-arg", "2") as live:

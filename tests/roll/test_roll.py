@@ -61,6 +61,19 @@ def attributes(xml_text):
     return out
 
 
+def file_value(v):
+    """A preset value as a number when it is one (hex as the file's signed 32-bit form), else its text."""
+    if isinstance(v, int):
+        return v
+    if v.startswith("0x"):
+        n = int(v, 16)
+        return n - 2**32 if n >= 2**31 else n
+    try:
+        return int(v)
+    except ValueError:
+        return v
+
+
 class PureParts(unittest.TestCase):
     def test_unit(self):
         r = subprocess.run([str(build_dir() / "test_roll_unit")], capture_output=True, text=True, timeout=60)
@@ -121,10 +134,13 @@ class Rolls(unittest.TestCase):
                         if name in base:
                             self.assertEqual(rolled.get(name), base[name], f"{name} is fixed")
                     self.assertEqual(rolled.get("arpeggiator.arpMode"), "off")
-                    # The drawn values are in the file (a Setting the sound hides keeps the base's value).
+                    # Every drawn value is in the file (a Setting the sound hides keeps the base's value), as the
+                    # writer writes it: params in hex (the file's 32-bit form), the rest as text or decimal.
+                    base_values = attributes((ROOT / f"templates/{template}.xml").read_text())
                     for s in result["settings"]:
-                        if s["applied"] and s["name"] in rolled and isinstance(s["value"], str):
-                            self.assertEqual(rolled[s["name"]], s["value"], s["name"])
+                        self.assertIn(s["name"], rolled, s["name"])
+                        want = s["value"] if s["applied"] else base_values[s["name"]]
+                        self.assertEqual(file_value(rolled[s["name"]]), file_value(want), s)
 
     def test_the_same_roll_number_gives_the_same_bytes(self):
         for template in TEMPLATES:
@@ -170,6 +186,20 @@ class Rolls(unittest.TestCase):
         self.assertTrue(0 <= result["roll_number"] < 2**32)
         self.assertIn(f"Roll number {result['roll_number']}", r.stderr)
 
+    def test_twenty_failed_draws_fail_with_the_rule_that_failed_most(self):
+        """The redraws run to the end: --test-fail-rule makes every draw fail one rule."""
+        r, out = self.roll("bell", 4, out=self.out / "never.xml", extra=("--test-fail-rule", "silence", "--audio", "null"),
+                           check=False)
+        self.assertEqual(r.returncode, 1, r.stderr[-3000:])
+        result = json.loads(r.stdout)
+        self.assertFalse(result["ok"])
+        self.assertEqual(result["draws"], 20)
+        self.assertEqual(result["most_failed"], "silence")
+        self.assertEqual(result["failures"]["silence"], 20)
+        self.assertIn("'silence' failed 20 times", result["error"])
+        self.assertEqual(r.stderr.count("roll: draw "), 40)  # each draw's metrics line and values line
+        self.assertFalse(out.exists())
+
     def test_out_inside_the_card_is_refused(self):
         inside = [self.card / "SYNTHS/ROLL.XML", self.card / "ROLL.XML", self.card,
                   Path(str(self.card).upper()) / "SYNTHS/ROLL.XML", self.card / "SYNTHS/../KITS/x.xml"]
@@ -189,7 +219,10 @@ class Rolls(unittest.TestCase):
                            (["--template", "pad", "--roll", "-1"], "--roll"),
                            (["--template", "pad", "--roll", "4294967296"], "--roll"),
                            (["--template", "pad"], "--out"),
-                           (["--template", "pad", "--area", "filter"], "unknown option")):
+                           (["--template", "pad", "--area", "filter"], "unknown option"),
+                           (["--template", "pad", "--out", "/tmp/x.xml", "--audio", "default"], "only --audio null"),
+                           (["--template", "pad", "--out", "/tmp/x.xml", "--test-fail-rule", "pitch"],
+                            "--test-fail-rule")):
             with self.subTest(args=args):
                 r = subprocess.run([str(engine()), "roll", "--card", str(self.card), *args],
                                    capture_output=True, text=True, timeout=60, env=env())

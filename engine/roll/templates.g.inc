@@ -76,7 +76,7 @@ constexpr std::string_view k_pad_xml = R"deluge_xml(<?xml version="1.0" encoding
 			sustain="0x4CCCCCA8"
 			release="0x1999997E" />
 		<envelope2
-			attack="0x0CCCCCB4"
+			attack="0x0F5C28DC"
 			decay="0x1999997E"
 			sustain="0xE6666654"
 			release="0x1999997E" />
@@ -538,7 +538,7 @@ constexpr std::string_view k_bell_xml = R"deluge_xml(<?xml version="1.0" encodin
 		carrier1Feedback="0x80000000"
 		carrier2Feedback="0x80000000"
 		modFXRate="0x00000000"
-		modFXDepth="0x00000000"
+		modFXDepth="0xB333332A"
 		delayRate="0x00000000"
 		delayFeedback="0x80000000"
 		reverbAmount="0xB333332A"
@@ -557,7 +557,7 @@ constexpr std::string_view k_bell_xml = R"deluge_xml(<?xml version="1.0" encodin
 			attack="0x80000000"
 			decay="0x1999997E"
 			sustain="0x80000000"
-			release="0x0CCCCCB4" />
+			release="0x0F5C28DC" />
 		<envelope2
 			attack="0x80000000"
 			decay="0xFFFFFFE9"

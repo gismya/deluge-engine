@@ -72,7 +72,7 @@
 			sustain="0x4CCCCCA8"
 			release="0x1999997E" />
 		<envelope2
-			attack="0x0CCCCCB4"
+			attack="0x0F5C28DC"
 			decay="0x1999997E"
 			sustain="0xE6666654"
 			release="0x1999997E" />

@@ -110,6 +110,29 @@ class TheCheckFails(unittest.TestCase):
         (self.dir / "pad.xml").write_text(text.replace("<sound", "<!-- a note -->\n<sound", 1))
         self.check("comment")
 
+    def edit_base(self, old, new):
+        path = self.dir / "pad.xml"
+        text = path.read_text()
+        self.assertIn(old, text)
+        path.write_text(text.replace(old, new, 1))
+
+    def test_a_base_value_outside_its_range(self):
+        # A drawn Setting the sound hides keeps the base's value: it must be one the range allows (E49 review).
+        self.edit_pad(lambda t: t["ranges"].update({"defaultParams.modFXDepth": {"display": [30, 40]}}))
+        self.check("pad.xml: defaultParams.modFXDepth: the base's value shows as 20, outside its range [30, 40]")
+
+    def test_a_base_choice_outside_the_choices(self):
+        self.edit_base('type="saw"', 'type="square"')  # osc1, whose choices have no square
+        self.check("pad.xml: osc1.type: the base's value 'square' isn't one of its choices")
+
+    def test_a_ranged_setting_the_base_doesnt_hold(self):
+        self.edit_base('\t\tmodFXDepth="0xE6666654"\n', "")
+        self.check("pad.xml: defaultParams.modFXDepth: the base file doesn't hold it")
+
+    def test_a_base_value_above_its_cap(self):
+        self.edit_pad(lambda t: t["targets"]["caps"].update({"defaultParams.lpfResonance": 3}))
+        self.check("pad.xml: defaultParams.lpfResonance is 5, above its cap 3")
+
     def test_a_stale_table(self):
         r = run_tool("--check", "--templates", self.dir, "--out", self.out)  # no table there yet
         self.assertEqual(r.returncode, 1)
@@ -123,6 +146,16 @@ class DisplayToStored(unittest.TestCase):
 
     def setting(self, name):
         return next(s for s in templates.load_catalogue()["settings"] if s["name"] == name)
+
+    def test_shown_inverts_stored(self):
+        for name in ("defaultParams.lpfFrequency", "defaultParams.oscAPulseWidth", "defaultParams.pan",
+                     "audioCompressor.attack", "sidechain.attack", "osc1.retrigPhase", "maxVoices"):
+            s = self.setting(name)
+            lo, hi = templates.display_range(s)
+            for v in range(lo, hi + 1):
+                if s["display"] == "knob128" and v == 128:
+                    continue  # the menu writes its 128 as 127 << 24
+                self.assertEqual(templates.shown_number(s, templates.stored_number(s, v)), v, (name, v))
 
     def test_conversions(self):
         lpf = self.setting("defaultParams.lpfFrequency")
