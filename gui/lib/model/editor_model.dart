@@ -53,16 +53,13 @@ class EditorModel extends ChangeNotifier {
 
   // ---- The sound ----
   bool _open = false;
-  bool _opening = false;
   String _name = '';
   String _sourcePath = '';
   String _kind = '';
   bool _edited = false;
 
-  /// The Setup Binding the sound was opened from (Edit on a Setup pad), and
-  /// the one asked for by the open waiting for its `SoundOpened`.
+  /// The Setup Binding the sound was opened from (Edit on a Setup pad).
   BindingOrigin? _fromBinding;
-  BindingOrigin? _pendingFromBinding;
   final Map<String, pb.Value> _values = {};
   final List<pb.PatchCable> _cables = [];
   final Map<String, String> _hidden = {};
@@ -79,8 +76,10 @@ class EditorModel extends ChangeNotifier {
   // ---- The recovery copy (spec-v2 §5.7, §11.8) ----
   EditorRecovery? _recovery;
 
-  /// What the open() waiting for its `SoundOpened` asked for.
-  _Opening? _pendingOpen;
+  /// The opens waiting for their `SoundOpened` (or `ErrorReply{open_sound}`),
+  /// oldest first: the Engine answers them in order.
+  final List<_Opening> _pendingOpens = [];
+  bool get _opening => _pendingOpens.isNotEmpty;
 
   /// When the app last sent the recovery copy to the Engine.
   DateTime? _recoveryOpenedAt;
@@ -269,13 +268,16 @@ class EditorModel extends ChangeNotifier {
     } else {
       request.xml = xml ?? '';
     }
-    _pendingFromBinding = fromBinding;
-    _pendingOpen = _Opening(
-      xml: path == null ? request.xml : null,
-      template: template,
-      rollNumber: rollNumber,
+    _pendingOpens.add(
+      _Opening(
+        request.name,
+        request.sourcePath,
+        xml: path == null ? request.xml : null,
+        template: template,
+        rollNumber: rollNumber,
+        fromBinding: fromBinding,
+      ),
     );
-    _opening = true;
     _notify();
     await _send(() => backend.openSound(request), 'open the sound');
   }
@@ -322,8 +324,14 @@ class EditorModel extends ChangeNotifier {
       _setRecovery(null);
       return;
     }
-    _pendingOpen = _Opening(restore: r, lostEdits: lostEdits);
-    _opening = true;
+    _pendingOpens.add(
+      _Opening(
+        request.name,
+        request.sourcePath,
+        restore: r,
+        lostEdits: lostEdits,
+      ),
+    );
     _recoveryOpenedAt = _now();
     _notify();
     await _send(() => backend.openSound(request), 'reopen the sound');
@@ -657,9 +665,8 @@ class EditorModel extends ChangeNotifier {
       case pb.FromEngine_Kind.error:
         final command = msg.error.command;
         if (command == 'open_sound') {
-          _opening = false;
-          _pendingFromBinding = null;
-          _pendingOpen = null;
+          // It answers the oldest open waiting.
+          if (_pendingOpens.isNotEmpty) _pendingOpens.removeAt(0);
         } else if (command == 'edit') {
           _local.clear();
           _localSeq.clear();
@@ -676,9 +683,12 @@ class EditorModel extends ChangeNotifier {
   }
 
   void _onOpened(pb.SoundOpened o) {
-    _opening = false;
-    final opening = _pendingOpen;
-    _pendingOpen = null;
+    final opening = _pendingOpens.firstOrNull;
+    if (!o.ok && _isDropped(o, opening)) {
+      _onDropped(o);
+      return;
+    }
+    if (opening != null) _pendingOpens.removeAt(0);
     final restore = opening?.restore;
     if (!o.ok) {
       onStatus?.call(
@@ -694,8 +704,7 @@ class EditorModel extends ChangeNotifier {
     if (restore == null) {
       // A sound the user opened: a new stack, and a new recovery copy. A
       // reopened recovery copy keeps the Binding it came from.
-      _fromBinding = _pendingFromBinding;
-      _pendingFromBinding = null;
+      _fromBinding = opening?.fromBinding;
       _soundGeneration++;
       _undo.clear();
       _recoveryOpenedAt = null;
@@ -738,6 +747,49 @@ class EditorModel extends ChangeNotifier {
         : 'Reopened ${o.name} from its recovery copy';
     onStatus?.call(
       o.warnings.isEmpty ? opened : '$opened: ${o.warnings.join('; ')}',
+    );
+  }
+
+  /// Whether failed [o] is the Engine dropping the open sound (E44: it
+  /// didn't load again after a live Piece), not the reply to [opening], the
+  /// oldest open waiting. The Engine answers each OpenSound once, in order,
+  /// echoing its name and source path:
+  /// a failure with no open waiting is the Engine's own, and so is one that
+  /// names the open sound rather than the one asked for (a StopPiece sent
+  /// just before the OpenSound reloads first). One that names both answers
+  /// the open, as before.
+  bool _isDropped(pb.SoundOpened o, _Opening? opening) {
+    if (opening == null) return true;
+    if (opening.answeredBy(o)) return false;
+    return _open && o.name == _name && o.sourcePath == _sourcePath;
+  }
+
+  /// The Engine no longer has the sound: the editor shows none, as after
+  /// [close], and nothing reopens it after a restart. The last recovery copy
+  /// stays on disk (the next open replaces it), so its edits can be found.
+  /// An open still waiting goes on.
+  void _onDropped(pb.SoundOpened o) {
+    if (!_open) {
+      onStatus?.call(
+        "Couldn't open ${o.name.isEmpty ? 'the sound' : o.name}: ${o.error}",
+        error: true,
+      );
+      return;
+    }
+    final name = _name;
+    final pending = List.of(_pendingOpens);
+    _soundGeneration++;
+    _clear();
+    _pendingOpens.addAll(pending);
+    _fromBinding = null;
+    _undo.clear();
+    _recoveryOpenedAt = null;
+    _setRecovery(null);
+    final kept = recoveryFiles.read() != null;
+    onStatus?.call(
+      '$name is closed: ${o.error}'
+      '${kept ? '. Its last recovery copy is at ${recoveryFiles.path}' : ''}',
+      error: true,
     );
   }
 
@@ -881,8 +933,7 @@ class EditorModel extends ChangeNotifier {
     _inFlight.clear();
     _dropQueuedReplays();
     _open = false;
-    _opening = false;
-    _pendingOpen = null;
+    _pendingOpens.clear();
     _name = '';
     _sourcePath = '';
     _kind = '';
@@ -927,13 +978,27 @@ class _DragGroup {
 
 /// What an [EditorModel.open] or [EditorModel.reopenRecovery] waits for.
 class _Opening {
-  const _Opening({
+  const _Opening(
+    this.name,
+    this.sourcePath, {
     this.xml,
     this.template = '',
     this.rollNumber,
     this.restore,
     this.lostEdits = false,
+    this.fromBinding,
   });
+
+  /// The Setup Binding the sound is opened from (Edit on a Setup pad).
+  final BindingOrigin? fromBinding;
+
+  /// The OpenSound's name and source path, which its `SoundOpened` echoes.
+  final String name;
+  final String sourcePath;
+
+  /// Whether [o] names the sound this open asked for.
+  bool answeredBy(pb.SoundOpened o) =>
+      o.name == name && o.sourcePath == sourcePath;
 
   /// A recovery reopened from its file: the edits made since have no
   /// `SoundXml` yet and are lost.

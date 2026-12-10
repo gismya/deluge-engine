@@ -389,6 +389,64 @@ void main() {
     );
   });
 
+  group('the Engine drops the sound after a live Piece (#228)', () {
+    /// The editor with a live Piece playing whose stop drops the sound.
+    Future<EditorEnv> withLivePiece(WidgetTester tester) async {
+      final env = await pumpEditor(
+        tester,
+        open: _nightBass,
+        capabilities: [...editorScreenCapabilities, Capabilities.playLive],
+      );
+      env.backend.reloadFailsAfterPiece = 'out of memory';
+      await env.backend.playPiece(pb.Recipe());
+      await env.settle();
+      return env;
+    }
+
+    Future<void> dropSound(EditorEnv env) async {
+      await env.backend.stopPiece();
+      await env.settle();
+      expect(env.model.editor.isOpen, isFalse);
+    }
+
+    testWidgets('a try waiting for the Piece sends no B', (tester) async {
+      final env = await withLivePiece(tester);
+      env.backend.holdRenders = true;
+      await _pick(env, 'part:0');
+      expect(_key('try-strip'), findsOneWidget);
+      await dropSound(env);
+      expect(_key('try-strip'), findsNothing);
+      env.backend.releaseRender(env.backend.heldRenderIds.single);
+      await _finish(env);
+      // A lands; B, which would play the editor's sound, never goes.
+      expect(_renders(env), hasLength(1));
+      expect(env.model.slotAId, isNotNull);
+      expect(env.model.statusMessage, contains('Try in a Piece stopped'));
+      expect(_key('try-strip'), findsNothing);
+    });
+
+    testWidgets('a try whose B renders lands, playing the sound it sent', (
+      tester,
+    ) async {
+      final env = await withLivePiece(tester);
+      await env.model.renderB();
+      await _finish(env);
+      env.backend.holdRenders = true;
+      await _pick(env, 'part:0');
+      final b = _renders(env).last;
+      expect(_partPick(b.recipe, 0)!.hasEditor(), isTrue);
+      await dropSound(env);
+      env.backend.releaseRender(b.id);
+      await _finish(env);
+      expect(env.model.slotBId, b.id);
+      // The Engine took the sound's XML when B was asked for.
+      expect(shortSoundName(env.model.picks['part:0']!), _label);
+      // The editor has no sound: the strip and its Try again are gone.
+      expect(_key('try-strip'), findsNothing);
+      expect(env.model.tryState, isNull);
+    });
+  });
+
   testWidgets('disabled while the editor opens a sound', (tester) async {
     final env = await pumpEditor(tester, open: _nightBass);
     final opening = env.model.editor.open(path: 'SYNTHS/FM Bell.XML');
