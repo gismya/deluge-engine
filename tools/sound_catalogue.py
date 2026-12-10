@@ -60,7 +60,8 @@ catalogue/sound-menu.json, the schema (schema 1):
     - `phase`: (uint32)stored / 11930464 degrees, with -1 (off) shown as -1. The file holds the firmware's uint32_t
       as a signed int32, so past 180 degrees it's negative (270 degrees is -1073742016);
     - `midi_channel`: stored + 1, with 255 (off) shown as 0;
-    - `rate_table`: the index of the table entry nearest stored >> shift (the note names the table and shift);
+    - `rate_table`: the index of the table entry nearest the stored value; `display_table` lists the entries,
+      shifted as the file stores them (entry i is what the menu's i stores);
     - `sync`: a compound text (below), or an index into the sync options the Engine reports.
   - `options`: `[{value, label}]` for choices: `value` is what the file stores. Missing where the firmware builds
     them at run time (syncs); the Engine reports the options of the moment anyway (§5.5).
@@ -1181,7 +1182,8 @@ class Builder:
                     if spec.get(key) is not None and key not in e:
                         e[key] = spec[key]
                 if e["display"] == "rate_table" and "range" not in e:
-                    e["range"], e["display_range"] = self.rate_table_range(cls), [0, 50]
+                    table = self.rate_table(cls)
+                    e["range"], e["display_range"], e["display_table"] = [min(table), max(table)], [0, 50], table
                 self.fill_range(e)
                 if spec.get("note") and "note" not in e:
                     note = spec["note"].replace("{n}", str(idx))
@@ -1329,8 +1331,8 @@ class Builder:
             return "oscillators"  # §8.2: unison and detune are timbre
         return MENU_SECTIONS_AREA.get(e["menu_path"][0])
 
-    def rate_table_range(self, cls: str) -> list[int]:
-        """The stored range of a rate_table item: the table's min and max, shifted as the item writes them."""
+    def rate_table(self, cls: str) -> list[int]:
+        """A rate_table item's table, each entry shifted as the item writes it: entry i is what menu value i stores."""
         text = "".join(self.fw.code(f) for f in self.class_info(cls)["files"])
         m = re.search(r"(\w+RateTable)\[this->getValue\(\)\]\s*<<\s*(\d+)", text)
         if not m:
@@ -1338,7 +1340,9 @@ class Builder:
         tables = self.fw.code("src/deluge/util/lookuptables/lookuptables.cpp")
         t = re.search(r"\b" + m.group(1) + r"\s*\[\s*\d+\s*\]\s*=\s*\{([^}]*)\}", tables)
         vals = [int(v) for v in re.findall(r"-?\d+", t.group(1))]
-        return [min(vals) << int(m.group(2)), max(vals) << int(m.group(2))]
+        if len(vals) != 51:
+            raise SystemExit(f"{cls}: {m.group(1)} has {len(vals)} entries, not the menu's 51")
+        return [v << int(m.group(2)) for v in vals]
 
     def sync_menu_size(self, cls: str) -> int:
         text = "".join(self.fw.code(f) for f in self.class_info(cls)["files"])
@@ -1429,7 +1433,8 @@ class Builder:
     @staticmethod
     def order(e: dict) -> dict:
         keys = ["name", "label", "menu_path", "menu_paths", "menu_item", "stored_in", "param", "patch_cable_name",
-                "cable", "stores", "value_type", "range", "display", "display_range", "display_map", "options",
+                "cable", "stores", "value_type", "range", "display", "display_range", "display_map", "display_table",
+                "options",
                 "shown", "hidden_reason", "route", "read_only", "read_only_reason", "roll_area", "cuts_voices",
                 "cable_destination", "pad", "not_in_preset", "note"]
         out = {k: e[k] for k in keys if e.get(k) is not None and e.get(k) is not False}
@@ -1503,6 +1508,7 @@ def render_dart(cat: dict) -> str:
         "    this.displayMin,",
         "    this.displayMax,",
         "    this.displayMap,",
+        "    this.displayTable,",
         "    this.stores,",
         "    this.options,",
         "    this.shown = 'always',",
@@ -1531,6 +1537,8 @@ def render_dart(cat: dict) -> str:
         "  final int? displayMax;",
         "  /// Stored value -> shown value where the menu shows another (Max Voices: 127 -> 0).",
         "  final Map<int, int>? displayMap;",
+        "  /// A rate_table Setting's table: entry i is what the menu's value i stores.",
+        "  final List<int>? displayTable;",
         "  /// The file values a compound Setting stands for (a sync: its syncType and syncLevel).",
         "  final List<String>? stores;",
         "  final List<CatalogueOption>? options;",
@@ -1591,6 +1599,8 @@ def render_dart(cat: dict) -> str:
         args += [f"{k}: {dart_val(v)}" for k, v in opt.items() if v is not None]
         if e.get("display_map"):
             args.append("displayMap: {" + ", ".join(f"{int(k)}: {v}" for k, v in e["display_map"].items()) + "}")
+        if e.get("display_table"):
+            args.append("displayTable: [" + ", ".join(str(v) for v in e["display_table"]) + "]")
         if e.get("stores"):
             args.append("stores: [" + ", ".join(dart_str(x) for x in e["stores"]) + "]")
         if e.get("options"):

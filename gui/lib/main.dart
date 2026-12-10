@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:io';
 import 'dart:ui';
 
+import 'package:deluge_engine_gui/backend/backend.dart';
 import 'package:deluge_engine_gui/backend/engine_backend.dart';
 import 'package:deluge_engine_gui/backend/fake_backend.dart';
 import 'package:deluge_engine_gui/model/app_model.dart';
@@ -24,6 +25,19 @@ void main(List<String> args) {
 
   final backend = useFake
       ? FakeBackend(
+          // The fake app offers the editor, so the GUI can be tried
+          // without the Engine (spec-v2 §11.12).
+          capabilities: const [
+            Capabilities.setups,
+            Capabilities.audition,
+            Capabilities.pieces,
+            Capabilities.render,
+            Capabilities.editor,
+            Capabilities.save,
+            Capabilities.sendToDeluge,
+            Capabilities.roll,
+            Capabilities.tryInPiece,
+          ],
           heartbeatInterval: const Duration(milliseconds: 250),
           writeRenderFiles: true,
         )
