@@ -65,6 +65,19 @@ SAVED_REPORT = ROOT / "parity" / "saved-report.md"  # the edited-sound report on
 # The smoke tier's saved, edited pack/ synth (spec-v2 §12): written by `python3 -m tools.parity saved-fixture`.
 FIXTURE_SOURCE = "SYNTHS/GENERATIVE/GEN House Stab.XML"
 FIXTURE_PATH = "SYNTHS/SAVED/GEN House Stab Edited.XML"
+# E50: one roll per Starting-sound template on the saved card, for the smoke tier (spec-v2 §12): Roll number 1.
+ROLL_TEMPLATES = ("bass", "lead", "pad", "pluck", "keys", "bell", "texture", "fx", "blank")
+ROLL_FIXTURE_NUMBER = 1
+ROLL_TIMEOUT_S = 300  # one roll: at most 20 draws of about 12 s of audio, offline
+
+
+def roll_fixture_path(template):
+    return f"SYNTHS/ROLLED/{template.upper()} {ROLL_FIXTURE_NUMBER}.XML"
+
+
+def fixture_paths():
+    """Every synth the saved card should hold: the edited one and the rolls, in card order."""
+    return sorted([FIXTURE_PATH] + [roll_fixture_path(t) for t in ROLL_TEMPLATES])
 
 VERDICTS = ("pass", "listen", "listening list")
 
@@ -481,8 +494,49 @@ def sound_listening_pack(results, dest):
 
 SMOKE_NOTE = ("The saved card (tests/fixtures/saved-card, E46, spec-v2 §12) holds a CC0 pack/ synth opened in the "
               "Engine's Editor, edited by the scripted session (tools/parity/saved.py SESSION) and saved by the "
-              "Engine's writer: a saved file is a preset, so the §9.1 preset tier runs on it unchanged, against "
-              "delugemu. Same tolerances as the preset tier, never loosened (spec §9.5).")
+              "Engine's writer, and one roll of each Starting-sound template (E50: Roll number 1, written by "
+              "`deluge-engine roll`, then saved with both oscillators' retrigPhase 0 so the Reference and the "
+              "Engine start them alike; the templates are CC0, templates/LICENSES.md): a saved file is a preset, so the "
+              "§9.1 preset tier runs on it unchanged, against delugemu. Same tolerances as the preset tier, never "
+              "loosened (spec §9.5).")
+
+
+# The smoke tier's rolls start their oscillators at phase 0 (E50): a roll's free-running phases (retrigPhase -1) make
+# every load sound different, so delugemu's Reference and the Engine would never agree (E7). The rolls as rolled,
+# free-running, are in the re-save gate (tests/roll/test_roll.py, Roll numbers 1 to 3 of every template).
+ROLL_FIXTURE_SESSION = ("osc1.retrigPhase=0 osc2.retrigPhase=0",)
+
+
+def write_roll_fixtures(engine, dest_card, *, card_cache=None, pack=None, templates=ROLL_TEMPLATES):
+    """Writes each template's roll at ROLL_FIXTURE_NUMBER into the card folder `dest_card` (roll_fixture_path):
+    rolled by `deluge-engine roll` on a CC0 card, then opened in the Editor, given ROLL_FIXTURE_SESSION's edits and
+    saved by the Engine's writer, as write_fixture does. Returns their paths."""
+    out = []
+    with tempfile.TemporaryDirectory(prefix="deluge-roll-fixtures-") as tmp:
+        card = make_cc0_card(Path(tmp) / "card", pack)
+        cache = str(card_cache or Path(tmp) / "cache")
+        for template in templates:
+            path = roll_fixture_path(template)
+            rolled = card / f"SYNTHS/ROLLED/{template.upper()} AS ROLLED.XML"
+            rolled.parent.mkdir(parents=True, exist_ok=True)
+            r = subprocess.run([str(engine), "roll", "--card", str(card), "--card-cache", cache, "--template", template,
+                                "--roll", str(ROLL_FIXTURE_NUMBER), "--out", str(Path(tmp) / "rolled.xml")],
+                               capture_output=True, text=True, timeout=ROLL_TIMEOUT_S, env=engine_env())
+            if r.returncode != 0:
+                raise SystemExit(f"rolling {template} failed: {r.stderr[-2000:]}")
+            rolled.write_bytes((Path(tmp) / "rolled.xml").read_bytes())
+            edits = Path(tmp) / f"edit-{template}"
+            problem, err = _render(engine, card, [f"edit open {rolled.relative_to(card).as_posix()}",
+                                                  *session_lines(ROLL_FIXTURE_SESSION), f"edit save {path}", "wait 10"],
+                                   Path(tmp) / f"{template}.wav", cache, edit_out=edits)
+            errors = [line for line in err.splitlines() if line.startswith("edit error ")]
+            if problem or errors:
+                raise SystemExit(f"{template}'s phase edit failed: {problem or '; '.join(errors)}")
+            dest = Path(dest_card) / path
+            dest.parent.mkdir(parents=True, exist_ok=True)
+            dest.write_bytes((edits / path).read_bytes())
+            out.append(dest)
+    return out
 
 
 def write_fixture(engine, dest_card, *, card_cache=None, pack=None):

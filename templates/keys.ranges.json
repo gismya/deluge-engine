@@ -1,0 +1,36 @@
+{
+  "id": "keys",
+  "name": "Keys",
+  "base": "keys.xml",
+  "fixed": ["defaultParams.volume", "mode", "polyphonic", "maxVoices", "voicePriority", "arpeggiator.arpMode", "arpeggiator.noteMode", "arpeggiator.octaveMode", "lpfMode", "hpfMode"],
+  "ranges": {
+    "osc2.transpose": {"choices": {"0": 2, "12": 2}},
+    "osc2.cents": {"display": [-6, 6]},
+    "defaultParams.oscBVolume": {"display": [10, 25]},
+    "modulator1.transpose": {"choices": {"0": 3, "12": 2, "-12": 1}},
+    "modulator1.cents": {"display": [-3, 3]},
+    "modulator2.transpose": {"choices": {"24": 1, "36": 2, "45": 2}},
+    "modulator2.cents": {"display": [-10, 10]},
+    "defaultParams.modulator1Amount": {"display": [16, 26]},
+    "defaultParams.modulator2Amount": {"display": [4, 14]},
+    "defaultParams.modulator1Feedback": {"display": [0, 6]},
+    "defaultParams.carrier1Feedback": {"display": [0, 4]},
+    "defaultParams.envelope1.attack": {"display": [0, 1]},
+    "defaultParams.envelope1.decay": {"display": [28, 36]},
+    "defaultParams.envelope1.sustain": {"display": [12, 30]},
+    "defaultParams.envelope1.release": {"display": [18, 26]},
+    "defaultParams.envelope2.decay": {"display": [16, 28]},
+    "defaultParams.lfo1Rate": {"display": [15, 25]},
+    "modFXType": {"choices": {"none": 2, "chorus": 2, "phaser": 2, "StereoChorus": 1}},
+    "defaultParams.modFXDepth": {"display": [8, 20]},
+    "defaultParams.modFXRate": {"display": [8, 20]},
+    "defaultParams.reverbAmount": {"display": [0, 12]}
+  },
+  "cables": {"count": [0, 3], "from": [
+    {"source": "envelope2", "destination": "defaultParams.modulator1Amount", "display": [10, 25]},
+    {"source": "velocity", "destination": "defaultParams.modulator1Amount", "display": [5, 15]},
+    {"source": "velocity", "destination": "defaultParams.modulator2Amount", "display": [5, 15]},
+    {"source": "lfo1", "destination": "defaultParams.pan", "display": [5, 15]}
+  ]},
+  "targets": {"rms_db": -22, "release_s": 2.5, "caps": {"defaultParams.modulator1Feedback": 6, "defaultParams.carrier1Feedback": 4}}
+}

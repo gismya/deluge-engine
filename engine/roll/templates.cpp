@@ -3,6 +3,7 @@
 
 #include <algorithm>
 #include <cinttypes>
+#include <iterator>
 
 namespace deluge::engine::roll {
 
@@ -33,6 +34,17 @@ std::vector<std::string> templateAreas(const Template& t) {
 		}
 	}
 	return out;
+}
+
+std::string areaProblem(const Template& t, std::string_view area) {
+	if (std::find(std::begin(kAreas), std::end(kAreas), area) == std::end(kAreas)) {
+		return "unknown area '" + std::string(area) + "': oscillators, filter, envelopes, modulation or fx";
+	}
+	const std::vector<std::string> areas = templateAreas(t);
+	if (std::find(areas.begin(), areas.end(), area) == areas.end()) {
+		return "the template '" + std::string(t.id) + "' draws nothing in the " + std::string(area) + " area";
+	}
+	return {};
 }
 
 } // namespace deluge::engine::roll

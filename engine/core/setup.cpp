@@ -491,10 +491,10 @@ InstrumentClip* editorClip() {
 	return g.editor.clip;
 }
 
-bool loadEditorInstrument(Engine& engine, const std::string& path, std::string* error) {
-	enterSetupMode(engine);
-	plat::setFreezeLoadedContext(("editor " + path).c_str());
-	Instrument* fresh = loadInstrument(path, PresetKind::Synth, error);
+namespace {
+
+// Links `fresh` (an instrument not yet in the song, or null after a failed load) and makes it the Editor sound.
+bool takeEditorInstrument(Instrument* fresh, const std::string& path, std::string* error) {
 	InstrumentClip* clip = fresh != nullptr ? link(fresh, error) : nullptr;
 	if (clip == nullptr) {
 		setSetupFreezeContext();
@@ -515,6 +515,40 @@ bool loadEditorInstrument(Engine& engine, const std::string& path, std::string* 
 	currentSong->setCurrentClip(clip);
 	setSetupFreezeContext();
 	return true;
+}
+
+// The Deluge's own new synth, not yet in the song. A small host copy (spec-v2 §2) of the synth steps of
+// InstrumentClipMinder::createNewInstrument (model/clip/instrument_clip_minder.cpp, firmware 775637caf; the text-hash
+// guard engine/roll/blank_synth_hashes.json covers it): createNewInstrument with a ParamManager, the SYNTHS folder,
+// setupAsBlankSynth (not DX), the ParamManager backed up in the song for the clip link() makes, and the flags it sets.
+// The UI's parts (an unused slot's name, the popup, the action log, the clip swap) aren't the sound's.
+Instrument* newBlankSynth(std::string* error) {
+	ParamManagerForTimeline paramManager;
+	auto* synth = static_cast<SoundInstrument*>(StorageManager::createNewInstrument(OutputType::SYNTH, &paramManager));
+	if (synth == nullptr) {
+		*error = "out of memory for the new synth";
+		return nullptr;
+	}
+	synth->dirPath.set("SYNTHS");
+	synth->setupAsBlankSynth(&paramManager, false);
+	currentSong->backUpParamManager(synth, nullptr, &paramManager, true);
+	synth->editedByUser = true;
+	synth->mightExistOnCard = false;
+	return synth;
+}
+
+} // namespace
+
+bool loadEditorInstrument(Engine& engine, const std::string& path, std::string* error) {
+	enterSetupMode(engine);
+	plat::setFreezeLoadedContext(("editor " + path).c_str());
+	return takeEditorInstrument(loadInstrument(path, PresetKind::Synth, error), path, error);
+}
+
+bool loadBlankEditorInstrument(Engine& engine, std::string* error) {
+	enterSetupMode(engine);
+	plat::setFreezeLoadedContext("editor new synth");
+	return takeEditorInstrument(newBlankSynth(error), "", error);
 }
 
 void releaseEditorInstrument() {

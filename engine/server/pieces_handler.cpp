@@ -10,6 +10,7 @@
 #include <cerrno>
 #include <csignal>
 #include <cstdio>
+#include <cstdlib>
 #include <cstring>
 #include <fcntl.h>
 #include <poll.h>
@@ -47,11 +48,53 @@ struct PiecesHandler::RollJob {
 	std::string id;
 	std::string templateId;
 	uint32_t rollNumber = 0;
+	std::string basePath; // an area roll's base, in a temporary file serve removes once the worker is gone
 	std::vector<std::string> args;
 	Child child;
 	bool started = false;   // guarded by mutex_
 	bool cancelled = false; // guarded by mutex_
 };
+
+namespace {
+
+void removeFile(const std::string& path) {
+	if (!path.empty()) {
+		::unlink(path.c_str());
+	}
+}
+
+// `bytes` in a new file in the temporary folder (mkstemps: a fresh name each time, never another's file).
+bool writeTempFile(const std::string& stem, const std::string& bytes, std::string* path, std::string* error) {
+	const char* tmp = std::getenv("TMPDIR");
+	std::string name = std::string(tmp != nullptr && *tmp != '\0' ? tmp : "/tmp");
+	if (name.back() != '/') {
+		name += '/';
+	}
+	name += stem + "-XXXXXX.xml";
+	std::vector<char> buf(name.begin(), name.end());
+	buf.push_back('\0');
+	const int fd = ::mkstemps(buf.data(), 4);
+	if (fd < 0) {
+		*error = std::string("mkstemps: ") + std::strerror(errno);
+		return false;
+	}
+	size_t done = 0;
+	while (done < bytes.size()) {
+		const ssize_t n = ::write(fd, bytes.data() + done, bytes.size() - done);
+		if (n <= 0) {
+			*error = std::string("write: ") + std::strerror(errno);
+			::close(fd);
+			::unlink(buf.data());
+			return false;
+		}
+		done += static_cast<size_t>(n);
+	}
+	::close(fd);
+	*path = buf.data();
+	return true;
+}
+
+} // namespace
 
 namespace detail {
 
@@ -188,7 +231,7 @@ void PiecesHandler::handle(const proto::ToEngine& msg, MessageSender& sender) {
 		cancelRender(msg.cancel_render(), sender);
 		return;
 	case proto::ToEngine::kRoll:
-		roll(msg.roll(), sender);
+		roll(msg.roll(), std::string{}, sender);
 		return;
 	default:
 		RequestHandler::handle(msg, sender);
@@ -398,7 +441,7 @@ void PiecesHandler::cancelRender(const proto::CancelRender& msg, MessageSender& 
 	// GUI cancels what it thinks is pending on every new Seed). Nothing to do and nothing to say.
 }
 
-void PiecesHandler::roll(const proto::Roll& msg, MessageSender& sender) {
+void PiecesHandler::roll(const proto::Roll& msg, const std::string& baseXml, MessageSender& sender) {
 	std::lock_guard<std::mutex> lock(mutex_);
 	if (stopping_) {
 		return;
@@ -410,6 +453,7 @@ void PiecesHandler::roll(const proto::Roll& msg, MessageSender& sender) {
 			roll_->child.kill(); // its thread reports "cancelled" once the worker is gone
 		}
 		else {
+			removeFile(roll_->basePath);
 			sender.send(rollFailedMessage(roll_->id, "cancelled", ""));
 		}
 		roll_.reset();
@@ -419,8 +463,15 @@ void PiecesHandler::roll(const proto::Roll& msg, MessageSender& sender) {
 	job->templateId = msg.template_id();
 	job->rollNumber = msg.has_roll_number() ? msg.roll_number() : std::random_device{}();
 	std::string error;
-	if (!rollWorkerArgs(msg, job->rollNumber, RollWorkerSetup{cardFolder_, config_.cardCacheDir, config_.rollExtraArgs},
-	                    &job->args, &error)) {
+	// An area roll's base goes to the worker as a file, written once the Roll is known to be one it can run.
+	if (msg.has_area() && !baseXml.empty() && rollRequestProblem(msg).empty() && !cardFolder_.empty()
+	    && !writeTempFile("deluge-engine-roll-base", baseXml, &job->basePath, &error)) {
+		sender.send(rollFailedMessage(msg.id(), "the sound's XML couldn't be passed on: " + error, ""));
+		return;
+	}
+	RollWorkerSetup setup{cardFolder_, config_.cardCacheDir, config_.rollExtraArgs, job->basePath};
+	if (!rollWorkerArgs(msg, job->rollNumber, setup, &job->args, &error)) {
+		removeFile(job->basePath);
 		sender.send(rollFailedMessage(msg.id(), error, ""));
 		return;
 	}
@@ -437,6 +488,7 @@ void PiecesHandler::startRollLocked(MessageSender& sender) {
 	std::string error;
 	if (!spawnChild(config_.binary, job->args, &job->child.pid, &job->child.fd, &error)) {
 		roll_.reset();
+		removeFile(job->basePath);
 		sender.send(rollFailedMessage(job->id, error, ""));
 		return;
 	}
@@ -460,6 +512,7 @@ void PiecesHandler::runRoll(std::shared_ptr<RollJob> job, MessageSender* sender)
 	}
 	::close(job->child.fd);
 	waitExit(job->child.pid);
+	removeFile(job->basePath); // the worker is gone: its base is never needed
 
 	std::lock_guard<std::mutex> lock(mutex_);
 	const int status = reap(job->child.pid);
@@ -518,7 +571,10 @@ void PiecesHandler::onShutdown() {
 			list_->kill();
 		}
 		if (roll_ && roll_->started) {
-			roll_->child.kill();
+			roll_->child.kill(); // its thread removes the base file
+		}
+		else if (roll_) {
+			removeFile(roll_->basePath);
 		}
 		roll_.reset();
 		// With stopping_ set, no thread starts another: the list is complete.

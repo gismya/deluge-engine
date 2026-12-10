@@ -7,6 +7,7 @@
 #include "roll/templates.h"
 
 #include <string>
+#include <string_view>
 #include <vector>
 
 namespace deluge::engine::roll {
@@ -34,6 +35,19 @@ struct Draw {
 // One draw: each range in the table's order (a weighted choice), then the cable count, then which cables (each set of
 // that many equally likely), then each picked cable's amount in the table's order. Every value comes from `rng`.
 Draw drawSound(const Template& t, SplitMix64& rng);
+
+// The draw with only `area`'s part (spec-v2 §8.5): its Settings, and its cables when the area is `modulation` (every
+// cable is). The values are the whole draw's, so an area roll draws the same stream as a whole roll.
+Draw onlyArea(const Draw& draw, std::string_view area);
+
+// An area roll's result as the GUI applies it (RollDone.area_edit, spec-v2 §8.5): every drawn Setting that applied
+// (one the sound hides kept its value, so it isn't in the edit), and editFor's cables. Not a drag: it ramps.
+core::EditRequest areaEdit(const Draw& draw, const std::vector<core::CableValue>& current);
+
+// The ranged Settings whose value in `values` the template couldn't draw, as "NAME" (a choice not among its choices,
+// a number outside its stored values' span), and "arpeggiator.arpMode" unless it is off. A base file is checked by
+// tools/templates.py; this checks a base without one (the firmware's new synth), on the Engine's values.
+std::vector<std::string> baseOutOfRange(const Template& t, const std::vector<core::SettingValue>& values);
 
 // The Edit that makes `draw` from a sound whose cables are `current`: every drawn Setting, every picked cable, and
 // amount 0 for each cable the table lists that wasn't picked but the sound has. A drag: it applies at once.

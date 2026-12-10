@@ -59,6 +59,30 @@ class StartupGuard(unittest.TestCase):
                             str(firmware / "src/deluge/deluge.cpp")], capture_output=True, text=True)
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
 
+    def test_the_pinned_firmware_matches_the_blank_synth_hashes(self):
+        """E50's small host copy (spec-v2 §2): Blank's new synth follows InstrumentClipMinder::createNewInstrument."""
+        firmware = Path(os.environ.get("DELUGE_FIRMWARE_DIR", ROOT / "firmware"))
+        blank = startup_guard.BLANK_SYNTH
+        r = subprocess.run([sys.executable, str(ROOT / "tools/startup_guard.py"), "--source",
+                            str(firmware / blank["source"]), "--hashes", str(ROOT / blank["hashes"]),
+                            *[a for f in blank["functions"] for a in ("--function", f)]],
+                           capture_output=True, text=True, timeout=60)
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+
+    def test_a_copy_names_itself_and_its_update_command(self):
+        with tempfile.TemporaryDirectory() as d:
+            src, stored = Path(d) / "minder.cpp", Path(d) / "copy.json"
+            src.write_text(DELUGE_CPP)
+            args = ["--source", str(src), "--hashes", str(stored), "--function", "other", "--host", "my/copy.cpp"]
+            self.assertEqual(startup_guard.main(args + ["--update"]), 0)
+            self.assertEqual(set(json.loads(stored.read_text())), {"other", "checked_at_firmware"})
+            src.write_text(DELUGE_CPP.replace("void other() {}", "void other() { x(); }"))
+            r = subprocess.run([sys.executable, str(ROOT / "tools/startup_guard.py"), *args], capture_output=True,
+                               text=True, timeout=60)
+            self.assertEqual(r.returncode, 1)
+            self.assertIn("my/copy.cpp", r.stderr)
+            self.assertIn("--function other --host 'my/copy.cpp' --update", r.stderr)
+
 
 if __name__ == "__main__":
     unittest.main()

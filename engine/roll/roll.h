@@ -21,6 +21,10 @@ struct RollOptions {
 	const Template* tmpl = nullptr;
 	uint32_t rollNumber = 0;
 	uint32_t maxDraws = kMaxDraws; // at least 1
+	// An area roll (spec-v2 §8.5): only this area is drawn, on `baseXml` (the sound as it is now). Empty: a whole roll
+	// on the template's base.
+	std::string area;
+	std::string baseXml;
 	// Tests: every draw also fails this rule ("peak", "rms", "sound" or "silence"), so the redraws run to the end.
 	std::string testFailRule;
 	// Called between render chunks (about every 0.1 s of virtual time) and between draws: a worker shows it's alive.
@@ -42,6 +46,7 @@ struct RollResult {
 	Draw draw;              // the passing draw (or the last one tried)
 	Metrics metrics;        // the passing draw's (or the last one's)
 	std::string xml;        // the Starting sound, as the overlay writer wrote it
+	core::EditRequest areaEdit; // an area roll's: the edit that turns the base into `xml` (RollDone.area_edit)
 	std::map<std::string, uint32_t> failures; // per rule, how many draws failed it
 	std::vector<DrawTry> tries;               // every draw, in order
 };
@@ -53,6 +58,10 @@ struct RollResult {
 // the rule that failed most. A drawn Setting the sound hides once the draw's other Settings apply (Mod-FX depth with
 // no Mod-FX: the firmware's own isRelevant() says) keeps the base's value, and `draw` marks it not applied. Any other
 // item the Engine refuses fails the roll at once: the template is wrong.
+// A template without a base file starts from the firmware's new synth (Engine::openBlankSynth), written once by the
+// overlay writer; a value of it the ranges couldn't draw fails the roll. An area roll (options.area) draws the whole
+// stream as a whole roll does but applies only its area's part, on options.baseXml; the playability rules judge the
+// whole sound, and `areaEdit` is the edit that makes it from the base.
 RollResult rollSound(core::Engine& engine, const RollOptions& options);
 
 } // namespace deluge::engine::roll

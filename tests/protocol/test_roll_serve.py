@@ -1,15 +1,18 @@
-"""Starting sounds in `serve` (E49, spec-v2 §8.3, §10.5), over the socket with tools/engine_client.py.
+"""Starting sounds in `serve` (E49, E50, spec-v2 §8.3, §8.5, §10.5), over the socket with tools/engine_client.py.
 
 `deluge-engine serve --audio null --no-midi` on a temporary card folder of pack/'s CC0 files (tools/cc0_card.py):
 Templates arrives after Catalog and Genres; a Roll gives RollDone with the rolled XML, which OpenSound{xml} opens; the
 same Roll number gives the same XML; a second Roll cancels the first (RollFailed "cancelled"); a roll worker that
-freezes gives RollFailed with its freeze code, and serve goes on. The card folder is the same after all of it.
+freezes gives RollFailed with its freeze code, and serve goes on. An area roll rolls the Editor sound as every Edit
+before it left it, and its RollDone.area_edit, sent back as an Edit, makes the Editor sound the rolled one. The card
+folder is the same after all of it.
 
     DELUGE_ENGINE_BUILD=build/release python3 -m unittest tests/protocol/test_roll_serve.py
 
 Every Engine run has a timeout, plays to no speaker, and writes only inside the test's temporary folder.
 """
 
+import re
 import sys
 import tempfile
 import unittest
@@ -42,6 +45,11 @@ class RollLive(EditorLive):
         self.send(pb.ToEngine(set_card=pb.SetCard(folder=str(folder))))
         return self.recv_until(lambda m: kind(m) == "templates" or (
             kind(m) == "card_status" and m.card_status.WhichOneof("state") == "error"), timeout=CARD_TIMEOUT_S)
+
+
+def masked(xml):
+    """The arp's notePattern is random on every load (E46): the rest must match byte for byte."""
+    return re.sub(r'notePattern="[0-9A-Fa-f]*"', 'notePattern=""', xml)
 
 
 class RollServeTests(unittest.TestCase):
@@ -99,11 +107,85 @@ class RollServeTests(unittest.TestCase):
             self.assertEqual(kind(second), "roll_done", second)
             self.assertEqual(second.roll_done.template_id, "bell")
 
-            # Refused before a worker starts: an unknown template, an area roll (E50).
+            # Refused before a worker starts: an unknown template, an area that isn't one or that the template
+            # draws nothing in.
             live.send(engine_client.roll_message("f", "harp"))
             self.assertIn("unknown template", live.rolled("f").roll_failed.error)
-            live.send(engine_client.roll_message("g", "pad", area="filter"))
-            self.assertIn("area rolls", live.rolled("g").roll_failed.error)
+            live.send(engine_client.roll_message("g", "pad", area="lfo"))
+            self.assertEqual(live.rolled("g").roll_failed.error,
+                             "unknown area 'lfo': oscillators, filter, envelopes, modulation or fx")
+            live.send(engine_client.roll_message("g2", "bell", area="filter"))
+            self.assertEqual(live.rolled("g2").roll_failed.error, "the template 'bell' draws nothing in the filter area")
+        self.assertEqual(files_under(self.card), before)
+
+    def test_an_area_roll_on_the_editor_sound(self):
+        """spec-v2 §8.5: Roll{area} rolls the Editor sound as the Edits before it left it; area_edit, sent as a
+        non-drag Edit, turns the Editor sound into RollDone's XML."""
+        before = files_under(self.card)
+        with RollLive(self.tmp) as live:
+            listed = live.card_with_templates(self.card)
+            self.assertEqual(kind(listed), "templates", listed)
+            templates = {t.id: t for t in listed.templates.templates}
+            self.assertEqual(len(templates), 9)
+            self.assertEqual(list(templates["blank"].areas), ["oscillators", "filter", "envelopes"])
+
+            # No sound open: refused by its id.
+            live.send(engine_client.roll_message("n", "pad", area="filter"))
+            self.assertEqual(live.rolled("n").roll_failed.error, "no sound is open in the editor")
+
+            live.send(engine_client.roll_message("w", "pad", roll_number=2))
+            whole = live.rolled("w").roll_done
+            opened = live.open(pb.ToEngine(open_sound=pb.OpenSound(xml=whole.xml, name="Pad 2")))
+            self.assertTrue(opened.ok, opened.error)
+            # An Edit just before the Roll: the roll sees it (the same queue), and keeps it (not its area).
+            resonance = pb.SettingValue(name="defaultParams.lpfResonance", value=pb.Value(number=-1717986923))
+            live.send(pb.ToEngine(edit=pb.Edit(seq=1, settings=[resonance])))
+            for seq, area in ((2, "envelopes"), (3, "modulation"), (4, "oscillators")):
+                with self.subTest(area=area):
+                    rid = f"area-{area}"
+                    live.send(engine_client.roll_message(rid, "pad", roll_number=seq, area=area))
+                    done = live.rolled(rid)
+                    self.assertEqual(kind(done), "roll_done", done)
+                    d = done.roll_done
+                    self.assertEqual((d.template_id, d.roll_number), ("pad", seq))
+                    self.assertTrue(d.HasField("area_edit"))
+                    self.assertFalse(d.area_edit.drag)
+                    self.assertIn('lpfResonance="0x99999995"', d.xml)
+                    if area != "modulation":
+                        self.assertEqual(len(d.area_edit.cables), 0)
+                    edit = pb.Edit()
+                    edit.CopyFrom(d.area_edit)
+                    edit.seq = seq
+                    live.send(pb.ToEngine(edit=edit))
+                    changed = live.changed(seq)
+                    self.assertEqual(list(changed.errors), [])
+                    self.assertEqual(masked(live.sound_xml().xml), masked(d.xml))
+
+            # A modulation area roll on FX/Noise (ring mod): it makes a cable to a cable.* destination and deletes
+            # cables the template lists (amount 0), and the round trip still gives the rolled bytes.
+            live.send(engine_client.roll_message("fx", "fx", roll_number=1))
+            fx = live.rolled("fx").roll_done
+            opened = live.open(pb.ToEngine(open_sound=pb.OpenSound(xml=fx.xml, name="FX 1")))
+            self.assertTrue(opened.ok, opened.error)
+            live.send(engine_client.roll_message("fx-mod", "fx", roll_number=3, area="modulation"))
+            done = live.rolled("fx-mod")
+            self.assertEqual(kind(done), "roll_done", done)
+            cables = [(c.cable.source, c.cable.destination, c.amount) for c in done.roll_done.area_edit.cables]
+            self.assertTrue(any(d.startswith("cable.") and a != 0 for _, d, a in cables), cables)
+            self.assertTrue(any(a == 0 for _, _, a in cables), cables)
+            edit = pb.Edit()
+            edit.CopyFrom(done.roll_done.area_edit)
+            edit.seq = 10
+            live.send(pb.ToEngine(edit=edit))
+            self.assertEqual(list(live.changed(10).errors), [])
+            self.assertEqual(masked(live.sound_xml().xml), masked(done.roll_done.xml))
+
+            # A newer Roll cancels an area roll still waiting for its turn (a GetSoundXml ahead of it in the queue).
+            live.send(pb.ToEngine(get_sound_xml=pb.GetSoundXml()))
+            live.send(engine_client.roll_message("q1", "pad", roll_number=5, area="filter"))
+            live.send(engine_client.roll_message("q2", "bell", roll_number=1))
+            self.assertEqual(live.rolled("q1").roll_failed.error, "cancelled")
+            self.assertEqual(kind(live.rolled("q2")), "roll_done")
         self.assertEqual(files_under(self.card), before)
 
     def test_a_worker_that_freezes(self):

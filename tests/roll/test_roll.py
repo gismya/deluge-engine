@@ -1,10 +1,12 @@
-"""Starting sounds (E49, spec-v2 §8): `deluge-engine roll`, the worker form, on CC0 content.
+"""Starting sounds (E49, E50, spec-v2 §8): `deluge-engine roll`, the worker form, on CC0 content.
 
 - the pure parts (tests/roll/test_roll_unit.cpp): SplitMix64, the table, drawing, the script, the metrics, the rules;
 - each template at Roll numbers 1 to 5 passes the playability rules, and keeps what it fixes (spec-v2 §17);
 - the same Roll number gives the same bytes twice;
 - rolls at Roll numbers 1 to 3 re-save byte-identically (spec-v2 §12, tools/parity/saved.py's gate);
-- `--out` inside `--card` is refused; `--json` prints the template, the Roll number, the draws, values and metrics.
+- `--out` inside `--card` is refused; `--json` prints the template, the Roll number, the draws, values and metrics;
+- an area roll (`--area A --base FILE`, spec-v2 §8.5) changes only its area's Settings and cables, its rules hold on
+  the whole sound, and `area_edit` lists what it changed.
 
     DELUGE_ENGINE_BUILD=build/release python3 -m unittest tests/roll/test_roll.py
 
@@ -30,7 +32,10 @@ import templates  # noqa: E402
 from tools.parity import saved  # noqa: E402
 
 ROLL_TIMEOUT_S = 300  # one roll: at most 20 draws of about 12 s of audio, offline (ASan is slower)
-TEMPLATES = ["pad", "bell"]
+TEMPLATES = ["bass", "lead", "pad", "pluck", "keys", "bell", "texture", "fx", "blank"]
+AREAS = ["oscillators", "filter", "envelopes", "modulation", "fx"]
+CATALOGUE = templates.load_catalogue()
+ROLL_AREA = {s["name"]: s.get("roll_area") for s in CATALOGUE["settings"]}
 
 
 def build_dir():
@@ -114,10 +119,16 @@ class Rolls(unittest.TestCase):
             self.results[key] = (json.loads(r.stdout), out.read_bytes())
         return self.results[key]
 
+    def base(self, template):
+        """The template's base attributes: its file, or for Blank (no file: the firmware's new synth) its first roll's,
+        so the other rolls are held to the same fixed values."""
+        path = ROOT / f"templates/{template}.xml"
+        return attributes(path.read_text() if path.exists() else self.rolled(template, 1)[1].decode())
+
     def test_roll_numbers_1_to_5_pass_and_keep_what_is_fixed(self):
         for template in TEMPLATES:
             table = json.loads((ROOT / f"templates/{template}.ranges.json").read_text())
-            base = attributes((ROOT / f"templates/{template}.xml").read_text())
+            base = self.base(template)
             for n in range(1, 6):
                 with self.subTest(template=template, roll=n):
                     result, xml = self.rolled(template, n)
@@ -136,7 +147,7 @@ class Rolls(unittest.TestCase):
                     self.assertEqual(rolled.get("arpeggiator.arpMode"), "off")
                     # Every drawn value is in the file (a Setting the sound hides keeps the base's value), as the
                     # writer writes it: params in hex (the file's 32-bit form), the rest as text or decimal.
-                    base_values = attributes((ROOT / f"templates/{template}.xml").read_text())
+                    base_values = base
                     for s in result["settings"]:
                         self.assertIn(s["name"], rolled, s["name"])
                         want = s["value"] if s["applied"] else base_values[s["name"]]
@@ -200,6 +211,44 @@ class Rolls(unittest.TestCase):
         self.assertEqual(r.stderr.count("roll: draw "), 40)  # each draw's metrics line and values line
         self.assertFalse(out.exists())
 
+    def test_an_area_roll_changes_only_its_area(self):
+        """spec-v2 §8.5, for every template and every area it draws in, on its Roll number 1: only that area's
+        Settings (the catalogue's roll_area, or the table's override) and, for modulation, the cables differ from the
+        base; area_edit holds only those; the rules hold on the whole sound."""
+        for template in TEMPLATES:
+            table = json.loads((ROOT / f"templates/{template}.ranges.json").read_text())
+            area_of = {n: spec.get("area", ROLL_AREA.get(n)) for n, spec in table["ranges"].items()}
+            _, base_xml = self.rolled(template, 1)
+            base_path = self.out / f"{template}-1-base.xml"
+            base_path.write_bytes(base_xml)
+            base = attributes(base_xml.decode())
+            areas = [a for a in AREAS if a in area_of.values() or (a == "modulation" and table["cables"]["from"])]
+            for area in areas:
+                with self.subTest(template=template, area=area):
+                    r, out = self.roll(template, 7, out=self.out / f"{template}-area-{area}.xml",
+                                       extra=("--area", area, "--base", str(base_path)))
+                    result = json.loads(r.stdout)
+                    self.assertEqual((result["ok"], result["area"]), (True, area))
+                    rolled = attributes(out.read_text())
+                    changed = {k for k in set(base) | set(rolled) if base.get(k) != rolled.get(k)}
+                    # The arp's random notePattern differs on every load (E46's gate masks it).
+                    changed.discard("arpeggiator.notePattern")
+                    cables = {k for k in changed if ".patchCables." in k}
+                    self.assertEqual(changed - cables, {k for k in changed - cables if area_of.get(k) == area},
+                                     f"outside {area}: {sorted(k for k in changed - cables if area_of.get(k) != area)}")
+                    if area != "modulation":
+                        self.assertEqual(cables, set())
+                    edit = result["area_edit"]
+                    self.assertTrue(all(area_of.get(s["name"]) == area for s in edit["settings"]), edit)
+                    self.assertTrue(area == "modulation" or not edit["cables"], edit)
+                    for s in edit["settings"]:
+                        self.assertEqual(file_value(rolled[s["name"]]), file_value(s["value"]), s)
+                    m = result["metrics"]
+                    self.assertLessEqual(m["peak_dbfs"], -1.0)
+                    self.assertLessEqual(abs(m["rms_dbfs"] - table["targets"]["rms_db"]), 3.0)
+                    self.assertGreater(m["min_note_rms_dbfs"], -40.0)
+                    self.assertLess(m["tail_rms_dbfs"], -60.0)
+
     def test_out_inside_the_card_is_refused(self):
         inside = [self.card / "SYNTHS/ROLL.XML", self.card / "ROLL.XML", self.card,
                   Path(str(self.card).upper()) / "SYNTHS/ROLL.XML", self.card / "SYNTHS/../KITS/x.xml"]
@@ -219,7 +268,14 @@ class Rolls(unittest.TestCase):
                            (["--template", "pad", "--roll", "-1"], "--roll"),
                            (["--template", "pad", "--roll", "4294967296"], "--roll"),
                            (["--template", "pad"], "--out"),
-                           (["--template", "pad", "--area", "filter"], "unknown option"),
+                           (["--template", "pad", "--out", "/tmp/x.xml", "--area", "filter"], "go together"),
+                           (["--template", "pad", "--out", "/tmp/x.xml", "--base", "/tmp/b.xml"], "go together"),
+                           (["--template", "pad", "--out", "/tmp/x.xml", "--area", "lfo", "--base", "/tmp/b.xml"],
+                            "unknown area 'lfo'"),
+                           (["--template", "bell", "--out", "/tmp/x.xml", "--area", "filter", "--base", "/tmp/b.xml"],
+                            "draws nothing in the filter area"),
+                           (["--template", "pad", "--out", "/tmp/x.xml", "--area", "filter", "--base",
+                             "/nonexistent/b.xml"], "cannot read --base"),
                            (["--template", "pad", "--out", "/tmp/x.xml", "--audio", "default"], "only --audio null"),
                            (["--template", "pad", "--out", "/tmp/x.xml", "--test-fail-rule", "pitch"],
                             "--test-fail-rule")):

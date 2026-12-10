@@ -20,6 +20,8 @@ piece-parity for asan, release and pointer-keys (AFTER). After a failure nothing
                  the firmware inputs and menu-item classes unchanged, the three generated tables current), the
                  Starting-sound templates' --check (spec-v2 §8.2: every table against the catalogue, every base file
                  parses, engine/roll/templates.g.inc current), the tool tests (tests/tools), the startup text-hash guard
+                 and the one for Blank's new synth (E50: InstrumentClipMinder::createNewInstrument, startup_guard.py's
+                 BLANK_SYNTH)
   gui            Flutter (it must be gui/.flutter-version's: the goldens follow it) pub get, analyze, widget/golden
                  tests, and the macOS app build with no Engine inside (an empty DELUGE_ENGINE_BUILD)
   asan           configure and build build/asan (ASan + UBSan, -O1; the compiler's version in asan-compiler.log),
@@ -81,6 +83,7 @@ LOGS = ROOT / "build/check"
 sys.path.insert(0, str(ROOT / "tools"))
 import cc0_card  # noqa: E402
 import proto_env  # noqa: E402
+import startup_guard  # noqa: E402
 
 CONFIGURE_TIMEOUT_S = 900  # the first configure clones argon and etl
 BUILD_TIMEOUT_S = 3600
@@ -694,6 +697,10 @@ class Checker:
         self.run_test_folders("guards", [f for f in test_folders() if f.step == "guards"], self.env, verbose=False)
         run([sys.executable, "tools/startup_guard.py", "--source", self.firmware_dir / "src/deluge/deluge.cpp"],
             "startup-guard.log", 60)
+        blank = startup_guard.BLANK_SYNTH  # E50's small host copy: Blank's new synth (spec-v2 §2)
+        run([sys.executable, "tools/startup_guard.py", "--source", self.firmware_dir / blank["source"],
+             "--hashes", ROOT / blank["hashes"], *[a for f in blank["functions"] for a in ("--function", f)],
+             "--host", blank["host"]], "blank-synth-guard.log", 60)
 
     def check_flutter_version(self, flutter, log):
         run([flutter, "--version", "--machine"], log, GUI_ANALYZE_TIMEOUT_S, env=self.env)

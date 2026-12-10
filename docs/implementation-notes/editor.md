@@ -49,6 +49,10 @@ Part of the [implementation notes](../implementation-notes.md): the settings cat
   (Pad's filter cutoff below display 22, a square oscillator) fails most draws whatever `rms_db` says. The `roll: draw
   N` lines on stderr give each draw's values and metrics; narrow what moves the level, then set `rms_db` to the mean.
   (E49)
+- **Measure a template with `roll --test-fail-rule peak`:** every draw then fails, so each Roll number gives all 20 draws
+  of its stream and a dozen rolls give 240 draws to fit the level against the drawn values; unforced rolls stop at the
+  first pass and hide the spread. A least-squares fit of the RMS on the values still leaves about 2 dB of noise (LFO
+  phase, random sources), so aim the narrowing at a spread near 2 dB. (E50)
 
 ## The menu route (`engine/edit/menu_route.cpp`)
 
