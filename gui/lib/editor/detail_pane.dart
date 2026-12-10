@@ -1,12 +1,13 @@
 import 'dart:async';
 
+import 'package:deluge_engine_gui/catalogue/cables.dart';
 import 'package:deluge_engine_gui/catalogue/catalogue.g.dart';
 import 'package:deluge_engine_gui/catalogue/values.dart';
+import 'package:deluge_engine_gui/editor/cables_pane.dart';
 import 'package:deluge_engine_gui/editor/controls.dart';
 import 'package:deluge_engine_gui/editor/module_list.dart';
 import 'package:deluge_engine_gui/editor/modules.dart';
 import 'package:deluge_engine_gui/model/editor_model.dart';
-import 'package:deluge_engine_gui/proto/engine.pb.dart' as pb;
 import 'package:deluge_engine_gui/ui/ui.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -25,6 +26,8 @@ class DetailPane extends StatelessWidget {
     final t = AppTokens.of(context);
     final e = editor;
     final m = moduleNamed(e.module) ?? editorModules.first;
+    if (m.key == patchCablesModule) return PatchCablesPane(editor: e);
+    final source = sourceOfModule(m.key);
     final rows = <Widget>[];
     String? lastSection;
     for (final s in visibleSettings(e, m)) {
@@ -69,6 +72,7 @@ class DetailPane extends StatelessWidget {
           if (rows.isEmpty)
             Text('Nothing to show in ${modeName(e)}.', style: t.small),
           ...rows,
+          if (source != null) SourcePatches(editor: e, source: source),
           if (hidden.isNotEmpty) ...[
             const SizedBox(height: 20),
             SectionLabel('Hidden in ${modeName(e)}  ·  ${hidden.length}'),
@@ -136,6 +140,7 @@ class SettingRow extends StatelessWidget {
     final note = s.readOnly ? 'Not editable in the app yet' : hiddenWhy;
     final narrow = MediaQuery.sizeOf(context).width < 1100;
     final into = e.cablesInto(s.name);
+    final target = patchTargetOf(s);
 
     final name = SizedBox(
       width: narrow ? 120 : 160,
@@ -180,8 +185,8 @@ class SettingRow extends StatelessWidget {
                 child: Align(alignment: Alignment.centerLeft, child: control),
               ),
               const SizedBox(width: 8),
-              if (s.isCableDestination)
-                _CableCount(count: into.length)
+              if (target != null && !greyed)
+                CableButton(editor: e, setting: s)
               else
                 const SizedBox(width: 48),
             ],
@@ -189,7 +194,17 @@ class SettingRow extends StatelessWidget {
           for (final c in into)
             Padding(
               padding: EdgeInsets.only(left: narrow ? 132 : 172, right: 56),
-              child: _CableLine(cable: c),
+              child: CableItem(
+                key: ValueKey('row-cable-${keyOf(c)}'),
+                editor: e,
+                cable: c,
+                showDestination: false,
+              ),
+            ),
+          if (target != null && e.patchingInto == s.name)
+            Padding(
+              padding: EdgeInsets.only(left: narrow ? 132 : 172, right: 56),
+              child: SourcePicker(editor: e, setting: s, destination: target),
             ),
         ],
       ),
@@ -251,81 +266,6 @@ class SettingRow extends StatelessWidget {
         maxLines: 1,
         overflow: TextOverflow.ellipsis,
         style: t.num.copyWith(color: t.text2),
-      ),
-    );
-  }
-}
-
-/// How many cables go into a Setting. Making and changing cables comes with
-/// G22, which turns this into the row's cable button.
-class _CableCount extends StatelessWidget {
-  const _CableCount({required this.count});
-  final int count;
-
-  @override
-  Widget build(BuildContext context) {
-    final t = AppTokens.of(context);
-    return SizedBox(
-      width: 48,
-      height: 48,
-      child: Center(
-        child: Container(
-          height: t.ctl,
-          width: t.ctl,
-          decoration: BoxDecoration(
-            color: t.bg2,
-            borderRadius: BorderRadius.circular(8),
-            border: Border.all(color: count == 0 ? t.line : t.accentLine),
-          ),
-          child: Row(
-            mainAxisAlignment: MainAxisAlignment.center,
-            children: [
-              Icon(
-                Icons.cable_rounded,
-                size: 18,
-                color: count == 0 ? t.text3 : t.accent,
-              ),
-              if (count > 0) ...[
-                const SizedBox(width: 2),
-                Text('$count', style: t.numSmall.copyWith(color: t.text)),
-              ],
-            ],
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-/// A cable into a Setting: its source, polarity and amount.
-class _CableLine extends StatelessWidget {
-  const _CableLine({required this.cable});
-  final pb.PatchCable cable;
-
-  @override
-  Widget build(BuildContext context) {
-    final t = AppTokens.of(context);
-    final c = cable;
-    final amount = formatCableAmount(c.amount.toInt());
-    return SizedBox(
-      height: 32,
-      child: Row(
-        children: [
-          Container(
-            width: 8,
-            height: 8,
-            decoration: BoxDecoration(
-              color: sourceColor(c.cable.source),
-              shape: BoxShape.circle,
-            ),
-          ),
-          const SizedBox(width: 8),
-          Text(sourceLabel(c.cable.source), style: t.bodyM),
-          const SizedBox(width: 6),
-          if (c.polarity.isNotEmpty) Text(c.polarity, style: t.cap),
-          const Spacer(),
-          Text(amount, style: t.numSmall.copyWith(color: t.text)),
-        ],
       ),
     );
   }

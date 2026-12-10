@@ -51,6 +51,8 @@ test. The protocol's generated Dart names are in [protocol-serve.md](protocol-se
   the field first. (G7)
 - **A send clash's title is also the status line,** so `find.text` of it finds two: look under the `send-clash`
   dialog. (G27)
+- **The editor's module list is lazy too,** so select a module below the fold through the model or scroll first;
+  `SectionLabel` upper-cases its text, so a finder needs `'3 CABLES'`. (G22)
 
 ## The fake Backend
 
@@ -89,6 +91,13 @@ test. The protocol's generated Dart names are in [protocol-serve.md](protocol-se
   or `_drag` stays set and every undo is ignored. (G23)
 - **The Engine forgets the sound on a restart:** `AppModel` reopens it on `CardStatus ready`, after `SetSetup`. (G23)
 - **The freeze-loop guard counts only failures,** not a planned restart (exit 75). (G23)
+- **A cable rule the GUI doesn't know fails `editor_cables_test.dart` after a pin move:** `catalogue/cables.dart`
+  evaluates the catalogue's state rules by their firmware text. The LFO rate rules' text is the condition that
+  *allows* the cable, so the refusal is its negation. (G22)
+- **A drag never sends a cable amount of 0, which deletes the cable:** `dragValue` sends ±1 with the previous sign, as
+  E42's ramps do; only Delete sends 0. (G22)
+- **Deleting a disallowed cable kept from a file can't be undone:** the undo would make it again, and the Engine
+  refuses to make a cable the firmware disallows. (G22)
 
 ## The app bundle and the integration test
 
