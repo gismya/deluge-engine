@@ -235,7 +235,6 @@ class FakeEditor {
   // ---- The rules: what hides, what's offered ----
 
   String _text(String name) => _values[name]?.text ?? '';
-  int _number(String name) => _values[name]?.number.toInt() ?? 0;
 
   /// Hidden Settings and why, a hand reading of each item's isRelevant().
   Map<String, String> _hidden() {

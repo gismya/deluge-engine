@@ -9,7 +9,6 @@ import 'package:fixnum/fixnum.dart';
 const int _int32Min = -2147483648;
 const int _int32Max = 2147483647;
 const int _two31 = 2147483648;
-const int _two32 = 4294967296;
 
 /// 2^32 / 50, the firmware's step for a 0..50 knob.
 const int _std50Step = 85899345;

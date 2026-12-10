@@ -1,0 +1,293 @@
+import 'package:deluge_engine_gui/backend/backend.dart';
+import 'package:deluge_engine_gui/backend/fake_backend.dart';
+import 'package:deluge_engine_gui/catalogue/values.dart';
+import 'package:deluge_engine_gui/model/app_model.dart';
+import 'package:deluge_engine_gui/model/editor_model.dart';
+import 'package:deluge_engine_gui/model/state_store.dart';
+import 'package:deluge_engine_gui/proto/engine.pb.dart' as pb;
+import 'package:fake_async/fake_async.dart';
+import 'package:flutter_test/flutter_test.dart';
+
+const editorCapabilities = [
+  Capabilities.setups,
+  Capabilities.audition,
+  Capabilities.pieces,
+  Capabilities.render,
+  Capabilities.editor,
+];
+
+const nightBass = 'SYNTHS/Night Bass 2.XML';
+
+class _Env {
+  _Env({Map<int, String> bindings = const {}, int editorChannel = 0})
+    : backend = FakeBackend(
+        capabilities: editorCapabilities,
+        stepDelay: Duration.zero,
+        restartDelay: Duration.zero,
+      ) {
+    model = AppModel(
+      backend: backend,
+      store: MemoryStateStore(
+        initial: AppDocumentState(
+          cardFolder: '/cards/test',
+          setupBindings: bindings,
+          editorChannel: editorChannel,
+        ),
+      ),
+    );
+  }
+
+  final FakeBackend backend;
+  late final AppModel model;
+  EditorModel get editor => model.editor;
+
+  Future<void> start() async {
+    await model.init();
+    await pumpEventQueue();
+  }
+
+  List<pb.Edit> get edits => [
+    for (final m in backend.sentMessages)
+      if (m.hasEdit()) m.edit,
+  ];
+
+  List<pb.SetSetup> get setups => [
+    for (final m in backend.sentMessages)
+      if (m.hasSetSetup()) m.setSetup,
+  ];
+}
+
+void main() {
+  group('EditorModel (spec-v2 §11.2-§11.4)', () {
+    test('opening sends OpenSound and shows what SoundOpened reports',
+        () async {
+      final env = _Env();
+      await env.start();
+      expect(env.editor.isOpen, isFalse);
+      await env.editor.open(path: nightBass);
+      await pumpEventQueue();
+
+      final sent = env.backend.sentMessages.lastWhere((m) => m.hasOpenSound());
+      expect(sent.openSound.path, nightBass);
+      expect(sent.openSound.name, 'Night Bass 2');
+      expect(sent.openSound.sourcePath, nightBass);
+      expect(env.editor.isOpen, isTrue);
+      expect(env.editor.name, 'Night Bass 2');
+      expect(env.editor.sourcePath, nightBass);
+      expect(env.editor.edited, isFalse);
+      expect(env.editor.value('lpfMode')!.text, '24dB');
+      expect(env.editor.hidden, contains('modulator1.transpose'));
+      expect(env.editor.optionsFor('osc1.type'), hasLength(12));
+    });
+
+    test('an edit sends Edit and shows the SoundChanged values', () async {
+      final env = _Env();
+      await env.start();
+      await env.editor.open(path: nightBass);
+      await pumpEventQueue();
+      final s = settingNamed('defaultParams.lpfResonance')!;
+
+      await env.editor.setValue(s.name, numberValue(storedNumber(s, 30)));
+      final edit = env.edits.single;
+      expect(edit.drag, isFalse);
+      expect(edit.seq.toInt(), 1);
+      expect(edit.settings.single.name, s.name);
+      await pumpEventQueue();
+      expect(shownNumber(s, env.editor.value(s.name)!.number.toInt()), 30);
+      expect(env.editor.edited, isTrue);
+
+      await env.editor.setValue(s.name, numberValue(storedNumber(s, 31)));
+      expect(env.edits.last.seq.toInt(), 2);
+    });
+
+    test('hidden Settings follow SoundChanged', () async {
+      final env = _Env();
+      await env.start();
+      await env.editor.open(path: nightBass);
+      await pumpEventQueue();
+      expect(env.editor.hidden, isNot(contains('defaultParams.lpfFrequency')));
+      await env.editor.setValue('lpfMode', pb.Value(text: 'Off'));
+      await pumpEventQueue();
+      expect(env.editor.hidden['defaultParams.lpfFrequency'], isNotEmpty);
+    });
+
+    test('a refused edit shows its error in the status line', () async {
+      final env = _Env();
+      await env.start();
+      await env.editor.open(path: nightBass);
+      await pumpEventQueue();
+      await env.editor.setValue('modulator1.transpose', numberValue(3));
+      await pumpEventQueue();
+      expect(env.model.statusMessage, contains('modulator1.transpose'));
+    });
+
+    test('the keyboard plays the editor on channel 0 (spec-v2 §5.2)',
+        () async {
+      final env = _Env();
+      await env.start();
+      await env.editor.open(path: nightBass);
+      await pumpEventQueue();
+      await env.editor.playNote(45, on: true, velocity: 92);
+      final note = env.backend.sentMessages.lastWhere((m) => m.hasNote()).note;
+      expect(note.channel, 0);
+      expect(note.note, 45);
+      expect(note.on, isTrue);
+      expect(env.editor.lastNote, 45);
+      expect(env.editor.lastVelocity, 92);
+    });
+
+    test('closing sends CloseSound and clears the sound', () async {
+      final env = _Env();
+      await env.start();
+      await env.editor.open(path: nightBass);
+      await pumpEventQueue();
+      await env.editor.close();
+      expect(env.backend.sentMessages.last.hasCloseSound(), isTrue);
+      expect(env.editor.isOpen, isFalse);
+    });
+
+    test('an Engine restart forgets the sound', () async {
+      final env = _Env();
+      await env.start();
+      await env.editor.open(path: nightBass);
+      await pumpEventQueue();
+      await env.backend.simulateFreeze();
+      await pumpEventQueue();
+      expect(env.editor.isOpen, isFalse);
+    });
+
+    test('drags are sent at most 60 a second, combining the ones between',
+        () {
+      fakeAsync((async) {
+        final env = _Env();
+        env.start();
+        async.flushMicrotasks();
+        env.editor.open(path: nightBass);
+        async.flushMicrotasks();
+        final s = settingNamed('defaultParams.lpfFrequency')!;
+
+        // 100 drag steps, 1 ms apart: 100 ms of dragging.
+        for (var i = 0; i < 100; i++) {
+          env.editor.dragValue(s.name, numberValue(storedNumber(s, i % 50)));
+          async.elapse(const Duration(milliseconds: 1));
+        }
+        env.editor.endDrag();
+        async.elapse(const Duration(milliseconds: 50));
+
+        final drags = env.edits.where((e) => e.drag).toList();
+        // 100 ms at 60 a second is 6 or 7 sends, never one per step.
+        expect(drags.length, inInclusiveRange(6, 8));
+        // The last value always goes out.
+        final last = drags.last.settings.single.value.number.toInt();
+        expect(shownNumber(s, last), 99 % 50);
+        // Each send is the newest value, so no two in a row are the same.
+        final sentShown = [
+          for (final d in drags) shownNumber(s, d.settings.single.value.number.toInt()),
+        ];
+        for (var i = 1; i < sentShown.length; i++) {
+          expect(sentShown[i], isNot(sentShown[i - 1]));
+        }
+        env.model.dispose();
+      });
+    });
+
+    test('the bar follows a drag before the Engine answers', () async {
+      final env = _Env();
+      await env.start();
+      await env.editor.open(path: nightBass);
+      await pumpEventQueue();
+      final s = settingNamed('defaultParams.lpfFrequency')!;
+      env.editor.dragValue(s.name, numberValue(storedNumber(s, 40)));
+      expect(shownNumber(s, env.editor.value(s.name)!.number.toInt()), 40);
+      env.editor.endDrag();
+      await pumpEventQueue();
+      expect(shownNumber(s, env.editor.value(s.name)!.number.toInt()), 40);
+      env.model.dispose();
+    });
+  });
+
+  group('the editor channel (spec-v2 §5.2)', () {
+    test('the menu offers Auto and the channels with no Binding', () async {
+      final env = _Env(bindings: {1: 'SYNTHS/165 Acid Arp.XML', 16: 'KITS/003 TR-909.XML'});
+      await env.start();
+      final choices = env.model.editorChannelChoices;
+      expect(choices.first, 0);
+      expect(choices, isNot(contains(1)));
+      expect(choices, isNot(contains(16)));
+      expect(choices, contains(15));
+    });
+
+    test('a channel choice sends the whole Setup with it', () async {
+      final env = _Env(bindings: {1: 'SYNTHS/165 Acid Arp.XML'});
+      await env.start();
+      await env.model.setEditorChannel(5);
+      await pumpEventQueue();
+      expect(env.setups.last.editorChannel, 5);
+      expect(env.setups.last.bindings.single.channel, 1);
+      expect(env.model.editorChannel, 5);
+      expect(env.model.editorChannelApplied, 5);
+    });
+
+    test("binding the editor's channel moves the editor to Auto", () async {
+      final env = _Env(editorChannel: 5);
+      await env.start();
+      await env.model.setBinding(5, 'SYNTHS/165 Acid Arp.XML');
+      await pumpEventQueue();
+      expect(env.model.editorChannel, 0);
+      final last = env.setups.last;
+      expect(last.editorChannel, 0);
+      // The GUI never sends a clash.
+      for (final s in env.setups) {
+        expect(
+          s.bindings.map((b) => b.channel),
+          isNot(contains(s.editorChannel == 0 ? -1 : s.editorChannel)),
+        );
+      }
+    });
+
+    test('a bound channel is refused as the editor channel', () async {
+      final env = _Env(bindings: {3: 'SYNTHS/165 Acid Arp.XML'});
+      await env.start();
+      final before = env.setups.length;
+      await env.model.setEditorChannel(3);
+      expect(env.model.editorChannel, 0);
+      expect(env.setups.length, before);
+    });
+
+    test('Auto with an empty Setup plays from every channel', () async {
+      final env = _Env();
+      await env.start();
+      await env.model.setEditorChannel(0);
+      await pumpEventQueue();
+      expect(env.model.editorAllChannels, isTrue);
+      expect(env.model.editorChannelApplied, 16);
+    });
+
+    test('with all 16 channels bound the editor plays from the keyboard only, '
+        'on channel 0', () async {
+      final env = _Env(bindings: {
+        for (var c = 1; c <= 16; c++) c: 'SYNTHS/165 Acid Arp.XML',
+      });
+      await env.start();
+      await pumpEventQueue();
+      expect(env.model.editorChannelChoices, [0]);
+      expect(env.model.editorChannelApplied, 0);
+      expect(env.model.editorKeyboardOnly, isTrue);
+      await env.editor.open(path: nightBass);
+      await pumpEventQueue();
+      await env.editor.playNote(60, on: true);
+      final note = env.backend.sentMessages.lastWhere((m) => m.hasNote()).note;
+      expect(note.channel, 0);
+      await pumpEventQueue();
+      expect(env.model.lastError, isNull);
+    });
+
+    test('the editor channel is kept in state.json', () async {
+      final doc = AppDocumentState.fromJson(
+        const AppDocumentState(editorChannel: 7).toJson(),
+      )!;
+      expect(doc.editorChannel, 7);
+      expect(AppDocumentState.fromJson(const <String, dynamic>{})!.editorChannel, 0);
+    });
+  });
+}
