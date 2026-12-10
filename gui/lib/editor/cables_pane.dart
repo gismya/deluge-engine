@@ -559,9 +559,12 @@ class SourcePatches extends StatelessWidget {
 /// The Patch cables module (§11.5): every cable, cables on a cable's amount
 /// included, and New cable: a source, then a destination it can reach.
 class PatchCablesPane extends StatelessWidget {
-  const PatchCablesPane({super.key, required this.editor});
+  const PatchCablesPane({super.key, required this.editor, this.trailing});
 
   final EditorModel editor;
+
+  /// At the right end of the title (Modules | Pads).
+  final Widget? trailing;
 
   @override
   Widget build(BuildContext context) {
@@ -570,22 +573,15 @@ class PatchCablesPane extends StatelessWidget {
     final s = e.newCableSource;
     return Container(
       color: t.bg0,
-      child: ListView(
-        primary: false,
-        padding: const EdgeInsets.fromLTRB(20, 16, 20, 32),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Row(
-            children: [
-              Icon(Icons.cable_rounded, size: 22, color: t.text3),
-              const SizedBox(width: 10),
-              Expanded(
-                child: Text(
-                  'Patch cables',
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: t.display,
-                ),
-              ),
+          paneTitle(
+            context,
+            icon: Icons.cable_rounded,
+            title: 'Patch cables',
+            trailing: trailing,
+            actions: [
               if (s == null)
                 AppButton(
                   'New cable',
@@ -603,49 +599,58 @@ class PatchCablesPane extends StatelessWidget {
                 ),
             ],
           ),
-          const SizedBox(height: 12),
-          if (s != null && s.isEmpty) ...[
-            const SectionLabel('New cable  ·  1  From'),
-            const SizedBox(height: 6),
-            Wrap(
-              spacing: 4,
+          Expanded(
+            child: ListView(
+              primary: false,
+              padding: const EdgeInsets.fromLTRB(20, 4, 20, 32),
               children: [
-                for (final p in patchSources)
-                  SourceChip(
-                    key: ValueKey('new-cable-source:${p.name}'),
-                    source: p.name,
-                    onTap: () => e.startNewCable(p.name),
+                if (s != null && s.isEmpty) ...[
+                  const SectionLabel('New cable  ·  1  From'),
+                  const SizedBox(height: 6),
+                  Wrap(
+                    spacing: 4,
+                    children: [
+                      for (final p in patchSources)
+                        SourceChip(
+                          key: ValueKey('new-cable-source:${p.name}'),
+                          source: p.name,
+                          onTap: () => e.startNewCable(p.name),
+                        ),
+                    ],
                   ),
+                  const SizedBox(height: 16),
+                ],
+                if (s != null && s.isNotEmpty) ...[
+                  SectionLabel('New cable  ·  2  ${sourceLabel(s)} to'),
+                  const SizedBox(height: 6),
+                  ..._destinations(context, s),
+                  const SizedBox(height: 16),
+                ],
+                SectionLabel(
+                  e.cables.length == 1
+                      ? '1 cable'
+                      : '${e.cables.length} cables',
+                ),
+                const SizedBox(height: 4),
+                for (final c in e.cables)
+                  CableItem(
+                    key: ValueKey('patch-cable-${keyOf(c)}'),
+                    editor: e,
+                    cable: c,
+                  ),
+                for (final w in e.warnings)
+                  Padding(
+                    padding: const EdgeInsets.only(top: 8),
+                    child: Text(w, style: t.cap),
+                  ),
+                const SizedBox(height: 12),
+                Text(
+                  'Vibrato (LFO 1 → Pitch) and Volume ducking (Sidechain → Volume) '
+                  'are cables too: Master and Sidechain show them as settings.',
+                  style: t.cap,
+                ),
               ],
             ),
-            const SizedBox(height: 16),
-          ],
-          if (s != null && s.isNotEmpty) ...[
-            SectionLabel('New cable  ·  2  ${sourceLabel(s)} to'),
-            const SizedBox(height: 6),
-            ..._destinations(context, s),
-            const SizedBox(height: 16),
-          ],
-          SectionLabel(
-            e.cables.length == 1 ? '1 cable' : '${e.cables.length} cables',
-          ),
-          const SizedBox(height: 4),
-          for (final c in e.cables)
-            CableItem(
-              key: ValueKey('patch-cable-${keyOf(c)}'),
-              editor: e,
-              cable: c,
-            ),
-          for (final w in e.warnings)
-            Padding(
-              padding: const EdgeInsets.only(top: 8),
-              child: Text(w, style: t.cap),
-            ),
-          const SizedBox(height: 12),
-          Text(
-            'Vibrato (LFO 1 → Pitch) and Volume ducking (Sidechain → Volume) '
-            'are cables too: Master and Sidechain show them as settings.',
-            style: t.cap,
           ),
         ],
       ),

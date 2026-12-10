@@ -381,3 +381,44 @@ Color sourceColor(String source) {
   if (source == 'compressor') return const Color(0xFFE5A53A);
   return const Color(0xFFA3A7AF);
 }
+
+/// The height of the module list's header, the pane titles and the pad
+/// view's header.
+const double kEditorHeaderHeight = 52;
+
+/// A pane's title row, pinned over its list: [icon], [title], then
+/// [actions] and [trailing] (Modules | Pads) at the right end. As tall as
+/// the module list's header, so the toggle sits at the same place in both
+/// views.
+Widget paneTitle(
+  BuildContext context, {
+  required IconData icon,
+  required String title,
+  double left = 20,
+  List<Widget> actions = const [],
+  Widget? trailing,
+}) {
+  final t = AppTokens.of(context);
+  return SizedBox(
+    height: kEditorHeaderHeight,
+    child: Padding(
+      padding: EdgeInsets.only(left: left, right: trailing != null ? 4 : left),
+      child: Row(
+        children: [
+          Icon(icon, size: 22, color: t.text3),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Text(
+              title,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: t.display,
+            ),
+          ),
+          ...actions,
+          if (trailing != null) ...[const SizedBox(width: 12), trailing],
+        ],
+      ),
+    ),
+  );
+}

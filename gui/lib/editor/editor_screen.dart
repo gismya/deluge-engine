@@ -4,6 +4,7 @@ import 'dart:math' as math;
 import 'package:deluge_engine_gui/backend/backend.dart';
 import 'package:deluge_engine_gui/editor/detail_pane.dart';
 import 'package:deluge_engine_gui/editor/module_list.dart';
+import 'package:deluge_engine_gui/editor/pad_view.dart';
 import 'package:deluge_engine_gui/editor/save_dialog.dart';
 import 'package:deluge_engine_gui/editor/send_dialog.dart';
 import 'package:deluge_engine_gui/editor/try_in_piece.dart';
@@ -65,7 +66,14 @@ class EditorScreen extends StatelessWidget {
                     TryStrip(model: model),
                   ],
                   Expanded(
-                    child: FillOrScroll.minHeight(_modulesMinHeight, body),
+                    child: FillOrScroll.minHeight(
+                      !e.isOpen || !e.padView
+                          ? _modulesMinHeight
+                          : narrow
+                          ? padViewNarrowHeight(_modulesMinHeight)
+                          : kPadGridHeight,
+                      body,
+                    ),
                   ),
                   const Hr(),
                   PlayStrip(model: model),
@@ -206,7 +214,8 @@ Future<bool> confirmDiscard(BuildContext context, EditorModel e) async {
   return ok ?? false;
 }
 
-/// The module list beside the detail pane, or above it under 900 dp.
+/// The module list (or the pad grid, spec-v2 §11.6) beside the detail
+/// pane, or above it under 900 dp.
 class _Modules extends StatelessWidget {
   const _Modules({required this.editor});
 
@@ -215,9 +224,27 @@ class _Modules extends StatelessWidget {
   @override
   Widget build(BuildContext context) => LayoutBuilder(
     builder: (context, box) {
+      final narrow = box.maxWidth < kEditorNarrow;
+      final pane = DetailPane(
+        editor: editor,
+        reveal: editor.padView,
+        viewToggle: !editor.padView,
+      );
+      if (editor.padView) {
+        // The pad grid takes what the pane leaves: about 1060 dp, as the
+        // prototype's A.
+        return PadView(
+          editor: editor,
+          pane: pane,
+          narrow: narrow,
+          sources: box.maxWidth >= kPadSources,
+          paneWidth: box.maxWidth >= kPadSources
+              ? (box.maxWidth - 1060).clamp(340, 480).toDouble()
+              : 300,
+        );
+      }
       final list = ModuleList(editor: editor);
-      final pane = DetailPane(editor: editor);
-      if (box.maxWidth < kEditorNarrow) {
+      if (narrow) {
         return Column(
           children: [
             SizedBox(height: box.maxHeight * 0.42, child: list),
@@ -236,6 +263,11 @@ class _Modules extends StatelessWidget {
     },
   );
 }
+
+/// From this width the pad grid shows the two mod-source columns; under
+/// it, the selected row's cable button picks a source (as in the module
+/// view).
+const double kPadSources = 1240;
 
 /// With no sound open: Open (v1's picker) and Starting sound (spec-v2 §11.2).
 class _NothingOpen extends StatelessWidget {

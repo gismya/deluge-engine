@@ -4,6 +4,8 @@ export 'detail_pane.dart';
 export 'editor_screen.dart';
 export 'module_list.dart';
 export 'modules.dart';
+export 'pad_view.dart';
+export 'pads.dart';
 export 'save_dialog.dart';
 export 'send_dialog.dart';
 export 'shapes.dart';
