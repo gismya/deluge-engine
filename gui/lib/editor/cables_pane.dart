@@ -298,6 +298,9 @@ class CableLine extends StatelessWidget {
     final on = e.editingCable == key;
     final amount = e.cableAmount(key);
     final color = sourceColor(c.cable.source);
+    // A cable the firmware refuses now shows its values greyed (§11.5).
+    final refused = e.cableRefusal(key) != null;
+    final valueColor = refused ? t.text3 : t.text;
     return HoverBox(
       key: ValueKey('cable-row-$key'),
       onTap: () => e.editCable(key),
@@ -329,7 +332,10 @@ class CableLine extends StatelessWidget {
                       style: t.bodyM,
                     ),
                     if (c.polarity == 'unipolar' && hasPolarity(c.cable.source))
-                      TextSpan(text: '  unipolar', style: t.cap),
+                      TextSpan(
+                        text: '  unipolar',
+                        style: refused ? t.cap.copyWith(color: t.text3) : t.cap,
+                      ),
                   ],
                 ),
                 maxLines: 1,
@@ -340,10 +346,13 @@ class CableLine extends StatelessWidget {
             SizedBox(
               width: 48,
               height: 4,
-              child: CustomPaint(
-                painter: _MiniFill(
-                  fractionOf(_amountScale, amount),
-                  color.withValues(alpha: 0.6),
+              child: Opacity(
+                opacity: refused ? 0.4 : 1,
+                child: CustomPaint(
+                  painter: _MiniFill(
+                    fractionOf(_amountScale, amount),
+                    color.withValues(alpha: 0.6),
+                  ),
                 ),
               ),
             ),
@@ -351,8 +360,9 @@ class CableLine extends StatelessWidget {
               width: 72,
               child: Text(
                 formatCableAmount(amount),
+                key: ValueKey('cable-amount-$key'),
                 textAlign: TextAlign.right,
-                style: t.numSmall.copyWith(color: t.text),
+                style: t.numSmall.copyWith(color: valueColor),
               ),
             ),
           ],
@@ -465,7 +475,7 @@ class CableEditor extends StatelessWidget {
               padding: const EdgeInsets.fromLTRB(4, 0, 4, 6),
               child: Text(
                 "The Deluge doesn't allow this cable now ($refused). "
-                'You can only delete it.',
+                "You can only delete it. Deleting it can't be undone.",
                 key: ValueKey('cable-refused-$key'),
                 maxLines: 2,
                 overflow: TextOverflow.ellipsis,

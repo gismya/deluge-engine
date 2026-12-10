@@ -1,5 +1,6 @@
 import 'package:deluge_engine_gui/catalogue/cables.dart';
 import 'package:deluge_engine_gui/proto/engine.pb.dart' as pb;
+import 'package:deluge_engine_gui/ui/ui.dart';
 import 'package:fixnum/fixnum.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
@@ -220,6 +221,13 @@ void main() {
     expect(_greyed(tester, _key('cable-polarity-$key:unipolar')), isTrue);
     expect(_greyed(tester, _key('cable-delete-$key')), isFalse);
     expect(find.textContaining("doesn't allow"), findsWidgets);
+    expect(find.textContaining("can't be undone"), findsOneWidget);
+    // Its line greys its amount too; an allowed cable's stays bright.
+    final t = AppTokens.of(tester.element(_key('cable-row-$key')));
+    Color? amountColor(String k) =>
+        tester.widget<Text>(_key('cable-amount-$k')).style?.color;
+    expect(amountColor(key), t.text3);
+    expect(amountColor(cableKey('velocity', 'defaultParams.volume')), t.text);
     await _tapVisible(env, _key('cable-delete-$key'));
     expect(_cableEdits(env).single.amount.toInt(), 0);
     expect(env.model.editor.cableNamed(key), isNull);

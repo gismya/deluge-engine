@@ -1,7 +1,6 @@
 import 'dart:async';
 
 import 'package:deluge_engine_gui/backend/backend.dart';
-import 'package:deluge_engine_gui/catalogue/cables.dart';
 import 'package:deluge_engine_gui/catalogue/cables.dart' as cables_rules;
 import 'package:deluge_engine_gui/catalogue/catalogue.g.dart';
 import 'package:deluge_engine_gui/catalogue/values.dart';
@@ -97,18 +96,18 @@ class EditorModel extends ChangeNotifier {
   pb.Value? value(String name) {
     final local = _local[name] ?? _values[name];
     if (local != null) return local;
-    if (isCableKey(name)) return numberValue(cableAmount(name));
+    if (cables_rules.isCableKey(name)) return numberValue(cableAmount(name));
     return null;
   }
 
   /// The options the Engine sent for choice Setting [name], or null.
   List<pb.OptionChoice>? optionsFor(String name) => _options[name];
 
-  /// The cable [key] names ([cableKey]; a cable-row Setting such as
+  /// The cable [key] names ([cables_rules.cableKey]; a cable-row Setting such as
   /// Vibrato goes by its cable's key), or null.
   pb.PatchCable? cableNamed(String key) {
     for (final c in _cables) {
-      if (keyOf(c) == key) return c;
+      if (cables_rules.keyOf(c) == key) return c;
     }
     return null;
   }
@@ -122,7 +121,7 @@ class EditorModel extends ChangeNotifier {
   /// null (spec-v2 §5.4). A refused cable kept from a file can only be
   /// deleted (§11.5).
   String? cableRefusal(String key) {
-    final (source, destination, depthOf) = parseCableKey(key);
+    final (source, destination, depthOf) = cables_rules.parseCableKey(key);
     return cables_rules.cableRefusal(
       source,
       destination,
@@ -140,10 +139,10 @@ class EditorModel extends ChangeNotifier {
       cables_rules.sourcesFor(destination, valueOf: value);
 
   /// The cables into Setting [name]: into the cable destination its row
-  /// patches to ([patchTargetOf]).
+  /// patches to ([cables_rules.patchTargetOf]).
   List<pb.PatchCable> cablesInto(String name) {
     final s = settingNamed(name);
-    final target = s == null ? name : patchTargetOf(s);
+    final target = s == null ? name : cables_rules.patchTargetOf(s);
     return [
       for (final c in _cables)
         if (c.cable.destination == target && !c.hasDepthOf()) c,
@@ -217,7 +216,7 @@ class EditorModel extends ChangeNotifier {
   /// went out in the last [dragInterval], else combined with the next steps
   /// and sent when it ends (spec-v2 §5.6).
   void dragValue(String name, pb.Value v) {
-    if (isCableKey(name)) {
+    if (cables_rules.isCableKey(name)) {
       // A drag never sends a cable 0, which would delete it (spec-v2 §5.4):
       // passing 0 it takes ±1, as E42's ramps do.
       var amount = v.number.toInt();
@@ -275,7 +274,7 @@ class EditorModel extends ChangeNotifier {
       pb.Edit(seq: Int64(++_seq), drag: drag);
 
   void _addTo(pb.Edit edit, String name, pb.Value v) {
-    if (isCableKey(name)) {
+    if (cables_rules.isCableKey(name)) {
       edit.cables.add(_cableEdit(name, v.number.toInt()));
     } else {
       edit.settings.add(pb.SettingValue(name: name, value: v));
@@ -288,7 +287,7 @@ class EditorModel extends ChangeNotifier {
   /// own (spec-v2 §10.3), and gives a cable the edit makes its source's
   /// default.
   pb.PatchCable _cableEdit(String key, int amount, {String polarity = ''}) {
-    final (source, destination, depthOf) = parseCableKey(key);
+    final (source, destination, depthOf) = cables_rules.parseCableKey(key);
     final c = pb.PatchCable(
       cable: pb.Cable(source: source, destination: destination),
       amount: Int64(amount),
@@ -376,11 +375,11 @@ class EditorModel extends ChangeNotifier {
     String destination, {
     String? depthOf,
   }) async {
-    final key = cableKey(source, destination, depthOf);
+    final key = cables_rules.cableKey(source, destination, depthOf);
     _patchingInto = null;
     _newCableSource = null;
     _editingCable = key;
-    await setValue(key, numberValue(kNewCableAmount));
+    await setValue(key, numberValue(cables_rules.kNewCableAmount));
   }
 
   /// Sets cable [key]'s polarity, keeping its amount.
