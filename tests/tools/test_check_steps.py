@@ -38,14 +38,16 @@ class DiscoveryTests(unittest.TestCase):
             folders = {f.name: f for f in check.test_folders(base)}
         self.assertEqual(sorted(folders), ["core", "newarea", "protocol", "pump", "tools"])
         # A new folder needs no entry: it is an Engine suite folder under check.py's Python.
-        self.assertEqual(folders["newarea"], check.TestFolder("newarea", "engine", "plain", None))
+        self.assertEqual(folders["newarea"], check.TestFolder("newarea", "engine", "plain"))
+        self.assertFalse(folders["newarea"].alone)
         self.assertEqual(folders["tools"].step, "guards")
         self.assertEqual(folders["tools"].python, "proto")
         self.assertTrue(folders["tools"].split)
         self.assertFalse(folders["newarea"].split)
         self.assertEqual(folders["protocol"].python, "proto")
-        self.assertEqual(folders["pump"].group, "coremidi")
-        self.assertEqual(folders["protocol"].group, "coremidi")
+        # Their tests assert realtime playback (no underrun, no silent second), and make or take CoreMIDI sources.
+        self.assertTrue(folders["pump"].alone)
+        self.assertTrue(folders["protocol"].alone)
 
     def test_a_test_folder_without_init_is_refused(self):
         # unittest's discover -t . can't import a folder that isn't a package: its tests would never run.
@@ -58,7 +60,7 @@ class DiscoveryTests(unittest.TestCase):
 
     def test_every_special_folder_names_a_known_rule(self):
         for name, rules in check.SPECIAL_FOLDERS.items():
-            self.assertLessEqual(set(rules), {"step", "python", "group", "split"}, name)
+            self.assertLessEqual(set(rules), {"step", "python", "alone", "split"}, name)
             self.assertIn(rules.get("step", "engine"), {"engine", "guards"}, name)
             self.assertIn(rules.get("python", "plain"), {"plain", "proto"}, name)
 
@@ -215,7 +217,7 @@ class CommandTests(unittest.TestCase):
 
     def test_an_engine_folder_runs_discover_verbose(self):
         got = self.commands("asan", [check.TestFolder("core", "engine", "plain", None),
-                                     check.TestFolder("protocol", "engine", "proto", "coremidi")])
+                                     check.TestFolder("protocol", "engine", "proto", alone=True)])
         self.assertEqual(got, [
             ("asan-core.log", [sys.executable, "-m", "unittest", "discover", "-v", "-s", "tests/core", "-t", "."]),
             ("asan-protocol.log", ["PROTO", "-m", "unittest", "discover", "-v", "-s", "tests/protocol", "-t", "."]),
@@ -243,7 +245,7 @@ class UnexpectedErrorTests(unittest.TestCase):
         def broken(folder):
             raise FileNotFoundError("no such log folder")
 
-        failures = check.TestPool(jobs=2).run_folders([check.TestFolder("a", "engine", "plain", None)], broken)
+        failures = check.TestPool(jobs=2).run_folders([check.TestFolder("a", "engine", "plain")], broken)
         self.assertEqual(len(failures), 1)
         self.assertIn("no such log folder", failures[0])
 
@@ -255,7 +257,7 @@ class RunFoldersTests(unittest.TestCase):
         stop.set()
         pool = check.TestPool(jobs=2, stop=stop)
         ran = []
-        failures = pool.run_folders([check.TestFolder(n, "engine", "plain", None) for n in ("a", "b")],
+        failures = pool.run_folders([check.TestFolder(n, "engine", "plain") for n in ("a", "b")],
                                     lambda f: ran.append(f.name))
         self.assertEqual(ran, [])
         self.assertEqual(len(failures), 1)
@@ -263,50 +265,60 @@ class RunFoldersTests(unittest.TestCase):
         self.assertIn("tests/a", failures[0])
         self.assertIn("tests/b", failures[0])
 
-    def test_slots_and_groups_hold(self):
-        folders = [check.TestFolder(n, "engine", "plain", g) for n, g in
-                   [("a", None), ("b", None), ("c", None), ("pump", "coremidi"), ("protocol", "coremidi")]]
+    def record(self, seconds=0.15):
+        """run_one that records, for each folder, which folders ran beside it, and the most at once."""
         lock = threading.Lock()
-        running, peak, midi = set(), [0], []
+        running, beside, peak = set(), {}, [0]
 
         def run_one(folder):
             with lock:
-                running.add(folder.name)
+                key = f"{folder.name}#{len(beside)}"
+                running.add(key)
                 peak[0] = max(peak[0], len(running))
-                midi.append(len({"pump", "protocol"} & running))
-            time.sleep(0.15)
+                beside[key] = set(running)
+            time.sleep(seconds)
             with lock:
-                running.discard(folder.name)
+                running.discard(key)
+                for other in running:
+                    beside[other].add(key)
+                beside[key] |= running
 
-        pool = check.TestPool(jobs=3)
-        failures = pool.run_folders(folders, run_one)
+        return run_one, beside, peak
+
+    def test_slots_hold_and_an_alone_folder_runs_with_nothing_beside_it(self):
+        folders = [check.TestFolder("pump", "engine", "plain", alone=True)] + \
+                  [check.TestFolder(n, "engine", "plain") for n in "abcd"] + \
+                  [check.TestFolder("protocol", "engine", "plain", alone=True)]
+        run_one, beside, peak = self.record()
+        failures = check.TestPool(jobs=3).run_folders(folders, run_one)
         self.assertEqual(failures, [])
+        self.assertEqual(len(beside), 6)
         self.assertEqual(peak[0], 3)
-        self.assertLessEqual(max(midi), 1, "two coremidi folders ran at once")
+        for key, seen in beside.items():
+            if key.startswith(("pump", "protocol")):
+                self.assertEqual(seen, {key}, f"{key} ran beside {seen - {key}}")
 
-    def test_two_suites_share_the_slots_and_the_group(self):
+    def test_two_suites_share_the_slots_and_an_alone_folder_waits_for_both(self):
+        # asan's protocol must not run beside release's folders either, nor release's own protocol.
         pool = check.TestPool(jobs=2)
-        lock = threading.Lock()
-        running, peak, midi = [], [0], []
-
-        def run_one(folder):
-            with lock:
-                running.append(folder.name)
-                peak[0] = max(peak[0], len(running))
-                midi.append(running.count("pump"))
-            time.sleep(0.15)
-            with lock:
-                running.remove(folder.name)
-
-        folders = [check.TestFolder("pump", "engine", "plain", "coremidi"),
-                   check.TestFolder("core", "engine", "plain", None)]
-        threads = [threading.Thread(target=pool.run_folders, args=(folders, run_one)) for _ in range(2)]
+        run_one, beside, peak = self.record()
+        folders = [check.TestFolder(n, "engine", "plain") for n in "ab"] + \
+                  [check.TestFolder("protocol", "engine", "plain", alone=True)] + \
+                  [check.TestFolder(n, "engine", "plain") for n in "cd"]
+        results = []
+        threads = [threading.Thread(target=lambda: results.append(pool.run_folders(folders, run_one)))
+                   for _ in range(2)]
         for t in threads:
             t.start()
         for t in threads:
-            t.join()
+            t.join(30)
+            self.assertFalse(t.is_alive(), "a suite never finished: an alone folder starved or deadlocked")
+        self.assertEqual(results, [[], []])
+        self.assertEqual(len(beside), 10)
         self.assertEqual(peak[0], 2)
-        self.assertEqual(max(midi), 1, "asan's and release's pump ran at once")
+        for key, seen in beside.items():
+            if key.startswith("protocol"):
+                self.assertEqual(seen, {key}, f"{key} ran beside {seen - {key}}")
 
     def test_a_failed_folder_is_reported_and_the_rest_not_started(self):
         pool = check.TestPool(jobs=1)
@@ -317,7 +329,7 @@ class RunFoldersTests(unittest.TestCase):
             if folder.name == "a":
                 raise check.StepFailed("a broke")
 
-        folders = [check.TestFolder(n, "engine", "plain", None) for n in ("a", "b")]
+        folders = [check.TestFolder(n, "engine", "plain") for n in ("a", "b")]
         failures = pool.run_folders(folders, run_one)
         self.assertEqual(failures[0], "a broke")
         self.assertEqual(len(failures), 2)

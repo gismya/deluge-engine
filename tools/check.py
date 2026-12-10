@@ -30,8 +30,8 @@ piece-parity for asan, release and pointer-keys (AFTER). After a failure nothing
                  build (the asan or release step first)
 
 Test folders run side by side too: --test-jobs at once (default: the CPUs, up to 4), shared by both suites, the slowest
-on the last run first (build/check/durations.json), and never two of one SPECIAL_FOLDERS group at once. One log per
-folder, `<suite>-<area>.log`, and a summary at the end.
+on the last run first (build/check/durations.json). A folder marked `alone` in SPECIAL_FOLDERS (its tests assert
+realtime playback) runs with no other test folder beside it. One log per folder, `<suite>-<area>.log`, and a summary at the end.
 
 --changed: guards always runs (the factory guard). A change only under gui/ adds gui; to the GUI's integration test,
 gui, release and gui-e2e; only to Python tools or docs, nothing more; to Engine C++ or an Engine suite folder (or a
@@ -189,16 +189,17 @@ TESTS = ROOT / "tests"
 # (DELUGE_ENGINE_BUILD), under check.py's Python, beside the suite's other folders. So a new folder needs no edit here.
 #   step   "guards": runs in the guards step, with no Engine build
 #   python "proto": the pinned protobuf runtime's Python (tools/proto_env.py), for tests that import the protocol
-#   group  folders of one group never run at once, not even one from each suite: "coremidi" for the folders whose
-#          tests make CoreMIDI sources or connect every source (`--midi-in all`), which take each other's notes
+#   alone  runs with no other test folder beside it, from either suite: for the folders whose tests assert realtime
+#          playback (no underrun, no silent second), which a busy CPU breaks. pump and protocol are also the folders
+#          that make CoreMIDI sources or connect every source (`--midi-in all`), and would take each other's notes.
 #   split  each test module runs as its own process, side by side in the pool (logs in <log>/<module>.log, joined
 #          into the folder's log after): for a folder of independent modules that is slow run one after another
 # The GUI's integration test (gui/integration_test/, the gui-e2e step: it opens a window and needs the release
 # step's Engine) isn't under tests/; it has its own step.
 SPECIAL_FOLDERS = {
     "tools": {"step": "guards", "python": "proto", "split": True},
-    "protocol": {"python": "proto", "group": "coremidi"},
-    "pump": {"group": "coremidi"},
+    "protocol": {"python": "proto", "alone": True},
+    "pump": {"alone": True},
 }
 
 
@@ -207,7 +208,7 @@ class TestFolder:
     name: str
     step: str  # "engine" (the asan and release steps) or "guards"
     python: str  # "plain" (check.py's) or "proto"
-    group: str | None  # folders of one group never run at once
+    alone: bool = False  # runs with no other test folder beside it
     split: bool = False  # a process per test module
     module: str | None = None  # set on the units of a split folder
 
@@ -222,20 +223,21 @@ def test_folders(tests_dir=TESTS):
             raise StepFailed(f"tests/{d.name} has tests but no __init__.py: unittest's discover -t . can't import "
                              "it, so its tests would never run")
         rules = SPECIAL_FOLDERS.get(d.name, {})
-        out.append(TestFolder(d.name, rules.get("step", "engine"), rules.get("python", "plain"), rules.get("group"),
+        out.append(TestFolder(d.name, rules.get("step", "engine"), rules.get("python", "plain"), rules.get("alone", False),
                               rules.get("split", False)))
     return out
 
 
 class TestPool:
-    """Runs test folders side by side: at most `jobs` at once across every suite that shares the pool, never two of
-    one group at once, in the order given. After a failure (or once `stop` is set) it starts nothing new; what is
-    running finishes."""
+    """Runs test folders side by side: at most `jobs` at once across every suite that shares the pool, in the order
+    given. An `alone` folder runs with nothing beside it: once one is next, no suite starts anything else until it
+    has run. After a failure (or once `stop` is set) it starts nothing new; what is running finishes."""
 
     def __init__(self, jobs, stop=None):
         self.cv = threading.Condition()
-        self.free = max(1, jobs)
-        self.busy_groups = set()
+        self.jobs = max(1, jobs)
+        self.free = self.jobs
+        self.alone_waiting = 0  # suites whose next folder is an alone one, waiting for the pool to empty
         self.stop = stop or threading.Event()
 
     def run_folders(self, folders, run_one):
@@ -253,20 +255,25 @@ class TestPool:
                 self.stop.set()
             finally:
                 with self.cv:
-                    self.free += 1
-                    self.busy_groups.discard(folder.group)
+                    self.free += self.jobs if folder.alone else 1
                     self.cv.notify_all()
 
         with self.cv:
             while pending and not self.stop.is_set():
-                pick = next((f for f in pending if f.group is None or f.group not in self.busy_groups), None)
-                if pick is None or self.free == 0:
+                pick = pending[0]
+                if pick.alone:
+                    if self.free < self.jobs:  # wait for the pool to empty, and keep the other suite from refilling it
+                        self.alone_waiting += 1
+                        self.cv.wait(1.0)
+                        self.alone_waiting -= 1
+                        continue
+                    self.free = 0
+                elif self.free == 0 or self.alone_waiting:
                     self.cv.wait(1.0)
                     continue
+                else:
+                    self.free -= 1
                 pending.remove(pick)
-                self.free -= 1
-                if pick.group:
-                    self.busy_groups.add(pick.group)
                 t = threading.Thread(target=worker, args=(pick,), name=f"tests-{pick.name}")
                 t.start()
                 threads.append(t)
