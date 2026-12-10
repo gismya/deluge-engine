@@ -567,3 +567,9 @@ Scanned all 502 compiled firmware TUs (`src/deluge`, `src/OSLikeStuff`, `src/fat
 - **The rate tables are in the catalogue.** `sidechain.attack` and `release` store a table entry (shifted), so showing them as on the Deluge needs the table: `tools/sound_catalogue.py` writes `display_table` (JSON) and `displayTable` (Dart) for `rate_table` Settings.
 - **The fake editor's hidden rules are a hand reading.** `FakeEditor._hidden` follows the catalogue's "shown when" text closely enough for the GUI's tests; the real list comes from the firmware's `isRelevant()` (E43). Don't test the Engine against it.
 - **`SoundChanged` is applied whatever its `seq`.** The model keeps a sent value on screen (so a dragged bar follows the finger) until a reply with that edit's `seq` or a later one arrives; then the reply's value shows, even when the Engine clamped or refused it.
+
+## G27: Send to Deluge and the Deluge port (`gui/lib/model/send_flow.dart`, `gui/lib/editor/send_dialog.dart`, spec-v2 §11.11)
+
+- **Send's button depends on `Devices.deluge_ports`, not only the capability.** `FakeBackend` lists `Deluge Port 1` by default, so the Editor's goldens show the button. Pass `delugePorts: const []` to hide it, and `emitDevices(delugePorts: …)` to plug a Deluge in or out. A real Engine under `DELUGE_ENGINE_NO_DELUGE_MIDI=1` without `--deluge-udp` offers no `send_to_deluge`, so the gui-e2e app never shows the button.
+- **An enabled preset bar button moves the Editor's goldens.** G27 enabling Send changed `editor-*.png` at every size, and so will the other preset bar tickets: after a merge of main, regenerate the Editor goldens rather than merging the PNGs.
+- **The clash title is also the status line.** `SendClash` puts "<path> is already on the Deluge" in the status line and in the dialog's title, so a `find.text` of it finds two. Look it up under the dialog (`send-clash`).

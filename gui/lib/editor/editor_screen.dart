@@ -4,6 +4,7 @@ import 'dart:math' as math;
 import 'package:deluge_engine_gui/backend/backend.dart';
 import 'package:deluge_engine_gui/editor/detail_pane.dart';
 import 'package:deluge_engine_gui/editor/module_list.dart';
+import 'package:deluge_engine_gui/editor/send_dialog.dart';
 import 'package:deluge_engine_gui/model/app_model.dart';
 import 'package:deluge_engine_gui/model/editor_model.dart';
 import 'package:deluge_engine_gui/picker/picker.dart';
@@ -235,8 +236,9 @@ class _NothingOpen extends StatelessWidget {
 }
 
 /// The editor's preset (spec-v2 §11.2): its file (or "Unsaved"), its name,
-/// Edited or Saved, Open and Close, and the buttons the Backend offers. Their
-/// flows come with G23 to G27, so they show disabled until then.
+/// Edited or Saved, Open and Close, and the buttons the Backend offers. Send
+/// to Deluge shows only when a Deluge port exists (spec-v2 §11.11). The other
+/// flows come with G23 to G26, so they show disabled until then.
 class PresetBar extends StatelessWidget {
   const PresetBar({super.key, required this.model, required this.width});
 
@@ -327,12 +329,8 @@ class PresetBar extends StatelessWidget {
             ),
             const SizedBox(width: 8),
           ],
-          if (has(Capabilities.sendToDeluge)) ...[
-            AppButton(
-              short ? 'Send' : 'Send to Deluge',
-              icon: Icons.send_to_mobile_outlined,
-              tooltip: later,
-            ),
+          if (model.delugeSendShown) ...[
+            SendButton(model: model, short: short),
             const SizedBox(width: 8),
           ],
           if (has(Capabilities.tryInPiece)) ...[

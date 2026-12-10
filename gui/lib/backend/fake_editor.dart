@@ -71,20 +71,6 @@ class FakeEditor {
             soundSaved: pb.SoundSaved(path: msg.saveSound.path, ok: _open),
           ),
         ];
-      case pb.ToEngine_Kind.sendToDeluge:
-        final s = msg.sendToDeluge;
-        return [
-          pb.FromEngine(
-            sendProgress: pb.SendProgress(
-              id: s.id,
-              doneBytes: Int64(4096),
-              totalBytes: Int64(4096),
-            ),
-          ),
-          pb.FromEngine(
-            sendDone: pb.SendDone(id: s.id, ok: true, delugePath: s.path),
-          ),
-        ];
       case pb.ToEngine_Kind.roll:
         return [pb.FromEngine(rollDone: _roll(msg.roll))];
       default:

@@ -6,6 +6,7 @@ import 'package:deluge_engine_gui/backend/backend.dart';
 import 'package:deluge_engine_gui/model/editor_model.dart';
 import 'package:deluge_engine_gui/model/piece_slots.dart';
 import 'package:deluge_engine_gui/model/render_files.dart';
+import 'package:deluge_engine_gui/model/send_flow.dart';
 import 'package:deluge_engine_gui/model/sound_paths.dart';
 import 'package:deluge_engine_gui/model/state_store.dart';
 import 'package:deluge_engine_gui/proto/engine.pb.dart' as pb;
@@ -54,6 +55,13 @@ class AppModel extends ChangeNotifier {
     onStatus: _editorStatus,
   );
 
+  /// Send to Deluge (spec-v2 §7, §11.11).
+  late final DelugeSend delugeSend = DelugeSend(
+    backend: backend,
+    editor: editor,
+    onStatus: _editorStatus,
+  );
+
   /// Where the Render files live (spec §6.5). In memory unless given.
   final RenderFiles renderFiles;
   final Random _random;
@@ -91,6 +99,11 @@ class AppModel extends ChangeNotifier {
   List<String> _midiInputs = const [];
   String _selectedAudioOutput = '';
   List<String> _selectedMidiInputs = const [];
+
+  /// The Deluge ports `Devices` lists, and the one Send uses ('' for Auto,
+  /// spec-v2 §7.1).
+  List<String> _delugePorts = const [];
+  String _selectedDelugePort = '';
 
   // ---- Setup document & view state ----
   final Map<int, String> _setupBindings = <int, String>{};
@@ -176,6 +189,14 @@ class AppModel extends ChangeNotifier {
   List<String> get midiInputs => _midiInputs;
   String get selectedAudioOutput => _selectedAudioOutput;
   List<String> get selectedMidiInputs => _selectedMidiInputs;
+  List<String> get delugePorts => _delugePorts;
+  String get selectedDelugePort => _selectedDelugePort;
+
+  /// Whether Send to Deluge shows (spec-v2 §7.1, §11.11): the Backend can
+  /// send, and a Deluge port exists or one is set.
+  bool get delugeSendShown =>
+      hasCapability(Capabilities.sendToDeluge) &&
+      (_delugePorts.isNotEmpty || _selectedDelugePort.isNotEmpty);
 
   Map<int, String> get setupBindings => Map.unmodifiable(_setupBindings);
   Map<int, String> get channelErrors => Map.unmodifiable(_channelErrors);
@@ -412,6 +433,7 @@ class AppModel extends ChangeNotifier {
       _autoRender = saved.autoRender;
       _selectedAudioOutput = saved.audioOutput;
       _selectedMidiInputs = List<String>.of(saved.midiInputs);
+      _selectedDelugePort = saved.delugePort;
       _voiceWarningThreshold = saved.voiceWarningThreshold;
       _renders
         ..clear()
@@ -456,6 +478,7 @@ class AppModel extends ChangeNotifier {
         _endAudition();
         // The Engine keeps nothing across a restart (spec-v2 §5.1).
         editor.reset();
+        delugeSend.abandon();
         _editorChannelKnown = false;
         _voices = 0;
         _playingWavPath = null;
@@ -474,6 +497,7 @@ class AppModel extends ChangeNotifier {
       case BackendStatus.crashed:
         _endAudition();
         editor.reset();
+        delugeSend.abandon();
         _editorChannelKnown = false;
         _voices = 0;
         _playingWavPath = null;
@@ -495,6 +519,7 @@ class AppModel extends ChangeNotifier {
       case BackendStatus.stopped:
         _endAudition();
         editor.reset();
+        delugeSend.abandon();
         _editorChannelKnown = false;
         _voices = 0;
         _playingWavPath = null;
@@ -510,6 +535,7 @@ class AppModel extends ChangeNotifier {
       await backend.setDevices(
         audioOutput: _selectedAudioOutput,
         midiInputs: _selectedMidiInputs,
+        delugePort: _selectedDelugePort,
       );
       final folder = _cardFolder;
       if (folder != null && folder.isNotEmpty) {
@@ -595,6 +621,7 @@ class AppModel extends ChangeNotifier {
         _audioOutputs =
             List<String>.unmodifiable(msg.devices.audioOutputs);
         _midiInputs = List<String>.unmodifiable(msg.devices.midiInputs);
+        _delugePorts = List<String>.unmodifiable(msg.devices.delugePorts);
       case pb.FromEngine_Kind.freeze_9:
         final f = msg.freeze_9;
         _lastFreeze = FreezeInfo(
@@ -650,6 +677,9 @@ class AppModel extends ChangeNotifier {
         _lastError = '${msg.error.command}: ${msg.error.message}';
         _statusMessage = _lastError!;
         if (msg.error.command == 'audition') _endAudition();
+        if (msg.error.command == 'send_to_deluge') {
+          delugeSend.failed(msg.error.message);
+        }
         editor.handleEvent(msg);
         if (msg.error.command == 'play') _playingWavPath = null;
         if (msg.error.command == 'play_piece') _livePlaying = false;
@@ -659,11 +689,12 @@ class AppModel extends ChangeNotifier {
       case pb.FromEngine_Kind.soundOpened:
       case pb.FromEngine_Kind.soundChanged:
         editor.handleEvent(msg);
-      case pb.FromEngine_Kind.soundXml:
-      case pb.FromEngine_Kind.soundSaved:
       case pb.FromEngine_Kind.sendProgress:
       case pb.FromEngine_Kind.sendClash:
       case pb.FromEngine_Kind.sendDone:
+        delugeSend.handleEvent(msg);
+      case pb.FromEngine_Kind.soundXml:
+      case pb.FromEngine_Kind.soundSaved:
       case pb.FromEngine_Kind.templates:
       case pb.FromEngine_Kind.rollDone:
       case pb.FromEngine_Kind.rollFailed:
@@ -874,9 +905,12 @@ class AppModel extends ChangeNotifier {
     }
   }
 
+  /// Sets the devices and sends `SetDevices` whole (E16, E12): the audio
+  /// output, the MIDI inputs and the Deluge port ('' for Auto, spec-v2 §7.1).
   Future<void> setDevices({
     String? audioOutput,
     List<String>? midiInputs,
+    String? delugePort,
   }) async {
     if (audioOutput != null) {
       _selectedAudioOutput = audioOutput;
@@ -890,6 +924,12 @@ class AppModel extends ChangeNotifier {
           ? 'MIDI input: every input'
           : 'MIDI input: ${_selectedMidiInputs.join(', ')}';
     }
+    if (delugePort != null) {
+      _selectedDelugePort = delugePort;
+      _statusMessage = delugePort.isEmpty
+          ? 'Deluge port: Auto'
+          : 'Deluge port: $delugePort';
+    }
     notifyListeners();
     await saveDocumentState();
     if (_backendStatus == BackendStatus.running) {
@@ -897,6 +937,7 @@ class AppModel extends ChangeNotifier {
         await backend.setDevices(
           audioOutput: _selectedAudioOutput,
           midiInputs: _selectedMidiInputs,
+          delugePort: _selectedDelugePort,
         );
       } catch (e) {
         if (_disposed) return;
@@ -1433,6 +1474,7 @@ class AppModel extends ChangeNotifier {
         autoRender: _autoRender,
         audioOutput: _selectedAudioOutput,
         midiInputs: List<String>.of(_selectedMidiInputs),
+        delugePort: _selectedDelugePort,
         voiceWarningThreshold: _voiceWarningThreshold,
         renders: List<RenderRecord>.of(_renders),
         slotAId: _slotAId,
@@ -1525,6 +1567,7 @@ class AppModel extends ChangeNotifier {
     _disposed = true;
     _endAudition();
     editor.dispose();
+    delugeSend.dispose();
     await _eventsSub?.cancel();
     await _lifecycleSub?.cancel();
     await backend.dispose();
@@ -1537,6 +1580,7 @@ class AppModel extends ChangeNotifier {
       _disposed = true;
       _endAudition();
       editor.dispose();
+      delugeSend.dispose();
       unawaited(_eventsSub?.cancel());
       unawaited(_lifecycleSub?.cancel());
       unawaited(backend.dispose());
