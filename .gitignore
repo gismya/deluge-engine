@@ -5,3 +5,4 @@ build/
 
 # Python bytecode
 __pycache__/
+.ccache/

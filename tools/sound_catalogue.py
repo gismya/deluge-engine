@@ -449,6 +449,9 @@ class Firmware:
         self.root = Path(root)
         self.read_files: set[str] = set()
         self._cache: dict[str, str] = {}
+        self._code: dict[str, str] = {}
+        self._menu_headers: list[tuple[Path, str]] | None = None
+        self._matches: dict[tuple[str, str], list[Path]] = {}
 
     def text(self, rel: str) -> str:
         if rel not in self._cache:
@@ -457,7 +460,25 @@ class Firmware:
         return self._cache[rel]
 
     def code(self, rel: str) -> str:
-        return strip_comments(self.text(rel))
+        if rel not in self._code:
+            self._code[rel] = strip_comments(self.text(rel))
+        return self._code[rel]
+
+    def menu_headers(self) -> list[tuple[Path, str]]:
+        """Every header under gui/menu_item with its text, in path order, read once: the class searches scan them all
+        for each class. Not added to read_files: a search reads them all, and what a class's files are is hashed."""
+        if self._menu_headers is None:
+            root = self.root / "src/deluge/gui/menu_item"
+            self._menu_headers = [(p, p.read_text(errors="replace")) for p in sorted(root.rglob("*.h"))]
+        return self._menu_headers
+
+    def menu_headers_matching(self, name: str, pat: "re.Pattern") -> list[Path]:
+        """The gui/menu_item headers `pat` finds a match in, in path order. `name` must be part of every match: a
+        header without it can't match, so the regex only runs where it can."""
+        key = (name, pat.pattern)
+        if key not in self._matches:
+            self._matches[key] = [p for p, text in self.menu_headers() if name in text and pat.search(text)]
+        return self._matches[key]
 
     def sha(self, files) -> str:
         h = hashlib.sha256()
@@ -597,7 +618,7 @@ def find_class_files(fw: Firmware, cls: str) -> list[str]:
     ns = [p for p in cls.split("::")[:-1] if p != "menu_item"]
     root = fw.root / "src/deluge/gui/menu_item"
     pat = re.compile(r"\bclass\s+" + re.escape(name) + r"\b[^;{]*\{")
-    cands = [p for p in sorted(root.rglob("*.h")) if pat.search(p.read_text(errors="replace"))]
+    cands = fw.menu_headers_matching(name, pat)
     if len(cands) > 1:
         want = "/".join(ns)
         scored = [p for p in cands if str(p.parent.relative_to(root)).endswith(want)] if want else \
@@ -631,8 +652,8 @@ def base_class_files(fw: Firmware, cls: str, files: list[str], seen: set | None 
         simple = base.split("::")[-1]
         want = "/".join(p for p in base.split("::")[:-1] if p not in ("deluge", "gui", "menu_item"))
         pat = re.compile(r"\bclass\s+(?:\[\[[^\]]*\]\]\s*)?" + re.escape(simple) + r"\b[^;{]*\{")
-        cands = [p for p in sorted(root.rglob("*.h")) if pat.search(p.read_text(errors="replace"))
-                 and not (simple == name and str(p.relative_to(fw.root)) == files[0])]
+        cands = [p for p in fw.menu_headers_matching(simple, pat)
+                 if not (simple == name and str(p.relative_to(fw.root)) == files[0])]
         if not cands:
             continue  # not a menu item (a mixin from elsewhere)
         here = (fw.root / files[0]).parent

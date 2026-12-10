@@ -3,21 +3,20 @@
 
     python3 tools/check.py                    everything
     python3 tools/check.py --only guards      one step or more (comma-separated): see STEPS
+    python3 tools/check.py --changed [BASE]   the steps `git diff BASE...HEAD` (and what isn't committed) needs;
+                                              BASE defaults to origin/main. It prints the steps and why
     python3 tools/check.py --firmware-dir ~/source/deluge-generative-wt   build against another firmware checkout
+    python3 tools/check.py --serial           one step and one test folder at a time, in order (the old way)
 
-Steps, in order (each has a timeout, and the first failure stops the run):
+Steps (each command has a timeout). They run side by side, except that gui-e2e waits for release and gui, and
+piece-parity for asan, release and pointer-keys (AFTER). After a failure nothing new starts; what is running finishes.
   guards         the factory-content guard, the protobuf codegen check, the settings catalogue's --check (spec-v2 §4.1:
                  the firmware inputs and menu-item classes unchanged, the three generated tables current), the tool
-                 tests, the startup text-hash guard
+                 tests (tests/tools), the startup text-hash guard
   gui            Flutter pub get, analyze, widget/golden tests, and macOS app build in gui/
-  asan           configure and build build/asan (ASan + UBSan, -O1), check its includes, run platform (with the DX7
-                 kernel's test_fm_kernel), storage, core, smoke (the smoke Parity tier: pack/, the DX7 test card, and
-                 pack/'s synths with a send at a 4 s tail under both the blank song and the CC0 fixture FX song),
-                 protocol, pump (audio output, real-time `play`, MIDI input), setup (Setups and the audition:
-                 `render --setup`, `play --setup`; a Kit's notes from 36 to its rows; the FX song, `--fx-song`),
-                 piece (`render --piece`, the probe route), edit (the settings catalogue's C++ table, compiled and
-                 linked against the firmware) and send (smSysex client, UDP link, `deluge-engine send` against the
-                 fake Deluge) tests
+  asan           configure and build build/asan (ASan + UBSan, -O1), check its includes, then run every Engine suite
+                 folder: each tests/<area>/ with a test_*.py, found on its own (test_folders(); SPECIAL_FOLDERS holds
+                 the few that run another way). Each folder's module docstrings say what it covers
   release        the same for build/release (-O2)
   gui-e2e        the GUI's integration tests (gui/integration_test/): builds the app with build/release's Engine inside
                  and drives the Piece flow (G5) and the Setup flow with a card change and an Engine kill (G7) on a card
@@ -30,6 +29,16 @@ Steps, in order (each has a timeout, and the first failure stops the run):
                  Recipe, the same notes (gen_emu.py check), the level metrics no worse than stored. Needs an Engine
                  build (the asan or release step first)
 
+Test folders run side by side too: --test-jobs at once (default: the CPUs, up to 4), shared by both suites, the slowest
+on the last run first (build/check/durations.json), and never two of one SPECIAL_FOLDERS group at once. One log per
+folder, `<suite>-<area>.log`, and a summary at the end.
+
+--changed: guards always runs (the factory guard). A change only under gui/ adds gui; to the GUI's integration test,
+gui, release and gui-e2e; only to Python tools or docs, nothing more; to Engine C++ or an Engine suite folder (or a
+tool one uses), asan, which catches what release would and more (CI runs both); to Parity, asan and piece-parity; to
+proto/, gui and asan. The firmware pin, CI's workflow, check.py itself or a path no rule knows runs everything
+(CHANGE_RULES).
+
 Not a step: tools/piece_stress.py renders the piece tests' Piece 50 times or more under load and checks every run gives
 the same bytes (E22). It takes minutes; run it when a change could touch determinism (the allocator, the scheduler).
 
@@ -38,13 +47,19 @@ toolchain (firmware/toolchain/current, or ~/source/deluge-generative/toolchain/c
 """
 
 import argparse
+import dataclasses
+import functools
 import hashlib
+import json
 import os
 import re
 import shutil
 import subprocess
 import sys
+import threading
 import time
+import traceback
+from dataclasses import dataclass
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -103,9 +118,19 @@ def skipped_tests(log_text):
     return out
 
 
+_PRINT = threading.Lock()
+RESULTS = []  # (log, "ok" or "FAIL", seconds), for the summary at the end
+
+
+def say(text):
+    """One line or block to stdout, whole: steps and test folders print from several threads."""
+    with _PRINT:
+        print(text, flush=True)
+
+
 def run(cmd, log, timeout, cwd=ROOT, env=None):
-    LOGS.mkdir(parents=True, exist_ok=True)
     path = LOGS / log
+    path.parent.mkdir(parents=True, exist_ok=True)
     t0 = time.monotonic()
     with open(path, "w") as f:
         f.write("$ " + " ".join(str(c) for c in cmd) + "\n")
@@ -114,14 +139,18 @@ def run(cmd, log, timeout, cwd=ROOT, env=None):
             r = subprocess.run([str(c) for c in cmd], cwd=cwd, env=env, stdout=f, stderr=subprocess.STDOUT,
                                timeout=timeout)
         except subprocess.TimeoutExpired:
+            RESULTS.append((log, "FAIL", time.monotonic() - t0))
             raise StepFailed(f"{log}: timed out after {timeout} s (log: {path})")
+    took = time.monotonic() - t0
     if r.returncode != 0:
+        RESULTS.append((log, "FAIL", took))
         tail = path.read_text(errors="replace").splitlines()[-30:]
-        raise StepFailed(f"{log}: exit {r.returncode} after {time.monotonic() - t0:.0f} s (log: {path})\n"
+        raise StepFailed(f"{log}: exit {r.returncode} after {took:.0f} s (log: {path})\n"
                          + "\n".join("    " + line for line in tail))
-    print(f"  ok  {log} ({time.monotonic() - t0:.0f} s)")
-    for skipped in skipped_tests(path.read_text(errors="replace")):
-        print(f"      skipped {skipped}")
+    RESULTS.append((log, "ok", took))
+    lines = [f"  ok  {log} ({took:.0f} s)"]
+    lines += [f"      skipped {skipped}" for skipped in skipped_tests(path.read_text(errors="replace"))]
+    say("\n".join(lines))
 
 
 def firmware_tests_dir(firmware_dir):
@@ -134,10 +163,288 @@ def firmware_tests_dir(firmware_dir):
     return ROOT / "build" / f"firmware-tests-{hashlib.sha1(str(firmware_dir).encode()).hexdigest()[:10]}"
 
 
+# ---- test folders
+TESTS = ROOT / "tests"
+
+# The one table of test folders that don't run the default way. Every other tests/<area>/ holding a test_*.py (and
+# an __init__.py) is an Engine suite folder: the asan and release steps each run it against their build
+# (DELUGE_ENGINE_BUILD), under check.py's Python, beside the suite's other folders. So a new folder needs no edit here.
+#   step   "guards": runs in the guards step, with no Engine build
+#   python "proto": the pinned protobuf runtime's Python (tools/proto_env.py), for tests that import the protocol
+#   group  folders of one group never run at once, not even one from each suite: "coremidi" for the folders whose
+#          tests make CoreMIDI sources or connect every source (`--midi-in all`), which take each other's notes
+#   split  each test module runs as its own process, side by side in the pool (logs in <log>/<module>.log, joined
+#          into the folder's log after): for a folder of independent modules that is slow run one after another
+# The GUI's integration test (gui/integration_test/, the gui-e2e step: it opens a window and needs the release
+# step's Engine) isn't under tests/; it has its own step.
+SPECIAL_FOLDERS = {
+    "tools": {"step": "guards", "python": "proto", "split": True},
+    "protocol": {"python": "proto", "group": "coremidi"},
+    "pump": {"group": "coremidi"},
+}
+
+
+@dataclass(frozen=True)
+class TestFolder:
+    name: str
+    step: str  # "engine" (the asan and release steps) or "guards"
+    python: str  # "plain" (check.py's) or "proto"
+    group: str | None  # folders of one group never run at once
+    split: bool = False  # a process per test module
+    module: str | None = None  # set on the units of a split folder
+
+
+def test_folders(tests_dir=TESTS):
+    """Every tests/<area>/ with a test_*.py, in name order, with its rules from SPECIAL_FOLDERS."""
+    out = []
+    for d in sorted(p for p in Path(tests_dir).iterdir() if p.is_dir() and not p.name.startswith(("_", "."))):
+        if not any(d.glob("test_*.py")):
+            continue  # fixtures, not tests
+        if not (d / "__init__.py").exists():
+            raise StepFailed(f"tests/{d.name} has tests but no __init__.py: unittest's discover -t . can't import "
+                             "it, so its tests would never run")
+        rules = SPECIAL_FOLDERS.get(d.name, {})
+        out.append(TestFolder(d.name, rules.get("step", "engine"), rules.get("python", "plain"), rules.get("group"),
+                              rules.get("split", False)))
+    return out
+
+
+class TestPool:
+    """Runs test folders side by side: at most `jobs` at once across every suite that shares the pool, never two of
+    one group at once, in the order given. After a failure (or once `stop` is set) it starts nothing new; what is
+    running finishes."""
+
+    def __init__(self, jobs, stop=None):
+        self.cv = threading.Condition()
+        self.free = max(1, jobs)
+        self.busy_groups = set()
+        self.stop = stop or threading.Event()
+
+    def run_folders(self, folders, run_one):
+        """run_one(folder) for each folder; returns the failures' messages."""
+        pending, failures, threads = list(folders), [], []
+
+        def worker(folder):
+            try:
+                run_one(folder)
+            except Exception as e:  # StepFailed, or a bug in check.py: either fails the run
+                message = str(e) if isinstance(e, StepFailed) else \
+                    f"tests/{folder.name}: check.py error: {''.join(traceback.format_exception(e)).rstrip()}"
+                with self.cv:
+                    failures.append(message)
+                self.stop.set()
+            finally:
+                with self.cv:
+                    self.free += 1
+                    self.busy_groups.discard(folder.group)
+                    self.cv.notify_all()
+
+        with self.cv:
+            while pending and not self.stop.is_set():
+                pick = next((f for f in pending if f.group is None or f.group not in self.busy_groups), None)
+                if pick is None or self.free == 0:
+                    self.cv.wait(1.0)
+                    continue
+                pending.remove(pick)
+                self.free -= 1
+                if pick.group:
+                    self.busy_groups.add(pick.group)
+                t = threading.Thread(target=worker, args=(pick,), name=f"tests-{pick.name}")
+                t.start()
+                threads.append(t)
+        for t in threads:
+            t.join()
+        return failures
+
+
+# ---- steps: what waits for what, and running them side by side
+# A step starts once the steps it waits for, among those chosen, have passed. gui-e2e puts the release step's Engine
+# in the app the gui step builds (both write gui/build); piece-parity needs an Engine build (asan, else release:
+# it waits for both so it picks as before) and builds in pointer-keys' folder.
+AFTER = {
+    "gui-e2e": ("release", "gui"),
+    "piece-parity": ("asan", "release", "pointer-keys"),
+}
+
+
+def ready_steps(selected, done, started):
+    """The chosen steps, in check order, that can start now."""
+    return [s for s in selected if s not in started
+            and all(d in done for d in AFTER.get(s, ()) if d in selected)]
+
+
+def run_steps(selected, actions, serial=False, quiet=False, stop=None, passed=None):
+    """Runs actions[step]() for the chosen steps: side by side where AFTER allows, or one at a time in order with
+    `serial`. After a failure, nothing new starts. Returns {step: failure message}; `passed` gets the steps that
+    passed."""
+    stop = stop or threading.Event()
+    failures, started = {}, set()
+    done = passed if passed is not None else set()
+    cv = threading.Condition()
+    t0 = {}
+
+    def note(text):
+        if not quiet:
+            say(text)
+
+    def worker(step):
+        try:
+            actions[step]()
+        except Exception as e:  # StepFailed, or a bug in check.py: either fails the run
+            message = str(e) if isinstance(e, StepFailed) else \
+                f"check.py error: {''.join(traceback.format_exception(e)).rstrip()}"
+            with cv:
+                failures[step] = message
+            stop.set()
+        else:
+            with cv:
+                done.add(step)
+            note(f"-- {step} passed ({time.monotonic() - t0[step]:.0f} s)")
+        finally:
+            with cv:
+                running.discard(step)
+                cv.notify_all()
+
+    running = set()
+    threads = []
+    with cv:
+        while not stop.is_set():
+            ready = ready_steps(selected, done, started)
+            if serial and running:
+                ready = []
+            if serial:
+                ready = ready[:1]
+            for step in ready:
+                started.add(step)
+                running.add(step)
+                t0[step] = time.monotonic()
+                note(f"== {step}")
+                t = threading.Thread(target=worker, args=(step,), name=f"step-{step}")
+                t.start()
+                threads.append(t)
+            if not running:
+                break
+            cv.wait(1.0)
+    for t in threads:
+        t.join()
+    return failures
+
+
+# ---- --changed: the steps a diff needs
+EVERYTHING = None
+
+
+@functools.lru_cache(maxsize=None)
+def _suite_tool_modules():
+    """The tools/ modules the Engine suite folders use, directly or through another tool: imported (`import x`,
+    `from tools.x`) or run by a quoted path ("tools/x.py"). check.py is the runner, not something a test uses."""
+    tools = ROOT / "tools"
+    names = ({p.stem for p in tools.glob("*.py")} | {p.name for p in tools.iterdir()
+                                                     if p.is_dir() and not p.name.startswith(("_", "."))}) - {"check"}
+
+    def used_in(text):
+        return {n for n in names
+                if re.search(rf"(?:^\s*(?:from|import)\s+(?:tools\.)?{n}\b|[\"']tools/{n}\b)", text, re.M)}
+
+    def texts(path):
+        files = [path] if path.is_file() else sorted(path.rglob("*.py"))
+        return "\n".join(f.read_text(errors="replace") for f in files)
+
+    used = set()
+    for folder in test_folders():
+        if folder.step == "engine":
+            used |= used_in(texts(TESTS / folder.name))
+    todo = list(used)
+    while todo:
+        n = todo.pop()
+        path = tools / f"{n}.py" if (tools / f"{n}.py").exists() else tools / n
+        for m in used_in(texts(path)) - used:
+            used.add(m)
+            todo.append(m)
+    return used
+
+
+def _tool_module(path):
+    parts = path.split("/")
+    return Path(parts[1]).stem if len(parts) > 1 else None
+
+
+# Each path goes to the first rule that matches it: (test, steps beside guards, why). guards always runs (the factory
+# guard). Engine C++ runs asan, not release: ASan and UBSan catch what -O2 would (and memory errors -O2 hides), and
+# asan is the step CI's slowest job runs; CI still runs release. A path no rule knows runs everything.
+CHANGE_RULES = [
+    (lambda p, _: p == "firmware" or p == ".gitmodules", EVERYTHING, "the firmware pin"),
+    (lambda p, _: p == "tools/check.py", EVERYTHING, "check.py itself"),
+    (lambda p, _: p.startswith(".github/"), EVERYTHING, "CI's workflow"),
+    (lambda p, _: p.startswith("gui/integration_test/"), ["gui", "release", "gui-e2e"],
+     "the GUI's integration test (it runs the release Engine)"),
+    (lambda p, _: p.startswith("gui/"), ["gui"], "the GUI"),
+    (lambda p, _: p.startswith("proto/"), ["gui", "asan"], "the protocol (the Dart, C++ and Python code generate from it)"),
+    (lambda p, _: p.startswith(("parity/", "tools/parity/")), ["asan", "piece-parity"],
+     "Parity (the smoke tier in the Engine suites, piece-parity)"),
+    (lambda p, used: p.startswith("tools/") and _tool_module(p) in used(), ["asan"],
+     "a tool an Engine suite folder uses"),
+    (lambda p, _: p.startswith(("tools/", "tests/tools/")), [], "Python tools and their tests"),
+    (lambda p, _: p.startswith("catalogue/"), [], "the settings catalogue (guards checks it)"),
+    (lambda p, _: p.startswith("docs/") or p.endswith(".md") or p in ("LICENSE", ".gitignore"), [], "docs"),
+    (lambda p, _: p.startswith(("engine/", "tests/")) or p == "CMakeLists.txt", ["asan"],
+     "Engine C++ or its test suites"),
+]
+
+
+def changed_steps(paths):
+    """The steps a list of changed paths needs, in check order, and the reasons, one line per rule that matched."""
+    cache = {}
+
+    def used():
+        if "used" not in cache:
+            cache["used"] = _suite_tool_modules()
+        return cache["used"]
+
+    chosen, hits = {"guards"}, {}
+    everything = False
+    for path in paths:
+        for test, steps, why in CHANGE_RULES:
+            if test(path, used):
+                break
+        else:
+            steps, why = EVERYTHING, "a path no rule knows"
+        hits.setdefault((why, None if steps is None else tuple(steps)), []).append(path)
+        if steps is None:
+            everything = True
+        else:
+            chosen |= set(steps)
+    reasons = []
+    for (why, steps), ps in hits.items():
+        shown = ", ".join(ps[:3]) + (f" and {len(ps) - 3} more" if len(ps) > 3 else "")
+        runs = "everything" if steps is None else ", ".join(["guards", *steps])
+        reasons.append(f"{why}: {shown} -> {runs}")
+    if not paths:
+        reasons.append("no change: guards")
+    if everything:
+        return list(STEPS), reasons
+    return [s for s in STEPS if s in chosen], reasons
+
+
+def changed_paths(base):
+    """What changed against BASE: the commits since the merge base (BASE...HEAD), and what isn't committed yet."""
+    def git(*args):
+        r = subprocess.run(["git", "-C", str(ROOT), *args], capture_output=True, text=True)
+        if r.returncode != 0:
+            raise StepFailed(f"git {' '.join(args)}: {r.stderr.strip()}")
+        return [line for line in r.stdout.splitlines() if line]
+    paths = git("diff", "--name-only", f"{base}...HEAD") + git("diff", "--name-only", "HEAD") + \
+        git("ls-files", "--others", "--exclude-standard")
+    return sorted(set(paths))
+
+
 class Checker:
-    def __init__(self, firmware_dir, jobs):
+    def __init__(self, firmware_dir, jobs, test_jobs=None, stop=None):
         self.firmware_dir = Path(firmware_dir).resolve() if firmware_dir else ROOT / "firmware"
         self.jobs = jobs
+        self.stop = stop or threading.Event()
+        # One pool for both suites, so asan's and release's folders together stay under test_jobs.
+        self.pool = TestPool(test_jobs or default_test_jobs(), self.stop)
         self.cmake = find_tool("cmake", "cmake/bin")
         self.ninja = find_tool("ninja", "ninja-build/bin")
         self.flutter = shutil.which("flutter")
@@ -146,6 +453,7 @@ class Checker:
         if self.ninja:
             self.env["PATH"] = str(Path(self.ninja).parent) + os.pathsep + self.env.get("PATH", "")
         self._proto_python = None
+        self._proto_lock = threading.Lock()
 
     def require_cmake(self):
         if not self.cmake:
@@ -158,12 +466,53 @@ class Checker:
         return self.flutter
 
     def proto_python(self):
-        if self._proto_python is None:
-            try:
-                self._proto_python = proto_env.ensure_python_protobuf()
-            except Exception as e:
-                raise StepFailed(f"python protobuf environment: {e}") from e
-        return self._proto_python
+        with self._proto_lock:  # steps run side by side
+            if self._proto_python is None:
+                try:
+                    self._proto_python = proto_env.ensure_python_protobuf()
+                except Exception as e:
+                    raise StepFailed(f"python protobuf environment: {e}") from e
+            return self._proto_python
+
+    def python(self, folder):
+        return self.proto_python() if folder.python == "proto" else sys.executable
+
+    def run_test_folders(self, suite, folders, env, verbose=True):
+        """The folders' unittest runs, side by side in the shared pool, slowest last time first; one log each,
+        `<suite>-<folder>.log` ("tool-tests.log" for the guards' folder). A split folder runs a process per module,
+        each logged in `<log>/<module>.log`, and those logs are joined into its log in module order."""
+        last = durations()
+
+        def base(folder):
+            return "tool-tests" if suite == "guards" else f"{suite}-{folder.name}"
+
+        def log_name(unit):
+            return f"{base(unit)}/{unit.module}.log" if unit.module else f"{base(unit)}.log"
+
+        units = []
+        for folder in folders:
+            if folder.split:
+                shutil.rmtree(LOGS / base(folder), ignore_errors=True)  # no module log from an older run
+                units += [dataclasses.replace(folder, module=p.stem)
+                          for p in sorted((TESTS / folder.name).glob("test_*.py"))]
+            else:
+                units.append(folder)
+
+        def run_one(unit):
+            target = [f"tests.{unit.name}.{unit.module}"] if unit.module else \
+                ["discover", "-s", f"tests/{unit.name}", "-t", "."]
+            run([self.python(unit), "-m", "unittest", *(["-v"] if verbose else []), *target], log_name(unit),
+                TEST_TIMEOUT_S, env=env)
+
+        order = sorted(units, key=lambda u: -last.get(log_name(u), float("inf")))
+        failures = self.pool.run_folders(order, run_one)
+        for folder in folders:
+            if folder.split:
+                parts = sorted((LOGS / base(folder)).glob("*.log"))
+                (LOGS / f"{base(folder)}.log").write_text("".join(
+                    f"==== {p.stem} ({p.relative_to(ROOT)})\n{p.read_text(errors='replace')}\n" for p in parts))
+        if failures:
+            raise StepFailed("\n".join(failures))
 
     def generator(self):
         return ["-G", "Ninja"] if self.ninja else []
@@ -182,8 +531,7 @@ class Checker:
         run([sys.executable, "tools/gen_proto.py", "--check"], "proto-check.log", 180, env=self.env)
         run([sys.executable, "tools/sound_catalogue.py", "--check", "--firmware-dir", self.firmware_dir],
             "catalogue-check.log", 120, env=self.env)
-        run([self.proto_python(), "-m", "unittest", "discover", "-s", "tests/tools", "-t", "."], "tool-tests.log",
-            TEST_TIMEOUT_S, env=self.env)
+        self.run_test_folders("guards", [f for f in test_folders() if f.step == "guards"], self.env, verbose=False)
         run([sys.executable, "tools/startup_guard.py", "--source", self.firmware_dir / "src/deluge/deluge.cpp"],
             "startup-guard.log", 60)
 
@@ -247,26 +595,7 @@ class Checker:
         run(self.build_command(build_dir), f"{name}-build.log", BUILD_TIMEOUT_S, env=self.env)
         self.check_includes(build_dir)
         env = dict(self.env, DELUGE_ENGINE_BUILD=str(build_dir))
-        run([sys.executable, "-m", "unittest", "discover", "-v", "-s", "tests/platform", "-t", "."],
-            f"{name}-platform.log", TEST_TIMEOUT_S, env=env)
-        run([sys.executable, "-m", "unittest", "discover", "-v", "-s", "tests/storage", "-t", "."],
-            f"{name}-storage.log", TEST_TIMEOUT_S, env=env)
-        run([sys.executable, "-m", "unittest", "discover", "-v", "-s", "tests/core", "-t", "."],
-            f"{name}-core.log", TEST_TIMEOUT_S, env=env)
-        run([sys.executable, "-m", "unittest", "discover", "-v", "-s", "tests/smoke", "-t", "."],
-            f"{name}-smoke.log", TEST_TIMEOUT_S, env=env)
-        run([self.proto_python(), "-m", "unittest", "discover", "-v", "-s", "tests/protocol", "-t", "."],
-            f"{name}-protocol.log", TEST_TIMEOUT_S, env=env)
-        run([sys.executable, "-m", "unittest", "discover", "-v", "-s", "tests/pump", "-t", "."],
-            f"{name}-pump.log", TEST_TIMEOUT_S, env=env)
-        run([sys.executable, "-m", "unittest", "discover", "-v", "-s", "tests/setup", "-t", "."],
-            f"{name}-setup.log", TEST_TIMEOUT_S, env=env)
-        run([sys.executable, "-m", "unittest", "discover", "-v", "-s", "tests/piece", "-t", "."],
-            f"{name}-piece.log", TEST_TIMEOUT_S, env=env)
-        run([sys.executable, "-m", "unittest", "discover", "-v", "-s", "tests/edit", "-t", "."],
-            f"{name}-edit.log", TEST_TIMEOUT_S, env=env)
-        run([sys.executable, "-m", "unittest", "discover", "-v", "-s", "tests/send", "-t", "."],
-            f"{name}-send.log", TEST_TIMEOUT_S, env=env)
+        self.run_test_folders(name, [f for f in test_folders() if f.step == "engine"], env)
 
     def check_includes(self, build_dir):
         """No translation unit may read the firmware's own register headers: the generated host ones replace them
@@ -327,25 +656,75 @@ STEPS = {
 }
 
 
+def default_test_jobs():
+    """Test folders at once: the CPUs, up to 4 (the shared Mac's limit, AGENTS.md; CI's runner has 3)."""
+    return max(1, min(4, os.cpu_count() or 1))
+
+
+def durations():
+    """Each log's time on its last passing run, to start the slowest test folders first."""
+    try:
+        return json.loads((LOGS / "durations.json").read_text())
+    except (OSError, ValueError):
+        return {}
+
+
+def save_durations():
+    known = durations()
+    known.update({log: round(took, 1) for log, status, took in RESULTS if status == "ok"})
+    LOGS.mkdir(parents=True, exist_ok=True)
+    (LOGS / "durations.json").write_text(json.dumps(known, indent=1, sort_keys=True) + "\n")
+
+
+def summary(wall):
+    lines = [f"== summary ({wall:.0f} s wall; logs in {LOGS.relative_to(ROOT)}/)"]
+    lines += [f"  {status:4} {took:5.0f} s  {log}" for log, status, took in RESULTS]
+    return "\n".join(lines)
+
+
 def main(argv=None):
     sys.stdout.reconfigure(line_buffering=True)  # step lines show as they happen in a redirected log
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("--only", help="comma-separated steps: " + ", ".join(STEPS))
+    pick = ap.add_mutually_exclusive_group()
+    pick.add_argument("--only", help="comma-separated steps: " + ", ".join(STEPS))
+    pick.add_argument("--changed", nargs="?", const="origin/main", metavar="BASE",
+                      help="the steps `git diff BASE...HEAD` and the uncommitted changes need (BASE: origin/main)")
     ap.add_argument("--firmware-dir", help="build against this firmware checkout instead of the submodule")
-    ap.add_argument("--jobs", type=int, default=os.cpu_count())
+    ap.add_argument("--jobs", type=int, default=os.cpu_count(), help="build jobs per build (default: the CPUs)")
+    ap.add_argument("--test-jobs", type=int, default=default_test_jobs(),
+                    help="test folders at once, across both suites (default: the CPUs, up to 4)")
+    ap.add_argument("--serial", action="store_true",
+                    help="one step and one test folder at a time, in order (the old way)")
     a = ap.parse_args(argv)
-    steps = a.only.split(",") if a.only else list(STEPS)
+    t0 = time.monotonic()
+    if a.changed:
+        try:
+            paths = changed_paths(a.changed)
+        except StepFailed as e:
+            print(f"FAIL --changed: {e}", file=sys.stderr)
+            return 1
+        steps, reasons = changed_steps(paths)
+        print(f"--changed against {a.changed}: {len(paths)} paths, steps {', '.join(steps)}")
+        for reason in reasons:
+            print(f"  {reason}")
+    else:
+        steps = a.only.split(",") if a.only else list(STEPS)
     unknown = [s for s in steps if s not in STEPS]
     if unknown:
         ap.error(f"unknown step(s): {', '.join(unknown)}")
-    t0 = time.monotonic()
-    try:
-        checker = Checker(a.firmware_dir, a.jobs)
-        for step in steps:
-            print(f"== {step}")
-            STEPS[step](checker)
-    except StepFailed as e:
-        print(f"FAIL {e}", file=sys.stderr)
+    stop = threading.Event()
+    checker = Checker(a.firmware_dir, a.jobs, 1 if a.serial else a.test_jobs, stop)
+    passed = set()
+    failures = run_steps(steps, {s: (lambda s=s: STEPS[s](checker)) for s in steps}, serial=a.serial, stop=stop,
+                         passed=passed)
+    save_durations()
+    print(summary(time.monotonic() - t0))
+    if failures:
+        for step, message in failures.items():
+            print(f"FAIL {step}: {message}", file=sys.stderr)
+        not_run = [s for s in steps if s not in failures and s not in passed]
+        if not_run:
+            print(f"not run after the failure: {', '.join(not_run)}", file=sys.stderr)
         return 1
     print(f"PASS ({', '.join(steps)}) in {time.monotonic() - t0:.0f} s")
     return 0

@@ -1,0 +1,279 @@
+"""check.py's own logic (T1 #209): finding the test folders, choosing steps for `--changed`, and running steps and
+test folders side by side without breaking their order or the machine's limits."""
+
+import sys
+import tempfile
+import threading
+import time
+import unittest
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(ROOT / "tools"))
+import check  # noqa: E402
+
+
+def make_tests_dir(tmp, layout):
+    """layout: folder -> file names, each made empty."""
+    base = Path(tmp) / "tests"
+    for folder, files in layout.items():
+        (base / folder).mkdir(parents=True)
+        for f in files:
+            (base / folder / f).write_text("")
+    return base
+
+
+class DiscoveryTests(unittest.TestCase):
+    def test_every_folder_with_a_test_file_is_found(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            base = make_tests_dir(tmp, {
+                "core": ["__init__.py", "test_engine.py"],
+                "fixtures": ["card.XML"],
+                "newarea": ["__init__.py", "test_new.py", "helper.py"],
+                "__pycache__": ["test_x.cpython-315.pyc"],
+                "tools": ["__init__.py", "test_tool.py"],
+                "protocol": ["__init__.py", "test_protocol.py"],
+                "pump": ["__init__.py", "test_pump.py"],
+            })
+            folders = {f.name: f for f in check.test_folders(base)}
+        self.assertEqual(sorted(folders), ["core", "newarea", "protocol", "pump", "tools"])
+        # A new folder needs no entry: it is an Engine suite folder under check.py's Python.
+        self.assertEqual(folders["newarea"], check.TestFolder("newarea", "engine", "plain", None))
+        self.assertEqual(folders["tools"].step, "guards")
+        self.assertEqual(folders["tools"].python, "proto")
+        self.assertTrue(folders["tools"].split)
+        self.assertFalse(folders["newarea"].split)
+        self.assertEqual(folders["protocol"].python, "proto")
+        self.assertEqual(folders["pump"].group, "coremidi")
+        self.assertEqual(folders["protocol"].group, "coremidi")
+
+    def test_a_test_folder_without_init_is_refused(self):
+        # unittest's discover -t . can't import a folder that isn't a package: its tests would never run.
+        with tempfile.TemporaryDirectory() as tmp:
+            base = make_tests_dir(tmp, {"newarea": ["test_new.py"]})
+            with self.assertRaises(check.StepFailed) as cm:
+                check.test_folders(base)
+        self.assertIn("newarea", str(cm.exception))
+        self.assertIn("__init__.py", str(cm.exception))
+
+    def test_every_special_folder_names_a_known_rule(self):
+        for name, rules in check.SPECIAL_FOLDERS.items():
+            self.assertLessEqual(set(rules), {"step", "python", "group", "split"}, name)
+            self.assertIn(rules.get("step", "engine"), {"engine", "guards"}, name)
+            self.assertIn(rules.get("python", "plain"), {"plain", "proto"}, name)
+
+    def test_the_repo_suite_is_every_folder_that_ran_before(self):
+        # The folders the hand-written list ran (T1 #209: the same tests as before). A folder added later joins
+        # without an edit here or in check.py.
+        engine = {f.name for f in check.test_folders() if f.step == "engine"}
+        self.assertLessEqual({"platform", "storage", "core", "smoke", "protocol", "pump", "setup", "piece", "edit",
+                              "send"}, engine)
+        self.assertEqual([f.name for f in check.test_folders() if f.step == "guards"], ["tools"])
+
+
+class ChangedTests(unittest.TestCase):
+    def steps(self, *paths):
+        steps, _reasons = check.changed_steps(list(paths))
+        return steps
+
+    def test_gui_only_runs_gui(self):
+        self.assertEqual(self.steps("gui/lib/main.dart", "gui/test/x_test.dart"), ["guards", "gui"])
+
+    def test_the_gui_integration_test_runs_gui_e2e_with_its_release_engine(self):
+        self.assertEqual(self.steps("gui/integration_test/app_test.dart"), ["guards", "gui", "release", "gui-e2e"])
+
+    def test_docs_only_runs_guards(self):
+        self.assertEqual(self.steps("docs/spec-v2.md", "AGENTS.md", "GLOSSARY.md", "README.md"), ["guards"])
+
+    def test_python_tools_run_guards(self):
+        self.assertEqual(self.steps("tools/gen_proto.py", "tests/tools/test_gen_proto.py"), ["guards"])
+
+    def test_a_tool_an_engine_suite_imports_runs_asan_too(self):
+        self.assertEqual(self.steps("tools/engine_client.py"), ["guards", "asan"])
+
+    def test_parity_tools_and_references_run_piece_parity(self):
+        self.assertEqual(self.steps("tools/parity/piece.py"), ["guards", "asan", "piece-parity"])
+        self.assertEqual(self.steps("parity/references/pieces/pack-techno-dub-s7.json"),
+                         ["guards", "asan", "piece-parity"])
+
+    def test_engine_cpp_runs_guards_and_asan(self):
+        self.assertEqual(self.steps("engine/core/engine.cpp"), ["guards", "asan"])
+        self.assertEqual(self.steps("CMakeLists.txt"), ["guards", "asan"])
+        self.assertEqual(self.steps("tests/send/test_send.py"), ["guards", "asan"])
+
+    def test_the_protocol_runs_every_side_that_generates_from_it(self):
+        self.assertEqual(self.steps("proto/deluge_engine.proto"), ["guards", "gui", "asan"])
+
+    def test_steps_add_up_in_check_order(self):
+        self.assertEqual(self.steps("gui/lib/main.dart", "engine/core/engine.cpp", "docs/x.md"),
+                         ["guards", "gui", "asan"])
+
+    def test_anything_unclear_runs_everything(self):
+        for path in ("firmware", ".github/workflows/ci.yml", "tools/check.py", "somewhere/new.txt"):
+            self.assertEqual(self.steps("docs/x.md", path), list(check.STEPS), path)
+
+    def test_no_change_runs_guards(self):
+        self.assertEqual(self.steps(), ["guards"])
+
+    def test_it_says_why(self):
+        steps, reasons = check.changed_steps(["gui/lib/main.dart", "docs/spec.md"])
+        text = "\n".join(reasons)
+        self.assertIn("gui/lib/main.dart", text)
+        self.assertIn("docs/spec.md", text)
+        steps, reasons = check.changed_steps(["somewhere/new.txt"])
+        self.assertIn("somewhere/new.txt", "\n".join(reasons))
+        self.assertIn("everything", "\n".join(reasons))
+
+
+class OrderTests(unittest.TestCase):
+    def test_what_waits_for_what(self):
+        everything = list(check.STEPS)
+        ready = check.ready_steps(everything, done=set(), started=set())
+        self.assertEqual(ready, ["guards", "gui", "asan", "release", "pointer-keys"])
+        # gui-e2e puts release's Engine in the app gui builds; piece-parity needs an Engine and shares
+        # pointer-keys' build folder.
+        started = set(ready)
+        self.assertEqual(check.ready_steps(everything, done={"release"}, started=started), [])
+        self.assertEqual(check.ready_steps(everything, done={"release", "gui"}, started=started), ["gui-e2e"])
+        self.assertEqual(check.ready_steps(everything, done={"asan", "pointer-keys"}, started=started), [])
+        self.assertEqual(check.ready_steps(everything, done={"asan", "pointer-keys", "release"}, started=started),
+                         ["piece-parity"])
+
+    def test_a_step_waits_only_for_the_steps_chosen(self):
+        self.assertEqual(check.ready_steps(["release", "gui-e2e"], done={"release"}, started={"release"}),
+                         ["gui-e2e"])
+        self.assertEqual(check.ready_steps(["asan", "piece-parity"], done=set(), started=set()), ["asan"])
+        self.assertEqual(check.ready_steps(["piece-parity"], done=set(), started=set()), ["piece-parity"])
+
+
+class RunStepsTests(unittest.TestCase):
+    def test_independent_steps_run_side_by_side(self):
+        running, peak, lock = [0], [0], threading.Lock()
+
+        def step():
+            with lock:
+                running[0] += 1
+                peak[0] = max(peak[0], running[0])
+            time.sleep(0.2)
+            with lock:
+                running[0] -= 1
+
+        failures = check.run_steps(["asan", "release"], {"asan": step, "release": step}, quiet=True)
+        self.assertEqual(failures, {})
+        self.assertEqual(peak[0], 2)
+
+    def test_serial_runs_one_at_a_time_in_order(self):
+        order = []
+        actions = {s: (lambda s=s: order.append(s)) for s in ("guards", "asan", "release")}
+        self.assertEqual(check.run_steps(["guards", "asan", "release"], actions, serial=True, quiet=True), {})
+        self.assertEqual(order, ["guards", "asan", "release"])
+
+    def test_a_failure_starts_nothing_new(self):
+        started = []
+        gate = threading.Event()
+
+        def fail():
+            started.append("guards")
+            raise check.StepFailed("guards broke")
+
+        def slow():
+            started.append("asan")
+            gate.wait(5)
+
+        def later():
+            started.append("piece-parity")
+
+        actions = {"guards": fail, "asan": slow, "piece-parity": later}
+        timer = threading.Timer(0.3, gate.set)
+        timer.start()
+        failures = check.run_steps(["guards", "asan", "piece-parity"], actions, quiet=True)
+        timer.join()
+        self.assertEqual(list(failures), ["guards"])
+        self.assertIn("guards broke", failures["guards"])
+        self.assertNotIn("piece-parity", started)
+        self.assertIn("asan", started)  # already running: it finishes
+
+
+class UnexpectedErrorTests(unittest.TestCase):
+    """A bug in check.py itself (any exception, not only StepFailed) fails the run: it must never pass quietly."""
+
+    def test_a_step_that_raises_fails(self):
+        def broken():
+            raise FileNotFoundError("no such log folder")
+
+        failures = check.run_steps(["guards"], {"guards": broken}, quiet=True)
+        self.assertEqual(list(failures), ["guards"])
+        self.assertIn("no such log folder", failures["guards"])
+
+    def test_a_folder_that_raises_fails(self):
+        def broken(folder):
+            raise FileNotFoundError("no such log folder")
+
+        failures = check.TestPool(jobs=2).run_folders([check.TestFolder("a", "engine", "plain", None)], broken)
+        self.assertEqual(len(failures), 1)
+        self.assertIn("no such log folder", failures[0])
+
+
+class RunFoldersTests(unittest.TestCase):
+    def test_slots_and_groups_hold(self):
+        folders = [check.TestFolder(n, "engine", "plain", g) for n, g in
+                   [("a", None), ("b", None), ("c", None), ("pump", "coremidi"), ("protocol", "coremidi")]]
+        lock = threading.Lock()
+        running, peak, midi = set(), [0], []
+
+        def run_one(folder):
+            with lock:
+                running.add(folder.name)
+                peak[0] = max(peak[0], len(running))
+                midi.append(len({"pump", "protocol"} & running))
+            time.sleep(0.15)
+            with lock:
+                running.discard(folder.name)
+
+        pool = check.TestPool(jobs=3)
+        failures = pool.run_folders(folders, run_one)
+        self.assertEqual(failures, [])
+        self.assertEqual(peak[0], 3)
+        self.assertLessEqual(max(midi), 1, "two coremidi folders ran at once")
+
+    def test_two_suites_share_the_slots_and_the_group(self):
+        pool = check.TestPool(jobs=2)
+        lock = threading.Lock()
+        running, peak, midi = [], [0], []
+
+        def run_one(folder):
+            with lock:
+                running.append(folder.name)
+                peak[0] = max(peak[0], len(running))
+                midi.append(running.count("pump"))
+            time.sleep(0.15)
+            with lock:
+                running.remove(folder.name)
+
+        folders = [check.TestFolder("pump", "engine", "plain", "coremidi"),
+                   check.TestFolder("core", "engine", "plain", None)]
+        threads = [threading.Thread(target=pool.run_folders, args=(folders, run_one)) for _ in range(2)]
+        for t in threads:
+            t.start()
+        for t in threads:
+            t.join()
+        self.assertEqual(peak[0], 2)
+        self.assertEqual(max(midi), 1, "asan's and release's pump ran at once")
+
+    def test_a_failed_folder_is_reported_and_the_rest_not_started(self):
+        pool = check.TestPool(jobs=1)
+        ran = []
+
+        def run_one(folder):
+            ran.append(folder.name)
+            if folder.name == "a":
+                raise check.StepFailed("a broke")
+
+        folders = [check.TestFolder(n, "engine", "plain", None) for n in ("a", "b")]
+        failures = pool.run_folders(folders, run_one)
+        self.assertEqual(failures, ["a broke"])
+        self.assertEqual(ran, ["a"])
+
+
+if __name__ == "__main__":
+    unittest.main()
