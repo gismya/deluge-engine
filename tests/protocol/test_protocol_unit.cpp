@@ -297,12 +297,348 @@ void testHeartbeatsWhileShuttingDown(bool byStop) {
 
 void testFormatTrace() {
 	epb::FromEngine msg;
-	msg.mutable_hello()->set_protocol_version(1);
-	msg.mutable_hello()->set_engine_version("v1");
+	msg.mutable_hello()->set_protocol_version(epb::PROTOCOL_VERSION_CURRENT);
+	msg.mutable_hello()->set_engine_version("v2");
 	std::string text = srv::formatTrace(msg);
 	CHECK(text.find("hello") != std::string::npos);
-	CHECK(text.find("protocol_version: 1") != std::string::npos);
+	CHECK(text.find("protocol_version: 2") != std::string::npos);
 	CHECK(text.find('\n') == std::string::npos);
+}
+
+// E41 (spec-v2 §10.1, §10.3-§10.6): round-trip every v2 message, Value oneof, SoundPick oneof, and verify
+// RequestHandler answers every new command with ErrorReply naming it.
+void testProtocolV2MessagesAndUnimplemented() {
+	CHECK(epb::PROTOCOL_VERSION_CURRENT == 2);
+	CHECK(std::string(srv::capabilities::kEditor) == "editor");
+	CHECK(std::string(srv::capabilities::kSave) == "save");
+	CHECK(std::string(srv::capabilities::kSendToDeluge) == "send_to_deluge");
+	CHECK(std::string(srv::capabilities::kRoll) == "roll");
+	CHECK(std::string(srv::capabilities::kTryInPiece) == "try_in_piece");
+	CHECK(std::string(srv::capabilities::kTryUnsaved) == "try_unsaved");
+	CHECK(std::string(srv::capabilities::kKits) == "kits");
+
+	// Value oneof (number and text)
+	{
+		epb::Value num;
+		num.set_number(-2147483648LL);
+		std::string bytes;
+		CHECK(num.SerializeToString(&bytes));
+		epb::Value got;
+		CHECK(got.ParseFromString(bytes));
+		CHECK(got.kind_case() == epb::Value::kNumber && got.number() == -2147483648LL);
+
+		epb::Value txt;
+		txt.set_text("analogSaw");
+		CHECK(txt.SerializeToString(&bytes));
+		CHECK(got.ParseFromString(bytes));
+		CHECK(got.kind_case() == epb::Value::kText && got.text() == "analogSaw");
+	}
+
+	// SoundPick oneof (path, xml, editor)
+	{
+		epb::SoundPick p1;
+		p1.set_part(1);
+		p1.set_path("SYNTHS/A.XML");
+		epb::SoundPick p2;
+		p2.set_part(2);
+		p2.mutable_xml()->set_name("My Bass");
+		p2.mutable_xml()->set_xml("<sound/>");
+		epb::SoundPick p3;
+		p3.set_part(3);
+		p3.mutable_editor();
+
+		std::string b1, b2, b3;
+		CHECK(p1.SerializeToString(&b1) && p2.SerializeToString(&b2) && p3.SerializeToString(&b3));
+		epb::SoundPick g1, g2, g3;
+		CHECK(g1.ParseFromString(b1) && g2.ParseFromString(b2) && g3.ParseFromString(b3));
+		CHECK(g1.sound_case() == epb::SoundPick::kPath && g1.path() == "SYNTHS/A.XML");
+		CHECK(g2.sound_case() == epb::SoundPick::kXml && g2.xml().name() == "My Bass" && g2.xml().xml() == "<sound/>");
+		CHECK(g3.sound_case() == epb::SoundPick::kEditor && g3.has_editor());
+	}
+
+	// pieceRequestFromRecipe rejects xml/editor picks cleanly until E47 implements them.
+	{
+		epb::Recipe r;
+		r.set_genre("techno-dub");
+		auto* p = r.add_picks();
+		p->set_part(1);
+		p->mutable_xml()->set_name("Bass");
+		p->mutable_xml()->set_xml("<sound/>");
+		deluge::engine::core::PieceRequest out;
+		std::string err;
+		CHECK(!srv::pieceRequestFromRecipe(r, &out, &err) && err.find("not implemented") != std::string::npos);
+
+		r.mutable_picks(0)->mutable_editor();
+		err.clear();
+		CHECK(!srv::pieceRequestFromRecipe(r, &out, &err) && err.find("not implemented") != std::string::npos);
+	}
+
+	// Round-trip every new ToEngine and FromEngine message over a socketpair.
+	int fds[2];
+	CHECK(::socketpair(AF_UNIX, SOCK_STREAM, 0, fds) == 0);
+
+	auto roundTripTo = [&](const epb::ToEngine& sent, epb::ToEngine& got) {
+		CHECK(srv::writeProtoFrame(fds[0], sent));
+		CHECK(srv::readProtoFrame(fds[1], got) == srv::ReadStatus::Ok);
+		CHECK(got.kind_case() == sent.kind_case());
+	};
+	auto roundTripFrom = [&](const epb::FromEngine& sent, epb::FromEngine& got) {
+		CHECK(srv::writeProtoFrame(fds[0], sent));
+		CHECK(srv::readProtoFrame(fds[1], got) == srv::ReadStatus::Ok);
+		CHECK(got.kind_case() == sent.kind_case());
+	};
+
+	// SetSetup editor_channel & SetupApplied editor fields
+	{
+		epb::ToEngine sent, got;
+		sent.mutable_set_setup()->set_editor_channel(16);
+		roundTripTo(sent, got);
+		CHECK(got.set_setup().editor_channel() == 16);
+
+		epb::FromEngine fsent, fgot;
+		fsent.mutable_setup_applied()->set_editor_channel(16);
+		fsent.mutable_setup_applied()->set_editor_all_channels(true);
+		roundTripFrom(fsent, fgot);
+		CHECK(fgot.setup_applied().editor_channel() == 16 && fgot.setup_applied().editor_all_channels());
+	}
+
+	// OpenSound (path and xml), CloseSound, Edit, GetSoundXml
+	{
+		epb::ToEngine sent, got;
+		auto* os = sent.mutable_open_sound();
+		os->set_path("SYNTHS/A.XML");
+		os->set_name("A");
+		os->set_source_path("SYNTHS/A.XML");
+		roundTripTo(sent, got);
+		CHECK(got.open_sound().source_case() == epb::OpenSound::kPath && got.open_sound().path() == "SYNTHS/A.XML");
+
+		os->set_xml("<sound/>");
+		os->set_name("Roll 1");
+		os->clear_source_path();
+		roundTripTo(sent, got);
+		CHECK(got.open_sound().source_case() == epb::OpenSound::kXml && got.open_sound().xml() == "<sound/>");
+
+		sent.mutable_close_sound();
+		roundTripTo(sent, got);
+
+		auto* ed = sent.mutable_edit();
+		ed->set_seq(99);
+		ed->set_drag(true);
+		auto* sv = ed->add_settings();
+		sv->set_name("defaultParams.lpfFrequency");
+		sv->mutable_value()->set_number(0x40000000);
+		auto* cb = ed->add_cables();
+		cb->mutable_cable()->set_source("lfo1");
+		cb->mutable_cable()->set_destination("cable.pitch");
+		cb->set_depth_of("velocity");
+		cb->set_amount(0x08000000);
+		cb->set_polarity("bipolar");
+		roundTripTo(sent, got);
+		CHECK(got.edit().seq() == 99 && got.edit().drag() && got.edit().settings_size() == 1
+		      && got.edit().settings(0).value().number() == 0x40000000 && got.edit().cables_size() == 1
+		      && got.edit().cables(0).has_depth_of() && got.edit().cables(0).depth_of() == "velocity"
+		      && got.edit().cables(0).amount() == 0x08000000 && got.edit().cables(0).polarity() == "bipolar");
+
+		sent.mutable_get_sound_xml();
+		roundTripTo(sent, got);
+	}
+
+	// SoundOpened, SoundChanged, SoundXml
+	{
+		epb::FromEngine sent, got;
+		auto* so = sent.mutable_sound_opened();
+		so->set_ok(true);
+		so->set_name("A");
+		so->set_source_path("SYNTHS/A.XML");
+		so->set_kind("synth");
+		auto* v = so->add_values();
+		v->set_name("osc1.type");
+		v->mutable_value()->set_text("saw");
+		auto* c = so->add_cables();
+		c->mutable_cable()->set_source("velocity");
+		c->mutable_cable()->set_destination("defaultParams.volume");
+		c->set_amount(0x3FFFFFFF);
+		c->set_polarity("bipolar");
+		auto* h = so->add_hidden();
+		h->set_name("osc1.pulseWidth");
+		h->set_reason("saw doesn't use pulse width");
+		auto* opt = so->add_options();
+		opt->set_name("osc1.type");
+		auto* ch = opt->add_choices();
+		ch->set_value("saw");
+		ch->set_label("Saw");
+		so->add_warnings("kept cable with unknown destination");
+		roundTripFrom(sent, got);
+		CHECK(got.sound_opened().ok() && got.sound_opened().kind() == "synth" && got.sound_opened().values_size() == 1
+		      && got.sound_opened().cables_size() == 1 && got.sound_opened().hidden_size() == 1
+		      && got.sound_opened().options_size() == 1 && got.sound_opened().warnings_size() == 1);
+
+		auto* sc = sent.mutable_sound_changed();
+		sc->set_seq(99);
+		auto* chg = sc->add_changes();
+		chg->set_name("osc1.type");
+		chg->mutable_old_value()->set_text("square");
+		chg->mutable_new_value()->set_text("saw");
+		auto* cc = sc->add_cable_changes();
+		cc->mutable_cable()->set_source("lfo1");
+		cc->mutable_cable()->set_destination("cable.pitch");
+		cc->set_old_amount(0);
+		cc->set_new_amount(0x08000000);
+		cc->set_new_polarity("bipolar");
+		sc->set_hidden_changed(true);
+		sc->set_voices_released(true);
+		auto* ee = sc->add_errors();
+		ee->set_name("bad");
+		ee->set_message("unknown");
+		roundTripFrom(sent, got);
+		CHECK(got.sound_changed().seq() == 99 && got.sound_changed().changes(0).old_value().text() == "square"
+		      && got.sound_changed().changes(0).new_value().text() == "saw"
+		      && got.sound_changed().cable_changes(0).new_amount() == 0x08000000
+		      && got.sound_changed().hidden_changed() && got.sound_changed().voices_released()
+		      && got.sound_changed().errors(0).name() == "bad");
+
+		auto* sx = sent.mutable_sound_xml();
+		sx->set_xml("<sound/>");
+		sx->set_seq(99);
+		roundTripFrom(sent, got);
+		CHECK(got.sound_xml().xml() == "<sound/>" && got.sound_xml().seq() == 99);
+	}
+
+	// SaveSound, SendToDeluge, CancelSend, SetDevices.deluge_port; SoundSaved, SendProgress, SendClash, SendDone,
+	// Devices.deluge_ports
+	{
+		epb::ToEngine sent, got;
+		sent.mutable_save_sound()->set_path("SYNTHS/Out.XML");
+		sent.mutable_save_sound()->set_overwrite(true);
+		roundTripTo(sent, got);
+		CHECK(got.save_sound().path() == "SYNTHS/Out.XML" && got.save_sound().overwrite());
+
+		sent.mutable_send_to_deluge()->set_id("s1");
+		sent.mutable_send_to_deluge()->set_path("SYNTHS/Out.XML");
+		sent.mutable_send_to_deluge()->set_on_clash(epb::SendToDeluge::KEEP_BOTH);
+		roundTripTo(sent, got);
+		CHECK(got.send_to_deluge().on_clash() == epb::SendToDeluge::KEEP_BOTH);
+
+		sent.mutable_cancel_send()->set_id("s1");
+		roundTripTo(sent, got);
+		CHECK(got.cancel_send().id() == "s1");
+
+		sent.mutable_set_devices()->set_deluge_port("Deluge Port 1");
+		roundTripTo(sent, got);
+		CHECK(got.set_devices().deluge_port() == "Deluge Port 1");
+
+		epb::FromEngine fsent, fgot;
+		fsent.mutable_sound_saved()->set_path("SYNTHS/Out.XML");
+		fsent.mutable_sound_saved()->set_ok(false);
+		fsent.mutable_sound_saved()->set_error("exists");
+		roundTripFrom(fsent, fgot);
+		CHECK(!fgot.sound_saved().ok() && fgot.sound_saved().error() == "exists");
+
+		fsent.mutable_send_progress()->set_id("s1");
+		fsent.mutable_send_progress()->set_done_bytes(512);
+		fsent.mutable_send_progress()->set_total_bytes(2048);
+		roundTripFrom(fsent, fgot);
+		CHECK(fgot.send_progress().done_bytes() == 512 && fgot.send_progress().total_bytes() == 2048);
+
+		fsent.mutable_send_clash()->set_id("s1");
+		fsent.mutable_send_clash()->set_path("SYNTHS/Out.XML");
+		roundTripFrom(fsent, fgot);
+		CHECK(fgot.send_clash().path() == "SYNTHS/Out.XML");
+
+		fsent.mutable_send_done()->set_id("s1");
+		fsent.mutable_send_done()->set_ok(true);
+		fsent.mutable_send_done()->set_deluge_path("SYNTHS/Out 2.XML");
+		roundTripFrom(fsent, fgot);
+		CHECK(fgot.send_done().ok() && fgot.send_done().deluge_path() == "SYNTHS/Out 2.XML");
+
+		fsent.mutable_devices()->add_deluge_ports("Deluge Port 1");
+		roundTripFrom(fsent, fgot);
+		CHECK(fgot.devices().deluge_ports_size() == 1 && fgot.devices().deluge_ports(0) == "Deluge Port 1");
+	}
+
+	// Roll, Templates, RollDone, RollFailed
+	{
+		epb::ToEngine sent, got;
+		auto* rl = sent.mutable_roll();
+		rl->set_id("r1");
+		rl->set_template_id("pad");
+		rl->set_roll_number(42);
+		rl->set_area("filter");
+		roundTripTo(sent, got);
+		CHECK(got.roll().template_id() == "pad" && got.roll().has_roll_number() && got.roll().roll_number() == 42
+		      && got.roll().has_area() && got.roll().area() == "filter");
+
+		epb::FromEngine fsent, fgot;
+		auto* ti = fsent.mutable_templates()->add_templates();
+		ti->set_id("pad");
+		ti->set_name("Pad");
+		ti->add_areas("oscillators");
+		ti->add_areas("filter");
+		roundTripFrom(fsent, fgot);
+		CHECK(fgot.templates().templates_size() == 1 && fgot.templates().templates(0).areas_size() == 2);
+
+		auto* rd = fsent.mutable_roll_done();
+		rd->set_id("r1");
+		rd->set_template_id("pad");
+		rd->set_roll_number(42);
+		rd->set_xml("<sound/>");
+		rd->mutable_area_edit()->set_seq(1);
+		rd->set_draws(3);
+		rd->mutable_metrics()->set_peak_dbfs(-2.5);
+		rd->mutable_metrics()->set_rms_dbfs(-18.0);
+		rd->mutable_metrics()->set_min_note_rms_dbfs(-21.0);
+		rd->mutable_metrics()->set_tail_rms_dbfs(-70.0);
+		roundTripFrom(fsent, fgot);
+		CHECK(fgot.roll_done().has_area_edit() && fgot.roll_done().draws() == 3
+		      && fgot.roll_done().metrics().peak_dbfs() == -2.5);
+
+		auto* rf = fsent.mutable_roll_failed();
+		rf->set_id("r1");
+		rf->set_error("cancelled");
+		rf->set_freeze_code("");
+		roundTripFrom(fsent, fgot);
+		CHECK(fgot.roll_failed().error() == "cancelled");
+	}
+
+	::close(fds[0]);
+	::close(fds[1]);
+
+	// RequestHandler answers every new v2 command with ErrorReply naming it.
+	struct CaptureSender final : public srv::MessageSender {
+		bool send(const epb::FromEngine& m) override {
+			sent.push_back(m);
+			return true;
+		}
+		std::vector<epb::FromEngine> sent;
+	};
+	srv::RequestHandler base;
+	auto checkUnimplemented = [&](const epb::ToEngine& msg, const char* expectedName) {
+		CaptureSender cap;
+		base.handle(msg, cap);
+		CHECK(std::string(srv::commandName(msg)) == expectedName);
+		CHECK(cap.sent.size() == 1 && cap.sent[0].has_error());
+		CHECK(cap.sent[0].error().command() == expectedName);
+		CHECK(cap.sent[0].error().message().find("not implemented") != std::string::npos);
+	};
+	{
+		epb::ToEngine m;
+		m.mutable_open_sound();
+		checkUnimplemented(m, "open_sound");
+		m.mutable_close_sound();
+		checkUnimplemented(m, "close_sound");
+		m.mutable_edit();
+		checkUnimplemented(m, "edit");
+		m.mutable_get_sound_xml();
+		checkUnimplemented(m, "get_sound_xml");
+		m.mutable_save_sound();
+		checkUnimplemented(m, "save_sound");
+		m.mutable_send_to_deluge();
+		checkUnimplemented(m, "send_to_deluge");
+		m.mutable_cancel_send();
+		checkUnimplemented(m, "cancel_send");
+		m.mutable_roll();
+		checkUnimplemented(m, "roll");
+	}
 }
 
 // E15: a RenderPiece as the render worker's command line (spec §6.4, §7.5).
@@ -634,6 +970,7 @@ int main() {
 	testSocketpairProtoRoundTrip();
 	testServeLoopAndExtensionSeam();
 	testFormatTrace();
+	testProtocolV2MessagesAndUnimplemented();
 	testWorkerArgs();
 	testPieceArgsRoundTrip();
 	testParsePieceArgsRefuses();

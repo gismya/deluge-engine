@@ -8,6 +8,24 @@
 
 namespace deluge::engine::server {
 
+// Capability strings advertised in Hello.capabilities (v1 spec §7.2, v2 spec-v2 §10.1).
+// Each v2 capability is advertised only from the ticket that implements it (E41 advertises none of the v2 ones).
+namespace capabilities {
+inline constexpr const char* kSetups = "setups";
+inline constexpr const char* kAudition = "audition";
+inline constexpr const char* kPieces = "pieces";
+inline constexpr const char* kRender = "render";
+inline constexpr const char* kPlayLive = "play_live";
+
+inline constexpr const char* kEditor = "editor";
+inline constexpr const char* kSave = "save";
+inline constexpr const char* kSendToDeluge = "send_to_deluge";
+inline constexpr const char* kRoll = "roll";
+inline constexpr const char* kTryInPiece = "try_in_piece";
+inline constexpr const char* kTryUnsaved = "try_unsaved";
+inline constexpr const char* kKits = "kits";
+} // namespace capabilities
+
 struct HeartbeatStats {
 	uint32_t voices = 0;
 	float cpuLoad = 0.0f;

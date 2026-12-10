@@ -49,11 +49,13 @@ class ProtocolServeTests(unittest.TestCase):
         with engine_client.EngineClient(engine_binary(), audio="null") as client:
             hello = client.hello
             self.assertEqual(hello.protocol_version, engine_pb2.PROTOCOL_VERSION_CURRENT)
-            self.assertEqual(hello.protocol_version, 1)
+            self.assertEqual(hello.protocol_version, 2)
             self.assertTrue(hello.engine_version, "engine_version should be non-empty")
             self.assertTrue(hello.firmware_commit, "firmware_commit should be non-empty")
-            # E15, E12, E19
+            # E15, E12, E19; E41 adds v2 schema without advertising unimplemented v2 capabilities yet.
             self.assertEqual(list(hello.capabilities), ["pieces", "render", "setups", "audition", "play_live"])
+            for v2_cap in engine_client.V2_CAPABILITIES:
+                self.assertNotIn(v2_cap, hello.capabilities)
 
             # E16: Devices goes out right after Hello (spec §7.4).
             first = client.recv(timeout=5.0)
@@ -102,6 +104,54 @@ class ProtocolServeTests(unittest.TestCase):
                 self.assertIn(text, reply.error.message.lower())
             self.assertEqual(client.shutdown(timeout=5.0), 0)
 
+    def test_v2_unimplemented_commands_get_error_reply_and_new_fields_ignored(self):
+        """E41 (spec-v2 §10.3-§10.6): every new GUI->Engine command gets ErrorReply(unimplemented); new fields on
+        SetSetup and SetDevices are accepted and ignored until E44 and E61."""
+        with engine_client.EngineClient(engine_binary(), audio="null") as client:
+            # New GUI -> Engine commands must each answer ErrorReply naming the command.
+            commands = [
+                ("open_sound", lambda: client.open_sound(path="SYNTHS/A.XML", name="A", source_path="SYNTHS/A.XML")),
+                ("close_sound", lambda: client.close_sound()),
+                ("edit", lambda: client.edit(seq=1, settings=[("osc1.type", "saw")])),
+                ("get_sound_xml", lambda: client.get_sound_xml()),
+                ("save_sound", lambda: client.save_sound("SYNTHS/Out.XML", overwrite=False)),
+                ("send_to_deluge", lambda: client.send_to_deluge("s1", "SYNTHS/A.XML")),
+                ("cancel_send", lambda: client.cancel_send("s1")),
+                ("roll", lambda: client.roll("r1", "pad")),
+            ]
+            for expected_cmd, invoke in commands:
+                invoke()
+                reply, _ = client.recv_until(
+                    lambda m: m.WhichOneof("kind") not in ("heartbeat", "devices"), timeout=5.0
+                )
+                self.assertEqual(reply.WhichOneof("kind"), "error", f"{expected_cmd} got {reply}")
+                self.assertEqual(reply.error.command, expected_cmd)
+                self.assertIn("not implemented", reply.error.message.lower())
+
+            # SetSetup with editor_channel is accepted (ignored until E44).
+            applied = client.set_setup([], editor_channel=16, timeout=5.0)
+            self.assertEqual(len(applied.results), 0)
+            self.assertEqual(applied.editor_channel, 0)
+            self.assertFalse(applied.editor_all_channels)
+
+            # SetDevices with deluge_port is accepted (ignored until E61); no ErrorReply follows.
+            client.set_devices(deluge_port="Deluge Port 1")
+            # SoundPick xml/editor on PlayPiece is refused cleanly rather than silently dropped.
+            client.send(engine_pb2.ToEngine(play_piece=engine_pb2.PlayPiece(
+                recipe=engine_pb2.Recipe(
+                    genre="techno-dub",
+                    picks=[engine_client.sound_pick_message(part=1, xml="<sound/>", xml_name="Bass")],
+                )
+            )))
+            reply, _ = client.recv_until(
+                lambda m: m.WhichOneof("kind") not in ("heartbeat", "devices"), timeout=5.0
+            )
+            self.assertEqual(reply.WhichOneof("kind"), "error")
+            self.assertEqual(reply.error.command, "play_piece")
+            self.assertIn("not implemented", reply.error.message.lower())
+
+            self.assertEqual(client.shutdown(timeout=5.0), 0)
+
     def test_trace_logs_messages_in_protobuf_text_format(self):
         with engine_client.EngineClient(engine_binary(), audio="null", trace=True) as client:
             client.send(engine_pb2.ToEngine(set_setup=engine_pb2.SetSetup(
@@ -119,7 +169,7 @@ class ProtocolServeTests(unittest.TestCase):
             self.assertEqual(rc, 0)
             stderr = client.stderr_text()
             self.assertIn("hello {", stderr)
-            self.assertIn("protocol_version: 1", stderr)
+            self.assertIn("protocol_version: 2", stderr)
             self.assertIn("set_setup {", stderr)
             self.assertIn("SYNTHS/trace-card.XML", stderr)
             self.assertIn("setup_applied {", stderr)

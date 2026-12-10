@@ -1,4 +1,22 @@
 import 'package:deluge_engine_gui/proto/engine.pb.dart' as pb;
+import 'package:fixnum/fixnum.dart' show Int64;
+
+/// Capability names advertised in `Hello.capabilities` (v1 spec §7.2, v2 spec-v2 §10.1).
+abstract final class Capabilities {
+  static const String setups = 'setups';
+  static const String audition = 'audition';
+  static const String pieces = 'pieces';
+  static const String render = 'render';
+  static const String playLive = 'play_live';
+
+  static const String editor = 'editor';
+  static const String save = 'save';
+  static const String sendToDeluge = 'send_to_deluge';
+  static const String roll = 'roll';
+  static const String tryInPiece = 'try_in_piece';
+  static const String tryUnsaved = 'try_unsaved';
+  static const String kits = 'kits';
+}
 
 /// Lifecycle state of a [Backend] connection (spec §7.2, §7.7).
 enum BackendStatus {
@@ -130,9 +148,14 @@ extension BackendCommands on Backend {
   Future<void> setCard(String folder) =>
       send(pb.ToEngine(setCard: pb.SetCard(folder: folder)));
 
-  /// Sends the whole Setup: every binding and the FX song ([fxSong] empty:
-  /// None, the blank song's Song FX) (spec §5, §5.1, §7.3).
-  Future<void> setSetup(Map<int, String> bindings, {String fxSong = ''}) {
+  /// Sends the whole Setup: every binding, the FX song ([fxSong] empty:
+  /// None, the blank song's Song FX), and the editor channel ([editorChannel]
+  /// 0: Auto, 1..16: channel) (spec §5, §5.1, §7.3, spec-v2 §10.3).
+  Future<void> setSetup(
+    Map<int, String> bindings, {
+    String fxSong = '',
+    int editorChannel = 0,
+  }) {
     final entries = bindings.entries.toList()
       ..sort((a, b) => a.key.compareTo(b.key));
     return send(
@@ -143,6 +166,7 @@ extension BackendCommands on Backend {
               pb.SetupBinding(channel: e.key, path: e.value),
           ],
           fxSong: fxSong,
+          editorChannel: editorChannel,
         ),
       ),
     );
@@ -185,12 +209,14 @@ extension BackendCommands on Backend {
   Future<void> setDevices({
     String audioOutput = '',
     List<String> midiInputs = const [],
+    String delugePort = '',
   }) =>
       send(
         pb.ToEngine(
           setDevices: pb.SetDevices(
             audioOutput: audioOutput,
             midiInputs: midiInputs,
+            delugePort: delugePort,
           ),
         ),
       );
@@ -214,4 +240,45 @@ extension BackendCommands on Backend {
       send(pb.ToEngine(playPiece: pb.PlayPiece(recipe: recipe)));
 
   Future<void> stopPiece() => send(pb.ToEngine(stopPiece: pb.StopPiece()));
+
+  Future<void> openSound(pb.OpenSound request) =>
+      send(pb.ToEngine(openSound: request));
+
+  Future<void> closeSound() =>
+      send(pb.ToEngine(closeSound: pb.CloseSound()));
+
+  Future<void> editSound(pb.Edit edit) => send(pb.ToEngine(edit: edit));
+
+  Future<void> getSoundXml() =>
+      send(pb.ToEngine(getSoundXml: pb.GetSoundXml()));
+
+  Future<void> saveSound({required String path, bool overwrite = false}) =>
+      send(
+        pb.ToEngine(
+          saveSound: pb.SaveSound(path: path, overwrite: overwrite),
+        ),
+      );
+
+  Future<void> sendToDeluge({
+    required String id,
+    required String path,
+    pb.SendToDeluge_OnClash onClash = pb.SendToDeluge_OnClash.ASK,
+  }) =>
+      send(
+        pb.ToEngine(
+          sendToDeluge: pb.SendToDeluge(
+            id: id,
+            path: path,
+            onClash: onClash,
+          ),
+        ),
+      );
+
+  Future<void> cancelSend(String id) =>
+      send(pb.ToEngine(cancelSend: pb.CancelSend(id: id)));
+
+  Future<void> roll(pb.Roll request) => send(pb.ToEngine(roll: request));
+
+  static pb.Value numberValue(int number) => pb.Value(number: Int64(number));
+  static pb.Value textValue(String text) => pb.Value(text: text);
 }
