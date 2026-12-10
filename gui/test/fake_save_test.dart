@@ -105,6 +105,22 @@ void main() {
       if (m.hasError()) m.error,
   ];
 
+  test('the saved sound takes the file\'s name and path, as serve\'s '
+      'does', () async {
+    await backend.saveSound(path: 'SYNTHS/My Bass.XML');
+    await pumpEventQueue();
+    expect(backend.editor.asPick!.name, 'My Bass');
+    // A reload after a live Piece names it so (E44).
+    backend.reloadFailsAfterPiece = 'out of memory';
+    await backend.playPiece(pb.Recipe());
+    await backend.stopPiece();
+    await pumpEventQueue();
+    final dropped = got.lastWhere((m) => m.hasSoundOpened()).soundOpened;
+    expect(dropped.ok, isFalse);
+    expect(dropped.name, 'My Bass');
+    expect(dropped.sourcePath, 'SYNTHS/My Bass.XML');
+  });
+
   test('with no sound open: ErrorReply{save_sound}', () async {
     await backend.closeSound();
     await backend.saveSound(path: 'SYNTHS/New.XML');

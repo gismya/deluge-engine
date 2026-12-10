@@ -17,6 +17,7 @@ class FakeEditor {
   final List<pb.PatchCable> _cables = [];
   bool _open = false;
   String _name = '';
+  String _sourcePath = '';
   int _lastSeq = 0;
   int _rollNumber = 4120;
 
@@ -52,6 +53,35 @@ class FakeEditor {
 
   /// The value of Setting [name] now, for tests.
   pb.Value? valueOf(String name) => _values[name];
+
+  /// Errors for the next OpenSounds, one each, as a preset the firmware
+  /// can't load fails: `SoundOpened{ok: false}` with the request's name and
+  /// source path, and the sound open before stays. For tests.
+  final List<String> failOpens = [];
+
+  /// The sound was saved to card [path]: it takes the file's name and path,
+  /// as serve's SaveSound does (E45).
+  void saved(String path) {
+    if (!_open) return;
+    final file = path.substring(path.lastIndexOf('/') + 1);
+    _name = file.substring(0, file.length - 4); // the path ends in .XML
+    _sourcePath = path;
+  }
+
+  /// The sound fails to load again after a live Piece (E44): it is gone, and
+  /// the Engine says so with `SoundOpened{ok: false}` and the sound's name
+  /// and source path. Null with no sound open.
+  pb.SoundOpened? dropAfterPiece(String error) {
+    if (!_open) return null;
+    final dropped = pb.SoundOpened(
+      ok: false,
+      name: _name,
+      sourcePath: _sourcePath,
+      error: "it didn't load again after the Piece: $error",
+    );
+    reset();
+    return dropped;
+  }
 
   /// Forgets the sound, as an Engine restart does.
   void reset() {
@@ -94,6 +124,15 @@ class FakeEditor {
   pb.SoundOpened _openSound(pb.OpenSound req) {
     final path = req.hasPath() ? req.path : '';
     final name = req.name.isNotEmpty ? req.name : _nameOf(path);
+    if (failOpens.isNotEmpty) {
+      final fail = failOpens.removeAt(0);
+      return pb.SoundOpened(
+        ok: false,
+        name: req.name,
+        sourcePath: req.sourcePath,
+        error: fail,
+      );
+    }
     final fm =
         '$path $name'.toUpperCase().contains('FM') ||
         (req.hasXml() && req.xml.contains('mode="fm"'));
@@ -107,6 +146,7 @@ class FakeEditor {
     if (req.hasXml()) _readXml(req.xml);
     _open = true;
     _name = name;
+    _sourcePath = req.sourcePath;
     _lastSeq = 0;
     return pb.SoundOpened(
       ok: true,

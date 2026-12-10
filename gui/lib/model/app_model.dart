@@ -1597,13 +1597,13 @@ class AppModel extends ChangeNotifier {
     final t = _try;
     if (t != null && t.renderId == done.id) {
       if (t.waitsForPiece) {
-        // The Piece has landed: B follows, unless the editor has another
-        // sound now, or is opening one.
+        // The Piece has landed: B follows, unless the editor no longer has
+        // the sound (another one, none, or one opening).
         _try = null;
         final genre = activeGenre;
         if (!_editorStillHas(t)) {
           _statusMessage = '$_statusMessage · Try in a Piece stopped: the '
-              'editor has another sound';
+              'editor no longer has that sound';
         } else if (genre != null && genre.id == done.recipe.genre) {
           unawaited(_startTry(genre, t.partKey));
         }
