@@ -66,6 +66,13 @@ catalogue/sound-menu.json, the schema (schema 1):
   - `options`: `[{value, label}]` for choices: `value` is what the file stores. Missing where the firmware builds
     them at run time (syncs); the Engine reports the options of the moment anyway (§5.5).
   - `shown`, `hidden_reason`: when the item shows (a reading of isRelevant()) and why it's hidden otherwise.
+    `shown_if`: the same as a Python expression (SHOWN_IF below has its names; null for the items not in the preset),
+    which tests/edit/test_menu_route.py holds against the firmware's isRelevant() (E43, spec-v2 §4.3). The Engine
+    reports visibility from the firmware at run time; these are documentation and that test.
+  - `source`: the oscillator or modulator the item belongs to, 0 or 1 (isRelevant()'s whichThing and
+    SoundEditor::setup()'s source index); `entered_through`: the item whose select press opens this one's menu, for
+    the items reached only that way (the DX7 items, through the oscillator type).
+  - `changes_shown`: another Setting's `shown_if` reads it, so an edit applies it first (spec-v2 §5.4's first pass).
   - `route`: `patched`, `unpatched`, `cable`, `menu`, `loop_point` (E53) or `dx7` (E54); `read_only` and
     `read_only_reason` for a Setting no route sets yet.
   - `roll_area`: `oscillators`, `filter`, `envelopes`, `modulation`, `fx` (§8.5), or null: no area roll draws it.
@@ -97,6 +104,7 @@ catalogue/sound-menu.json, the schema (schema 1):
 from __future__ import annotations
 
 import argparse
+import ast
 import hashlib
 import json
 import os
@@ -266,7 +274,11 @@ CLASSES: dict[str, dict] = {
                                       values=["0:0", "1:0", "0:1", "1:1"], options_skip=1, shown="always",
                                       note="one text Setting `<reverse>:<pingPong>`; the menu's first option, Use "
                                            "Song Settings (useSongStutter), isn't in the preset file"),
-    "stutter::QuantizedStutter": dict(kind="mca", names=["stutter.quantized"], display="toggle", shown="always"),
+    "stutter::QuantizedStutter": dict(kind="mca", names=["stutter.quantized"], display="toggle",
+                                      shown="a stutter direction is chosen in the menu (not Use Song Settings)",
+                                      hidden="The sound follows the song's stutter (Use Song Settings)",
+                                      note="useSongStutter isn't in the preset: every load sets it (Use Song "
+                                           "Settings), and choosing a direction in the menu clears it"),
     "mod_fx::Type": dict(kind="mca", names=["modFXType"], display="enum", enum_fn="fxTypeToString",
                          enum_type="ModFXType", options_fn="getModNames", shown="always"),
     "mod_fx::Depth_Patched": dict(kind=P, display="std50",
@@ -390,6 +402,67 @@ CLASSES: dict[str, dict] = {
                            read_only="the DX7 subtree comes with E54", shown="oscillator type DX7",
                            hidden="Only a DX7 oscillator"),
 }
+
+# "Shown when" as a Python expression, per class whose `shown` isn't "always" (they show for every state). The test
+# tests/edit/test_menu_route.py evaluates it against the Engine's isRelevant() in each synth mode, oscillator type and
+# the other states below, and fails where they disagree (spec-v2 §4.3): a disagreement is fixed here. Its names:
+#   mode, osc1, osc2, lpfMode, hpfMode, modFXType, arpMode, polyphonic: those Settings' stored values ("fm", "saw",
+#     "Off", "none", "off", "poly", ...; arpMode is arpeggiator.arpMode);
+#   osc: the type of the oscillator the item belongs to (its source: osc2.* and modulator2.* are the second);
+#   file: that oscillator has a sample or wavetable file loaded; name: the Setting's name;
+#   useSongStutter: the Sound follows the Song's stutter (StutterConfig::useSongStutter). Not in the preset: every load
+#     sets it, and choosing a stutter direction in the menu clears it (stutter/direction.h).
+# An item reached only by pressing select on another (the DX7 items, through the oscillator type: EXTRA_CHILDREN) also
+# needs that press to open its menu; the Engine asks the other item's selectButtonPress() (`entered_through`).
+# A Setting whose expression reads one of the Settings above makes that Setting `changes_shown` (spec-v2 §5.4's first
+# pass); `osc` means both oscillator types.
+_RINGMODDABLE = "('sine', 'triangle', 'square', 'analogSquare', 'saw', 'analogSaw', 'wavetable')"
+_INPUTS = "('inLeft', 'inRight', 'inStereo')"
+_SAMPLE_SHOWN = "mode == 'subtractive' and osc == 'sample' and file"
+SHOWN_IF = {
+    "SynthModeSelection": f"osc1 in {_RINGMODDABLE} and osc2 in {_RINGMODDABLE}",
+    "patched_param::IntegerNonFM": "mode != 'fm'",
+    "arpeggiator::NoteMode": "True",  # hidden in a Kit row only
+    "stutter::Rate": "True",
+    "stutter::QuantizedStutter": "not useSongStutter",
+    "randomizer::RandomizerUnpatchedParam": "name in ('defaultParams.spreadVelocity', 'defaultParams.noteProbability', "
+                                            "'defaultParams.reverseProbability') or arpMode != 'off'",
+    "randomizer::RandomizerSoundOnlyUnpatchedParam": "arpMode != 'off'",
+    "randomizer::RandomizerNonKitSoundUnpatchedParam": "arpMode != 'off'",
+    "filter::FilterParam": "(hpfMode if '.hpf' in name else lpfMode) != 'Off'",
+    "mod_fx::Depth_Patched": "modFXType in ('chorus', 'StereoChorus', 'grainFX', 'phaser', 'TapeWarble', 'dimension')",
+    "mod_fx::Rate": "modFXType != 'none'",
+    "mod_fx::Feedback": "modFXType in ('flanger', 'phaser', 'grainFX', 'TapeWarble')",
+    "mod_fx::Offset": "modFXType in ('chorus', 'StereoChorus', 'grainFX', 'TapeWarble', 'dimension')",
+    "osc::Type": "mode != 'fm'",
+    "sample::Transpose": "mode == 'fm' or osc not in ('sample', 'wavetable') or file",
+    "osc::source::WaveIndex": "mode != 'fm' and osc == 'wavetable' and file",
+    "osc::PulseWidth": f"mode != 'fm' and osc != 'sample' and osc not in {_INPUTS} and (osc != 'wavetable' or file)",
+    "osc::source::Feedback": "mode == 'fm' or osc == 'dx7'",
+    "osc::RetriggerPhase": "(mode == 'fm' or not name.startswith('modulator')) and ((osc == 'wavetable' and file) or "
+                           "(osc != 'wavetable' and (osc != 'sample' or mode == 'fm')))",
+    "sample::Reverse": _SAMPLE_SHOWN,
+    "sample::Repeat": _SAMPLE_SHOWN,
+    "sample::TimeStretch": _SAMPLE_SHOWN,
+    "sample::PitchSpeed": _SAMPLE_SHOWN,
+    "sample::Interpolation": f"mode == 'subtractive' and ((osc == 'sample' and file) or osc in {_INPUTS})",
+    "sample::Start": _SAMPLE_SHOWN,
+    "sample::End": _SAMPLE_SHOWN,
+    "modulator::Transpose": "mode == 'fm'",
+    "source::patched_param::ModulatorFeedback": "mode == 'fm'",
+    "source::patched_param::ModulatorLevel": "mode == 'fm'",
+    "modulator::Destination": "mode == 'fm'",
+    "osc::source::Volume": "mode != 'ringmod'",
+    "osc::Sync": "mode != 'fm' and osc1 != 'sample' and osc2 != 'sample'",
+    "voice::VoiceCount": "polyphonic == 'poly'",
+    "DxGlobalParams": "osc == 'dx7'",
+    "DxEngineSelect": "osc == 'dx7'",
+}
+# The state names a "shown when" may read, and the Settings each stands for.
+SHOWN_IF_STATE = {"mode": ["mode"], "osc1": ["osc1.type"], "osc2": ["osc2.type"], "osc": ["osc1.type", "osc2.type"],
+                  "lpfMode": ["lpfMode"], "hpfMode": ["hpfMode"], "modFXType": ["modFXType"],
+                  "arpMode": ["arpeggiator.arpMode"], "polyphonic": ["polyphonic"], "file": [], "name": [],
+                  "useSongStutter": ["stutter.direction"]}
 
 # The Song reverb's sidechain items share their classes with the Sound's sidechain, built with forReverb (§4.3).
 REVERB_SIDECHAIN = {
@@ -810,7 +883,7 @@ class Builder:
         out = []
         missing_decls = []
 
-        def rec(var, path, seen, osc):
+        def rec(var, path, seen, osc, via=None):
             d = self.decls.get(var)
             if d is None:
                 missing_decls.append(" > ".join(path + [var]))
@@ -832,11 +905,11 @@ class Builder:
                 if var in seen:
                     return
                 for r in refs:
-                    rec(r, here, seen | {var}, osc)
+                    rec(r, here, seen | {var}, osc, via)
                 return
-            out.append(dict(var=var, decl=d, path=here[1:], osc=osc))
+            out.append(dict(var=var, decl=d, path=here[1:], osc=osc, via=via))
             for r in EXTRA_CHILDREN.get(var, []):
-                rec(r, here, seen | {var}, int(re.search(r"\d", var).group()) + 1)
+                rec(r, here, seen | {var}, int(re.search(r"\d", var).group()) + 1, var)
 
         rec(ROOT_MENU, [], set(), None)
         if missing_decls:
@@ -1106,8 +1179,14 @@ class Builder:
             idx = self.index_of(var, it["osc"])
             label = it["path"][-1]
             kind = spec["kind"]
-            base = dict(label=label, menu_path=it["path"], menu_item=menu_item, shown=spec["shown"],
-                        hidden_reason=None if spec["shown"] == "always" else spec.get("hidden") or
+            shown_if = SHOWN_IF.get(cls) or ("True" if spec["shown"] == "always" else None)
+            if shown_if is None and spec["kind"] not in ("song", "clip"):
+                raise SystemExit(f"{cls}: shown isn't \"always\" but SHOWN_IF has no expression for it")
+            src_m = re.match(r"(osc|source|sample|file|modulator)(\d)", var)
+            source = int(src_m.group(2)) if src_m else (it["osc"] - 1 if it["osc"] is not None else 0)
+            base = dict(label=label, menu_path=it["path"], menu_item=menu_item, source=source,
+                        entered_through=it["via"], shown=spec["shown"],
+                        shown_if=shown_if, hidden_reason=None if spec["shown"] == "always" else spec.get("hidden") or
                         f"Shown when {spec['shown']}")
             # The param the item edits (params) or patches to (fields, cables).
             pm = re.findall(r"params::(\w+)", args) or ([spec["param"]] if spec.get("param") else [])
@@ -1129,7 +1208,7 @@ class Builder:
                                   "first 10); the song file stores only the syncLevel")
                 else:
                     e.update(range=[0, 50], note="the menu's 0..50; the song file stores the rate table's value")
-                e.update(shown="reverb sidechain volume is not Auto",
+                e.update(shown="reverb sidechain volume is not Auto", shown_if=None,
                          hidden_reason="The reverb's sidechain volume is Auto")
                 entries.append(e)
             elif kind in (P, U):
@@ -1241,6 +1320,8 @@ class Builder:
         dupes = sorted({n for n in names if names.count(n) > 1})
         if dupes:
             raise SystemExit("two Settings share a name: " + ", ".join(dupes))
+        self.mark_changes_shown(out_settings)
+        out_settings = [self.order(e) for e in out_settings]
 
         rules = self.rules_section(always, when)
         patched = []
@@ -1431,14 +1512,35 @@ class Builder:
         )
 
     @staticmethod
+    def mark_changes_shown(settings: list[dict]):
+        """`changes_shown` for each Setting another's "shown when" reads (spec-v2 §5.4's first pass)."""
+        by_name = {e["name"]: e for e in settings}
+        for e in settings:
+            e["changes_shown"] = False
+        for e in settings:
+            if e["not_in_preset"] or e.get("shown_if") is None:
+                continue
+            try:
+                tree = ast.parse(e["shown_if"], mode="eval")
+            except SyntaxError as err:
+                raise SystemExit(f"{e['name']}: shown_if isn't an expression: {err}")
+            for node in ast.walk(tree):
+                if isinstance(node, ast.Name):
+                    if node.id not in SHOWN_IF_STATE:
+                        raise SystemExit(f"{e['name']}: shown_if reads `{node.id}`, which SHOWN_IF_STATE doesn't know")
+                    for target in SHOWN_IF_STATE[node.id]:
+                        by_name[target]["changes_shown"] = True
+
+    @staticmethod
     def order(e: dict) -> dict:
-        keys = ["name", "label", "menu_path", "menu_paths", "menu_item", "stored_in", "param", "patch_cable_name",
-                "cable", "stores", "value_type", "range", "display", "display_range", "display_map", "display_table",
-                "options",
-                "shown", "hidden_reason", "route", "read_only", "read_only_reason", "roll_area", "cuts_voices",
-                "cable_destination", "pad", "not_in_preset", "note"]
+        keys = ["name", "label", "menu_path", "menu_paths", "menu_item", "source", "entered_through", "stored_in", "param",
+                "patch_cable_name", "cable", "stores", "value_type", "range", "display", "display_range", "display_map",
+                "display_table", "options", "shown", "shown_if", "hidden_reason", "route", "read_only",
+                "read_only_reason", "roll_area", "cuts_voices", "changes_shown", "cable_destination", "pad",
+                "not_in_preset", "note"]
         out = {k: e[k] for k in keys if e.get(k) is not None and e.get(k) is not False}
-        for k in ("cuts_voices", "not_in_preset", "read_only", "cable_destination"):
+        out["source"] = e.get("source", 0)
+        for k in ("cuts_voices", "changes_shown", "not_in_preset", "read_only", "cable_destination"):
             out.setdefault(k, bool(e.get(k)))
         out.setdefault("pad", None)
         out.setdefault("roll_area", None)
@@ -1516,6 +1618,7 @@ def render_dart(cat: dict) -> str:
         "    this.readOnly = false,",
         "    this.rollArea,",
         "    this.cutsVoices = false,",
+        "    this.changesShown = false,",
         "    this.isCableDestination = false,",
         "    this.pad,",
         "    this.notInPreset = false,",
@@ -1547,6 +1650,8 @@ def render_dart(cat: dict) -> str:
         "  final bool readOnly;",
         "  final String? rollArea;",
         "  final bool cutsVoices;",
+        "  /// Another Setting shows or hides with it: an edit applies it in the first pass (spec-v2 §5.4).",
+        "  final bool changesShown;",
         "  final bool isCableDestination;",
         "  final CataloguePad? pad;",
         "  final bool notInPreset;",
@@ -1610,7 +1715,7 @@ def render_dart(cat: dict) -> str:
             args.append(f"shown: {dart_str(e['shown'])}")
         if e["hidden_reason"]:
             args.append(f"hiddenReason: {dart_str(e['hidden_reason'])}")
-        for k, dk in (("read_only", "readOnly"), ("cuts_voices", "cutsVoices"),
+        for k, dk in (("read_only", "readOnly"), ("cuts_voices", "cutsVoices"), ("changes_shown", "changesShown"),
                       ("cable_destination", "isCableDestination"), ("not_in_preset", "notInPreset")):
             if e.get(k):
                 args.append(f"{dk}: true")
@@ -1660,6 +1765,14 @@ def render_inc(cat: dict) -> str:
         else:
             route = e["route"].upper()
             table.append(f"CATALOGUE_MENU({name}, CATALOGUE_ROUTE_{route}, {var_q}, {cls_q}, {ro})")
+    for e in cat["settings"]:
+        mi = e["menu_item"]
+        var_q = f"{mi['namespace']}::{mi['var']}" if mi["namespace"] else mi["var"]
+        flags = ", ".join("true" if e.get(k) else "false" for k in ("changes_shown", "cuts_voices", "not_in_preset"))
+        reason = json.dumps(e["hidden_reason"]) if e.get("hidden_reason") else "nullptr"
+        via = f"&{e['entered_through']}" if e.get("entered_through") else "nullptr"
+        table.append(f"CATALOGUE_ITEM({json.dumps(e['name'])}, {var_q}, {mi['class']}, {e['source']}, {flags}, "
+                     f"{reason}, {via})")
     src_id = {s["name"]: s["id"] for s in cat["patch_sources"]}
     for d in cat["cable_destinations"]:
         for t in d["targets"]:
@@ -1677,6 +1790,11 @@ def render_inc(cat: dict) -> str:
         "//     CATALOGUE_UNPATCHED(name, param, menu_item, class, min, max)",
         "//     CATALOGUE_CABLE(name, source, destination, menu_item, class, min, max)   a cable shown as a row",
         "//     CATALOGUE_MENU(name, route, menu_item, class, read_only)         route: CATALOGUE_ROUTE_MENU, _LOOP_POINT, _DX7",
+        "//     CATALOGUE_ITEM(name, menu_item, class, source, changes_shown, cuts_voices, not_in_preset, hidden_reason,",
+        "//                    entered_through)",
+        "//         every Setting again (E43): source is isRelevant()'s whichThing and SoundEditor::setup()'s source",
+        "//         index; changes_shown marks spec-v2 §5.4's first pass; hidden_reason is a string or nullptr;",
+        "//         entered_through: &item whose selectButtonPress() opens this item's menu, or nullptr",
         "//     CATALOGUE_CABLE_DESTINATION(name, param, patch_cable_name, sources)   sources: CATALOGUE_SOURCE_BIT(s) | ...",
         "//   and CATALOGUE_SOURCE_BIT(source) and the CATALOGUE_ROUTE_* names.",
         "",

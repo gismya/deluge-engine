@@ -179,6 +179,23 @@ bool runEditLine(core::Engine& engine, const std::string& line, double atSeconds
 		for (const core::EditError& err : r.errors) {
 			std::fprintf(stderr, "edit error %s: %s\n", err.name.c_str(), err.message.c_str());
 		}
+		if (r.voicesReleased) {
+			std::fprintf(stderr, "edit voices released\n");
+		}
+		if (r.hiddenChanged) {
+			std::string names;
+			for (const core::HiddenSetting& h : r.hidden) {
+				names += (names.empty() ? "" : " ") + h.name;
+			}
+			std::fprintf(stderr, "edit hidden %zu: %s\n", r.hidden.size(), names.c_str());
+		}
+		for (const core::SettingOptions& o : r.options) {
+			std::string values;
+			for (const core::OptionChoice& c : o.choices) {
+				values += (values.empty() ? "" : " ") + edit::formatValue(c.value);
+			}
+			std::fprintf(stderr, "edit options %s: %s\n", o.name.c_str(), values.c_str());
+		}
 		return true;
 	}
 	}
