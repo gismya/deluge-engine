@@ -1159,6 +1159,9 @@ std::optional<core::SoundState> LiveHandler::readSound() {
 	return std::move(*outcome->value);
 }
 
+// With the reverb's ducking at Auto, the AudioEngine copies the sidechain's attack, release and sync from the sound
+// sending the most reverb at its next reverb update (a render), so those three hidden values in `after` can be one
+// update stale; the next report or Edit reply carries the move.
 void LiveHandler::reportChangesWithoutEdit(const core::SoundState& before, const core::SoundState& after) {
 	core::EditResult r;
 	r.ok = true;

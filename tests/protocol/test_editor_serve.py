@@ -66,7 +66,9 @@ def without_note_pattern(xml):
 
 
 def is_edit_reply(m):
-    return kind(m) == "sound_changed" or (kind(m) == "error" and m.error.command == "edit")
+    """A reply to an Edit; a SoundChanged with seq 0 answers none (spec-v2 §10.3, E51)."""
+    return ((kind(m) == "sound_changed" and m.sound_changed.seq != 0)
+            or (kind(m) == "error" and m.error.command == "edit"))
 
 
 class Sound:

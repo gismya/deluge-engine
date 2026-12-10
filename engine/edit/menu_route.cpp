@@ -1089,7 +1089,8 @@ std::vector<bool> menuRelevance(const MenuTarget& target) {
 		shown[i] = kRoutes[i].item->isRelevant(target.sound, kInfo[i].source)
 		           && (kEnteredThrough[i] == nullptr || kEnteredThrough[i]->selectButtonPress() != nullptr);
 		// The per-finger bend range is relevant at navigationDepth 1: a Synth's menu shows it inside its Bend range
-		// submenu, always (bend_range/per_finger.h). A session opened here is at depth 0.
+		// submenu, always (bend_range/per_finger.h). A session opened here is at depth 0. The catalogue hashes that
+		// header (class_hashes): a pin move that changes its isRelevant() fails `sound_catalogue.py --check`.
 		if (std::string_view(kInfo[i].name) == "clip.bendRangeMPE") {
 			shown[i] = true;
 		}
