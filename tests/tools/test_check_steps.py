@@ -126,6 +126,18 @@ class ChangedTests(unittest.TestCase):
                      ".github/workflows/ci.yml", "somewhere/new.txt"):
             self.assertEqual(self.steps("docs/x.md", path), list(check.STEPS), path)
 
+    def test_a_tool_a_check_step_uses_runs_that_step(self):
+        # gui-e2e builds its card with cc0_card (and the suites use it too).
+        self.assertEqual(self.steps("tools/cc0_card.py"), ["guards", "asan", "release", "gui-e2e"])
+
+    def test_every_tool_check_py_uses_has_a_step_row(self):
+        # A tool check.py runs or imports is part of a step: STEP_TOOLS says which, or --changed would miss it.
+        names = {p.stem for p in (check.ROOT / "tools").glob("*.py")} | \
+            {p.name for p in (check.ROOT / "tools").iterdir() if p.is_dir() and not p.name.startswith(("_", "."))}
+        used = check.tools_used_in((check.ROOT / "tools/check.py").read_text(), names - {"check"})
+        self.assertLessEqual(used, set(check.STEP_TOOLS), used - set(check.STEP_TOOLS))
+        self.assertIn("cc0_card", used)
+
     def test_a_tools_data_file_runs_both_suites(self):
         # tools/requirements.txt and other non-Python files: no import to follow, so assume a suite uses them.
         self.assertEqual(self.steps("tools/requirements.txt"), ["guards", "asan", "release"])
@@ -222,6 +234,7 @@ class CheckoutTests(unittest.TestCase):
 
     def repo(self, tmp):
         root = Path(tmp)
+        root.mkdir(exist_ok=True)
         git(root, "init", "-q", "-b", "main")
         (root / ".gitignore").write_text("build/\n")
         (root / "a.txt").write_text("a\n")
@@ -245,6 +258,25 @@ class CheckoutTests(unittest.TestCase):
         self.assertEqual(len(problems), 1)
         self.assertIn("a.txt", problems[0])
         self.assertIn("new.txt", problems[0])
+
+    def test_edits_inside_the_firmware_are_refused_unless_another_firmware_builds(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            sub = Path(tmp) / "sub"
+            sub.mkdir()
+            git(sub, "init", "-q", "-b", "main")
+            (sub / "deluge.cpp").write_text("int x;\n")
+            git(sub, "add", "-A")
+            git(sub, "commit", "-qm", "fw")
+            root = self.repo(Path(tmp) / "repo")
+            git(root, "-c", "protocol.file.allow=always", "submodule", "add", "-q", str(sub), "firmware")
+            git(root, "commit", "-qm", "pin")
+            self.assertEqual(check.checkout_problems(root), [])
+            (root / "firmware/scratch.o").write_text("x")  # untracked inside: a build's leftovers don't count
+            self.assertEqual(check.checkout_problems(root), [])
+            (root / "firmware/deluge.cpp").write_text("int y;\n")
+            problems = check.checkout_problems(root)
+            self.assertTrue(any("firmware" in p for p in problems), problems)
+            self.assertEqual(check.checkout_problems(root, firmware_dir="/elsewhere"), [])
 
     def test_the_firmware_off_its_pin_or_missing_is_named(self):
         self.assertIsNone(check.submodule_problem(" 0123abcd firmware (v1.2-3-g0123abcd)"))
@@ -470,6 +502,23 @@ class BuildLockTests(unittest.TestCase):
         events.clear()
         checker.run_test_folders("asan", [check.TestFolder("core", "engine", "plain")], {})
         self.assertEqual(events, ["asan-core.log"])
+
+    def test_the_flutter_phases_hold_the_lock_too(self):
+        # gui's analyze, tests and build, and gui-e2e's run: nothing heavy runs beside an alone folder.
+        checker, events = self.checker()
+        self.fake_run(events)
+        checker.require_flutter = lambda: "flutter"
+        checker.check_flutter_version = lambda flutter, log: None
+        gui = tempfile.TemporaryDirectory()
+        self.addCleanup(gui.cleanup)
+        checker.gui_dir = Path(gui.name)
+        checker.gui()
+        held, inside = 0, set()
+        for e in events:
+            held += {"lock": 1, "unlock": -1}.get(e, 0)
+            if e.endswith(".log") and held:
+                inside.add(e)
+        self.assertEqual(inside, {"gui-analyze.log", "gui-test.log", "gui-build-macos.log"})
 
     def test_a_build_waiting_for_the_lock_doesnt_start_after_a_failure(self):
         checker, events = self.checker()

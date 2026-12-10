@@ -4,9 +4,9 @@ touches (--changed).
 
     python3 tools/check.py                    everything
     python3 tools/check.py --only guards      one step or more (comma-separated): see STEPS
-    python3 tools/check.py --changed [BASE]   the steps `git diff BASE...HEAD` (and what isn't committed) needs, and
-                                              why. BASE: the head your last passing check ran on, so main's merged
-                                              commits count too (default origin/main, which misses them)
+    python3 tools/check.py --changed          the steps your branch's changes need (`git diff origin/main...HEAD`,
+                                              with main merged in: your own changes), and why. Fix rounds and
+                                              merges of main. --changed BASE diffs against another base
     python3 tools/check.py --firmware-dir ~/source/deluge-generative-wt   build against another firmware checkout
     python3 tools/check.py --serial           one step and one test folder at a time, in order (the old way)
     python3 tools/check.py --allow-dirty      run on uncommitted changes (local iteration, never the gate run)
@@ -214,8 +214,8 @@ SPECIAL_FOLDERS = {
     "tools": {"step": "guards", "python": "proto", "split": True},
     "protocol": {"python": "proto", "alone": True},
     "pump": {"alone": True},
-    "setup": {"alone": True},
-    "send": {"python": "proto"},  # its Engine-side tests talk the protocol (E61)  # test_kit_notes: play's notes must go in on time (DELUGE_ENGINE_STRICT_REALTIME)
+    "setup": {"alone": True},  # test_kit_notes: play's notes must go in on time (DELUGE_ENGINE_STRICT_REALTIME)
+    "send": {"python": "proto"},  # its Engine-side tests talk the protocol (E61)
 }
 
 
@@ -429,6 +429,25 @@ def _tool_module(path):
 # guard). The map is AGENTS.md's (Checks, #209's amendment): with no CI, nothing runs after --changed, so each path runs
 # every step that builds or tests what it touches, and a path the map doesn't name runs everything.
 SUITES = ["asan", "release"]
+
+# The tools check.py's own steps run or import, and the steps that use them (beyond guards, which always runs). A tool
+# check.py starts using needs a row (test_check_steps holds that), or --changed would miss it.
+STEP_TOOLS = {
+    "cc0_card": ["gui-e2e"],  # gui-e2e's card folder
+    "proto_env": SUITES,  # the protobuf Python the protocol and send folders run under (and guards' tool tests)
+    "gen_proto": [],  # guards' codegen check
+    "sound_catalogue": [],  # guards' catalogue check
+    "startup_guard": [],  # guards' text-hash guard
+    "parity": ["piece-parity"],  # piece-parity's Reference check
+}
+
+
+def _tool_steps(path, used):
+    """A tools/ module's steps: the step rows of STEP_TOOLS, and both suites when an Engine suite folder uses it."""
+    module = _tool_module(path)
+    return [*STEP_TOOLS.get(module, []), *(SUITES if module in used() else [])]
+
+
 CHANGE_RULES = [
     (lambda p, _: p == "tools/check.py", EVERYTHING, "check.py itself"),
     (lambda p, _: p == "firmware" or p == ".gitmodules", EVERYTHING, "the firmware pin"),
@@ -437,8 +456,8 @@ CHANGE_RULES = [
      "the protocol (the Dart, C++ and Python code generate from it)"),
     (lambda p, _: p.startswith(("parity/", "tools/parity/")), ["asan", "piece-parity"],
      "Parity (the smoke tier in the Engine suites, piece-parity)"),
-    (lambda p, used: p.startswith("tools/") and _tool_module(p) in used(), SUITES,
-     "a tool an Engine suite folder uses"),
+    (lambda p, used: p.startswith("tools/") and (_tool_module(p) in used() or _tool_module(p) in STEP_TOOLS),
+     _tool_steps, "a tool a step or an Engine suite folder uses"),
     (lambda p, _: p.startswith("tools/") and not p.endswith(".py"), SUITES,
      "a tools/ file that isn't Python (requirements, data: no import shows who uses it)"),
     (lambda p, _: p.startswith(("tools/", "tests/tools/")), [], "Python tools and their tests"),
@@ -462,6 +481,8 @@ def changed_steps(paths):
     for path in paths:
         for test, steps, why in CHANGE_RULES:
             if test(path, used):
+                if callable(steps):
+                    steps = steps(path, used)
                 break
         else:
             steps, why = EVERYTHING, "a path no rule knows"
@@ -513,7 +534,10 @@ def checkout_problems(root=ROOT, firmware_dir=None):
         return subprocess.run(["git", "-C", str(root), *args], capture_output=True, text=True, check=True).stdout
 
     problems = []
-    dirty = [line for line in git("status", "--porcelain", "--ignore-submodules=all").splitlines() if line]
+    # Edits inside firmware/ count (a commit off the pin too); its untracked build leftovers don't. With --firmware-dir
+    # the submodule isn't what builds, so it doesn't count at all.
+    submodules = "all" if firmware_dir else "untracked"
+    dirty = [line for line in git("status", "--porcelain", f"--ignore-submodules={submodules}").splitlines() if line]
     if dirty:
         shown = "; ".join(dirty[:10]) + (f"; and {len(dirty) - 10} more" if len(dirty) > 10 else "")
         problems.append(f"uncommitted changes: {shown}")
@@ -576,7 +600,9 @@ class Checker:
         self._proto_python = None
         self._proto_lock = threading.Lock()
         self.gui_dir = ROOT / "gui"
-        self.build_lock = threading.Lock()  # builds take turns (Checker.engine)
+        # Builds take turns (Checker.build_engine). The other heavy phases (flutter's analyze, tests and gui-e2e, the
+        # piece-parity render) take it too, and an alone test folder holds it: nothing heavy runs beside one.
+        self.build_lock = threading.Lock()
 
     def require_cmake(self):
         if not self.cmake:
@@ -676,8 +702,12 @@ class Checker:
         self.check_flutter_version(flutter, "gui-flutter-version.log")
         gui_dir = self.gui_dir
         run([flutter, "pub", "get"], "gui-pub-get.log", GUI_ANALYZE_TIMEOUT_S, cwd=gui_dir, env=self.env)
-        run([flutter, "analyze", "--no-pub"], "gui-analyze.log", GUI_ANALYZE_TIMEOUT_S, cwd=gui_dir, env=self.env)
-        run([flutter, "test", "--no-pub"], "gui-test.log", GUI_TEST_TIMEOUT_S, cwd=gui_dir, env=self.env)
+        # The flutter phases hold the build lock as builds do: an alone folder's real-time tests run with none beside.
+        with self.build_lock:
+            run([flutter, "analyze", "--no-pub"], "gui-analyze.log", GUI_ANALYZE_TIMEOUT_S, cwd=gui_dir,
+                env=self.env)
+        with self.build_lock:
+            run([flutter, "test", "--no-pub"], "gui-test.log", GUI_TEST_TIMEOUT_S, cwd=gui_dir, env=self.env)
         # With no Engine to embed (an empty DELUGE_ENGINE_BUILD), as the GUI-only build was on CI: the app must still
         # build, and say at start that it has none (gui/macos/embed_engine.sh). gui-e2e builds it with one.
         no_engine = LOGS / "no-engine"
@@ -705,8 +735,9 @@ class Checker:
         env.pop("DELUGE_ENGINE_BIN", None)  # the test must start the Engine in the bundle
         run([flutter, "pub", "get"], "gui-e2e-pub-get.log", GUI_ANALYZE_TIMEOUT_S, cwd=gui_dir, env=env)
         try:
-            run([flutter, "test", "--no-pub", "integration_test", "-d", "macos", f"--dart-define=DELUGE_E2E_CARD={card}"],
-                "gui-e2e.log", GUI_E2E_TIMEOUT_S, cwd=gui_dir, env=env)
+            with self.build_lock:  # it builds the app and runs it: nothing beside an alone folder
+                run([flutter, "test", "--no-pub", "integration_test", "-d", "macos",
+                     f"--dart-define=DELUGE_E2E_CARD={card}"], "gui-e2e.log", GUI_E2E_TIMEOUT_S, cwd=gui_dir, env=env)
         finally:
             left = self.sweep_bundle_engines(gui_dir)
         if left:
@@ -806,8 +837,9 @@ class Checker:
         if render is None:
             raise StepFailed("piece-parity: no generator_render after the build")
         env = dict(self.env, DELUGE_FIRMWARE_DIR=str(self.firmware_dir))
-        run([sys.executable, "-m", "tools.parity", "pieces", "--stored", "--engine", engine, "--render", render],
-            "piece-parity.log", TEST_TIMEOUT_S, env=env)
+        with self.build_lock:  # two renders at full speed: nothing beside an alone folder
+            run([sys.executable, "-m", "tools.parity", "pieces", "--stored", "--engine", engine, "--render", render],
+                "piece-parity.log", TEST_TIMEOUT_S, env=env)
 
 
 ASAN_CMAKE_ARGS = ["-DCMAKE_BUILD_TYPE=Debug", "-DDELUGE_SANITIZE=ON"]

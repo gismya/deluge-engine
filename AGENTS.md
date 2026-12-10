@@ -22,7 +22,7 @@ deluge-engine builds the Deluge community firmware's sound code for macOS (Apple
 There is no CI: the user removed the macOS runner on 2026-12-10, because it only added friction when the tests run locally anyway. `python3 tools/check.py` is the gate (spec §11). It runs the factory-content guard, the tool tests, the startup text-hash guard, the GUI's tests and build, the ASan+UBSan and release builds with their test folders, the GUI's integration test, Piece Parity, and the firmware's 64-bit `PointerKeyTests`. Its docstring lists the steps. Logs go to `build/check/`, one per test folder, with a summary at the end.
 
 - Run it in full before a PR's first push, under the shared lock.
-- After that (fix rounds, merges of main), run `python3 tools/check.py --changed BASE`, where BASE is the head your last passing check ran on. It runs the steps that everything since then touches, your fixes and main's merged commits alike, and prints which and why. (Without BASE it diffs against `origin/main`, which misses main's commits once you have merged them.) Its map:
+- After that (fix rounds, merges of main), run `python3 tools/check.py --changed` on the tree with current `main` merged in. It runs the steps your branch's own changes touch (`git diff origin/main...HEAD`), and prints which and why. Its map:
   - `guards`: always. Docs (`docs/`, `*.md`) need nothing more;
   - `engine/` or `CMakeLists.txt` → `asan`, `release`, `piece-parity`, `gui-e2e`;
   - `gui/` → `gui`, `release`, `gui-e2e`;
