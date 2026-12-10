@@ -409,7 +409,7 @@ A Flutter app in `gui/`, for macOS in v1. It is written with nothing that stops 
 
 **Tests.**
 - Widget tests and golden tests run headless with `flutter test`, against `FakeBackend`. Goldens cover Setup, Compare and Timeline, with the picker open and closed, at 1440×900, 1100×720, 1280×800 and 800×1280.
-- Golden images compare with a tolerance of 0.5% of pixels, because text rendering differs between macOS versions. CI is the reference machine.
+- Golden images compare with a tolerance of 0.5% of pixels, because text rendering differs between macOS versions. The reference is the Flutter version in `gui/.flutter-version` on the user's Mac (there is no CI since 2026-12-10).
 - `integration_test`s drive the built app against the real Engine with `--audio null` on `pack/` content: the Piece flow (G5), then Setups and a restart (G7).
 - The fake data may use factory preset names. It never includes factory audio.
 
@@ -491,6 +491,8 @@ Piece Parity is local only. CI checks that a Piece on `pack/` content renders th
 - **FMA and denormals:** not audible. `-ffp-contract=off` and FZ (§3.3) keep the Engine close anyway.
 
 ## 11. CI and checks
+
+> **Changed 2026-12-10 (user):** there is no CI any more; the macOS runner was removed because it only added friction when the tests run locally anyway. `tools/check.py` on the agent's Mac is the gate, and the nightly canary is gone (run `tools/check.py --firmware-dir` against the firmware's tip by hand). The job list below describes what `tools/check.py` runs. **Where these specs (v1 and v2) say CI, read `tools/check.py`.** What only CI checked, and where it went: the **compiler guard** (a configure with Apple clang 17 must stop with "is too old for the firmware") is now untested, because this Mac has no old Xcode; the **toolchain pins** (Flutter from `gui/.flutter-version`, the Xcode version), the **clean checkout at the pinned firmware commit**, the **real-time Kit test** that skips unless `CI` is set, and the **GUI build with no Engine** move into `tools/check.py` with T1 (#209/#219).
 
 - GitHub Actions on a macOS arm64 runner. The firmware submodule is public.
 - **Engine jobs:** an ASan plus UBSan build at `-O1`, and a release build at `-O2`. Tests:
