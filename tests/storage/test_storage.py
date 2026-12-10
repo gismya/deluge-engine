@@ -27,6 +27,13 @@ def binary():
 
 
 class StorageLayerTests(unittest.TestCase):
+    def test_card_folder_writes(self):
+        """tests/storage/test_card_folder.cpp (E45): SaveSound's path rules, `exists`, the temporary file and rename."""
+        with tempfile.TemporaryDirectory(prefix="deluge-e45-folder-") as tmp:
+            r = subprocess.run([str(build_dir() / "test_card_folder"), tmp], capture_output=True, text=True,
+                               timeout=60)
+            self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+
     def test_unit_suite(self):
         with tempfile.TemporaryDirectory(prefix="deluge-e3-unit-") as tmp:
             r = subprocess.run(

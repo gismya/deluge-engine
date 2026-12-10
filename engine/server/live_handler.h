@@ -42,6 +42,18 @@
 //   SoundOpened{ok false}. While the Piece plays, Edit and OpenSound answer ErrorReply, GetSoundXml gives the kept
 //   bytes, and CloseSound drops them. A sound that can't be written keeps the Piece from playing
 //   (ErrorReply{play_piece}).
+// - SaveSound (E45, spec-v2 §6.1, §10.4), capability `save`: a live-thread job in the same queue, so it holds every Edit
+//   before it. ErrorReply{save_sound} with no card, a Piece playing live or no sound open; otherwise SoundSaved. The
+//   path checks (card_folder::checkSavePath) and `exists` (a file of that name in the card folder, without case, and
+//   overwrite false) refuse with SoundSaved{ok false} before anything is written. Then the overlay writer writes the
+//   file at its path, card_folder::save copies those bytes into the card folder through a temporary file and a
+//   rename, and the Editor sound takes the file's name and path. SoundSaved{path} names the file as the card has it
+//   (a replaced file keeps its own case). Then the card image refreshes as a same-folder SetCard does: `next` gets
+//   one, so its CardStatus, Catalog and Genres follow SoundSaved.
+// - Late files (E45, spec-v2 §6.3): before a command that names a card path reads it (OpenSound by path, SetSetup's
+//   bindings and FX song, a preset Audition, PlayPiece's picks), a file the card folder has that the image the
+//   firmware booted on lacks, or holds with another size or mtime, is copied into the overlay through FatFS. The
+//   Engine's own saves count as in the image.
 //
 // Portable: no firmware or Apple headers. The firmware is behind LiveFirmware (serve: engine/cli/serve_live.cpp).
 #pragma once
@@ -49,6 +61,7 @@
 #include "core/engine.h"
 #include "core/piece_render.h"
 #include "pump/midi_in.h"
+#include "server/card_folder.h"
 #include "server/devices.h"
 #include "server/handler.h"
 
@@ -59,6 +72,7 @@
 #include <cstdint>
 #include <deque>
 #include <functional>
+#include <map>
 #include <memory>
 #include <mutex>
 #include <optional>
@@ -165,6 +179,14 @@ public:
 	// back.
 	virtual void writeSound(const std::string& overlayPath,
 	                        std::function<void(bool ok, std::string xml, std::string error)> done) = 0;
+	// After boot (E45, spec-v2 §6.3): the files of the card image it booted on, as that image's manifest has them.
+	virtual std::vector<core::CardFile> bootedCardFiles() = 0;
+	// After boot, like setSetup (E45): core::Engine's writeCardFile (a late file's bytes into the overlay at `path`)
+	// and nameSound (the Editor sound takes a saved file's name and path, spec-v2 §6.1 step 4).
+	virtual void putCardFile(const std::string& path, std::string bytes,
+	                         std::function<void(bool ok, std::string error)> done) = 0;
+	virtual void nameSound(const std::string& name, const std::string& sourcePath,
+	                       std::function<void(bool ok, std::string error)> done) = 0;
 	// After boot, from the protocol thread: a Note for the editor (`Note` on channel 0, spec-v2 §5.2). False: dropped.
 	virtual bool editorNote(bool on, uint8_t note, uint8_t velocity) = 0;
 	// After boot. The MIDI input's bytes, from its receive thread (one producer; real-time safe). False: dropped.
@@ -241,6 +263,10 @@ private:
 	void runEdit(const core::EditRequest& request);
 	void runGetSoundXml();
 	void runRecoveryCopy();
+	void runSaveSound(const std::string& path, bool overwrite);
+	// Live thread (E45): copies a late file named by `cardPath` into the overlay. Empty when there was nothing to do
+	// or it was copied; else why it couldn't be. Empty optional when shutting down.
+	std::optional<std::string> bringInLateFile(const std::string& cardPath);
 	// Live thread: the overlay writer into _ENGINE/EDITOR.XML. Empty optional when shutting down; else ok, the bytes
 	// or why not.
 	struct Written {
@@ -300,6 +326,10 @@ private:
 		bool dirty = false;   // an edit changed it since the last SoundXml
 	} sound_;
 	std::optional<core::OpenSoundRequest> keptSound_;
+	// Live thread only (E45): the card folder the firmware booted on, and the stamp of each file its card image holds
+	// (keyed by card_folder::foldCase of the path), updated as late files and saves reach the overlay.
+	std::string liveCard_;
+	std::map<std::string, card_folder::Stamp> overlayFiles_;
 	// When the recovery copy is due (live thread; runJobs waits for it as well as for jobs).
 	std::optional<std::chrono::steady_clock::time_point> recoveryDue_;
 

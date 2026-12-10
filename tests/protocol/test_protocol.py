@@ -52,13 +52,14 @@ class ProtocolServeTests(unittest.TestCase):
             self.assertEqual(hello.protocol_version, 2)
             self.assertTrue(hello.engine_version, "engine_version should be non-empty")
             self.assertTrue(hello.firmware_commit, "firmware_commit should be non-empty")
-            # E15, E12, E19, E44 (editor); E41 adds v2 schema without advertising unimplemented v2 capabilities.
+            # E15, E12, E19, E44 (editor), E45 (save); E41 adds v2 schema without advertising unimplemented v2
+            # capabilities.
             # send_to_deluge (E61) isn't here either: EngineClient sets DELUGE_ENGINE_NO_DELUGE_MIDI, so this serve,
             # with MIDI and without --deluge-udp, has no route to a Deluge.
             self.assertEqual(list(hello.capabilities),
-                             ["pieces", "render", "setups", "audition", "play_live", "editor"])
+                             ["pieces", "render", "setups", "audition", "play_live", "editor", "save"])
             for v2_cap in engine_client.V2_CAPABILITIES:
-                if v2_cap != engine_client.CAPABILITY_EDITOR:
+                if v2_cap not in (engine_client.CAPABILITY_EDITOR, engine_client.CAPABILITY_SAVE):
                     self.assertNotIn(v2_cap, hello.capabilities)
 
             # E16: Devices goes out right after Hello (spec §7.4).
@@ -110,7 +111,7 @@ class ProtocolServeTests(unittest.TestCase):
 
     def test_v2_unimplemented_commands_get_error_reply_and_new_fields_ignored(self):
         """E41 (spec-v2 §10.3-§10.6): every new GUI->Engine command not yet implemented gets ErrorReply
-        (unimplemented). The editor's (E44) answer before a card that the live Engine isn't running (CloseSound answers
+        (unimplemented). The editor's (E44) and SaveSound (E45) answer before a card that the live Engine isn't running (CloseSound answers
         nothing); tests/protocol/test_editor_serve.py tests them with one. SetSetup's editor channel is 0 (none) before
         a card. SetDevices.deluge_port is accepted (E61). SendToDeluge and CancelSend (E61) are tested in
         tests/send/test_send_serve.py, always with --deluge-udp: never here, where serve would send through CoreMIDI."""
@@ -122,7 +123,7 @@ class ProtocolServeTests(unittest.TestCase):
                  lambda: client.open_sound(path="SYNTHS/A.XML", name="A", source_path="SYNTHS/A.XML")),
                 ("edit", "send setcard first", lambda: client.edit(seq=1, settings=[("osc1.type", "saw")])),
                 ("get_sound_xml", "send setcard first", lambda: client.get_sound_xml()),
-                ("save_sound", "not implemented", lambda: client.save_sound("SYNTHS/Out.XML", overwrite=False)),
+                ("save_sound", "send setcard first", lambda: client.save_sound("SYNTHS/Out.XML", overwrite=False)),
                 ("roll", "not implemented", lambda: client.roll("r1", "pad")),
             ]
             for expected_cmd, text, invoke in commands:

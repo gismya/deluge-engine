@@ -325,6 +325,7 @@ add_library(engine_server STATIC
   engine/server/devices.cpp
   engine/server/editor_messages.cpp
   engine/server/live_handler.cpp
+  engine/server/card_folder.cpp
   engine/server/send_handler.cpp)
 set_target_properties(engine_server PROPERTIES CXX_STANDARD 23)
 target_include_directories(engine_server PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/engine" "${GEN}")
@@ -446,6 +447,13 @@ set_target_properties(test_protocol_unit PROPERTIES CXX_STANDARD 23)
 target_compile_options(test_protocol_unit PRIVATE ${ENGINE_WARNINGS} ${SAN_FLAGS})
 target_link_libraries(test_protocol_unit PRIVATE engine_server)
 target_link_options(test_protocol_unit PRIVATE ${SAN_FLAGS})
+
+# Writing to the card folder (E45, spec-v2 §6): portable, against temporary folders.
+add_executable(test_card_folder tests/storage/test_card_folder.cpp)
+set_target_properties(test_card_folder PROPERTIES CXX_STANDARD 23)
+target_compile_options(test_card_folder PRIVATE ${ENGINE_WARNINGS} ${SAN_FLAGS})
+target_link_libraries(test_card_folder PRIVATE engine_server)
+target_link_options(test_card_folder PRIVATE ${SAN_FLAGS})
 
 add_executable(test_live_unit tests/protocol/test_live_unit.cpp)
 set_target_properties(test_live_unit PROPERTIES CXX_STANDARD 23)

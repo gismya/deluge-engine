@@ -187,6 +187,8 @@ void testIncrementalBuilder(const fs::path& tempDir) {
 	CHECK(writeHostFile(cardDir / "SAMPLES/SUB/ONE.WAV", std::string(40000, 'X'))); // > 1 cluster (32 KiB)
 	CHECK(writeHostFile(cardDir / ".DS_Store", "ignored-macos-junk"));
 	CHECK(writeHostFile(cardDir / "SYNTHS/._A.XML", "ignored-appledouble"));
+	// A save's temporary file that a crash left behind (E45, spec-v2 §6.1) never reaches the image.
+	CHECK(writeHostFile(cardDir / "SYNTHS/._engine-save-0123abcd89ef4567", "<sound>crash leftover</sound>\n"));
 
 	// Build on a dedicated worker thread (spec §3.6: never on engine thread).
 	std::vector<std::pair<uint32_t, uint32_t>> progress;
@@ -211,6 +213,24 @@ void testIncrementalBuilder(const fs::path& tempDir) {
 	CHECK(!progress.empty());
 	CHECK(progress.front().first == 0 && progress.front().second == 9);
 	CHECK(progress.back().first == 9 && progress.back().second == 9);
+	// The files the image holds, as its manifest has them (E45: the live Engine's late-file check).
+	auto fileOf = [](const plat::CardImageResult& r, const std::string& path) -> const plat::CardImageFile* {
+		for (const plat::CardImageFile& f : r.files) {
+			if (f.relPath == path) {
+				return &f;
+			}
+		}
+		return nullptr;
+	};
+	auto mtimeOf = [](const fs::path& p) {
+		struct stat st {};
+		::stat(p.c_str(), &st);
+		return static_cast<int64_t>(st.st_mtimespec.tv_sec) * 1'000'000'000LL + st.st_mtimespec.tv_nsec;
+	};
+	CHECK(r1.files.size() == 9);
+	CHECK(fileOf(r1, "SYNTHS/._engine-save-0123abcd89ef4567") == nullptr && fileOf(r1, "SYNTHS/._A.XML") == nullptr);
+	const plat::CardImageFile* a1 = fileOf(r1, "SYNTHS/A.XML");
+	CHECK(a1 != nullptr && a1->size == 24 && a1->mtimeNs == mtimeOf(cardDir / "SYNTHS/A.XML"));
 
 	struct stat imgStatBefore {};
 	CHECK(::stat(r1.imagePath.c_str(), &imgStatBefore) == 0);
@@ -235,6 +255,7 @@ void testIncrementalBuilder(const fs::path& tempDir) {
 		CHECK(readFatFile("SAMPLES/SUB/ONE.WAV", s) && s.size() == 40000 && s[0] == 'X' && s.back() == 'X');
 		CHECK(!fatFileExists(".DS_Store"));
 		CHECK(!fatFileExists("SYNTHS/._A.XML"));
+		CHECK(!fatFileExists("SYNTHS/._engine-save-0123abcd89ef4567"));
 		f_mount(nullptr, "", 1);
 	}
 	plat::closeCardImage();
@@ -247,6 +268,7 @@ void testIncrementalBuilder(const fs::path& tempDir) {
 	CHECK(r2.filesWritten == 0);
 	CHECK(r2.filesRemoved == 0);
 	CHECK(r2.imagePath == r1.imagePath);
+	CHECK(r2.files.size() == 9);
 	struct stat imgStatHit {};
 	CHECK(::stat(r2.imagePath.c_str(), &imgStatHit) == 0 && imgStatHit.st_ino == imgStatBefore.st_ino);
 
@@ -279,6 +301,9 @@ void testIncrementalBuilder(const fs::path& tempDir) {
 	CHECK(r3.filesRemoved == 2); // OLD_NAME, ONE.WAV
 	CHECK(r3.dirsRemoved >= 1);  // SAMPLES/SUB removed
 	CHECK(r3.totalFiles == 9);
+	const plat::CardImageFile* a3 = fileOf(r3, "SYNTHS/A.XML");
+	CHECK(r3.files.size() == 9 && fileOf(r3, "SYNTHS/OLD_NAME.XML") == nullptr && fileOf(r3, "KITS/NEW_KIT.XML") != nullptr);
+	CHECK(a3 != nullptr && a3->size == 32 && a3->mtimeNs == mtimeOf(cardDir / "SYNTHS/A.XML"));
 	CHECK(!progress.empty() && progress.back().first == 9 && progress.back().second == 9);
 
 	// Incremental refresh must replace card.img via COW clone + atomic rename (new inode, never mutated in place).
@@ -304,6 +329,7 @@ void testIncrementalBuilder(const fs::path& tempDir) {
 		CHECK(readFatFile("KITS/NEW_KIT.XML", s) && s == "<kit>hello</kit>\n");
 		CHECK(!fatFileExists("SAMPLES/SUB/ONE.WAV"));
 		CHECK(!fatFileExists("SAMPLES/SUB"));
+		CHECK(!fatFileExists("SYNTHS/._engine-save-0123abcd89ef4567"));
 		f_mount(nullptr, "", 1);
 	}
 	plat::closeCardImage();

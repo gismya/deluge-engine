@@ -25,7 +25,7 @@ are listed after it.
 - [The platform layer and 64-bit](implementation-notes/platform.md): startup and timers, the host GMA arena
   (deterministic addresses, double frees, ASan), the LP64 audit. E2, E22, E32, E33.
 - [The card, the image and storage](implementation-notes/storage.md): `pack/` licences, the card image, FatFS and the
-  sector device, the write overlay, spawning child processes. E1, E3, E12, E15, E33, E44, G5, G12, G15.
+  sector device, the write overlay, spawning child processes. E1, E3, E12, E15, E33, E44, E45, G5, G12, G15.
 - [The firmware in the host](implementation-notes/firmware-in-host.md): boot and presets, Setup mode, Kits, the FX
   song, the DX7 kernel. E4, E5, E6, E11, E13, E20, E36, E37, G12, spike #143.
 - [Pieces, offline and live](implementation-notes/pieces.md): `render --piece`, test events, Perform's log, the
@@ -35,7 +35,7 @@ are listed after it.
 - [MIDI input](implementation-notes/midi.md): CoreMIDI (the hub, UMP, sources), the pump's two MIDI queues and SysEx
   cuts, MIDI in Setup mode. E8, E9, E12, E24, E32, E33, E44, E61, T1, #123.
 - [The protocol and serve](implementation-notes/protocol-serve.md): codegen and naming, render workers and the `list`
-  helper, the live firmware in serve, Devices, shutdown. E10, E12, E15, E16, E24, E41, E44, E61, G1, G7, G10.
+  helper, the live firmware in serve, Devices, shutdown. E10, E12, E15, E16, E24, E41, E44, E45, E61, G1, G7, G10.
 - [Parity: the Reference driver and the preset tiers](implementation-notes/parity.md): delugemu References, the
   sample clock, the metrics, baselines and the gate, why presets fail, Song FX presets. E1, E5, E6, E7, E11, E13, E18,
   E20, E23, E35, E37, T1.

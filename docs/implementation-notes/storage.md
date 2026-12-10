@@ -16,7 +16,11 @@ Engine's child processes.
   with 32 KiB clusters needs ~2.1 GB, so the image is sparse. (E1, E3)
 - **Never change `card.img` in place.** A refresh clones it (`clonefile()`), updates and `fsync`s the clone and renames
   it over, under `build.lock`, so readers keep their old inode. A live firmware doesn't see presets added since it
-  opened the image until a restart. (E3, E12)
+  opened the image until a restart, except the late files serve copies into its overlay. (E3, E12, E45)
+- **`._engine-save-*` stays out of images only because `scanFolder` skips every name that starts with a dot.** Keep
+  that skip if the scan changes, or a crash's half-written save reaches the card image and the Catalog. (E45)
+- **A late file is found by size and mtime against the booted image's manifest, nothing more:** a file put back with
+  the same size and an old mtime it kept (`cp -p`, a restore) isn't seen as changed. (E45)
 
 ## FatFS and the sector device
 

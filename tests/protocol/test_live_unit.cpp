@@ -2,9 +2,11 @@
 // MIDI input: SetCard boots once, SetSetup and Audition run one at a time in order, Note and MIDI in reach the
 // firmware with MidiActivity throttled per channel, the MIDI half of SetDevices and Devices, Freeze, the card change.
 // E44 (spec-v2 §5, §10.3): the editor's commands, one reply per Edit in order, the recovery copy, and the Editor sound
-// kept across a live Piece.
+// kept across a live Piece. E45 (spec-v2 §6): SaveSound in the queue's order, its path checks and `exists`, the copy
+// into a temporary card folder, the refresh after SoundSaved, and late files copied into the overlay.
 // The real firmware behind it is tested end to end by tests/protocol/test_live.py.
 
+#include "server/card_folder.h"
 #include "server/devices.h"
 #include "server/live_handler.h"
 
@@ -13,6 +15,8 @@
 #include <chrono>
 #include <condition_variable>
 #include <cstdio>
+#include <filesystem>
+#include <fstream>
 #include <functional>
 #include <mutex>
 #include <string>
@@ -93,9 +97,13 @@ public:
 		devices->setAudioOutputs({"Speakers"});
 		devices->start(sender);
 	}
-	void handle(const epb::ToEngine& msg, srv::MessageSender&) override {
+	void handle(const epb::ToEngine& msg, srv::MessageSender& sender) override {
 		std::lock_guard<std::mutex> lock(mutex);
 		got.push_back(msg);
+		if (msg.kind_case() == epb::ToEngine::kSetCard) {
+			// How many SoundSaved had gone out when each SetCard came (the refresh follows its save's reply).
+			savedBeforeSetCard.push_back(static_cast<RecordingSender&>(sender).count(epb::FromEngine::kSoundSaved));
+		}
 	}
 	void onShutdown() override {
 		devices->stop();
@@ -110,6 +118,7 @@ public:
 	std::shared_ptr<srv::DevicesReporter> devices = std::make_shared<srv::DevicesReporter>();
 	std::mutex mutex;
 	std::vector<epb::ToEngine> got;
+	std::vector<size_t> savedBeforeSetCard;
 	int shutdowns = 0;
 };
 
@@ -264,6 +273,19 @@ public:
 			done(true, "<sound v=" + std::to_string(soundValue) + "/>", "");
 		});
 	}
+	std::vector<core::CardFile> bootedCardFiles() override {
+		std::lock_guard<std::mutex> lock(mutex_);
+		return bootFiles;
+	}
+	void putCardFile(const std::string& path, std::string bytes, std::function<void(bool, std::string)> done) override {
+		post("put " + path + " " + bytes, [done = std::move(done)] { done(true, ""); });
+	}
+	void nameSound(const std::string& name, const std::string& sourcePath,
+	               std::function<void(bool, std::string)> done) override {
+		post("name " + name + " " + sourcePath, [this, done = std::move(done)] {
+			done(soundOpen, soundOpen ? "" : "no sound is open");
+		});
+	}
 	bool editorNote(bool on, uint8_t note, uint8_t velocity) override {
 		std::lock_guard<std::mutex> lock(mutex_);
 		editorNotes.push_back({on ? uint8_t{1} : uint8_t{0}, note, velocity});
@@ -311,6 +333,7 @@ public:
 	std::atomic<bool> failForGood{false};
 	std::atomic<bool> failLeave{false};
 	std::vector<std::string> boots;
+	std::vector<core::CardFile> bootFiles; // what bootedCardFiles() reports
 	std::vector<uint8_t> midi;
 	std::vector<uint8_t> notes;
 	std::vector<std::array<uint8_t, 3>> editorNotes; // on (1/0), note, velocity
@@ -483,7 +506,7 @@ struct Rig {
 void testCapabilitiesAndBeforeTheCard() {
 	Rig rig;
 	const std::vector<std::string> caps = rig.handler->capabilities();
-	CHECK((caps == std::vector<std::string>{"pieces", "render", "setups", "audition", "play_live", "editor"}));
+	CHECK((caps == std::vector<std::string>{"pieces", "render", "setups", "audition", "play_live", "editor", "save"}));
 	CHECK(rig.handler->heartbeatStats().voices == 0); // next's until the firmware runs
 
 	// Devices at connect carries both lists.
@@ -1191,6 +1214,196 @@ void testPieceKeepsTheSound() {
 	CHECK(ran.size() == 14 && ran[13] == "edit 4" && ran[12] == "setup 1");
 }
 
+namespace fs = std::filesystem;
+namespace cf = deluge::engine::server::card_folder;
+
+void writeFile(const fs::path& path, const std::string& text) {
+	fs::create_directories(path.parent_path());
+	std::ofstream out(path, std::ios::binary | std::ios::trunc);
+	out << text;
+}
+
+std::string readFile(const fs::path& path) {
+	std::ifstream in(path, std::ios::binary);
+	return std::string(std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>());
+}
+
+epb::ToEngine saveSound(const std::string& path, bool overwrite) {
+	epb::ToEngine m;
+	m.mutable_save_sound()->set_path(path);
+	m.mutable_save_sound()->set_overwrite(overwrite);
+	return m;
+}
+
+// A temporary card folder, removed at the end.
+struct TempCard {
+	fs::path dir;
+	TempCard() {
+		char pattern[] = "/tmp/deluge-e45-unit-XXXXXX";
+		dir = ::mkdtemp(pattern);
+	}
+	~TempCard() {
+		std::error_code ec;
+		fs::remove_all(dir, ec);
+	}
+	core::CardFile file(const std::string& path) const {
+		cf::Stamp s;
+		cf::statFile(dir.string(), path, &s);
+		return {path, s.size, s.mtimeNs};
+	}
+};
+
+size_t countRan(const std::vector<std::string>& ran, const std::string& prefix) {
+	return static_cast<size_t>(
+	    std::count_if(ran.begin(), ran.end(), [&](const std::string& r) { return r.rfind(prefix, 0) == 0; }));
+}
+
+void testSaveSound() {
+	TempCard card;
+	writeFile(card.dir / "SYNTHS/Theirs.XML", "<sound theirs/>");
+	writeFile(card.dir / "SYNTHS/A.XML", "<sound a/>");
+	Rig rig;
+	rig.firmware.bootFiles = {card.file("SYNTHS/Theirs.XML"), card.file("SYNTHS/A.XML")};
+	rig.setCard(card.dir.string());
+	CHECK(rig.waitBooted());
+	epb::FromEngine msg;
+	size_t at = 0;
+	auto saved = [&](epb::FromEngine* out) {
+		return rig.sender.waitFor(epb::FromEngine::kSoundSaved, out, &at);
+	};
+	auto refusal = [&](epb::FromEngine* out) {
+		return rig.sender.waitFor(epb::FromEngine::kError, out, &at, 10s,
+		                          [](const epb::FromEngine& m) { return m.error().command() == "save_sound"; });
+	};
+
+	// No sound open: refused whole, nothing written.
+	rig.send(saveSound("SYNTHS/Mine.XML", false));
+	CHECK(refusal(&msg) && msg.error().message() == "no sound is open");
+
+	rig.openSound("SYNTHS/A.XML");
+	rig.edit(1, "v", 7);
+	CHECK(rig.sender.waitFor(epb::FromEngine::kSoundChanged, &msg, &at));
+	const auto before = rig.firmware.ran().size();
+
+	// The path checks and `exists` answer SoundSaved{ok false} before anything is written; the card stays as it was.
+	for (const char* bad : {"SYNTHS/Bad?.XML", "KITS/K.XML", "SYNTHS/../X.XML", "SYNTHS/X.TXT"}) {
+		rig.send(saveSound(bad, true));
+		CHECK(saved(&msg));
+		CHECK(msg.sound_saved().path() == bad && !msg.sound_saved().ok() && !msg.sound_saved().error().empty());
+	}
+	for (const char* theirs : {"SYNTHS/Theirs.XML", "synths/THEIRS.xml"}) {
+		rig.send(saveSound(theirs, false));
+		CHECK(saved(&msg));
+		CHECK(msg.sound_saved().path() == theirs && !msg.sound_saved().ok() && msg.sound_saved().error() == "exists");
+	}
+	CHECK(readFile(card.dir / "SYNTHS/Theirs.XML") == "<sound theirs/>");
+	CHECK(rig.firmware.ran().size() == before); // no write, no name
+	CHECK(rig.next.count(epb::ToEngine::kSetCard) == 1); // no refresh
+
+	// A new file: the edit before it is in it, the sound takes its name, then the card refreshes after SoundSaved.
+	rig.edit(2, "v", 8);
+	rig.send(saveSound("SYNTHS/MINE/Mine.XML", false));
+	CHECK(saved(&msg));
+	CHECK(msg.sound_saved().ok() && msg.sound_saved().path() == "SYNTHS/MINE/Mine.XML");
+	CHECK(readFile(card.dir / "SYNTHS/MINE/Mine.XML") == "<sound v=8/>");
+	const std::vector<std::string> ran = rig.firmware.ran();
+	CHECK(ran.size() == before + 3 && ran[before] == "edit 2" && ran[before + 1] == "write SYNTHS/MINE/Mine.XML"
+	      && ran[before + 2] == "name Mine SYNTHS/MINE/Mine.XML");
+	for (int i = 0; i < 200 && rig.next.count(epb::ToEngine::kSetCard) < 2; ++i) {
+		std::this_thread::sleep_for(5ms);
+	}
+	CHECK(rig.next.count(epb::ToEngine::kSetCard) == 2);
+	{
+		std::lock_guard<std::mutex> lock(rig.next.mutex);
+		CHECK(rig.next.got.back().set_card().folder() == card.dir.string());
+		CHECK(rig.next.savedBeforeSetCard.size() == 2 && rig.next.savedBeforeSetCard[1] > 0);
+	}
+
+	// Overwriting needs overwrite; the file keeps its own name and SoundSaved names it so.
+	rig.edit(3, "v", 9);
+	rig.send(saveSound("SYNTHS/theirs.xml", true));
+	CHECK(saved(&msg));
+	CHECK(msg.sound_saved().ok() && msg.sound_saved().path() == "SYNTHS/Theirs.XML");
+	CHECK(readFile(card.dir / "SYNTHS/Theirs.XML") == "<sound v=9/>");
+	CHECK(rig.firmware.ran().back() == "name Theirs SYNTHS/Theirs.XML");
+
+	// GetSoundXml after the save answers in order with the sound's bytes.
+	rig.getSoundXml();
+	CHECK(rig.sender.waitFor(epb::FromEngine::kSoundXml, &msg, &at));
+	CHECK(msg.sound_xml().xml() == "<sound v=9/>" && msg.sound_xml().seq() == 3);
+
+	// Opening its own save again copies nothing in: the overlay has it.
+	rig.openSound("SYNTHS/MINE/Mine.XML");
+	CHECK(rig.sender.waitFor(epb::FromEngine::kSoundOpened, &msg, &at));
+	CHECK(countRan(rig.firmware.ran(), "put ") == 0);
+
+	// While a Piece plays: refused whole.
+	rig.send(playPiece("techno-dub", 1));
+	rig.send(saveSound("SYNTHS/Later.XML", false));
+	CHECK(refusal(&msg) && msg.error().message().find("Piece") != std::string::npos);
+	CHECK(!fs::exists(card.dir / "SYNTHS/Later.XML"));
+	rig.send(stopPiece());
+	CHECK(rig.sender.waitFor(epb::FromEngine::kSetupApplied, &msg, &at));
+	// No temporary file is left in the card.
+	for (const auto& e : fs::recursive_directory_iterator(card.dir)) {
+		CHECK(e.path().filename().string().rfind(cf::kTempPrefix, 0) != 0);
+	}
+}
+
+void testLateFiles() {
+	TempCard card;
+	writeFile(card.dir / "SYNTHS/Old.XML", "<sound old/>");
+	writeFile(card.dir / "SONGS/S.XML", "<song/>");
+	Rig rig;
+	rig.firmware.bootFiles = {card.file("SYNTHS/Old.XML"), card.file("SONGS/S.XML")};
+	rig.setCard(card.dir.string());
+	CHECK(rig.waitBooted());
+	epb::FromEngine msg;
+	size_t at = 0;
+
+	// A file the booted image has, unchanged: nothing to copy.
+	rig.openSound("SYNTHS/Old.XML");
+	CHECK(rig.sender.waitFor(epb::FromEngine::kSoundOpened, &msg, &at));
+	CHECK(countRan(rig.firmware.ran(), "put ") == 0);
+
+	// A file added after boot, named in another case: copied in (under its own name) before the open reads it, once.
+	writeFile(card.dir / "SYNTHS/Late.XML", "<sound late/>");
+	rig.openSound("synths/late.xml");
+	CHECK(rig.sender.waitFor(epb::FromEngine::kSoundOpened, &msg, &at));
+	std::vector<std::string> ran = rig.firmware.ran();
+	CHECK(ran.size() >= 2 && ran[ran.size() - 2] == "put SYNTHS/Late.XML <sound late/>"
+	      && ran.back() == "open synths/late.xml");
+	rig.openSound("SYNTHS/Late.XML");
+	CHECK(rig.sender.waitFor(epb::FromEngine::kSoundOpened, &msg, &at));
+	CHECK(countRan(rig.firmware.ran(), "put ") == 1);
+
+	// A file changed after boot: its new bytes go in, for an open, a Setup's binding and FX song, and an Audition.
+	writeFile(card.dir / "SYNTHS/Old.XML", "<sound old, changed/>");
+	writeFile(card.dir / "SONGS/S.XML", "<song changed/>");
+	rig.setSetup({{1, "SYNTHS/Old.XML"}}, "SONGS/S.XML");
+	CHECK(rig.sender.waitFor(epb::FromEngine::kSetupApplied, &msg, &at));
+	ran = rig.firmware.ran();
+	CHECK(countRan(ran, "put SYNTHS/Old.XML <sound old, changed/>") == 1);
+	CHECK(countRan(ran, "put SONGS/S.XML <song changed/>") == 1);
+	CHECK(ran.back().rfind("setup 1", 0) == 0);
+	writeFile(card.dir / "SYNTHS/Aud.XML", "<sound aud/>");
+	epb::ToEngine audition;
+	audition.mutable_audition()->set_path("SYNTHS/Aud.XML");
+	audition.mutable_audition()->set_note(60);
+	const size_t ranBefore = rig.firmware.ran().size();
+	rig.send(audition);
+	CHECK(rig.firmware.waitRan(ranBefore + 2));
+	ran = rig.firmware.ran();
+	CHECK(ran[ran.size() - 2] == "put SYNTHS/Aud.XML <sound aud/>" && ran.back().rfind("audition SYNTHS/Aud.XML", 0) == 0);
+
+	// A path that isn't a file of the card folder, or leaves it, copies nothing.
+	rig.openSound("SYNTHS/Nowhere.XML");
+	rig.openSound("../outside.XML");
+	CHECK(rig.sender.waitFor(epb::FromEngine::kSoundOpened, &msg, &at));
+	CHECK(rig.sender.waitFor(epb::FromEngine::kSoundOpened, &msg, &at));
+	CHECK(countRan(rig.firmware.ran(), "put ") == 4);
+}
+
 } // namespace
 
 int main() {
@@ -1212,6 +1425,8 @@ int main() {
 	testEditorChannel();
 	testRecoveryCopy();
 	testPieceKeepsTheSound();
+	testSaveSound();
+	testLateFiles();
 	if (gFailures != 0) {
 		std::fprintf(stderr, "test_live_unit: %d failure(s)\n", gFailures);
 		return 1;
