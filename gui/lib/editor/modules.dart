@@ -206,12 +206,42 @@ _Rule? _firstRule(CatalogueSetting s) {
   return null;
 }
 
+/// The stretch goal's group (spec-v2 §15), shown with `try_unsaved` only.
+const String notSavedGroup = 'Not saved';
+
+/// The Not saved group's modules (spec-v2 §15): the Song's reverb with its
+/// sidechain, and the clip's two bend ranges ([isNotSaved]). They sit apart
+/// from [editorModules], so the hidden count and the cable lists leave them
+/// out.
+final List<EditorModule> notSavedModules = [
+  EditorModule(
+    key: 'Song reverb',
+    title: 'Song reverb',
+    group: notSavedGroup,
+    icon: Icons.blur_on_rounded,
+    settings: [
+      for (final s in catalogueSettings)
+        if (isNotSaved(s) && s.name.startsWith('song.reverb.')) s,
+    ],
+  ),
+  EditorModule(
+    key: 'Bend range',
+    title: 'Bend range',
+    group: notSavedGroup,
+    icon: Icons.swap_vert_rounded,
+    settings: [
+      for (final s in catalogueSettings)
+        if (isNotSaved(s) && s.name.startsWith('clip.')) s,
+    ],
+  ),
+];
+
 final Map<String, EditorModule> _moduleByKey = {
-  for (final m in editorModules) m.key: m,
+  for (final m in [...editorModules, ...notSavedModules]) m.key: m,
 };
 
 final Map<String, EditorModule> _moduleBySetting = {
-  for (final m in editorModules)
+  for (final m in [...editorModules, ...notSavedModules])
     for (final s in m.settings) s.name: m,
 };
 
@@ -229,8 +259,12 @@ CatalogueSetting? settingByName(String name) => settingNamed(name);
 String? sectionOf(CatalogueSetting s) {
   if (s.menuPath.length < 3) return null;
   final module = moduleFor(s.name);
-  // An FX module is the second level already.
-  final from = module != null && module.group == 'FX' && _top(s, 'FX') ? 2 : 1;
+  // An FX module, and the Song reverb, is the second level already.
+  final second =
+      module != null &&
+      (module.group == 'FX' || module.key == 'Song reverb') &&
+      _top(s, 'FX');
+  final from = second ? 2 : 1;
   final levels = s.menuPath.sublist(from, s.menuPath.length - 1);
   return levels.isEmpty ? null : levels.join(' › ');
 }

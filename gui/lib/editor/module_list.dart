@@ -195,7 +195,10 @@ class ModuleList extends StatelessWidget {
             child: ListView(
               primary: false,
               padding: const EdgeInsets.only(bottom: 16),
-              children: [for (final g in editorGroups) ..._group(context, g)],
+              children: [
+                for (final g in editorGroups) ..._group(context, g),
+                if (e.tryUnsaved) ..._notSaved(context),
+              ],
             ),
           ),
         ],
@@ -203,20 +206,67 @@ class ModuleList extends StatelessWidget {
     );
   }
 
-  List<Widget> _group(BuildContext context, String group) {
-    final t = AppTokens.of(context);
-    final e = editor;
-    final modules = [
+  List<Widget> _group(BuildContext context, String group) => [
+    Container(
+      height: 40,
+      padding: const EdgeInsets.only(left: 16, right: 16, top: 8),
+      alignment: Alignment.centerLeft,
+      child: SectionLabel(group),
+    ),
+    ..._modules(context, [
       for (final m in editorModules)
         if (m.group == group) m,
-    ];
+    ]),
+  ];
+
+  /// The stretch goal's group (spec-v2 §15): collapsed at first, marked as
+  /// values the file never holds.
+  List<Widget> _notSaved(BuildContext context) {
+    final t = AppTokens.of(context);
+    final e = editor;
+    final open = e.notSavedOpen;
     return [
-      Container(
-        height: 40,
-        padding: const EdgeInsets.only(left: 16, right: 16, top: 8),
-        alignment: Alignment.centerLeft,
-        child: SectionLabel(group),
+      HoverBox(
+        key: const ValueKey('editor-group-not-saved'),
+        onTap: () => e.setNotSavedOpen(!open),
+        builder: (_, hovered) => Container(
+          constraints: const BoxConstraints(minHeight: 48),
+          margin: const EdgeInsets.only(top: 8),
+          padding: const EdgeInsets.only(left: 10, right: 16),
+          color: hovered ? t.bg2 : Colors.transparent,
+          child: Row(
+            children: [
+              Icon(
+                open ? Icons.expand_more_rounded : Icons.chevron_right_rounded,
+                size: 20,
+                color: t.text3,
+              ),
+              const SizedBox(width: 4),
+              const SectionLabel(notSavedGroup),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Align(
+                  alignment: Alignment.centerLeft,
+                  child: Tag('For trying only: not saved', color: t.warn),
+                ),
+              ),
+              if (!open) ...[
+                const SizedBox(width: 8),
+                Text('${notSavedModules.length}', style: t.cap),
+              ],
+            ],
+          ),
+        ),
       ),
+      if (open) ..._modules(context, notSavedModules),
+    ];
+  }
+
+  /// [modules]' rows, then a line for each with nothing to show.
+  List<Widget> _modules(BuildContext context, List<EditorModule> modules) {
+    final t = AppTokens.of(context);
+    final e = editor;
+    return [
       for (final m in modules)
         if (e.showHidden || !moduleHidden(e, m))
           _ModuleRow(editor: e, module: m),

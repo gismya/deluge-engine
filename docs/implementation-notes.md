@@ -47,7 +47,7 @@ are listed after it.
   route, the settings catalogue. E40, E42, E43, E44, G20, spike #143.
 - [The GUI](implementation-notes/gui.md): conventions, fonts and goldens, layout and `FillOrScroll`, widget-test traps,
   the fake Backend, `AppModel`, Engine restarts, the editor GUI and undo, the app bundle and the integration test. G1,
-  G2, G3, G4, G5, G6, G7, G8, G9, G10, G12, G14, G15, G20, G21, G22, G23, G24, G27, G28, T1.
+  G2, G3, G4, G5, G6, G7, G8, G9, G10, G12, G14, G15, G20, G21, G22, G23, G24, G27, G28, G30, T1.
 - [Tests and checks](implementation-notes/checks.md): `tools/check.py` (test folders, `alone`, `--changed`),
   real-time tests, MIDI test flakes, writing sound tests, finding a nondeterminism. E8, E11, E12, E16, E22, E24, E25,
   E27, E36, E61, G12, T1.

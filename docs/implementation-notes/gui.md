@@ -7,7 +7,9 @@ test. The protocol's generated Dart names are in [protocol-serve.md](protocol-se
 ## Setup and conventions
 
 - **Don't run `dart format` over all of `gui/`:** it rewrites about a third of the files. Format only the files you
-  add or change. (G2)
+  add or change. Some files you'd change aren't formatted yet (`fake_backend.dart`, `main.dart`,
+  `small_window_test.dart`): formatting one rewrites the whole file, so keep your edit's own lines formatted and leave
+  the file alone. (G2, G30)
 - **Unix socket paths are short.** macOS limits `sun_path` to 104 bytes and agent `$TMPDIR`s can pass 70, so Dart
   Unix-socket tests bind under `/tmp`, not `Directory.systemTemp`. (G1)
 - **The app keeps no Engine log** (only the last 50 stderr lines in memory). To see it, run serve by hand (`--audio
@@ -137,6 +139,9 @@ test. The protocol's generated Dart names are in [protocol-serve.md](protocol-se
 - **A failed `SoundOpened` can be the Engine's own** (the sound didn't load again after a live Piece) and can arrive
   while a user's open waits (StopPiece, then OpenSound). `_onOpened` tells them apart by the echoed name and source
   path, not by whether an open is pending. (#228)
+- **The Not saved modules (`notSavedModules`) aren't in `editorModules`,** so the hidden count and the cable lists skip
+  them; `moduleFor` and `moduleNamed` find both. Code that must reach a stretch Setting can't loop over `editorModules`.
+  (G30)
 - **`Scrollable.ensureVisible` scrolls every scrollable above the target,** `FillOrScroll` included: when the pad
   view's least height passed the 1100 × 720 window, revealing the pad-selected row scrolled the whole screen. Keep a
   view's `FillOrScroll.minHeight` under the space the goldens' sizes give it. (G28)
