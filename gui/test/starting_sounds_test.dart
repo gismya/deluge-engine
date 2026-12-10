@@ -2,6 +2,7 @@ import 'package:deluge_engine_gui/backend/backend.dart';
 import 'package:deluge_engine_gui/backend/fake_backend.dart';
 import 'package:deluge_engine_gui/catalogue/values.dart';
 import 'package:deluge_engine_gui/model/app_model.dart';
+import 'package:deluge_engine_gui/model/editor_model.dart';
 import 'package:deluge_engine_gui/model/starting_sounds.dart';
 import 'package:deluge_engine_gui/model/state_store.dart';
 import 'package:deluge_engine_gui/proto/engine.pb.dart' as pb;
@@ -370,6 +371,8 @@ void main() {
       expect(env.model.editor.isOpen, isFalse);
       expect(env.model.statusMessage, contains("'rms' failed 20 times"));
       expect(env.model.statusMessage, contains('Pad'));
+      // Only a roll that came back is the last used.
+      expect(env.starting.lastTemplate, isNull);
     });
 
     test('an Engine restart clears Rolling…: the roll gets no reply', () async {
@@ -414,6 +417,183 @@ void main() {
       await pumpEventQueue();
       expect(env.edits, isEmpty);
       expect(env.starting.rolling, isFalse);
+    });
+
+    test('a second roll never drops an edited Before rolling: it stays in '
+        'the history under its name (review MUST 1)', () async {
+      final env = _Env();
+      addTearDown(env.model.dispose);
+      await env.start(open: _nightBass);
+      final e = env.model.editor;
+      await e.setValue(_lpf.name, numberValue(storedNumber(_lpf, 47)));
+      await pumpEventQueue();
+      await env.roll('pad', rollNumber: 5);
+      expect(env.starting.beforeRolling!.name, 'Night Bass 2');
+
+      // Pad 5 isn't edited, so opening a file asks nothing; then a roll.
+      await e.open(path: 'SYNTHS/000 Rich Saw Bass.XML');
+      await pumpEventQueue();
+      await env.roll('pad', rollNumber: 6);
+      final s = env.starting;
+      expect(s.beforeRolling!.name, '000 Rich Saw Bass');
+      final kept = s.history.firstWhere((r) => r.label == 'Night Bass 2');
+      expect(kept.edited, isTrue);
+      expect(kept.isBeforeRolling, isFalse);
+      await s.openEntry(kept);
+      await pumpEventQueue();
+      expect(e.name, 'Night Bass 2');
+      expect(e.edited, isTrue);
+      expect(shownNumber(_lpf, e.value(_lpf.name)!.number.toInt()), 47);
+    });
+
+    test('a history tap keeps only a sound from the history: a discarded '
+        'sound doesn\'t replace Before rolling (review MUST 1)', () async {
+      final env = _Env();
+      addTearDown(env.model.dispose);
+      await env.start(open: _nightBass);
+      final e = env.model.editor;
+      await e.setValue(_lpf.name, numberValue(storedNumber(_lpf, 47)));
+      await pumpEventQueue();
+      await env.roll('pad', rollNumber: 5);
+      final before = env.starting.beforeRolling!;
+
+      // Another file, edited: the history doesn't hold it, so a tap asks
+      // (the UI's question); the user said Discard.
+      await e.open(path: 'SYNTHS/000 Rich Saw Bass.XML');
+      await pumpEventQueue();
+      await e.setValue(_lpf.name, numberValue(storedNumber(_lpf, 3)));
+      await pumpEventQueue();
+      expect(env.starting.openingEntryLosesEdits, isTrue);
+      await env.starting.openEntry(env.starting.history.first);
+      await pumpEventQueue();
+      expect(e.name, 'Pad 5');
+      expect(env.starting.beforeRolling, same(before));
+      expect(before.name, 'Night Bass 2');
+      expect(before.edited, isTrue);
+      expect(env.starting.openingEntryLosesEdits, isFalse);
+    });
+
+    test('a roll keeps the edits the Engine hasn\'t copied yet: it asks for '
+        'the XML first (review MUST 2)', () async {
+      final env = _Env();
+      addTearDown(env.model.dispose);
+      await env.start(open: _nightBass);
+      env.backend.delaySoundXml = true;
+      final e = env.model.editor;
+      await e.setValue(_lpf.name, numberValue(storedNumber(_lpf, 47)));
+      await pumpEventQueue();
+      expect(e.recoveryFiles.read(), isNull);
+      await env.roll('pad', rollNumber: 5);
+      expect(env.sent(pb.ToEngine_Kind.getSoundXml), hasLength(1));
+      await env.starting.openEntry(env.starting.beforeRolling!);
+      await pumpEventQueue();
+      expect(e.name, 'Night Bass 2');
+      expect(shownNumber(_lpf, e.value(_lpf.name)!.number.toInt()), 47);
+    });
+
+    test('a history tap keeps the edits the Engine hasn\'t copied yet, after '
+        'a save too (review MUST 2)', () async {
+      final env = _Env();
+      addTearDown(env.model.dispose);
+      await env.start();
+      env.backend.delaySoundXml = true;
+      await env.roll('pad', rollNumber: 5);
+      final e = env.model.editor;
+      final pad = env.starting.history.single;
+      await e.setValue(_lpf.name, numberValue(storedNumber(_lpf, 47)));
+      await pumpEventQueue();
+      await env.roll('bell', rollNumber: 6);
+      await env.starting.openEntry(pad);
+      await pumpEventQueue();
+      expect(shownNumber(_lpf, e.value(_lpf.name)!.number.toInt()), 47);
+
+      // Saved (the copy goes), then edited again: the tap keeps that edit.
+      e.markSaved('SYNTHS/Pad 5.XML');
+      await e.setValue(_lpf.name, numberValue(storedNumber(_lpf, 2)));
+      await pumpEventQueue();
+      await env.starting.openEntry(env.starting.history.first);
+      await pumpEventQueue();
+      expect(e.name, 'Bell 6');
+      expect(pad.edited, isTrue);
+      expect(pad.sourcePath, 'SYNTHS/Pad 5.XML');
+      await env.starting.openEntry(pad);
+      await pumpEventQueue();
+      expect(e.name, 'Pad 5');
+      expect(e.sourcePath, 'SYNTHS/Pad 5.XML');
+      expect(e.edited, isTrue);
+      expect(shownNumber(_lpf, e.value(_lpf.name)!.number.toInt()), 2);
+    });
+
+    test('a full history drops the oldest entry without edits, never an '
+        'edited one', () async {
+      final env = _Env();
+      addTearDown(env.model.dispose);
+      await env.start();
+      await env.roll('pad', rollNumber: 1);
+      final e = env.model.editor;
+      await e.setValue(_lpf.name, numberValue(storedNumber(_lpf, 47)));
+      await pumpEventQueue();
+      for (var i = 2; i <= 12; i++) {
+        await env.roll('pad', rollNumber: i);
+      }
+      final h = env.starting.history;
+      expect(h, hasLength(kRollHistoryLength));
+      expect(h.last.rollNumber, 1);
+      expect(h.last.edited, isTrue);
+      expect(
+        [for (final r in h.take(9)) r.rollNumber],
+        [for (var i = 12; i >= 4; i--) i],
+      );
+    });
+
+    test('a roll within a second of the last ends its note first', () {
+      fakeAsync((async) {
+        final env = _Env();
+        env.start();
+        async.flushMicrotasks();
+        env.starting.roll('pad');
+        async.flushMicrotasks();
+        async.elapse(const Duration(milliseconds: 500));
+        env.starting.roll('bell');
+        async.flushMicrotasks();
+        expect([for (final n in env.notes) n.on], [true, false, true]);
+        async.elapse(const Duration(seconds: 1));
+        expect([for (final n in env.notes) n.on], [true, false, true, false]);
+        env.model.dispose();
+      });
+    });
+
+    test('a sound reopened from the history keeps the Setup Binding it came '
+        'from', () async {
+      final env = _Env();
+      addTearDown(env.model.dispose);
+      await env.start();
+      final e = env.model.editor;
+      await e.open(
+        path: _nightBass,
+        fromBinding: const BindingOrigin(3, _nightBass),
+      );
+      await pumpEventQueue();
+      await env.roll('pad', rollNumber: 5);
+      expect(e.fromBinding, isNull);
+      await env.starting.openEntry(env.starting.beforeRolling!);
+      await pumpEventQueue();
+      expect(e.fromBinding?.channel, 3);
+    });
+
+    test('a roll that lands after the sound was closed says so', () async {
+      final env = _Env();
+      addTearDown(env.model.dispose);
+      await env.start(open: _nightBass);
+      env.backend.holdRolls = true;
+      await env.roll('pad', rollNumber: 8);
+      await env.model.editor.close();
+      await pumpEventQueue();
+      env.backend.releaseRoll();
+      await pumpEventQueue();
+      expect(env.model.editor.isOpen, isFalse);
+      expect(env.model.statusMessage, contains('after the sound was closed'));
+      expect(env.starting.history.single.label, 'Pad 8');
     });
   });
 }

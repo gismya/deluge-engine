@@ -435,11 +435,42 @@ class EditorModel extends ChangeNotifier {
     await _sendEdit(out);
   }
 
-  /// Asks the Engine for the sound's XML now (`GetSoundXml`): its reply
-  /// becomes the recovery copy.
-  Future<void> requestXml() async {
-    if (!_open) return;
+  /// The sound's XML as the Engine holds it now, to keep it (the roll
+  /// history, spec-v2 §11.9). With edits it asks for `GetSoundXml` and waits
+  /// for the `SoundXml` that holds the last edit sent: the Engine's own copy
+  /// comes about 1 s after an edit, so the recovery copy can be older.
+  /// Without edits it is the XML the sound opened from (null for a file,
+  /// which [sourcePath] names). If no such reply comes within [timeout] (an
+  /// edit the Engine refused holds the seq back), the recovery copy.
+  Future<String?> currentXml({
+    Duration timeout = const Duration(seconds: 3),
+  }) async {
+    if (!_open) return null;
+    _flushDrag();
+    if (!_edited && _inFlight.isEmpty) return recoveryFiles.read();
+    final waiter = _XmlWaiter(_seq);
+    _xmlWaiters.add(waiter);
     await _send(backend.getSoundXml, 'ask for the sound');
+    return waiter.done.future.timeout(
+      timeout,
+      onTimeout: () {
+        _xmlWaiters.remove(waiter);
+        return recoveryFiles.read();
+      },
+    );
+  }
+
+  /// [currentXml]s waiting for their `SoundXml`.
+  final List<_XmlWaiter> _xmlWaiters = [];
+
+  void _answerXmlWaiters(String? Function(_XmlWaiter w) xmlFor) {
+    final waiting = List.of(_xmlWaiters);
+    for (final w in waiting) {
+      final xml = xmlFor(w);
+      if (xml == null) continue;
+      _xmlWaiters.remove(w);
+      w.done.complete(xml);
+    }
   }
 
   /// A drag step of Setting [name] to [v]: sent at once when no drag edit
@@ -740,6 +771,8 @@ class EditorModel extends ChangeNotifier {
         // The recovery copy (spec-v2 §11.8); one for a sound since closed
         // isn't kept.
         if (_open && _recovery != null) recoveryFiles.write(msg.soundXml.xml);
+        final x = msg.soundXml;
+        _answerXmlWaiters((w) => x.seq.toInt() >= w.seq ? x.xml : null);
         return;
       case pb.FromEngine_Kind.error:
         final command = msg.error.command;
@@ -1014,6 +1047,12 @@ class EditorModel extends ChangeNotifier {
   }
 
   void _clear() {
+    // The sound goes (a restart, another open): what is kept is the copy.
+    final copy = _xmlWaiters.isEmpty ? null : recoveryFiles.read();
+    for (final w in _xmlWaiters) {
+      w.done.complete(copy);
+    }
+    _xmlWaiters.clear();
     _dragTimer?.cancel();
     _dragTimer = null;
     _dragPending.clear();
@@ -1127,6 +1166,13 @@ class _Sent {
 
   /// Set for an undo or a redo.
   final _Replay? replay;
+}
+
+/// A [EditorModel.currentXml] waiting for a `SoundXml` with [seq] or later.
+class _XmlWaiter {
+  _XmlWaiter(this.seq);
+  final int seq;
+  final Completer<String?> done = Completer<String?>();
 }
 
 /// An undo or redo waiting for the edits before it to be answered.

@@ -38,10 +38,11 @@ class RollEntry {
     this.xml,
     this.sourcePath = '',
     this.edited = false,
+    this.fromBinding,
   });
 
-  /// What the history shows: `<Template> <Roll number>`, or "Before
-  /// rolling".
+  /// What the history shows: `<Template> <Roll number>`, "Before
+  /// rolling", or the name of a sound kept from before an earlier roll.
   final String label;
 
   /// The template it was rolled from ('' for a sound that wasn't).
@@ -62,6 +63,13 @@ class RollEntry {
 
   /// Whether [xml] holds edits its file doesn't.
   bool edited;
+
+  /// The Setup Binding the sound was opened from (Edit on a Setup pad).
+  BindingOrigin? fromBinding;
+
+  /// Whether dropping it from the history would lose something: edits, or
+  /// a sound that is neither a file nor a roll the Roll number makes again.
+  bool get _precious => edited || (rollNumber == null && sourcePath.isEmpty);
 
   /// Whether it is "Before rolling", not a roll.
   bool get isBeforeRolling => label == RollEntry.beforeRollingLabel;
@@ -201,12 +209,8 @@ class StartingSounds extends ChangeNotifier {
   /// [rollNumber] or one the Engine draws. It opens unsaved, named
   /// `<Template> <Roll number>`, and plays C3 for 1 s. It doesn't ask about
   /// unsaved edits: the history keeps the sound it replaces.
-  Future<void> roll(String templateId, {int? rollNumber}) async {
-    // The sound it replaces is kept as it is now: an edited one's newest
-    // copy comes back before the roll does.
-    if (editor.isOpen && editor.edited) unawaited(editor.requestXml());
-    await _send(pb.Roll(templateId: templateId, rollNumber: rollNumber));
-  }
+  Future<void> roll(String templateId, {int? rollNumber}) =>
+      _send(pb.Roll(templateId: templateId, rollNumber: rollNumber));
 
   /// Rolls area [area] of the open sound again from template [templateId]
   /// (spec-v2 §8.5). The result is one edit, so one undo step.
@@ -216,10 +220,13 @@ class StartingSounds extends ChangeNotifier {
   }
 
   Future<void> _send(pb.Roll request) async {
-    if (_disposed || backend.status != BackendStatus.running) return;
+    if (_disposed) return;
+    if (backend.status != BackendStatus.running) {
+      onStatus?.call("Can't roll: the Engine isn't running", error: true);
+      return;
+    }
     final id = 'roll-${++_next}';
     request.id = id;
-    _lastTemplate = request.templateId;
     _pending = PendingRoll(
       id,
       request.templateId,
@@ -238,9 +245,12 @@ class StartingSounds extends ChangeNotifier {
   }
 
   /// Opens history entry [entry]. The sound it replaces, if it came from the
-  /// history, keeps its edits there (the caller asks about any other's).
+  /// history, keeps its edits there; any other sound isn't kept (the caller
+  /// asks about its edits first, [openingEntryLosesEdits]).
   Future<void> openEntry(RollEntry entry) async {
-    _keepCurrent();
+    final generation = editor.soundGeneration;
+    await _keepCurrent(fromRoll: false);
+    if (_disposed || editor.soundGeneration != generation) return;
     await _open(entry, audition: false);
   }
 
@@ -259,7 +269,13 @@ class StartingSounds extends ChangeNotifier {
     }
 
     if (xml == null) {
-      await editor.open(path: entry.sourcePath, onOpened: opened);
+      await editor.open(
+        path: entry.sourcePath,
+        template: entry.templateId,
+        rollNumber: entry.rollNumber,
+        fromBinding: entry.fromBinding,
+        onOpened: opened,
+      );
     } else {
       await editor.open(
         xml: xml,
@@ -268,6 +284,7 @@ class StartingSounds extends ChangeNotifier {
         template: entry.templateId,
         rollNumber: entry.rollNumber,
         edited: entry.edited,
+        fromBinding: entry.fromBinding,
         onOpened: opened,
       );
     }
@@ -275,7 +292,12 @@ class StartingSounds extends ChangeNotifier {
 
   /// C3 on the editor for [auditionLength] (spec-v2 §11.9).
   Future<void> _audition() async {
-    _auditionOff?.cancel();
+    // A roll's note still sounding ends first.
+    if (_auditionOff != null) {
+      _auditionOff!.cancel();
+      _auditionOff = null;
+      await editor.playNote(kRollAuditionNote, on: false);
+    }
     await editor.playNote(kRollAuditionNote, on: true);
     if (_disposed) return;
     _auditionOff = Timer(auditionLength, () {
@@ -286,30 +308,77 @@ class StartingSounds extends ChangeNotifier {
     });
   }
 
-  /// Keeps the open sound before a roll or a history entry replaces it: in
-  /// its own history entry, or as "Before rolling".
-  void _keepCurrent() {
+  /// Keeps the open sound before a roll or a history entry replaces it, as
+  /// the Engine holds it now ([EditorModel.currentXml]): in its own history
+  /// entry, or, before a roll, as "Before rolling". A history tap keeps only
+  /// a sound from the history: the user was asked about any other's edits.
+  Future<void> _keepCurrent({required bool fromRoll}) async {
     if (!editor.isOpen) return;
-    final copy = editor.recoveryFiles.read();
-    final r = editor.recovery;
-    if (_isCurrent) {
+    final wasCurrent = _isCurrent;
+    if (!wasCurrent && !fromRoll) return;
+    final generation = editor.soundGeneration;
+    final xml = await editor.currentXml();
+    if (_disposed || !editor.isOpen || editor.soundGeneration != generation) {
+      return;
+    }
+    if (wasCurrent) {
       final entry = _current!;
       entry
         ..name = editor.name
         ..sourcePath = editor.sourcePath
         ..edited = editor.edited
-        ..xml = copy ?? (editor.sourcePath.isEmpty ? entry.xml : null);
+        ..fromBinding = editor.fromBinding
+        ..xml = xml ?? (editor.sourcePath.isEmpty ? entry.xml : null);
       return;
+    }
+    final r = editor.recovery;
+    final old = _before;
+    if (old != null && old._precious) {
+      // An earlier "Before rolling" with something to lose stays, under its
+      // own name.
+      _history.insert(
+        0,
+        RollEntry._(
+          label: old.name,
+          name: old.name,
+          templateId: old.templateId,
+          rollNumber: old.rollNumber,
+          xml: old.xml,
+          sourcePath: old.sourcePath,
+          edited: old.edited,
+          fromBinding: old.fromBinding,
+        ),
+      );
     }
     _before = RollEntry._(
       label: RollEntry.beforeRollingLabel,
       name: editor.name,
       templateId: r?.template ?? '',
       rollNumber: r?.rollNumber,
-      xml: copy,
+      xml: xml,
       sourcePath: editor.sourcePath,
       edited: editor.edited,
+      fromBinding: editor.fromBinding,
     );
+  }
+
+  /// Drops the oldest entries past [kRollHistoryLength] that lose nothing
+  /// (not edited; a file, or a roll its Roll number makes again) and aren't
+  /// open. Entries that would lose something stay, and the status says so.
+  void _trimHistory() {
+    while (_history.length > kRollHistoryLength) {
+      final i = _history.lastIndexWhere(
+        (e) => !e._precious && !(identical(e, _current) && _isCurrent),
+      );
+      if (i < 0) {
+        onStatus?.call(
+          'The roll history keeps ${_history.length} sounds, more than '
+          '$kRollHistoryLength: the others have unsaved edits',
+        );
+        return;
+      }
+      _history.removeAt(i);
+    }
   }
 
   /// Takes `Templates`, `RollDone` and `RollFailed`.
@@ -323,7 +392,8 @@ class StartingSounds extends ChangeNotifier {
         final p = _pending;
         if (p == null || msg.rollDone.id != p.id) return;
         _pending = null;
-        _onDone(p, msg.rollDone);
+        _lastTemplate = msg.rollDone.templateId;
+        unawaited(_onDone(p, msg.rollDone));
         notifyListeners();
       case pb.FromEngine_Kind.rollFailed:
         final p = _pending;
@@ -344,14 +414,15 @@ class StartingSounds extends ChangeNotifier {
     }
   }
 
-  void _onDone(PendingRoll p, pb.RollDone done) {
+  Future<void> _onDone(PendingRoll p, pb.RollDone done) async {
     final name = templateName(done.templateId) ?? done.templateId;
     final area = p.area;
-    // Another sound was opened, or one is opening, since it was asked for.
-    final moved = editor.soundGeneration != p.generation || editor.opening;
+    // Another sound was opened, or one is opening, or the sound was closed,
+    // since it was asked for.
+    bool moved() => editor.soundGeneration != p.generation || editor.opening;
     if (area != null) {
       final areaName = kRollAreas[area] ?? area;
-      if (moved || !editor.isOpen) {
+      if (moved() || !editor.isOpen) {
         onStatus?.call(
           'The $areaName roll was for a sound no longer open, so it was '
           'dropped',
@@ -379,17 +450,22 @@ class StartingSounds extends ChangeNotifier {
       rollNumber: done.rollNumber,
       xml: done.xml,
     );
+    if (!moved()) await _keepCurrent(fromRoll: true);
+    if (_disposed) return;
     _history.insert(0, entry);
-    if (_history.length > kRollHistoryLength) _history.removeLast();
-    if (moved) {
+    _trimHistory();
+    notifyListeners();
+    if (moved()) {
       onStatus?.call(
-        '$label was rolled after another sound opened: it is in Starting '
-        "sound's history",
+        editor.isOpen || editor.opening
+            ? '$label was rolled after another sound opened: it is in '
+                  "Starting sound's history"
+            : '$label was rolled after the sound was closed: it is in '
+                  "Starting sound's history",
       );
       return;
     }
-    _keepCurrent();
-    unawaited(_open(entry, audition: true));
+    await _open(entry, audition: true);
   }
 
   /// The Engine went away (a restart, a crash, a stop): a roll in flight

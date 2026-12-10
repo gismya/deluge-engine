@@ -163,6 +163,55 @@ void main() {
     expect(env.fileShown, _nightBass);
   });
 
+  testWidgets('a history tap asks "Discard…" for an edited sound from '
+      'outside the history, not for an edited history entry', (tester) async {
+    final env = await pumpEditor(tester);
+    final lpf = settingNamed('defaultParams.lpfFrequency')!;
+    Future<void> edit(int shown) async {
+      await env.model.editor.setValue(
+        lpf.name,
+        numberValue(storedNumber(lpf, shown)),
+      );
+      await env.settle();
+    }
+
+    Future<void> tapEntry(String key) async {
+      await env.openMenu();
+      await env.tapMenu(_key('roll-history'));
+      await env.tapMenu(_key(key));
+    }
+
+    await env.rollNow('pad');
+    await env.rollNow('bell');
+    // Bell 4121, a history entry, edited: no question, and it keeps its
+    // edit.
+    await edit(47);
+    await tapEntry('roll-entry-1');
+    expect(_key('discard-ok'), findsNothing);
+    expect(env.nameShown, 'Pad 4120');
+
+    // A file from the picker, edited: the history doesn't hold it.
+    await env.open(_nightBass);
+    await edit(3);
+    await tapEntry('roll-entry-0');
+    expect(_key('discard-ok'), findsOneWidget);
+    expect(
+      find.text('Discard unsaved changes to Night Bass 2?'),
+      findsOneWidget,
+    );
+    await env.tapMenu(_key('discard-cancel'));
+    expect(env.nameShown, 'Night Bass 2');
+
+    await tapEntry('roll-entry-0');
+    await env.tapMenu(_key('discard-ok'));
+    expect(env.nameShown, 'Bell 4121');
+    expect(_key('editor-edited'), findsOneWidget);
+    expect(
+      shownNumber(lpf, env.model.editor.value(lpf.name)!.number.toInt()),
+      47,
+    );
+  });
+
   testWidgets('an area roll of a rolled sound doesn\'t ask, and is one undo '
       'step', (tester) async {
     final env = await pumpEditor(tester);

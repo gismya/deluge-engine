@@ -99,6 +99,11 @@ class FakeBackend extends Backend {
     if (roll != null) _emit(_rollReply(roll));
   }
 
+  /// When `true`, the `SoundXml` the Engine sends about 1 s after an edit
+  /// doesn't come (it is still due): only `GetSoundXml` gets one. When
+  /// `false`, the fake sends it right after the edit's reply.
+  bool delaySoundXml = false;
+
   /// When set, the next `Roll` answers with this `RollFailed` (its id
   /// replaced by the request's) instead of `RollDone`.
   pb.RollFailed? nextRollFailure;
@@ -647,6 +652,7 @@ class FakeBackend extends Backend {
       _emit(reply);
       final changed = reply.soundChanged;
       if (reply.hasSoundChanged() &&
+          !delaySoundXml &&
           (changed.changes.isNotEmpty || changed.cableChanges.isNotEmpty)) {
         // The Engine sends the recovery copy about 1 s after the last edit
         // (spec-v2 §5.7); the fake sends it at once.
