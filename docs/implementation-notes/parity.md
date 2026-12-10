@@ -103,6 +103,13 @@ E23, E37) for what was tried on each known failure.
   newlines. (E46)
 - **The writer leaves `retrigPhase` out for a sample oscillator,** so the session's retrigPhase edit doesn't show in
   the saves of the four sample-playing FX synths. (E46)
+- **A roll's free-running oscillators (`retrigPhase` -1, most templates' bases) never match delugemu,** whose phases
+  differ on every load (E7): `roll-fixtures` saves the smoke tier's rolls with both oscillators at phase 0 (Keys and
+  Bell already have it), which took six of seven from fail to pass or listen. FX/Noise still fails on its sample-and-hold
+  LFO and noise; a fixed seed wouldn't help, since dither draws from the same global RNG. (E50)
+- **An LFO 1 → pitch cable makes f0 depend on start timing, not on the sound:** LFO 1 is global and free-running, so its
+  phase at each note moves with the host window size (Lead 1: 5.88 cents between the Engine's two window sizes while
+  free-running) and with the Reference started 37 ms late (6.9 cents of self-variation). (E50)
 
 ## Song FX Parity, presets (`tools/parity/songfx.py`, `python3 -m tools.parity songfx`)
 

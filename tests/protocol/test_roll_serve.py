@@ -161,7 +161,27 @@ class RollServeTests(unittest.TestCase):
                     self.assertEqual(list(changed.errors), [])
                     self.assertEqual(masked(live.sound_xml().xml), masked(d.xml))
 
-            # A newer Roll cancels an area roll still waiting for its turn.
+            # A modulation area roll on FX/Noise (ring mod): it makes a cable to a cable.* destination and deletes
+            # cables the template lists (amount 0), and the round trip still gives the rolled bytes.
+            live.send(engine_client.roll_message("fx", "fx", roll_number=1))
+            fx = live.rolled("fx").roll_done
+            opened = live.open(pb.ToEngine(open_sound=pb.OpenSound(xml=fx.xml, name="FX 1")))
+            self.assertTrue(opened.ok, opened.error)
+            live.send(engine_client.roll_message("fx-mod", "fx", roll_number=3, area="modulation"))
+            done = live.rolled("fx-mod")
+            self.assertEqual(kind(done), "roll_done", done)
+            cables = [(c.cable.source, c.cable.destination, c.amount) for c in done.roll_done.area_edit.cables]
+            self.assertTrue(any(d.startswith("cable.") and a != 0 for _, d, a in cables), cables)
+            self.assertTrue(any(a == 0 for _, _, a in cables), cables)
+            edit = pb.Edit()
+            edit.CopyFrom(done.roll_done.area_edit)
+            edit.seq = 10
+            live.send(pb.ToEngine(edit=edit))
+            self.assertEqual(list(live.changed(10).errors), [])
+            self.assertEqual(masked(live.sound_xml().xml), masked(done.roll_done.xml))
+
+            # A newer Roll cancels an area roll still waiting for its turn (a GetSoundXml ahead of it in the queue).
+            live.send(pb.ToEngine(get_sound_xml=pb.GetSoundXml()))
             live.send(engine_client.roll_message("q1", "pad", roll_number=5, area="filter"))
             live.send(engine_client.roll_message("q2", "bell", roll_number=1))
             self.assertEqual(live.rolled("q1").roll_failed.error, "cancelled")

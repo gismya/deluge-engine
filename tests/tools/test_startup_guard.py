@@ -81,7 +81,7 @@ class StartupGuard(unittest.TestCase):
                                text=True, timeout=60)
             self.assertEqual(r.returncode, 1)
             self.assertIn("my/copy.cpp", r.stderr)
-            self.assertIn("--function other --update", r.stderr)
+            self.assertIn("--function other --host 'my/copy.cpp' --update", r.stderr)
 
 
 if __name__ == "__main__":

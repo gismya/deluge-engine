@@ -12,7 +12,8 @@ It is the smoke Parity tier's saved, edited `pack/` synth: its Reference is stor
 Rewrite it only with `saved-fixture`, then store its Reference again.
 
 `SYNTHS/ROLLED/<TEMPLATE> 1.XML` (E50) are the Starting-sound templates' rolls at Roll number 1, one per template,
-written by `deluge-engine roll` (`python3 -m tools.parity roll-fixtures`). The templates are this repo's own CC0 files
+written by `deluge-engine roll`, then opened in the Engine's Editor, given retrigger phase 0 on both oscillators
+and saved by the Engine's writer (`python3 -m tools.parity roll-fixtures`). The templates are this repo's own CC0 files
 (`templates/LICENSES.md`, written by hand, never derived from factory content); Blank's base is the firmware's own new
 synth. The rolls are released under [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/). They are in the
 smoke tier with the edited synth (`store --saved`) and in the re-save gate. Rewrite them only with `roll-fixtures`,

@@ -14,12 +14,12 @@
 		type="saw"
 		transpose="0"
 		cents="0"
-		retrigPhase="-1" />
+		retrigPhase="0" />
 	<osc2
 		type="saw"
 		transpose="7"
 		cents="2"
-		retrigPhase="-1" />
+		retrigPhase="0" />
 	<lfo1 type="triangle" syncLevel="0" syncType="0" />
 	<lfo2 type="triangle" syncLevel="0" syncType="0" />
 	<lfo3 type="sine" syncLevel="0" syncType="0" />
@@ -162,7 +162,7 @@
 		lockedGateSpreadArray="00000000000000000000000000000000"
 		lastLockedOctaveSpread="0"
 		lockedOctaveSpreadArray="00000000000000000000000000000000"
-		notePattern="00010003030200070807060809050D0B" />
+		notePattern="00010200020205040203070B09090D0D" />
 	<modKnobs>
 		<modKnob controlsParam="pan" />
 		<modKnob controlsParam="volumePostFX" />

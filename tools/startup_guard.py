@@ -94,7 +94,7 @@ def main(argv=None):
     if changed:
         update = "tools/startup_guard.py --update" if a.function is None else \
             f"tools/startup_guard.py --source {a.source} --hashes {a.hashes} " + \
-            " ".join(f"--function {f}" for f in functions) + " --update"
+            " ".join(f"--function {f}" for f in functions) + f" --host '{a.host}' --update"
         print(f"startup_guard: {', '.join(changed)} changed in {a.source} since the host copy was checked "
               f"(at firmware {stored.get('checked_at_firmware', '?')}). Compare the host copy ({a.host}) "
               f"with the new text, fix it, then run {update}.", file=sys.stderr)

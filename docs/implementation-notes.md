@@ -39,7 +39,7 @@ are listed after it.
   G10.
 - [Parity: the Reference driver and the preset tiers](implementation-notes/parity.md): delugemu References, the
   sample clock, the metrics, baselines and the gate, why presets fail, saved files, Song FX presets. E1, E5, E6, E7,
-  E11, E13, E18, E20, E23, E35, E37, E46, T1.
+  E11, E13, E18, E20, E23, E35, E37, E46, E50, T1.
 - [Piece Parity](implementation-notes/piece-parity.md): Piece References, delugemu's lost dump frames, the checks, the
   pack Piece, Song FX Pieces. E17, E18, E26, E28, E29.
 - [Sending to a Deluge](implementation-notes/send.md): the guard against a real Deluge, smSysex quirks, retries and
