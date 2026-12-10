@@ -179,12 +179,19 @@ class Rules(unittest.TestCase):
     def test_the_items_not_in_the_preset_hold_menu_values(self):
         out = [e for e in catalogue()["settings"] if e["not_in_preset"]]
         for e in out:
+            self.assertNotIn("stores", e, e["name"])
+            if e["display"] == "sync":  # text, as every sync (G30, E51)
+                self.assertEqual(e["value_type"], "text", e["name"])
+                self.assertNotIn("range", e, e["name"])
+                continue
             self.assertEqual(e["value_type"], "number", e["name"])
             self.assertEqual(e["range"], e["display_range"], e["name"])
-            self.assertNotIn("stores", e, e["name"])
         self.assertEqual(setting("song.reverb.pan")["range"], [-25, 25])
         self.assertEqual(setting("song.reverb.compressor.attack")["range"], [0, 50])
-        self.assertEqual(setting("song.reverb.compressor.sync")["range"], [0, 9])
+        self.assertEqual(setting("song.reverb.compressor.sync")["value_type"], "text")
+        # What shows the reverb's other items goes first in an edit (spec-v2 §5.4).
+        self.assertTrue(setting("song.reverb.model")["changes_shown"])
+        self.assertTrue(setting("song.reverb.compressor.volume")["changes_shown"])
         # A Synth clip never offers None (sequence/direction.h adds it for a note row only).
         self.assertEqual(setting("clip.sequenceDirection")["options"],
                          [{"value": 0, "label": "Forward"}, {"value": 1, "label": "Reversed"},
@@ -255,7 +262,9 @@ class Rules(unittest.TestCase):
     def test_changes_shown_is_every_setting_a_shown_if_reads(self):
         first = sorted(e["name"] for e in catalogue()["settings"] if e["changes_shown"])
         self.assertEqual(first, sorted(["mode", "osc1.type", "osc2.type", "lpfMode", "hpfMode", "modFXType",
-                                        "arpeggiator.arpMode", "polyphonic", "stutter.direction"]))
+                                        "arpeggiator.arpMode", "polyphonic", "stutter.direction",
+                                        # the Song reverb's own isRelevant()s (§15)
+                                        "song.reverb.model", "song.reverb.compressor.volume"]))
 
     def test_a_shown_if_may_read_only_the_known_state(self):
         builder = sound_catalogue.Builder

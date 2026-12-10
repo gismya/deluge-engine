@@ -168,10 +168,12 @@ void testReportsFollowTheFirmware(core::Engine& engine) {
 	CHECK_MSG(value(engine, "osc1.type").text == "sine", text(value(engine, "osc1.type")));
 	CHECK(value(engine, "arpeggiator.arpMode").isText);
 	CHECK(value(engine, "lfo1.sync").isText && value(engine, "lfo1.sync").text.find(':') != std::string::npos);
-	// The Song's and clip's items aren't the preset's: never read, never hidden.
+	// Of the Song's and clip's items, only those §15 lets the user try are read (E51); never the play direction.
 	for (const auto& v : s.values) {
-		CHECK_MSG(v.name.rfind("song.", 0) != 0 && v.name.rfind("clip.", 0) != 0, v.name);
+		CHECK_MSG((v.name.rfind("song.", 0) != 0 && v.name.rfind("clip.", 0) != 0) || core::isTryUnsavedSetting(v.name),
+		          v.name);
 	}
+	CHECK(!hidden(s, "clip.sequenceDirection"));
 	// Subtractive: the FM modulators hide; the oscillator types show; DX7 only for oscillator 1.
 	CHECK(hidden(s, "modulator1.transpose") && hidden(s, "defaultParams.modulator1Amount"));
 	CHECK(!hidden(s, "osc1.type") && !hidden(s, "mode"));
@@ -311,10 +313,10 @@ void testHiddenRefusal(core::Engine& engine) {
 	CHECK_MSG(errorOf(r, "defaultParams.lpfResonance") != nullptr && changeOf(r, "lpfMode") != nullptr, describe(r));
 	r = engine.edit(settings({{"defaultParams.lpfResonance", res}}));
 	CHECK_MSG(r.errors.empty(), describe(r));
-	// Not in the preset (E51), read only (E54), and a wrong value type: refused per item.
-	r = engine.edit(settings({num("song.reverb.roomSize", 3), txt("osc1.dx7patch", "00"), num("lpfMode", 1),
+	// Not in the preset and not one §15 lets the user try, read only (E54), and a wrong value type: refused per item.
+	r = engine.edit(settings({num("clip.sequenceDirection", 1), txt("osc1.dx7patch", "00"), num("lpfMode", 1),
 	                          txt("osc1.type", "noSuchType"), txt("lfo1.sync", "7"), txt("lfo1.sync", "10:0")}));
-	CHECK_MSG(errorOf(r, "song.reverb.roomSize") != nullptr && errorOf(r, "osc1.dx7patch") != nullptr
+	CHECK_MSG(errorOf(r, "clip.sequenceDirection") != nullptr && errorOf(r, "osc1.dx7patch") != nullptr
 	              && errorOf(r, "lpfMode") != nullptr && errorOf(r, "osc1.type") != nullptr && r.errors.size() == 6,
 	          describe(r));
 	// Values the menu rounds or clamps come back as stored.

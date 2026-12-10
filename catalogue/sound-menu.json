@@ -2719,7 +2719,7 @@
    "read_only": false,
    "roll_area": null,
    "cuts_voices": false,
-   "changes_shown": false,
+   "changes_shown": true,
    "cable_destination": false,
    "pad": null,
    "not_in_preset": true
@@ -2874,7 +2874,7 @@
    "read_only": false,
    "roll_area": null,
    "cuts_voices": false,
-   "changes_shown": false,
+   "changes_shown": true,
    "cable_destination": false,
    "pad": null,
    "not_in_preset": true,
@@ -3013,16 +3013,8 @@
    },
    "source": 0,
    "stored_in": "song",
-   "value_type": "number",
-   "range": [
-    0,
-    9
-   ],
+   "value_type": "text",
    "display": "sync",
-   "display_range": [
-    0,
-    9
-   ],
    "shown": "reverb sidechain volume is not Auto",
    "hidden_reason": "The reverb's sidechain volume is Auto",
    "route": "menu",
@@ -3033,7 +3025,7 @@
    "cable_destination": false,
    "pad": null,
    "not_in_preset": true,
-   "note": "the menu's index into the sync options the Engine reports (the sidechain's first 10); the song file stores only the syncLevel"
+   "note": "one text value `<syncType>:<syncLevel>`, as every sync; the menu offers the first 10 options (syncType 0), and the song file stores only the syncLevel"
   },
   {
    "name": "defaultParams.stutterRate",

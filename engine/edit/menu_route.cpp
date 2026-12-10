@@ -824,12 +824,9 @@ std::string applyOp(const Ctx& c, const EditValue& want) {
 	return {};
 }
 
+// The options of a choice item that `soundEditor` has a session on: its stored values (fromMenu) with its labels.
 template <class C, C* Item>
-bool optionsOp(const Ctx& c, std::vector<OptionChoice>* out) {
-	ClipRootUi root;
-	if (!soundEditor.setup(c.clip, Item, c.source)) {
-		return false; // hidden: no options now
-	}
+void listOptions(const Ctx& c, EditValue (*fromMenu)(const Ctx&, int32_t), std::vector<OptionChoice>* out) {
 	out->clear();
 	if constexpr (std::is_base_of_v<mi::SyncLevel, C>) {
 		const int32_t n = static_cast<int32_t>(Item->size());
@@ -847,19 +844,94 @@ bool optionsOp(const Ctx& c, std::vector<OptionChoice>* out) {
 			else if (getNoteMagnitudeFfromNoteLength(noteLength, tickMagnitude) <= 0) {
 				syncValueToString(i, label, tickMagnitude);
 			}
-			out->push_back({Codec<C>::fromMenu(c, i), std::string(label.c_str())});
+			out->push_back({fromMenu(c, i), std::string(label.c_str())});
 		}
 	}
 	else {
 		const auto labels = static_cast<mi::Selection&>(*Item).getOptions(mi::Selection::OptType::FULL);
 		for (int32_t i = 0; i < static_cast<int32_t>(labels.size()); ++i) {
-			EditValue v = Codec<C>::fromMenu(c, i);
+			EditValue v = fromMenu(c, i);
 			if (v.isText && v.text.empty()) {
 				continue; // an option that isn't a preset value (stutter's Use Song Settings)
 			}
 			out->push_back({std::move(v), std::string(labels[i])});
 		}
 	}
+}
+
+template <class C, C* Item>
+bool optionsOp(const Ctx& c, std::vector<OptionChoice>* out) {
+	ClipRootUi root;
+	if (!soundEditor.setup(c.clip, Item, c.source)) {
+		return false; // hidden: no options now
+	}
+	listOptions<C, Item>(c, &Codec<C>::fromMenu, out);
+	return true;
+}
+
+// ---- The values the user may try (spec-v2 §15, E51): the Song's reverb with its sidechain, and the clip's two bend
+// ranges. The preset doesn't store them, so their value is the menu's own (the catalogue's rule for not_in_preset
+// items; a sync is "<syncType>:<syncLevel>", as every other sync). Each is read with its item's readCurrentValue()
+// and set with its selectEncoderAction(), as the menu does, in a session opened on an always-shown item rather than
+// on the item itself: the bend range items work on soundEditor.currentParamManager, and the per-finger one is
+// relevant only inside a Synth's Bend range submenu (navigationDepth 1), where a session never starts. Whether one is
+// hidden is the editor's check (menuRelevance), as for every Setting.
+template <class C>
+concept TryUnsavedItem = std::is_base_of_v<mi::Integer, C> || std::is_base_of_v<mi::Enumeration, C>;
+
+bool tryUnsavedSession(const Ctx& c); // after the table
+
+EditValue numberFromMenu(const Ctx&, int32_t i) {
+	return EditValue::ofNumber(i);
+}
+
+EditValue syncFromMenuFor(const Ctx&, int32_t i) {
+	return syncFromMenu(i);
+}
+
+template <class C, C* Item>
+bool tryUnsavedRead(const Ctx& c, EditValue* out) {
+	ClipRootUi root;
+	if (!tryUnsavedSession(c)) {
+		return false;
+	}
+	Item->readCurrentValue();
+	const int32_t v = static_cast<mi::Value<int32_t>&>(*Item).getValue();
+	*out = std::is_base_of_v<mi::SyncLevel, C> ? syncFromMenu(v) : EditValue::ofNumber(v);
+	return true;
+}
+
+template <class C, C* Item>
+std::string tryUnsavedApply(const Ctx& c, const EditValue& want) {
+	ClipRootUi root;
+	if (!tryUnsavedSession(c)) {
+		return "the menu has no session on the Editor sound";
+	}
+	MenuValue m;
+	if constexpr (std::is_base_of_v<mi::SyncLevel, C>) {
+		m = syncOption(*Item, want);
+	}
+	else if constexpr (std::is_base_of_v<mi::Enumeration, C>) {
+		m = indexOption(want, Item->size());
+	}
+	else { // Integer::selectEncoderAction clamps it to the item's range
+		m = want.isText ? needNumber(want) : menuValue(clamp32(want.number, INT32_MIN, INT32_MAX));
+	}
+	if (!m.ok) {
+		return m.why;
+	}
+	static_cast<mi::Value<int32_t>&>(*Item).setValue(m.value);
+	Item->selectEncoderAction(0);
+	return {};
+}
+
+template <class C, C* Item>
+bool tryUnsavedOptions(const Ctx& c, std::vector<OptionChoice>* out) {
+	ClipRootUi root;
+	if (!tryUnsavedSession(c)) {
+		return false;
+	}
+	listOptions<C, Item>(c, std::is_base_of_v<mi::SyncLevel, C> ? &syncFromMenuFor : &numberFromMenu, out);
 	return true;
 }
 
@@ -875,7 +947,19 @@ struct RouteRow {
 enum class MenuRoute : uint8_t { Menu, LoopPoint, Dx7 };
 
 template <class C, C* Item>
-constexpr RouteRow menuRow(MenuRoute route, bool readOnly) {
+constexpr RouteRow menuRow(std::string_view name, MenuRoute route, bool readOnly) {
+	if (core::isTryUnsavedSetting(name)) {
+		if constexpr (TryUnsavedItem<C>) {
+			if (route == MenuRoute::Menu && !readOnly) {
+				bool (*options)(const Ctx&, std::vector<OptionChoice>*) = nullptr;
+				if constexpr (std::is_base_of_v<mi::Enumeration, C>) {
+					options = &tryUnsavedOptions<C, Item>;
+				}
+				return {Item, &tryUnsavedRead<C, Item>, &tryUnsavedApply<C, Item>, options};
+			}
+		}
+		return {Item, nullptr, nullptr, nullptr};
+	}
 	if constexpr (HasCodec<C>) {
 		if (route == MenuRoute::Menu && !readOnly) {
 			bool (*options)(const Ctx&, std::vector<OptionChoice>*) = nullptr;
@@ -895,7 +979,7 @@ constexpr RouteRow menuRow(MenuRoute route, bool readOnly) {
 #define CATALOGUE_PATCHED(name, param, item, cls, lo, hi) {&(item), nullptr, nullptr, nullptr},
 #define CATALOGUE_UNPATCHED(name, param, item, cls, lo, hi) {&(item), nullptr, nullptr, nullptr},
 #define CATALOGUE_CABLE(name, source, destination, item, cls, lo, hi) {&(item), nullptr, nullptr, nullptr},
-#define CATALOGUE_MENU(name, route, item, cls, read_only) menuRow<cls, &(item)>(route, read_only),
+#define CATALOGUE_MENU(name, route, item, cls, read_only) menuRow<cls, &(item)>(name, route, read_only),
 #define CATALOGUE_ITEM(name, item, cls, source, changes_shown, cuts_voices, not_in_preset, hidden_reason, via)
 #define CATALOGUE_CABLE_DESTINATION(name, param, patch_cable_name, sources)
 const RouteRow kRoutes[] = {
@@ -912,7 +996,7 @@ const RouteRow kRoutes[] = {
 #define CATALOGUE_CABLE(name, source, destination, item, cls, lo, hi)
 #define CATALOGUE_MENU(name, route, item, cls, read_only)
 #define CATALOGUE_ITEM(name, item, cls, source, changes_shown, cuts_voices, not_in_preset, hidden_reason, via)     \
-	{name, source, changes_shown, cuts_voices, not_in_preset, hidden_reason, false},
+	{name, source, changes_shown, cuts_voices, not_in_preset, hidden_reason, false, false},
 MenuSettingInfo kInfo[] = {
 #include "edit/catalogue.g.inc"
 };
@@ -938,7 +1022,8 @@ static_assert(std::size(kRoutes) == std::size(kInfo), "every Setting has one CAT
 struct InfoInit {
 	InfoInit() {
 		for (size_t i = 0; i < std::size(kInfo); ++i) {
-			kInfo[i].menuRoute = kRoutes[i].apply != nullptr && !kInfo[i].notInPreset;
+			kInfo[i].tryUnsaved = kInfo[i].notInPreset && core::isTryUnsavedSetting(kInfo[i].name);
+			kInfo[i].menuRoute = kRoutes[i].apply != nullptr && (!kInfo[i].notInPreset || kInfo[i].tryUnsaved);
 		}
 	}
 };
@@ -946,6 +1031,22 @@ const InfoInit kInfoInit;
 
 Ctx ctxFor(const MenuTarget& t, size_t i) {
 	return {t.sound, t.clip, kInfo[i].source, kInfo[i].name};
+}
+
+// Volume: an item that always shows, so a session on it opens for any Synth.
+size_t anchorIndex() {
+	static const size_t anchor = [] {
+		size_t i = 0;
+		while (i < std::size(kInfo) && std::string_view(kInfo[i].name) != "defaultParams.volume") {
+			++i;
+		}
+		return i;
+	}();
+	return anchor;
+}
+
+bool tryUnsavedSession(const Ctx& c) {
+	return anchorIndex() < std::size(kInfo) && soundEditor.setup(c.clip, kRoutes[anchorIndex()].item, 0);
 }
 
 } // namespace
@@ -967,8 +1068,10 @@ bool menuRead(const MenuTarget& target, size_t i, core::EditValue* out) {
 
 std::string menuApply(const MenuTarget& target, size_t i, const core::EditValue& want) {
 	if (!kInfo[i].menuRoute) {
-		return kInfo[i].notInPreset ? "not in the preset: the Song's and clip's Settings come with E51"
-		                            : "read only: no route sets this Setting yet";
+		return kInfo[i].notInPreset
+		           ? "not in the preset: of the Song's and clip's Settings, only the reverb and the bend ranges can be "
+		             "tried (spec-v2 §15)"
+		           : "read only: no route sets this Setting yet";
 	}
 	return kRoutes[i].apply(ctxFor(target, i), want);
 }
@@ -978,16 +1081,18 @@ std::vector<bool> menuRelevance(const MenuTarget& target) {
 	// One session for all: the few isRelevant()s that read soundEditor (the stutter's useSongStutter, the arp's Kit
 	// rows) see the Editor sound. Volume always shows.
 	ClipRootUi root;
-	size_t anchor = 0;
-	while (anchor < std::size(kInfo) && std::string_view(kInfo[anchor].name) != "defaultParams.volume") {
-		++anchor;
-	}
+	const size_t anchor = anchorIndex();
 	if (anchor == std::size(kInfo) || !soundEditor.setup(target.clip, kRoutes[anchor].item, 0)) {
 		return shown;
 	}
 	for (size_t i = 0; i < std::size(kInfo); ++i) {
 		shown[i] = kRoutes[i].item->isRelevant(target.sound, kInfo[i].source)
 		           && (kEnteredThrough[i] == nullptr || kEnteredThrough[i]->selectButtonPress() != nullptr);
+		// The per-finger bend range is relevant at navigationDepth 1: a Synth's menu shows it inside its Bend range
+		// submenu, always (bend_range/per_finger.h). A session opened here is at depth 0.
+		if (std::string_view(kInfo[i].name) == "clip.bendRangeMPE") {
+			shown[i] = true;
+		}
 	}
 	return shown;
 }

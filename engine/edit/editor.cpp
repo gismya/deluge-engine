@@ -449,12 +449,17 @@ CableRead readCables() {
 	return out;
 }
 
-// What the menu hides now (spec-v2 §5.5): every Setting the preset stores whose item isn't relevant.
+// Whether the editor offers Setting i: every Setting the preset stores, and the values §15 lets the user try.
+bool offered(const edit::MenuSettingInfo& info) {
+	return !info.notInPreset || info.tryUnsaved;
+}
+
+// What the menu hides now (spec-v2 §5.5): every Setting the editor offers whose item isn't relevant.
 std::vector<HiddenSetting> hiddenNow(const std::vector<bool>& shown) {
 	std::vector<HiddenSetting> out;
 	for (size_t i = 0; i < kNumSettings; ++i) {
 		const edit::MenuSettingInfo& info = edit::menuSetting(i);
-		if (!shown[i] && !info.notInPreset) {
+		if (!shown[i] && offered(info)) {
 			out.push_back({info.name, info.hiddenReason != nullptr ? info.hiddenReason : ""});
 		}
 	}
@@ -852,6 +857,7 @@ namespace detail {
 
 void forgetEditorSound() {
 	gEditor = EditorSound{};
+	detail::restoreSongReverb();
 }
 
 void serviceEditor() {
@@ -918,6 +924,7 @@ SoundState Engine::openSound(const OpenSoundRequest& request) {
 	if (!detail::loadEditorInstrument(*this, kOpenPath, &result.error)) {
 		return result;
 	}
+	detail::restoreSongReverb(); // the old sound closed (spec-v2 §15)
 	gEditor = EditorSound{};
 	gEditor.open = true;
 	gEditor.name = request.name;
@@ -943,6 +950,7 @@ SoundState Engine::openBlankSynth(const std::string& name) {
 	if (!detail::loadBlankEditorInstrument(*this, &result.error)) {
 		return result;
 	}
+	detail::restoreSongReverb(); // the old sound closed (spec-v2 §15)
 	gEditor = EditorSound{};
 	gEditor.open = true;
 	gEditor.name = name;
@@ -963,6 +971,7 @@ bool Engine::closeSound(std::string* error) {
 		return refuse("busy: a Setup change or audition is running");
 	}
 	detail::releaseEditorInstrument();
+	detail::restoreSongReverb(); // spec-v2 §15; the bend ranges go with the clip
 	gEditor = EditorSound{};
 	return true;
 }
@@ -998,7 +1007,7 @@ EditResult Engine::edit(const EditRequest& request) {
 		if (info.cutsVoices && settingValue(*e, &now) && now != s.value) {
 			cuts = true;
 		}
-		if (info.changesShown && !info.notInPreset) {
+		if (info.changesShown && offered(info)) {
 			first.emplace_back(e, &s);
 		}
 	}
@@ -1017,7 +1026,7 @@ EditResult Engine::edit(const EditRequest& request) {
 		}
 		std::string why;
 		EditValue now;
-		if (e != nullptr && !e->readOnly && !shown[indexOf(*e)] && !edit::menuSetting(indexOf(*e)).notInPreset) {
+		if (e != nullptr && !e->readOnly && !shown[indexOf(*e)] && offered(edit::menuSetting(indexOf(*e)))) {
 			if (!settingValue(*e, &now) || now != s.value) {
 				why = hiddenError(indexOf(*e));
 			}
@@ -1044,6 +1053,11 @@ EditResult Engine::edit(const EditRequest& request) {
 		}
 	}
 	diff(before, snapshot(), &result);
+	// The Song's reverb is the AudioEngine's now, not the Song's: it goes back when the sound closes (spec-v2 §15).
+	if (std::any_of(result.changes.begin(), result.changes.end(),
+	                [](const SettingChange& c) { return c.name.starts_with("song.reverb."); })) {
+		detail::markSongReverbTried();
+	}
 	return result;
 }
 
