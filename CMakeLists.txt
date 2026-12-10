@@ -368,13 +368,14 @@ target_compile_options(test_player PRIVATE ${ENGINE_WARNINGS} ${SAN_FLAGS})
 target_link_libraries(test_player PRIVATE engine_pump)
 target_link_options(test_player PRIVATE ${SAN_FLAGS})
 
-# Setups (E11): the Engine API with the pump's command queue.
+# The Editor sound (E42): the Engine API's editor, and the `edit` line grammar.
 add_executable(test_editor tests/edit/test_editor.cpp)
 set_target_properties(test_editor PROPERTIES CXX_STANDARD 23)
 target_compile_options(test_editor PRIVATE ${ENGINE_WARNINGS} ${SAN_FLAGS})
 target_link_libraries(test_editor PRIVATE engine_core)
 target_link_options(test_editor PRIVATE -Wl,-dead_strip ${SAN_FLAGS})
 
+# Setups (E11): the Engine API with the pump's command queue.
 add_executable(test_setup tests/setup/test_setup.cpp)
 set_target_properties(test_setup PROPERTIES CXX_STANDARD 23)
 target_compile_options(test_setup PRIVATE ${ENGINE_WARNINGS} ${SAN_FLAGS})
@@ -388,12 +389,28 @@ set_target_properties(engine_live PROPERTIES CXX_STANDARD 23)
 target_compile_options(engine_live PRIVATE ${ENGINE_WARNINGS} ${SAN_FLAGS})
 target_link_libraries(engine_live PUBLIC engine_pump engine_core)
 
+# ---- Deluge smSysex file sender (E48, spec-v2 §7): portable C++, calls no firmware code.
+add_library(engine_send STATIC
+  engine/send/udp_link.cpp
+  engine/send/smsysex.cpp
+  engine/send/sender.cpp)
+set_target_properties(engine_send PROPERTIES CXX_STANDARD 23)
+target_include_directories(engine_send PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/engine")
+target_compile_options(engine_send PRIVATE ${ENGINE_WARNINGS} ${SAN_FLAGS})
+
+add_executable(test_send_unit tests/send/test_send_unit.cpp)
+set_target_properties(test_send_unit PROPERTIES CXX_STANDARD 23)
+target_compile_options(test_send_unit PRIVATE ${ENGINE_WARNINGS} ${SAN_FLAGS})
+target_link_libraries(test_send_unit PRIVATE engine_send)
+target_link_options(test_send_unit PRIVATE ${SAN_FLAGS})
+
 add_executable(deluge-engine
   engine/cli/main.cpp
   engine/cli/render_cmd.cpp
   engine/cli/piece_cmd.cpp
   engine/cli/list_cmd.cpp
   engine/cli/probe_cmd.cpp
+  engine/cli/send_cmd.cpp
   engine/cli/audio_cmd.cpp
   engine/cli/play_cmd.cpp
   engine/cli/serve_live.cpp
@@ -401,7 +418,7 @@ add_executable(deluge-engine
 set_target_properties(deluge-engine PROPERTIES CXX_STANDARD 23)
 target_include_directories(deluge-engine PRIVATE "${GEN}")
 target_compile_options(deluge-engine PRIVATE ${ENGINE_WARNINGS} ${SAN_FLAGS})
-target_link_libraries(deluge-engine PRIVATE engine_server engine_live) # engine_live brings engine_core and engine_pump
+target_link_libraries(deluge-engine PRIVATE engine_server engine_live engine_send) # engine_live brings engine_core and engine_pump
 target_link_options(deluge-engine PRIVATE -Wl,-dead_strip ${SAN_FLAGS})
 
 add_executable(test_protocol_unit tests/protocol/test_protocol_unit.cpp)
