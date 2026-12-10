@@ -201,12 +201,16 @@ class CommandTests(unittest.TestCase):
         calls = []
         checker = check.Checker(None, 1, test_jobs=1)
         checker._proto_python = "PROTO"
-        real_run = check.run
+        real_run, real_logs = check.run, check.LOGS
         check.run = lambda cmd, log, timeout, cwd=check.ROOT, env=None: calls.append((cmd, log))
-        try:
-            checker.run_test_folders(suite, folders, {}, verbose=verbose)
-        finally:
-            check.run = real_run
+        # run_test_folders clears a split folder's log folder: never the real one, which the
+        # guards step running this test is writing to.
+        with tempfile.TemporaryDirectory() as logs:
+            check.LOGS = Path(logs)
+            try:
+                checker.run_test_folders(suite, folders, {}, verbose=verbose)
+            finally:
+                check.run, check.LOGS = real_run, real_logs
         return sorted((log, cmd) for cmd, log in calls)
 
     def test_an_engine_folder_runs_discover_verbose(self):
