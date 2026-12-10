@@ -549,6 +549,17 @@ class FakeBackend extends Backend {
     }
     for (final reply in editor.handle(message)) {
       _emit(reply);
+      final changed = reply.soundChanged;
+      if (reply.hasSoundChanged() &&
+          (changed.changes.isNotEmpty || changed.cableChanges.isNotEmpty)) {
+        // The Engine sends the recovery copy about 1 s after the last edit
+        // (spec-v2 §5.7); the fake sends it at once.
+        for (final xml in editor.handle(
+          pb.ToEngine(getSoundXml: pb.GetSoundXml()),
+        )) {
+          _emit(xml);
+        }
+      }
     }
   }
 

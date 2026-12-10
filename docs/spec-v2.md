@@ -426,6 +426,8 @@ GUI to Engine:
 
 A `value` is `oneof {int64 number, string text}`. A `cable` is `{source, destination}`: the source as the file writes it, the destination by its protocol name from the catalogue (§5.3). A cable's `polarity` is `bipolar` or `unipolar`. In an `Edit`, an empty `polarity` keeps the cable's own, and a cable the edit makes gets the firmware's default for its source (`PatchCable::getDefaultPolarity`), so a drag sends only the amount. Sources without a polarity (`x`, `y`) ignore it, as the Deluge's menu does (E42).
 
+**Every `Edit` gets exactly one reply,** `SoundChanged{seq}` or `ErrorReply{edit}`, in the order the Edits came. A refusal of a whole edit (no sound open, busy with a Setup change or audition, a Piece playing live) is `ErrorReply{edit}`, decided on the engine thread in queue order. Edits are never dropped. The GUI's undo relies on it (§11.7): an undo waits until every edit before it has its reply.
+
 Engine to GUI:
 
 | Message | Fields |
