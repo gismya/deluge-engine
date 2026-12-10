@@ -50,6 +50,8 @@ class CompareSavesTest(unittest.TestCase):
         self.assertEqual(saved.compare_saves(SAVE, SAVE.replace(b'"000101030104060103040A0A0C030703"', b'"00"'))[0],
                          "notePattern only")
         self.assertEqual(saved.compare_saves(SAVE, SAVE.replace(b'notePattern=', b'notePatterX='))[0], "differs")
+        self.assertEqual(saved.compare_saves(SAVE, SAVE.replace(b'"000101030104060103040A0A0C030703"', b'"00 01"'))[0],
+                         "differs", "only hex digits are a pattern")
 
     def test_a_shorter_save_fails_with_both_sizes_and_no_content(self):
         status, detail = saved.compare_saves(SAVE, SAVE[:-10])
@@ -77,6 +79,18 @@ class ResaveScriptTest(unittest.TestCase):
                          "edit open: B (1 values)", "edit open: B (1 values)", "edit error y: wrong value type"])
         self.assertEqual(saved._edit_errors(log), [["edit error x: unknown Setting"], [], [],
                                                    ["edit error y: wrong value type"]])
+
+    def test_a_preset_gets_the_edit_errors_of_both_its_opens(self):
+        log = "\n".join(["edit open: A", "edit error x: one", "edit open: A", "edit error y: two", "edit open: B",
+                         "edit open: B"])
+        out = Path(tempfile.mkdtemp())
+        for i, p in enumerate(("SYNTHS/A.XML", "SYNTHS/B.XML")):
+            for f in saved._save_paths(i, p):
+                (out / f).parent.mkdir(parents=True, exist_ok=True)
+                (out / f).write_bytes(SAVE)
+        with mock.patch.object(saved, "_run_resave", return_value=(0, log, out)):
+            got, _ = saved._resave_chunk("engine", "card", ["SYNTHS/A.XML", "SYNTHS/B.XML"], (), "scratch", None)
+        self.assertEqual([r.edit_errors for r in got], [["edit error x: one", "edit error y: two"], []])
 
     def test_the_session_turns_retrig_phase_on_for_both_oscillators_first(self):
         self.assertTrue(saved.SESSION[0].startswith("osc1.retrigPhase=0 osc2.retrigPhase=0"))
@@ -169,6 +183,16 @@ class CliTest(unittest.TestCase):
     def test_saved_sound_takes_cc0_synths_only(self):
         with self.assertRaises(SystemExit):
             cli.main(["saved-sound", "--preset", "SYNTHS/GENERATIVE/GEN Echo Chord Dry.XML"])
+
+    def test_a_card_report_never_goes_inside_the_repo(self):
+        with mock.patch.object(saved, "resave") as run, self.assertRaises(SystemExit) as refused:
+            cli.main(["resave", "--card", "/nonexistent/sdcard", "--out", str(ROOT / "parity" / "x")])
+        run.assert_not_called()
+        self.assertIn("inside the repo", str(refused.exception))
+
+    def test_store_takes_one_card(self):
+        with mock.patch("sys.stderr"), self.assertRaises(SystemExit):
+            cli.main(["store", "--saved", "--dx7"])
 
     def test_preset_and_save_card_need_card(self):
         with self.assertRaises(SystemExit):

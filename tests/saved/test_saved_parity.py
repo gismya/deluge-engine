@@ -61,6 +61,9 @@ class ResaveGateTest(unittest.TestCase):
                     self.assertEqual(len(re.findall(rb'retrigPhase="0"', r.first)), 2)
                 self.assertIn(b'lpfFrequency="0x30000000"', r.first)
                 self.assertIn(b'lpfResonance="0x20000000"', r.first)
+                self.assertRegex(r.first, rb'<envelope1\b[^>]*\brelease="0x10000000"')
+                self.assertRegex(r.first, rb'<patchCable\s+source="velocity"\s+destination="lpfFrequency"[^>]*'
+                                          rb'\bamount="0x20000000"')
 
     def test_the_saved_card_reloads_the_same(self):
         fixture = saved.card_synths(tier.SAVED_CARD)

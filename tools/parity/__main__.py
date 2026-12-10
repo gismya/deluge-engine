@@ -145,8 +145,9 @@ def parser():
     common(t)
     t.add_argument("--accept-worse", action="append", default=[], metavar="PRESET",
                    help="store this preset even though it is worse than stored (repeatable)")
-    t.add_argument("--dx7", action="store_true", help="the DX7 test card's synths (tests/fixtures/dx7-card) instead")
-    t.add_argument("--saved", action="store_true", help="the saved card's synths (tests/fixtures/saved-card) instead")
+    which = t.add_mutually_exclusive_group()
+    which.add_argument("--dx7", action="store_true", help="the DX7 test card's synths (tests/fixtures/dx7-card) instead")
+    which.add_argument("--saved", action="store_true", help="the saved card's synths (tests/fixtures/saved-card) instead")
     q = sub.add_parser("pieces", help="Piece Parity (spec §9.3): every genre, Seeds 7 and 12345, 60 s")
     common(q)
     q.add_argument("--genre", action="append", default=[], help="only this genre (repeatable)")
@@ -209,6 +210,9 @@ def run_resave(args):
     """`resave`: the gate on the CC0 set (default) or on --card's synths. 1 if any save differs or failed."""
     if not args.card and (args.preset or args.save_card):
         raise SystemExit("--preset and --save-card go with --card")
+    if args.card and args.out and Path(args.out).resolve().is_relative_to(driver.ROOT.resolve()):
+        raise SystemExit(f"--out {args.out} is inside the repo: a --card report names that card's presets, which "
+                         "never go in the repo (spec §2)")
     with tempfile.TemporaryDirectory(prefix="deluge-resave-") as tmp:
         cache = args.card_cache or str(Path(tmp) / "cards")
         if args.card:

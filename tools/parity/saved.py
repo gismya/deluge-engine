@@ -43,8 +43,10 @@ SESSION = (
     "defaultParams.envelope1.release=0x10000000 cable:velocity:defaultParams.lpfFrequency=0x20000000",
 )
 
-# The arp's note pattern, the one value two loads of one file never agree on (see the module docstring).
-NOTE_PATTERN = re.compile(rb'(\bnotePattern=")([^"]*)(")')
+# The arp's note pattern, the one value two loads of one file never agree on (see the module docstring), as
+# ArpeggiatorSettings::writeCommonParamsForArp writes it (writeAttributeHexBytes: hex digits only).
+# Firmware fix (cloneFrom copies notePattern): gismya/deluge-engine#237 (F10); drop this mask once the pin takes it.
+NOTE_PATTERN = re.compile(rb'(\bnotePattern=")([0-9A-Fa-f]*)(")')
 
 # Newlines before `<sound` for the self-variation loads: each load starts later by the time the reader takes.
 PADDINGS = (4000, 40000, 160000)
@@ -193,8 +195,8 @@ def _resave_chunk(engine, card, chunk, session, scratch, card_cache):
             return None, "a save is missing from --edit-out"
         first, second = first_path.read_bytes(), second_path.read_bytes()
         status, detail = compare_saves(first, second)
-        # Two opens per preset: the session runs after the first, so its errors are in that block.
-        errs = errors[2 * i] if session and len(errors) > 2 * i else []
+        # Two opens per preset: the errors of both blocks (the session's are in the first).
+        errs = [e for block in errors[2 * i:2 * i + 2] for e in block]
         got.append(Resave(card_path, status, detail, first, second, errs))
     return got, ""
 

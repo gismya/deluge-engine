@@ -94,9 +94,10 @@ E23, E37) for what was tried on each known failure.
 
 ## Saved files (`tools/parity/saved.py`, spec-v2 §12)
 
-- **No two Engine loads of one file write the same arp `notePattern`, even in a fresh process,** so the re-save gate
-  masks that one value and fails on any other byte. The spike's byte-identical re-saves (#143) went through
-  `load synth`, not the Editor. Remove the mask once the firmware's `cloneFrom` copies the pattern. (E46)
+- **No Engine load keeps a file's arp `notePattern`: the save writes the clip's own random one,** so a re-save of the
+  saved file writes another (two fresh processes running the same script do agree). The re-save gate masks that one
+  value and fails on any other byte. The spike's byte-identical re-saves (#143) went through
+  `load synth`, not the Editor. Remove the mask once the firmware's `cloneFrom` copies the pattern (#237). (E46)
 - **An `edit open` line always ends the script's setup,** so a `wait` can't move when it loads, and `--start-sample`
   moves only the notes. Padding the file before `<sound` with newlines does move the load: about 1 sample per 95
   newlines. (E46)
