@@ -43,6 +43,9 @@ Part of the [implementation notes](../implementation-notes.md): `proto/engine.pr
   refusals are decided in the live thread's job queue, and an early ErrorReply{edit} would overtake queued Edits'
   replies. `unloadSetup` frees the Editor sound, so `runPlayPiece` writes it out first and reopens it after StopPiece.
   (E44)
+- **A save's card refresh is a `SetCard` the live thread hands straight to `next`,** past the LiveHandler's own boot
+  and card-change logic, after `SoundSaved` has gone out: the GUI takes the refresh's `CardStatus` frames as a
+  same-folder refresh only once the save is answered, and ends it at the `Catalog`. (E45, G24)
 
 ## Devices
 

@@ -229,6 +229,37 @@ void ServeLive::writeSound(const std::string& overlayPath, std::function<void(bo
 	});
 }
 
+std::vector<core::CardFile> ServeLive::bootedCardFiles() {
+	return engine_.bootedCardFiles(); // set once at boot, before the live thread asks
+}
+
+void ServeLive::putCardFile(const std::string& path, std::string bytes, std::function<void(bool, std::string)> done) {
+	pump::Pump* pump = running_.load(std::memory_order_acquire);
+	if (pump == nullptr) {
+		done(false, "the live Engine isn't running");
+		return;
+	}
+	pump->post([this, path, bytes = std::move(bytes), done = std::move(done)] {
+		std::string error;
+		const bool ok = engine_.writeCardFile(path, bytes, &error);
+		done(ok, std::move(error));
+	});
+}
+
+void ServeLive::nameSound(const std::string& name, const std::string& sourcePath,
+                          std::function<void(bool, std::string)> done) {
+	pump::Pump* pump = running_.load(std::memory_order_acquire);
+	if (pump == nullptr) {
+		done(false, "the live Engine isn't running");
+		return;
+	}
+	pump->post([this, name, sourcePath, done = std::move(done)] {
+		std::string error;
+		const bool ok = engine_.nameSound(name, sourcePath, &error);
+		done(ok, std::move(error));
+	});
+}
+
 bool ServeLive::editorNote(bool on, uint8_t note, uint8_t velocity) {
 	pump::Pump* pump = running_.load(std::memory_order_acquire);
 	if (pump == nullptr) {

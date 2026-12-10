@@ -1142,6 +1142,16 @@ CardImageResult buildOrRefreshCardImage(const std::string& cardFolder, const Car
 	const fs::path imagePath = entryDir / "card.img";
 	const fs::path manifestPath = entryDir / "manifest.tsv";
 
+	// The files the image holds once this returns ok, as the manifest keeps them (E45: late files).
+	auto withFiles = [&scan](CardImageResult& r) {
+		if (r.ok) {
+			r.files.reserve(scan.files.size());
+			for (const FileEntry& f : scan.files) {
+				r.files.push_back({f.relPath, f.size, f.mtimeNs});
+			}
+		}
+	};
+
 	// Attempt incremental refresh when we have a matching cached image and manifest.
 	if (!options.forceRebuild && !options.forceDeviceFormat && fs::is_regular_file(imagePath, ec)) {
 		Manifest oldManifest;
@@ -1153,6 +1163,7 @@ CardImageResult buildOrRefreshCardImage(const std::string& cardFolder, const Car
 			bool needFullRebuild = false;
 			if (tryIncrementalRefresh(rootPath, canonicalSource, imagePath, manifestPath, oldManifest, scan,
 			                          options.onProgress, needFullRebuild, result)) {
+				withFiles(result);
 				return result;
 			}
 			if (!needFullRebuild) {
@@ -1164,6 +1175,7 @@ CardImageResult buildOrRefreshCardImage(const std::string& cardFolder, const Car
 	}
 
 	doFullRebuild(rootPath, canonicalSource, imagePath, manifestPath, scan, options, result);
+	withFiles(result);
 	return result;
 }
 

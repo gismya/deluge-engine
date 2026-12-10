@@ -69,6 +69,13 @@ struct CardImageOptions {
 	bool forceDeviceFormat = false; // format via hdiutil raw-disk attach (macOS 26 fallback route)
 };
 
+// A file of the built image, as the manifest keeps it (E45, spec-v2 §6.3: the live Engine's late-file check).
+struct CardImageFile {
+	std::string relPath;
+	uint64_t size = 0;
+	int64_t mtimeNs = 0;
+};
+
 struct CardImageResult {
 	bool ok = false;
 	std::string error;
@@ -82,6 +89,7 @@ struct CardImageResult {
 	uint32_t dirsCreated = 0;
 	uint32_t dirsRemoved = 0;
 	uint32_t totalFiles = 0;
+	std::vector<CardImageFile> files; // when ok: the files the image holds, as its manifest has them
 };
 
 // Builds or incrementally refreshes the cached FAT32 card image for `cardFolder` using newfs_msdos and the linked

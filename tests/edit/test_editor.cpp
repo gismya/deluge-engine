@@ -1,6 +1,8 @@
 // The Editor sound through the Engine API (E42, spec-v2 §5): opening through XML, edits to params and cables, ramps,
 // refusals, the change reports, where it plays beside a Setup, Audition's channel, and the current clip. E44: the
-// Engine's own MIDI isn't rewritten to the editor's channel, and the overlay writer (spec-v2 §5.7).
+// Engine's own MIDI isn't rewritten to the editor's channel, and the overlay writer (spec-v2 §5.7). E45 (spec-v2 §6):
+// the booted image's files, a late file written into the overlay, naming the sound after a save, and a save over a
+// Binding's file leaving the Binding as it loaded.
 //
 //   test_editor --unit-pure           the `edit` line grammar and the script's setup (no firmware)
 //   test_editor --engine CARD TMP     CARD: a copy of firmware/pack/ (CC0)
@@ -13,10 +15,12 @@
 #include "platform/card_image.h"
 
 #include <chrono>
+#include <climits>
 #include <cmath>
 #include <cstdio>
 #include <cstring>
 #include <string>
+#include <sys/stat.h>
 #include <vector>
 
 namespace core = deluge::engine::core;
@@ -657,6 +661,72 @@ void testOverlayWriter(core::Engine& engine) {
 	CHECK(engine.closeSound(&error));
 }
 
+// 5. Saving and late files (E45, spec-v2 §6.1, §6.3).
+void testSaveAndLateFiles(core::Engine& engine, const std::string& card) {
+	// The booted image's files, as the card folder has them.
+	const core::CardFile* sine = nullptr;
+	for (const core::CardFile& f : engine.bootedCardFiles()) {
+		sine = f.path == kSine ? &f : sine;
+	}
+	struct stat st {};
+	CHECK(::stat((card + "/" + kSine).c_str(), &st) == 0);
+	CHECK(sine != nullptr && sine->size == static_cast<uint64_t>(st.st_size)
+	      && sine->mtimeNs == static_cast<int64_t>(st.st_mtimespec.tv_sec) * 1'000'000'000LL + st.st_mtimespec.tv_nsec);
+
+	// A save over a Binding's file: the Binding plays as it loaded, the overlay has the new file, and the sound takes
+	// the file's name and path.
+	core::SetupResult sr = engine.setSetup({{1, kSine}});
+	CHECK(sr.ok && sr.editorChannel == 16);
+	core::OpenSoundRequest open;
+	open.path = kSine;
+	open.name = "Sine";
+	CHECK(engine.openSound(open).ok);
+	renderUntil(engine, 10.0, [&] { return engine.setupState().retiring == 0; });
+	midi(engine, 0x90, 60, 100);
+	renderSeconds(engine, 0.3);
+	const double bindingBefore = rmsDb(engine, 0.3);
+	midi(engine, 0x80, 60, 64);
+	allQuiet(engine);
+	core::EditResult r = engine.edit(settings({num("defaultParams.volume", INT32_MIN)}, true));
+	CHECK_MSG(changeOf(r, "defaultParams.volume") != nullptr, describe(r));
+	std::string xml;
+	std::string error;
+	CHECK_MSG(engine.writeSound(kSine, &xml, &error), error);
+	CHECK(engine.nameSound("GEN Sine Sub", kSine, &error));
+	const core::SoundState named = engine.soundState();
+	CHECK(named.name == "GEN Sine Sub" && named.sourcePath == kSine);
+	midi(engine, 0x90, 60, 100);
+	renderSeconds(engine, 0.3);
+	const double bindingAfter = rmsDb(engine, 0.3);
+	CHECK_MSG(std::fabs(bindingAfter - bindingBefore) < 0.5,
+	          std::to_string(bindingBefore) + " vs " + std::to_string(bindingAfter));
+	midi(engine, 0x80, 60, 64);
+	allQuiet(engine);
+	open.name = "again";
+	const core::SoundState reopened = engine.openSound(open);
+	CHECK_MSG(reopened.ok, reopened.error);
+	const core::SettingValue* volume = valueOf(reopened.values, "defaultParams.volume");
+	CHECK(volume != nullptr && volume->value.number == INT32_MIN);
+
+	// A late file: its bytes go into the overlay, in a folder the image lacks, and open from there.
+	r = engine.edit(settings({num("defaultParams.lpfFrequency", 0x30000000)}));
+	CHECK_MSG(engine.writeSound("_ENGINE/LATE-SOURCE.XML", &xml, &error), error);
+	CHECK_MSG(engine.writeCardFile("SYNTHS/LATE/Late Sine.XML", xml, &error), error);
+	core::OpenSoundRequest late;
+	late.path = "SYNTHS/LATE/Late Sine.XML";
+	late.name = "Late Sine";
+	const core::SoundState lateOpened = engine.openSound(late);
+	CHECK_MSG(lateOpened.ok, lateOpened.error);
+	const core::SettingValue* lpf = valueOf(lateOpened.values, "defaultParams.lpfFrequency");
+	CHECK(lpf != nullptr && lpf->value.number == 0x30000000);
+	// Written again with other bytes, it holds only those.
+	CHECK_MSG(engine.writeCardFile("SYNTHS/LATE/Late Sine.XML", "short", &error), error);
+	CHECK(!engine.openSound(late).ok); // not a preset any more
+	CHECK(engine.closeSound(&error));
+	CHECK(!engine.nameSound("x", "SYNTHS/X.XML", &error) && error == "no sound is open");
+	CHECK(engine.unloadSetup("done", &error));
+}
+
 void testEditLines() {
 	edit::EditLine e;
 	std::string err;
@@ -721,6 +791,7 @@ int runEngineTests(const std::string& card, const std::string& tmp) {
 	testKeptCables(engine);
 	testBesideSetup(engine);
 	testOverlayWriter(engine);
+	testSaveAndLateFiles(engine, card);
 	CHECK(engine.voiceCount() == 0);
 	CHECK(engine.dmaOverruns() == overrunsAtBoot);
 	std::fprintf(stderr, "editor tests: %d failure(s)\n", gFailures);

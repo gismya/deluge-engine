@@ -251,6 +251,7 @@ struct Engine::Impl {
 	Callbacks callbacks;
 	std::string loadedPresetPath;
 	std::string cardImagePath;
+	std::vector<CardFile> bootedCardFiles; // E45: the booted image's files (late files, spec-v2 §6.3)
 
 	HostTestCable testCable;
 	uint8_t testSeq = 0;
@@ -447,6 +448,10 @@ bool Engine::boot(const Config& config, std::string* errorOut) {
 			return false;
 		}
 		impl_->cardImagePath = built.imagePath;
+		impl_->bootedCardFiles.reserve(built.files.size());
+		for (const plat::CardImageFile& f : built.files) {
+			impl_->bootedCardFiles.push_back({f.relPath, f.size, f.mtimeNs});
+		}
 	}
 	else if (!config.cardImagePath.empty()) {
 		if (!plat::openCardImage(config.cardImagePath)) {
@@ -851,6 +856,10 @@ std::string Engine::loadedPresetPath() const {
 
 std::string Engine::cardImagePath() const {
 	return impl_->cardImagePath;
+}
+
+const std::vector<CardFile>& Engine::bootedCardFiles() const {
+	return impl_->bootedCardFiles;
 }
 
 } // namespace deluge::engine::core

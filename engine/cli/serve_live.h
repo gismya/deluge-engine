@@ -49,6 +49,11 @@ public:
 	void edit(const core::EditRequest& request, std::function<void(core::EditResult)> done) override;
 	void writeSound(const std::string& overlayPath,
 	                std::function<void(bool ok, std::string xml, std::string error)> done) override;
+	std::vector<core::CardFile> bootedCardFiles() override;
+	void putCardFile(const std::string& path, std::string bytes,
+	                 std::function<void(bool ok, std::string error)> done) override;
+	void nameSound(const std::string& name, const std::string& sourcePath,
+	               std::function<void(bool ok, std::string error)> done) override;
 	bool editorNote(bool on, uint8_t note, uint8_t velocity) override;
 	void playPiece(const core::PieceRequest& piece, std::function<void(bool ok, std::string error)> done) override;
 	void leavePiece(std::function<void(bool ok, std::string error)> done) override;
