@@ -442,8 +442,10 @@ class EditorModel extends ChangeNotifier {
   /// order, and its own copy comes only about 1 s after an edit, so the
   /// recovery copy can be older. (The Engine numbers each sound's edits from
   /// 0, so a `SoundXml`'s seq can't be compared with [editSeq].) Edits sent
-  /// while it waits are asked for again. Without edits it is the XML the
-  /// sound opened from (null for a file, which [sourcePath] names).
+  /// while it waits are asked for again, up to 3 rounds; after that it
+  /// returns the last reply and says it may miss the newest edits. Without
+  /// edits it is the XML the sound opened from (null for a file, which
+  /// [sourcePath] names).
   ///
   /// If the Engine can't answer (`ErrorReply{get_sound_xml}`, a failed send)
   /// it says so and returns the recovery copy. If the sound goes first (an
@@ -477,6 +479,11 @@ class EditorModel extends ChangeNotifier {
       // Edits sent while it waited aren't in it: ask again.
       if (!_open || _seq == target) return xml;
     }
+    onStatus?.call(
+      'Kept a copy of $_name that may miss the newest edits: they kept '
+      'coming while it was asked for',
+      error: true,
+    );
     return xml;
   }
 

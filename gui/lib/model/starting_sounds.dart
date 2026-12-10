@@ -156,8 +156,17 @@ class StartingSounds extends ChangeNotifier {
   ];
 
   /// A roll is under way: the newest one asked for.
-  bool get rolling => _pending != null;
-  PendingRoll? get pending => _pending;
+  /// A roll is under way: asked for and not answered, or answered and still
+  /// landing (keeping the sound it replaces, which can wait on the Engine).
+  bool get rolling => _pending != null || _landingCount > 0;
+
+  /// The newest roll under way, or null.
+  PendingRoll? get pending => _pending ?? _landingRoll;
+
+  /// The rolls answered and still landing, one at a time, in order.
+  Future<void> _landing = Future<void>.value();
+  int _landingCount = 0;
+  PendingRoll? _landingRoll;
 
   /// The rolls of this session, newest first, at most [kRollHistoryLength].
   List<RollEntry> get history => List.unmodifiable(_history);
@@ -360,6 +369,10 @@ class StartingSounds extends ChangeNotifier {
       edited: editor.edited,
       fromBinding: editor.fromBinding,
     );
+    // While the sound stays open, it is this entry: a later keep (a second
+    // roll landing before this one opened) updates it, not a new one.
+    _current = _before;
+    _currentGeneration = generation;
   }
 
   /// Drops the oldest entries past [kRollHistoryLength] that lose nothing
@@ -404,7 +417,22 @@ class StartingSounds extends ChangeNotifier {
         if (p == null || msg.rollDone.id != p.id) return;
         _pending = null;
         _lastTemplate = msg.rollDone.templateId;
-        unawaited(_onDone(p, msg.rollDone));
+        // One lands at a time: two keeping the same sound at once would put
+        // it in the history twice.
+        _landingCount++;
+        _landingRoll = p;
+        final before = _landing;
+        final done = msg.rollDone;
+        _landing = () async {
+          await before;
+          try {
+            await _onDone(p, done);
+          } finally {
+            _landingCount--;
+            if (_landingCount == 0) _landingRoll = null;
+            if (!_disposed) notifyListeners();
+          }
+        }();
         notifyListeners();
       case pb.FromEngine_Kind.rollFailed:
         final p = _pending;
@@ -461,12 +489,20 @@ class StartingSounds extends ChangeNotifier {
       rollNumber: done.rollNumber,
       xml: done.xml,
     );
+    // A newer roll was asked for: only the newest opens (spec-v2 §10.5).
+    bool superseded() => p.id != 'roll-$_next';
     final wasOpen = editor.isOpen;
-    if (!moved()) await _keepCurrent(fromRoll: true);
+    if (!moved() && !superseded()) await _keepCurrent(fromRoll: true);
     if (_disposed) return;
     _history.insert(0, entry);
     _trimHistory(keep: entry);
     notifyListeners();
+    if (superseded()) {
+      onStatus?.call(
+        "$label is in Starting sound's history: a newer roll was asked for",
+      );
+      return;
+    }
     // The Engine restarted (or stopped) while the open sound was kept: it
     // forgot the sound, and the app reopens its recovery copy itself.
     if ((wasOpen && !editor.isOpen) ||

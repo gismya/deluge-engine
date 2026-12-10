@@ -117,6 +117,29 @@ class FakeBackend extends Backend {
     if (_heldSoundXml.isNotEmpty) _emit(_heldSoundXml.removeAt(0));
   }
 
+  /// When `true`, `Edit`s and the `GetSoundXml`s after them wait, in order,
+  /// until [releaseEdits], as behind a slow job in serve's queue.
+  bool holdEdits = false;
+  final List<pb.ToEngine> _heldEditorQueue = [];
+
+  /// Applies the held `Edit`s and `GetSoundXml`s in order, and stops holding.
+  Future<void> releaseEdits() async {
+    holdEdits = false;
+    final queue = List.of(_heldEditorQueue);
+    _heldEditorQueue.clear();
+    _releasing = true;
+    try {
+      for (final m in queue) {
+        await send(m);
+      }
+    } finally {
+      _releasing = false;
+    }
+  }
+
+  /// [releaseEdits] sends what [sentMessages] already holds.
+  bool _releasing = false;
+
   /// When set, `GetSoundXml` answers `ErrorReply{get_sound_xml}` with it.
   String? failGetSoundXml;
 
@@ -258,6 +281,7 @@ class FakeBackend extends Backend {
     // A roll in flight gets no reply across a restart (spec-v2 §10.5).
     _heldRoll = null;
     _heldSoundXml.clear();
+    _heldEditorQueue.clear();
     _setStatus(
       isRestart ? BackendStatus.restarting : BackendStatus.starting,
       isRestart: isRestart,
@@ -483,11 +507,18 @@ class FakeBackend extends Backend {
 
   @override
   Future<void> send(pb.ToEngine message) async {
+    if (holdEdits &&
+        (message.hasEdit() || message.hasGetSoundXml()) &&
+        status == BackendStatus.running) {
+      sentMessages.add(message);
+      _heldEditorQueue.add(message);
+      return;
+    }
     if (_disposed) return;
     if (_status != BackendStatus.running) {
       throw StateError('FakeBackend is not running (status: $_status)');
     }
-    sentMessages.add(message);
+    if (!_releasing) sentMessages.add(message);
 
     switch (message.whichKind()) {
       case pb.ToEngine_Kind.setCard:
