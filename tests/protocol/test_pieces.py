@@ -146,7 +146,8 @@ class CardTest(unittest.TestCase):
         with tempfile.TemporaryDirectory(prefix="e15-card-") as tmp, Session(tmp) as client:
             # No send_to_deluge (E61): EngineClient sets DELUGE_ENGINE_NO_DELUGE_MIDI.
             self.assertEqual(list(client.hello.capabilities),
-                             ["pieces", "render", "setups", "audition", "play_live", "editor", "save"])
+                             ["pieces", "render", "setups", "audition", "play_live", "editor", "save",
+                              "try_in_piece"])
             seen = set_card(client)
             kinds = [kind(m) for m in seen if kind(m) not in ("heartbeat", "devices")]
             self.assertTrue(all(k == "card_status" for k in kinds[:-3]), kinds)

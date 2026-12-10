@@ -57,9 +57,11 @@ class ProtocolServeTests(unittest.TestCase):
             # send_to_deluge (E61) isn't here either: EngineClient sets DELUGE_ENGINE_NO_DELUGE_MIDI, so this serve,
             # with MIDI and without --deluge-udp, has no route to a Deluge.
             self.assertEqual(list(hello.capabilities),
-                             ["pieces", "render", "setups", "audition", "play_live", "editor", "save"])
+                             ["pieces", "render", "setups", "audition", "play_live", "editor", "save",
+                              "try_in_piece"])
             for v2_cap in engine_client.V2_CAPABILITIES:
-                if v2_cap not in (engine_client.CAPABILITY_EDITOR, engine_client.CAPABILITY_SAVE):
+                if v2_cap not in (engine_client.CAPABILITY_EDITOR, engine_client.CAPABILITY_SAVE,
+                                  engine_client.CAPABILITY_TRY_IN_PIECE):
                     self.assertNotIn(v2_cap, hello.capabilities)
 
             # E16: Devices goes out right after Hello (spec §7.4).
@@ -143,19 +145,19 @@ class ProtocolServeTests(unittest.TestCase):
 
             # SetDevices with deluge_port is accepted (E61: the port the next send uses); no ErrorReply follows.
             client.set_devices(deluge_port="Deluge Port 1")
-            # SoundPick xml/editor on PlayPiece is refused cleanly rather than silently dropped.
-            client.send(engine_pb2.ToEngine(play_piece=engine_pb2.PlayPiece(
-                recipe=engine_pb2.Recipe(
-                    genre="techno-dub",
-                    picks=[engine_client.sound_pick_message(part=1, xml="<sound/>", xml_name="Bass")],
+            # E47 (spec-v2 §9): PlayPiece takes an XML pick (here it gets as far as the missing card) and refuses an
+            # editor pick by name, rather than dropping either silently.
+            for pick, text in ((engine_client.sound_pick_message(part=1, xml="<sound/>", xml_name="Bass"),
+                                "send setcard first"),
+                               (engine_client.sound_pick_message(part=1, editor=True), "editor pick")):
+                client.send(engine_pb2.ToEngine(play_piece=engine_pb2.PlayPiece(
+                    recipe=engine_pb2.Recipe(genre="techno-dub", picks=[pick]))))
+                reply, _ = client.recv_until(
+                    lambda m: m.WhichOneof("kind") not in ("heartbeat", "devices"), timeout=5.0
                 )
-            )))
-            reply, _ = client.recv_until(
-                lambda m: m.WhichOneof("kind") not in ("heartbeat", "devices"), timeout=5.0
-            )
-            self.assertEqual(reply.WhichOneof("kind"), "error")
-            self.assertEqual(reply.error.command, "play_piece")
-            self.assertIn("not implemented", reply.error.message.lower())
+                self.assertEqual(reply.WhichOneof("kind"), "error")
+                self.assertEqual(reply.error.command, "play_piece")
+                self.assertIn(text, reply.error.message.lower())
 
             self.assertEqual(client.shutdown(timeout=5.0), 0)
 
