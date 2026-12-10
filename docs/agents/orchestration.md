@@ -112,7 +112,7 @@ Include this in each implementer's prompt, with the ticket, its branch and its w
   - **Run tests** is green;
   - the review is happy.
 
-  A seam that changes the Release build (F5 in v1, likely F9 in v2, and any other) waits for the user: label its ticket `ready-for-human` and add a line to the state file.
+  A seam that changes the Release build (F5 in v1, and any other) waits for the user: label its ticket `ready-for-human` and add a line to the state file.
 - **Closing tickets:**
   - E and G: close the ticket if `Closes` didn't.
   - F: nothing closes the ticket automatically. Comment "Done in <firmware PR URL>", then close it: when its pin PR merges (in v1, right after the seam merged if E1 hadn't landed yet).
