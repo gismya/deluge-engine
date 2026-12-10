@@ -142,7 +142,8 @@ class Checker:
         self.ninja = find_tool("ninja", "ninja-build/bin")
         self.flutter = shutil.which("flutter")
         # The tests read the firmware (pack/, fat_image.py, deluge.cpp, the RZ/A1 headers) from here too.
-        self.env = dict(os.environ, DELUGE_FIRMWARE_DIR=str(self.firmware_dir))
+        # DELUGE_ENGINE_NO_DELUGE_MIDI: no Engine a step starts (the gui-e2e app's too) can send to a real Deluge.
+        self.env = dict(os.environ, DELUGE_FIRMWARE_DIR=str(self.firmware_dir), DELUGE_ENGINE_NO_DELUGE_MIDI="1")
         if self.ninja:
             self.env["PATH"] = str(Path(self.ninja).parent) + os.pathsep + self.env.get("PATH", "")
         self._proto_python = None
@@ -265,7 +266,7 @@ class Checker:
             f"{name}-piece.log", TEST_TIMEOUT_S, env=env)
         run([sys.executable, "-m", "unittest", "discover", "-v", "-s", "tests/edit", "-t", "."],
             f"{name}-edit.log", TEST_TIMEOUT_S, env=env)
-        run([sys.executable, "-m", "unittest", "discover", "-v", "-s", "tests/send", "-t", "."],
+        run([self.proto_python(), "-m", "unittest", "discover", "-v", "-s", "tests/send", "-t", "."],
             f"{name}-send.log", TEST_TIMEOUT_S, env=env)
 
     def check_includes(self, build_dir):
