@@ -573,4 +573,63 @@ void main() {
       expect(env.editor.fromBinding, isNull);
     });
   });
+
+  group('Send to Deluge\'s "Sent" (G27, spec-v2 §11.11)', () {
+    const caps = [..._caps, Capabilities.sendToDeluge];
+    const own = {
+      _card: [_richSaw],
+    };
+
+    test('Save ends "Sent": the Deluge has the old version', () async {
+      final env = _Env(caps: caps, own: own);
+      await env.start();
+      await env.open(_richSaw);
+      await env.model.delugeSend.send();
+      await pumpEventQueue();
+      expect(env.model.delugeSend.sent, isTrue);
+
+      await env.edit();
+      final out = await env.saving.save();
+      expect(out.ok, isTrue);
+      expect(env.model.delugeSend.sent, isFalse);
+    });
+
+    test('Save as ends "Sent", even back to the file that was sent', () async {
+      final env = _Env(caps: caps, own: own);
+      await env.start();
+      await env.open(_richSaw);
+      await env.model.delugeSend.send();
+      await pumpEventQueue();
+      expect(env.model.delugeSend.sent, isTrue);
+
+      await env.edit();
+      final out = await env.saving.saveAs(
+        'SYNTHS',
+        '000 Rich Saw Bass',
+        replace: true,
+      );
+      expect(out.ok, isTrue);
+      expect(env.editor.sourcePath, _richSaw);
+      expect(env.model.delugeSend.sent, isFalse);
+    });
+
+    test('a save while a send is under way: that send ends without "Sent"',
+        () async {
+      final env = _Env(caps: caps, own: own);
+      await env.start();
+      await env.open(_richSaw);
+      await env.edit();
+      env.backend.deluge.hold = true;
+      final sending = env.model.delugeSend.send();
+      await pumpEventQueue();
+      expect(env.model.delugeSend.busy, isTrue);
+
+      final out = await env.saving.save();
+      expect(out.ok, isTrue);
+      env.backend.deluge.release();
+      await sending;
+      await pumpEventQueue();
+      expect(env.model.delugeSend.sent, isFalse);
+    });
+  });
 }

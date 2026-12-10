@@ -98,6 +98,7 @@ class AppDocumentState {
     this.autoRender = true,
     this.audioOutput = '',
     this.midiInputs = const [],
+    this.delugePort = '',
     this.voiceWarningThreshold,
     this.renders = const [],
     this.slotAId,
@@ -124,6 +125,9 @@ class AppDocumentState {
   final bool autoRender;
   final String audioOutput;
   final List<String> midiInputs;
+
+  /// The MIDI port Send to Deluge uses (spec-v2 §7.1): '' for Auto.
+  final String delugePort;
 
   /// Optional voice count threshold (null by default per spec §8, G6).
   final int? voiceWarningThreshold;
@@ -157,6 +161,7 @@ class AppDocumentState {
         'devices': {
           'audioOutput': audioOutput,
           'midiInputs': midiInputs,
+          'delugePort': delugePort,
         },
         'settings': {
           'voiceWarningThreshold': voiceWarningThreshold,
@@ -220,6 +225,9 @@ class AppDocumentState {
           if (item is String) item,
     ];
 
+    final delugePort =
+        devices['delugePort'] is String ? devices['delugePort'] as String : '';
+
     final settings = raw['settings'] is Map<String, dynamic>
         ? raw['settings'] as Map<String, dynamic>
         : const <String, dynamic>{};
@@ -250,6 +258,7 @@ class AppDocumentState {
       autoRender: autoRender,
       audioOutput: audioOutput,
       midiInputs: midiInputs,
+      delugePort: delugePort,
       voiceWarningThreshold: voiceWarningThreshold,
       renders: renders,
       slotAId: slotAId,

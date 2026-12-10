@@ -171,6 +171,8 @@ class SoundSaving extends ChangeNotifier {
     final card = _app.cardFolder;
     if (card != null) own.add(card, s.path);
     _editor.markSaved(s.path);
+    // The Deluge has the file as it was before this save (G27's "Sent").
+    _app.delugeSend.fileSaved();
     _app.showStatus('Saved ${s.path}');
     unawaited(_app.saveDocumentState());
     _finish(SaveOutcome(ok: true, path: s.path, offer: _offerFor(s.path)));

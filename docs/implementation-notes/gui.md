@@ -60,6 +60,9 @@ test. The protocol's generated Dart names are in [protocol-serve.md](protocol-se
   it keeps its "Song FX" label down to 700 dp (`_fxLabelWidth`). The top bar's tabs go compact
   (`SegmentedControl(compact: true)`) below 900 dp, only when the Backend offers `editor`, so v1's goldens don't move.
   The Setup pads have three tiers by height (full, header + name, header only). (G7, G8, G9, G15, G20)
+- **An enabled preset bar button moves the Editor's goldens.** Enabling Send changed `editor-*.png` at every size, and
+  so will the other preset bar tickets. After a merge of main, regenerate the Editor goldens rather than merging the
+  PNGs. (G27)
 
 ## Widget-test traps
 
@@ -84,6 +87,12 @@ test. The protocol's generated Dart names are in [protocol-serve.md](protocol-se
   first. (G4)
 - **`tester.enterText` alone doesn't reach the picker's search field once the picker moved to another channel.** Tap
   the field first (the integration test's `searchFor` does, and checks the text arrived). (G7)
+- **A send clash's title is also the status line.** `SendClash` puts "<path> is already on the Deluge" in the status
+  line and in the dialog's title, so a `find.text` of it finds two. Look it up under the dialog (`send-clash`). (G27)
+
+- **The editor's module list is a lazy `ListView`.** A widget test can't `ensureVisible` a module row below the fold
+  (it isn't built): select the module through the model, or scroll first. `SectionLabel` upper-cases its text, so a
+  finder needs `'3 CABLES'`. (G22)
 
 ## The fake Backend
 
@@ -99,6 +108,12 @@ test. The protocol's generated Dart names are in [protocol-serve.md](protocol-se
   Engine against it. The fake sends `SoundXml` after each edit with changes from `FakeBackend._editorCommand`, not
   `FakeEditor.handle` (its tests expect one reply per command), in a form of its own (every Setting an attribute, plus
   `patchCable` elements) that `_openSound` reads back; it isn't the firmware's file format. (G20, G23)
+- **Send to Deluge shows only with a Deluge port, not just the capability.** `FakeBackend` lists `Deluge Port 1` by
+  default, so the Editor's goldens show the button. Pass `delugePorts: const []` to hide it, and
+  `emitDevices(delugePorts: …)` to plug a Deluge in or out. `FakeDeluge` (`fake_deluge.dart`) answers sends: `files`,
+  `hold`/`release`, `nextError`, Keep both's names, and the Engine's port errors. A real Engine under
+  `DELUGE_ENGINE_NO_DELUGE_MIDI=1` without `--deluge-udp` offers no `send_to_deluge`, so the gui-e2e app never shows
+  the button. (G27)
 - **The fake sends a copy of its `Catalog`, as the wire does.** It used to emit its own `pb.Catalog`, so the app's
   Catalog was the fake's object and every change to it showed in the app at once, with no new `Catalog`.
   `FakeBackend.addCardFile` puts a file on the fake card that the app sees only after the next `SetCard` (or a save's
@@ -186,9 +201,30 @@ test. The protocol's generated Dart names are in [protocol-serve.md](protocol-se
   and `edited` to false, so a restart or a launch reopens the saved file unedited, and Save then writes that file.
   `fromBinding` (the Setup pad a sound came from) isn't cleared by `_clear()`, which a reopen calls: only `close()` and
   a user open set it. It isn't in the record, so a quit forgets it. (G24)
+- **A save ends Send to Deluge's "Sent".** The Deluge holds the file as it was before the save, so
+  `SoundSaving.handleSaved` calls `DelugeSend.fileSaved()`; a send under way when the save lands doesn't show as Sent
+  either (its file changed under it). (G24)
 - **A small Setup pad has no room for Edit.** At 640 × 560 the pads' header line overflowed with the Edit and clear
   buttons beside it. A pad shows Edit only when it is at least 150 wide (full height) or 180 (shorter); the Audition
   panel's Edit (`setup-audition-edit`) covers the selected channel. (G24)
+
+- **A cable's GUI key is the Engine's error name.** `cableKey` gives `source->destination`, and
+  `source->destination[depthOf]` for a cable on another cable's amount: the text E42's `cableText` puts in
+  `EditError.name`, and the name the cable-row Settings already have (`lfo1->cable.pitch`,
+  `compressor->defaultParams.volume`). So `EditorModel.setValue` and `dragValue` take any cable key (`isCableKey`: the
+  name holds `->`) and send it as `Edit.cables[]`; there is no second edit path. (G22)
+- **The firmware's cable rules reach the GUI through the catalogue.** `catalogue.g.dart` carries each target's
+  `refused` sources (the rules that hold whatever the state) and `cableStateRules` (the ones that depend on the sound:
+  filters off, FM, ringmod, a synced LFO 1 or 3, a Kit drum's note). `catalogue/cables.dart` evaluates a state rule by
+  its firmware text (`stateConditions`); a rule the GUI doesn't know fails `editor_cables_test.dart` after a pin move.
+  The LFO rate rules' firmware text is the condition that *allows* the cable (`syncLevel == SYNC_LEVEL_NONE`): the
+  refusal is its negation. (G22)
+- **A drag never sends a cable amount of 0**, which deletes the cable: `dragValue` sends ±1 instead (the sign of the
+  amount before), as E42's ramps do. The amount bar's taps and − / + skip 0 too; only Delete sends 0. A cable-row
+  Setting (Vibrato) keeps G20's rule for taps: a tap at 0.00 deletes it, as the Deluge's menu at 0 does. (G22)
+- **Deleting a disallowed cable kept from a file can't be undone.** The undo step makes it again, and the Engine
+  refuses to make a cable the firmware disallows (spec-v2 §5.4); the status line shows the refusal, and the cable's
+  refused text says so. (G22)
 
 ## The app bundle and the integration test
 

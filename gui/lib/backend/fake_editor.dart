@@ -1,3 +1,4 @@
+import 'package:deluge_engine_gui/catalogue/cables.dart';
 import 'package:deluge_engine_gui/catalogue/catalogue.g.dart';
 import 'package:deluge_engine_gui/catalogue/values.dart';
 import 'package:deluge_engine_gui/proto/engine.pb.dart' as pb;
@@ -35,6 +36,11 @@ class FakeEditor {
       ),
   ];
 
+  /// Cables every sound the fake opens holds beyond its own, as read from
+  /// the file: kept whether or not the firmware allows them (spec-v2 §5.3).
+  /// For tests.
+  final List<pb.PatchCable> fileCables = [];
+
   /// Whether a sound is open.
   bool get isOpen => _open;
 
@@ -66,20 +72,6 @@ class FakeEditor {
             soundXml: pb.SoundXml(xml: _xml(), seq: Int64(_lastSeq)),
           ),
         ];
-      case pb.ToEngine_Kind.sendToDeluge:
-        final s = msg.sendToDeluge;
-        return [
-          pb.FromEngine(
-            sendProgress: pb.SendProgress(
-              id: s.id,
-              doneBytes: Int64(4096),
-              totalBytes: Int64(4096),
-            ),
-          ),
-          pb.FromEngine(
-            sendDone: pb.SendDone(id: s.id, ok: true, delugePath: s.path),
-          ),
-        ];
       case pb.ToEngine_Kind.roll:
         return [pb.FromEngine(rollDone: _roll(msg.roll))];
       default:
@@ -104,7 +96,8 @@ class FakeEditor {
       ..addAll(_defaults(fm: fm));
     _cables
       ..clear()
-      ..addAll(_defaultCables());
+      ..addAll(_defaultCables())
+      ..addAll([for (final c in fileCables) c.deepCopy()]);
     if (req.hasXml()) _readXml(req.xml);
     _open = true;
     _lastSeq = 0;
@@ -470,10 +463,23 @@ class FakeEditor {
           pb.EditError(name: sv.name, message: message),
     ];
 
-    final cableChanges = <pb.CableChange>[];
+    final cablesBefore = [for (final c in _cables) c.deepCopy()];
     for (final c in edit.cables) {
-      cableChanges.addAll(_applyCable(c));
+      final error = _applyCable(c);
+      if (error != null) {
+        errors.add(
+          pb.EditError(
+            name: cableKey(
+              c.cable.source,
+              c.cable.destination,
+              c.hasDepthOf() ? c.depthOf : null,
+            ),
+            message: error,
+          ),
+        );
+      }
     }
+    final cableChanges = _cableDiff(cablesBefore, _cables);
 
     final hiddenAfter = _hidden();
     final optionsAfter = _options();
@@ -549,43 +555,110 @@ class FakeEditor {
     }
   }
 
-  List<pb.CableChange> _applyCable(pb.PatchCable c) {
-    final i = _cables.indexWhere(
-      (x) =>
-          x.cable.source == c.cable.source &&
-          x.cable.destination == c.cable.destination &&
-          x.hasDepthOf() == c.hasDepthOf() &&
-          x.depthOf == c.depthOf,
-    );
-    final old = i >= 0 ? _cables[i] : null;
-    final polarity = c.polarity.isNotEmpty
-        ? c.polarity
-        : (old?.polarity ?? 'bipolar');
-    if (c.amount == 0) {
-      if (old == null) return const [];
-      _cables.removeAt(i);
-    } else {
-      final next = pb.PatchCable(
-        cable: c.cable,
-        amount: c.amount,
-        polarity: polarity,
-      );
-      if (c.hasDepthOf()) next.depthOf = c.depthOf;
-      if (i >= 0) {
-        _cables[i] = next;
-      } else {
-        _cables.add(next);
-      }
+  /// One cable of an edit, as E42's Engine applies it (`applyCable`,
+  /// spec-v2 §5.4): returns why it was refused, or null.
+  String? _applyCable(pb.PatchCable c) {
+    final source = c.cable.source;
+    final dest = c.cable.destination;
+    final depthOf = c.hasDepthOf() && c.depthOf.isNotEmpty ? c.depthOf : null;
+    bool known(String s) => patchSources.any((p) => p.name == s);
+    if (!known(source) || (depthOf != null && !known(depthOf))) {
+      return 'unknown cable source';
     }
-    final change = pb.CableChange(
-      cable: c.cable,
-      oldAmount: old?.amount ?? Int64.ZERO,
-      newAmount: c.amount,
-      oldPolarity: old?.polarity ?? '',
-      newPolarity: c.amount == 0 ? '' : polarity,
-    );
-    if (c.hasDepthOf()) change.depthOf = c.depthOf;
-    return [change];
+    if (cableTarget(dest, depthOf ?? source) == null) {
+      return 'unknown cable: no destination of that name takes this source';
+    }
+    final given = c.polarity;
+    if (given.isNotEmpty && given != 'bipolar' && given != 'unipolar') {
+      return 'wrong value: polarity is "bipolar" or "unipolar"';
+    }
+    final amount = c.amount.toInt().clamp(-kCableMax, kCableMax);
+    final key = cableKey(source, dest, depthOf);
+    final i = _cables.indexWhere((x) => keyOf(x) == key);
+    final polarityChanges =
+        given.isNotEmpty &&
+        hasPolarity(source) &&
+        (i < 0 || _cables[i].polarity != given);
+    if (amount == 0) {
+      // Deleting is allowed even for a cable the firmware refuses.
+      if (i >= 0) _cables.removeAt(i);
+      return null;
+    }
+    final refused =
+        cableRefusal(
+          source,
+          dest,
+          depthOf: depthOf,
+          valueOf: (n) => _values[n],
+        ) !=
+        null;
+    if (i < 0) {
+      if (refused) return "the firmware doesn't allow this cable";
+      if (depthOf != null &&
+          !_cables.any((x) => keyOf(x) == cableKey(depthOf, dest))) {
+        return 'no cable $depthOf->$dest to control the depth of';
+      }
+      final made = pb.PatchCable(
+        cable: pb.Cable(source: source, destination: dest),
+        amount: Int64(amount),
+        polarity: given.isNotEmpty && hasPolarity(source)
+            ? given
+            : defaultPolarity(source),
+      );
+      if (depthOf != null) made.depthOf = depthOf;
+      _cables.add(made);
+      return null;
+    }
+    final old = _cables[i];
+    if (refused && (amount != old.amount.toInt() || polarityChanges)) {
+      return "the firmware doesn't allow this cable: only deleting it "
+          '(amount 0) is allowed';
+    }
+    _cables[i] = old.deepCopy()
+      ..amount = Int64(amount)
+      ..polarity = polarityChanges ? given : old.polarity;
+    return null;
+  }
+
+  /// What changed between two cable lists, as the Engine's diff lists it:
+  /// changed and deleted cables in [before]'s order, then new ones.
+  static List<pb.CableChange> _cableDiff(
+    List<pb.PatchCable> before,
+    List<pb.PatchCable> after,
+  ) {
+    pb.CableChange change(
+      pb.PatchCable c,
+      Int64 oldAmount,
+      Int64 newAmount,
+      String oldPolarity,
+      String newPolarity,
+    ) {
+      final cc = pb.CableChange(
+        cable: c.cable,
+        oldAmount: oldAmount,
+        newAmount: newAmount,
+        oldPolarity: oldPolarity,
+        newPolarity: newPolarity,
+      );
+      if (c.hasDepthOf()) cc.depthOf = c.depthOf;
+      return cc;
+    }
+
+    final afterByKey = {for (final c in after) keyOf(c): c};
+    final beforeKeys = {for (final c in before) keyOf(c)};
+    return [
+      for (final b in before)
+        if (afterByKey[keyOf(b)] case final a?)
+          if (a.amount != b.amount || a.polarity != b.polarity)
+            change(b, b.amount, a.amount, b.polarity, a.polarity)
+          else
+            ...[]
+        else
+          change(b, b.amount, Int64.ZERO, b.polarity, ''),
+      for (final a in after)
+        if (!beforeKeys.contains(keyOf(a)))
+          change(a, Int64.ZERO, a.amount, '', a.polarity),
+    ];
   }
 
   static bool _sameKeys(Map<String, String> a, Map<String, String> b) =>

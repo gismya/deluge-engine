@@ -98,6 +98,14 @@ final List<_Rule> _rules = [
       Icons.waves_outlined,
       (s) => _top(s, 'LFO $n'),
     ),
+  // Every cable (spec-v2 §11.5): no Settings of its own.
+  _Rule(
+    'Patch cables',
+    'Patch cables',
+    'Modulation',
+    Icons.cable_rounded,
+    (s) => false,
+  ),
   _Rule(
     'Master',
     'Master',
