@@ -168,14 +168,18 @@ void main() {
     });
 
     test('a newer auto-render cancels an older one', () async {
-      final backend = FakeBackend(stepDelay: const Duration(milliseconds: 5));
+      // Held renders, not timing: the first is still running when the second
+      // starts, whatever the machine's speed.
+      final backend = FakeBackend(stepDelay: Duration.zero);
       final env = await _start(backend: backend);
       await env.model.renderB();
-      await Future<void>.delayed(const Duration(milliseconds: 60));
+      await pumpEventQueue();
+      backend.holdRenders = true;
       env.model.setAutoRender(true);
       env.model.setPick('part:1', _darkFm);
       await pumpEventQueue();
       final first = env.sent(pb.ToEngine_Kind.renderPiece).last.renderPiece.id;
+      expect(backend.heldRenderIds, [first]);
       env.model.setPick('part:0', _sweetMono);
       await pumpEventQueue();
       final second = env.sent(pb.ToEngine_Kind.renderPiece).last.renderPiece.id;
@@ -183,7 +187,10 @@ void main() {
         env.sent(pb.ToEngine_Kind.cancelRender).map((m) => m.cancelRender.id),
         [first],
       );
-      await Future<void>.delayed(const Duration(milliseconds: 60));
+      backend
+        ..releaseRender(first)
+        ..releaseRender(second);
+      await pumpEventQueue();
       expect(env.model.slotBId, second);
       expect(env.model.renders.map((r) => r.id), isNot(contains(first)));
     });

@@ -1,3 +1,4 @@
+import 'package:deluge_engine_gui/backend/backend.dart';
 import 'package:deluge_engine_gui/backend/fake_backend.dart';
 import 'package:deluge_engine_gui/main.dart';
 import 'package:deluge_engine_gui/model/app_model.dart';
@@ -579,5 +580,34 @@ void main() {
       expect(find.descendant(of: _fxItem(gone), matching: find.byIcon(Icons.check)), findsOneWidget);
       expect(_fxItem(_tapeRoom), findsOneWidget);
     });
+  });
+
+  // G6: the top bar is full at 1100 in the test font. The Editor tab (spec-v2
+  // §11.2) must fit there too.
+  testWidgets('the top bar fits at 1100 with the Editor tab', (tester) async {
+    tester.view.physicalSize = const Size(1100, 720);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    final model = AppModel(
+      backend: FakeBackend(
+        capabilities: const [
+          Capabilities.setups,
+          Capabilities.audition,
+          Capabilities.pieces,
+          Capabilities.render,
+          Capabilities.editor,
+        ],
+        stepDelay: Duration.zero,
+      ),
+      store: MemoryStateStore(
+        initial: const AppDocumentState(cardFolder: '~/Music/Deluge card'),
+      ),
+    )..setMode(AppMode.setup);
+    await tester.pumpWidget(DelugeEngineApp(model: model, ownsModel: true));
+    for (var i = 0; i < 4; i++) {
+      await tester.pump();
+    }
+    expect(find.text('Editor'), findsOneWidget);
+    expect(tester.takeException(), isNull);
   });
 }
