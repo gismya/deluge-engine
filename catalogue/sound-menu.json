@@ -25,6 +25,7 @@
     "namespace": "",
     "decl": "src/deluge/gui/ui/menus.cpp:1479"
    },
+   "source": 0,
    "stored_in": "sound",
    "value_type": "text",
    "display": "enum",
@@ -43,11 +44,13 @@
     }
    ],
    "shown": "both oscillators are Sine..Wavetable (not Sample, DX7 or Input)",
+   "shown_if": "osc1 in ('sine', 'triangle', 'square', 'analogSquare', 'saw', 'analogSaw', 'wavetable') and osc2 in ('sine', 'triangle', 'square', 'analogSquare', 'saw', 'analogSaw', 'wavetable')",
    "hidden_reason": "A Sample, DX7 or Input oscillator fixes the synth mode",
    "route": "menu",
    "read_only": false,
    "roll_area": null,
    "cuts_voices": true,
+   "changes_shown": true,
    "cable_destination": false,
    "pad": {
     "x": 6,
@@ -69,6 +72,7 @@
     "namespace": "",
     "decl": "src/deluge/gui/ui/menus.cpp:1481"
    },
+   "source": 0,
    "stored_in": "patched",
    "param": "GLOBAL_VOLUME_POST_FX",
    "value_type": "number",
@@ -82,11 +86,13 @@
     50
    ],
    "shown": "always",
+   "shown_if": "True",
    "hidden_reason": null,
    "route": "patched",
    "read_only": false,
    "roll_area": null,
    "cuts_voices": false,
+   "changes_shown": false,
    "cable_destination": true,
    "pad": {
     "x": 6,
@@ -109,6 +115,7 @@
     "namespace": "",
     "decl": "src/deluge/gui/ui/menus.cpp:1483"
    },
+   "source": 0,
    "stored_in": "patched",
    "param": "LOCAL_PAN",
    "value_type": "number",
@@ -122,11 +129,13 @@
     25
    ],
    "shown": "always",
+   "shown_if": "True",
    "hidden_reason": null,
    "route": "patched",
    "read_only": false,
    "roll_area": null,
    "cuts_voices": false,
+   "changes_shown": false,
    "cable_destination": true,
    "pad": {
     "x": 6,
@@ -148,6 +157,7 @@
     "namespace": "",
     "decl": "src/deluge/gui/ui/menus.cpp:1473"
    },
+   "source": 0,
    "stored_in": "sound",
    "value_type": "number",
    "range": [
@@ -156,11 +166,13 @@
    ],
    "display": "semitones",
    "shown": "always",
+   "shown_if": "True",
    "hidden_reason": null,
    "route": "menu",
    "read_only": false,
    "roll_area": null,
    "cuts_voices": false,
+   "changes_shown": false,
    "cable_destination": false,
    "pad": {
     "x": 6,
@@ -183,6 +195,7 @@
     "namespace": "",
     "decl": "src/deluge/gui/ui/menus.cpp:1473"
    },
+   "source": 0,
    "stored_in": "sound",
    "value_type": "number",
    "range": [
@@ -191,11 +204,13 @@
    ],
    "display": "cents",
    "shown": "always",
+   "shown_if": "True",
    "hidden_reason": null,
    "route": "menu",
    "read_only": false,
    "roll_area": null,
    "cuts_voices": false,
+   "changes_shown": false,
    "cable_destination": false,
    "pad": {
     "x": 6,
@@ -218,6 +233,7 @@
     "namespace": "",
     "decl": "src/deluge/gui/ui/menus.cpp:1475"
    },
+   "source": 0,
    "stored_in": "cable",
    "cable": {
     "source": "lfo1",
@@ -234,11 +250,13 @@
     5000
    ],
    "shown": "always",
+   "shown_if": "True",
    "hidden_reason": null,
    "route": "cable",
    "read_only": false,
    "roll_area": "modulation",
    "cuts_voices": false,
+   "changes_shown": false,
    "cable_destination": false,
    "pad": {
     "x": 6,
@@ -261,6 +279,7 @@
     "namespace": "",
     "decl": "src/deluge/gui/ui/menus.cpp:251"
    },
+   "source": 0,
    "stored_in": "arp",
    "value_type": "text",
    "display": "enum",
@@ -275,11 +294,13 @@
     }
    ],
    "shown": "always",
+   "shown_if": "True",
    "hidden_reason": null,
    "route": "menu",
    "read_only": false,
    "roll_area": null,
    "cuts_voices": false,
+   "changes_shown": true,
    "cable_destination": false,
    "pad": null,
    "not_in_preset": false,
@@ -299,6 +320,7 @@
     "namespace": "",
     "decl": "src/deluge/gui/ui/menus.cpp:277"
    },
+   "source": 0,
    "stored_in": "unpatched",
    "param": "UNPATCHED_ARP_GATE",
    "value_type": "number",
@@ -312,11 +334,13 @@
     50
    ],
    "shown": "always",
+   "shown_if": "True",
    "hidden_reason": null,
    "route": "unpatched",
    "read_only": false,
    "roll_area": null,
    "cuts_voices": false,
+   "changes_shown": false,
    "cable_destination": false,
    "pad": {
     "x": 11,
@@ -339,6 +363,7 @@
     "namespace": "",
     "decl": "src/deluge/gui/ui/menus.cpp:252"
    },
+   "source": 0,
    "stored_in": "arp",
    "stores": [
     "arpeggiator.syncType",
@@ -347,11 +372,13 @@
    "value_type": "text",
    "display": "sync",
    "shown": "always",
+   "shown_if": "True",
    "hidden_reason": null,
    "route": "menu",
    "read_only": false,
    "roll_area": null,
    "cuts_voices": false,
+   "changes_shown": false,
    "cable_destination": false,
    "pad": {
     "x": 11,
@@ -375,6 +402,7 @@
     "namespace": "",
     "decl": "src/deluge/gui/ui/menus.cpp:253"
    },
+   "source": 0,
    "stored_in": "patched",
    "param": "GLOBAL_ARP_RATE",
    "patch_cable_name": "arpRate",
@@ -389,11 +417,13 @@
     50
    ],
    "shown": "always",
+   "shown_if": "True",
    "hidden_reason": null,
    "route": "patched",
    "read_only": false,
    "roll_area": null,
    "cuts_voices": false,
+   "changes_shown": false,
    "cable_destination": true,
    "pad": {
     "x": 11,
@@ -416,6 +446,7 @@
     "namespace": "",
     "decl": "src/deluge/gui/ui/menus.cpp:258"
    },
+   "source": 0,
    "stored_in": "arp",
    "value_type": "number",
    "range": [
@@ -424,11 +455,13 @@
    ],
    "display": "int",
    "shown": "always",
+   "shown_if": "True",
    "hidden_reason": null,
    "route": "menu",
    "read_only": false,
    "roll_area": null,
    "cuts_voices": false,
+   "changes_shown": false,
    "cable_destination": false,
    "pad": {
     "x": 11,
@@ -451,6 +484,7 @@
     "namespace": "",
     "decl": "src/deluge/gui/ui/menus.cpp:274"
    },
+   "source": 0,
    "stored_in": "arp",
    "value_type": "number",
    "range": [
@@ -459,11 +493,13 @@
    ],
    "display": "int",
    "shown": "always",
+   "shown_if": "True",
    "hidden_reason": null,
    "route": "menu",
    "read_only": false,
    "roll_area": null,
    "cuts_voices": false,
+   "changes_shown": false,
    "cable_destination": false,
    "pad": null,
    "not_in_preset": false
@@ -482,6 +518,7 @@
     "namespace": "",
     "decl": "src/deluge/gui/ui/menus.cpp:259"
    },
+   "source": 0,
    "stored_in": "arp",
    "value_type": "text",
    "display": "enum",
@@ -508,11 +545,13 @@
     }
    ],
    "shown": "always",
+   "shown_if": "True",
    "hidden_reason": null,
    "route": "menu",
    "read_only": false,
    "roll_area": null,
    "cuts_voices": false,
+   "changes_shown": false,
    "cable_destination": false,
    "pad": null,
    "not_in_preset": false
@@ -531,6 +570,7 @@
     "namespace": "",
     "decl": "src/deluge/gui/ui/menus.cpp:265"
    },
+   "source": 0,
    "stored_in": "arp",
    "value_type": "text",
    "display": "enum",
@@ -573,11 +613,13 @@
     }
    ],
    "shown": "not a Kit row",
+   "shown_if": "True",
    "hidden_reason": "Shown when not a Kit row",
    "route": "menu",
    "read_only": false,
    "roll_area": null,
    "cuts_voices": false,
+   "changes_shown": false,
    "cable_destination": false,
    "pad": null,
    "not_in_preset": false
@@ -596,6 +638,7 @@
     "namespace": "",
     "decl": "src/deluge/gui/ui/menus.cpp:280"
    },
+   "source": 0,
    "stored_in": "unpatched",
    "param": "UNPATCHED_ARP_RHYTHM",
    "value_type": "number",
@@ -609,11 +652,13 @@
     50
    ],
    "shown": "always",
+   "shown_if": "True",
    "hidden_reason": null,
    "route": "unpatched",
    "read_only": false,
    "roll_area": null,
    "cuts_voices": false,
+   "changes_shown": false,
    "cable_destination": false,
    "pad": null,
    "not_in_preset": false,
@@ -633,6 +678,7 @@
     "namespace": "",
     "decl": "src/deluge/gui/ui/menus.cpp:284"
    },
+   "source": 0,
    "stored_in": "unpatched",
    "param": "UNPATCHED_ARP_SEQUENCE_LENGTH",
    "value_type": "number",
@@ -646,11 +692,13 @@
     50
    ],
    "shown": "always",
+   "shown_if": "True",
    "hidden_reason": null,
    "route": "unpatched",
    "read_only": false,
    "roll_area": null,
    "cuts_voices": false,
+   "changes_shown": false,
    "cable_destination": false,
    "pad": null,
    "not_in_preset": false
@@ -669,6 +717,7 @@
     "namespace": "",
     "decl": "src/deluge/gui/ui/menus.cpp:401"
    },
+   "source": 0,
    "stored_in": "arp",
    "value_type": "text",
    "display": "enum",
@@ -687,11 +736,13 @@
     }
    ],
    "shown": "always",
+   "shown_if": "True",
    "hidden_reason": null,
    "route": "menu",
    "read_only": false,
    "roll_area": null,
    "cuts_voices": false,
+   "changes_shown": false,
    "cable_destination": false,
    "pad": null,
    "not_in_preset": false
@@ -709,6 +760,7 @@
     "namespace": "",
     "decl": "src/deluge/gui/ui/menus.cpp:293"
    },
+   "source": 0,
    "stored_in": "arp",
    "value_type": "number",
    "range": [
@@ -727,11 +779,13 @@
     }
    ],
    "shown": "always",
+   "shown_if": "True",
    "hidden_reason": null,
    "route": "menu",
    "read_only": false,
    "roll_area": null,
    "cuts_voices": false,
+   "changes_shown": false,
    "cable_destination": false,
    "pad": {
     "x": 15,
@@ -753,6 +807,7 @@
     "namespace": "",
     "decl": "src/deluge/gui/ui/menus.cpp:295"
    },
+   "source": 0,
    "stored_in": "unpatched",
    "param": "UNPATCHED_ARP_SPREAD_GATE",
    "value_type": "number",
@@ -766,11 +821,13 @@
     50
    ],
    "shown": "Velocity spread, Note and Reverse probability: always; the rest: arp on",
+   "shown_if": "name in ('defaultParams.spreadVelocity', 'defaultParams.noteProbability', 'defaultParams.reverseProbability') or arpMode != 'off'",
    "hidden_reason": "Only does something with the arpeggiator on",
    "route": "unpatched",
    "read_only": false,
    "roll_area": null,
    "cuts_voices": false,
+   "changes_shown": false,
    "cable_destination": false,
    "pad": null,
    "not_in_preset": false
@@ -788,6 +845,7 @@
     "namespace": "",
     "decl": "src/deluge/gui/ui/menus.cpp:299"
    },
+   "source": 0,
    "stored_in": "unpatched",
    "param": "UNPATCHED_ARP_SPREAD_OCTAVE",
    "value_type": "number",
@@ -801,11 +859,13 @@
     50
    ],
    "shown": "arp on",
+   "shown_if": "arpMode != 'off'",
    "hidden_reason": "Only does something with the arpeggiator on",
    "route": "unpatched",
    "read_only": false,
    "roll_area": null,
    "cuts_voices": false,
+   "changes_shown": false,
    "cable_destination": false,
    "pad": null,
    "not_in_preset": false
@@ -823,6 +883,7 @@
     "namespace": "",
     "decl": "src/deluge/gui/ui/menus.cpp:303"
    },
+   "source": 0,
    "stored_in": "unpatched",
    "param": "UNPATCHED_SPREAD_VELOCITY",
    "value_type": "number",
@@ -836,11 +897,13 @@
     50
    ],
    "shown": "Velocity spread, Note and Reverse probability: always; the rest: arp on",
+   "shown_if": "name in ('defaultParams.spreadVelocity', 'defaultParams.noteProbability', 'defaultParams.reverseProbability') or arpMode != 'off'",
    "hidden_reason": "Only does something with the arpeggiator on",
    "route": "unpatched",
    "read_only": false,
    "roll_area": null,
    "cuts_voices": false,
+   "changes_shown": false,
    "cable_destination": false,
    "pad": {
     "x": 15,
@@ -862,6 +925,7 @@
     "namespace": "",
     "decl": "src/deluge/gui/ui/menus.cpp:307"
    },
+   "source": 0,
    "stored_in": "unpatched",
    "param": "UNPATCHED_ARP_RATCHET_AMOUNT",
    "value_type": "number",
@@ -875,11 +939,13 @@
     50
    ],
    "shown": "Velocity spread, Note and Reverse probability: always; the rest: arp on",
+   "shown_if": "name in ('defaultParams.spreadVelocity', 'defaultParams.noteProbability', 'defaultParams.reverseProbability') or arpMode != 'off'",
    "hidden_reason": "Only does something with the arpeggiator on",
    "route": "unpatched",
    "read_only": false,
    "roll_area": null,
    "cuts_voices": false,
+   "changes_shown": false,
    "cable_destination": false,
    "pad": null,
    "not_in_preset": false
@@ -897,6 +963,7 @@
     "namespace": "",
     "decl": "src/deluge/gui/ui/menus.cpp:311"
    },
+   "source": 0,
    "stored_in": "unpatched",
    "param": "UNPATCHED_ARP_RATCHET_PROBABILITY",
    "value_type": "number",
@@ -910,11 +977,13 @@
     50
    ],
    "shown": "Velocity spread, Note and Reverse probability: always; the rest: arp on",
+   "shown_if": "name in ('defaultParams.spreadVelocity', 'defaultParams.noteProbability', 'defaultParams.reverseProbability') or arpMode != 'off'",
    "hidden_reason": "Only does something with the arpeggiator on",
    "route": "unpatched",
    "read_only": false,
    "roll_area": null,
    "cuts_voices": false,
+   "changes_shown": false,
    "cable_destination": false,
    "pad": null,
    "not_in_preset": false
@@ -932,6 +1001,7 @@
     "namespace": "",
     "decl": "src/deluge/gui/ui/menus.cpp:316"
    },
+   "source": 0,
    "stored_in": "unpatched",
    "param": "UNPATCHED_ARP_CHORD_POLYPHONY",
    "value_type": "number",
@@ -945,11 +1015,13 @@
     50
    ],
    "shown": "arp on, not in a Kit",
+   "shown_if": "arpMode != 'off'",
    "hidden_reason": "Only does something with the arpeggiator on",
    "route": "unpatched",
    "read_only": false,
    "roll_area": null,
    "cuts_voices": false,
+   "changes_shown": false,
    "cable_destination": false,
    "pad": null,
    "not_in_preset": false
@@ -967,6 +1039,7 @@
     "namespace": "",
     "decl": "src/deluge/gui/ui/menus.cpp:320"
    },
+   "source": 0,
    "stored_in": "unpatched",
    "param": "UNPATCHED_ARP_CHORD_PROBABILITY",
    "value_type": "number",
@@ -980,11 +1053,13 @@
     50
    ],
    "shown": "arp on, not in a Kit",
+   "shown_if": "arpMode != 'off'",
    "hidden_reason": "Only does something with the arpeggiator on",
    "route": "unpatched",
    "read_only": false,
    "roll_area": null,
    "cuts_voices": false,
+   "changes_shown": false,
    "cable_destination": false,
    "pad": null,
    "not_in_preset": false
@@ -1002,6 +1077,7 @@
     "namespace": "",
     "decl": "src/deluge/gui/ui/menus.cpp:325"
    },
+   "source": 0,
    "stored_in": "unpatched",
    "param": "UNPATCHED_NOTE_PROBABILITY",
    "value_type": "number",
@@ -1015,11 +1091,13 @@
     50
    ],
    "shown": "Velocity spread, Note and Reverse probability: always; the rest: arp on",
+   "shown_if": "name in ('defaultParams.spreadVelocity', 'defaultParams.noteProbability', 'defaultParams.reverseProbability') or arpMode != 'off'",
    "hidden_reason": "Only does something with the arpeggiator on",
    "route": "unpatched",
    "read_only": false,
    "roll_area": null,
    "cuts_voices": false,
+   "changes_shown": false,
    "cable_destination": false,
    "pad": {
     "x": 15,
@@ -1041,6 +1119,7 @@
     "namespace": "",
     "decl": "src/deluge/gui/ui/menus.cpp:329"
    },
+   "source": 0,
    "stored_in": "unpatched",
    "param": "UNPATCHED_ARP_SWAP_PROBABILITY",
    "value_type": "number",
@@ -1054,11 +1133,13 @@
     50
    ],
    "shown": "Velocity spread, Note and Reverse probability: always; the rest: arp on",
+   "shown_if": "name in ('defaultParams.spreadVelocity', 'defaultParams.noteProbability', 'defaultParams.reverseProbability') or arpMode != 'off'",
    "hidden_reason": "Only does something with the arpeggiator on",
    "route": "unpatched",
    "read_only": false,
    "roll_area": null,
    "cuts_voices": false,
+   "changes_shown": false,
    "cable_destination": false,
    "pad": null,
    "not_in_preset": false
@@ -1076,6 +1157,7 @@
     "namespace": "",
     "decl": "src/deluge/gui/ui/menus.cpp:334"
    },
+   "source": 0,
    "stored_in": "unpatched",
    "param": "UNPATCHED_ARP_BASS_PROBABILITY",
    "value_type": "number",
@@ -1089,11 +1171,13 @@
     50
    ],
    "shown": "Velocity spread, Note and Reverse probability: always; the rest: arp on",
+   "shown_if": "name in ('defaultParams.spreadVelocity', 'defaultParams.noteProbability', 'defaultParams.reverseProbability') or arpMode != 'off'",
    "hidden_reason": "Only does something with the arpeggiator on",
    "route": "unpatched",
    "read_only": false,
    "roll_area": null,
    "cuts_voices": false,
+   "changes_shown": false,
    "cable_destination": false,
    "pad": null,
    "not_in_preset": false
@@ -1111,6 +1195,7 @@
     "namespace": "",
     "decl": "src/deluge/gui/ui/menus.cpp:340"
    },
+   "source": 0,
    "stored_in": "unpatched",
    "param": "UNPATCHED_ARP_GLIDE_PROBABILITY",
    "value_type": "number",
@@ -1124,11 +1209,13 @@
     50
    ],
    "shown": "Velocity spread, Note and Reverse probability: always; the rest: arp on",
+   "shown_if": "name in ('defaultParams.spreadVelocity', 'defaultParams.noteProbability', 'defaultParams.reverseProbability') or arpMode != 'off'",
    "hidden_reason": "Only does something with the arpeggiator on",
    "route": "unpatched",
    "read_only": false,
    "roll_area": null,
    "cuts_voices": false,
+   "changes_shown": false,
    "cable_destination": false,
    "pad": null,
    "not_in_preset": false
@@ -1146,6 +1233,7 @@
     "namespace": "",
     "decl": "src/deluge/gui/ui/menus.cpp:345"
    },
+   "source": 0,
    "stored_in": "unpatched",
    "param": "UNPATCHED_REVERSE_PROBABILITY",
    "value_type": "number",
@@ -1159,11 +1247,13 @@
     50
    ],
    "shown": "Velocity spread, Note and Reverse probability: always; the rest: arp on",
+   "shown_if": "name in ('defaultParams.spreadVelocity', 'defaultParams.noteProbability', 'defaultParams.reverseProbability') or arpMode != 'off'",
    "hidden_reason": "Only does something with the arpeggiator on",
    "route": "unpatched",
    "read_only": false,
    "roll_area": null,
    "cuts_voices": false,
+   "changes_shown": false,
    "cable_destination": false,
    "pad": null,
    "not_in_preset": false
@@ -1181,6 +1271,7 @@
     "namespace": "",
     "decl": "src/deluge/gui/menu_item/generate/g_menus.inc:31"
    },
+   "source": 0,
    "stored_in": "unpatched",
    "param": "UNPATCHED_COMPRESSOR_THRESHOLD",
    "value_type": "number",
@@ -1194,11 +1285,13 @@
     50
    ],
    "shown": "always",
+   "shown_if": "True",
    "hidden_reason": null,
    "route": "unpatched",
    "read_only": false,
    "roll_area": "fx",
    "cuts_voices": false,
+   "changes_shown": false,
    "cable_destination": false,
    "pad": {
     "x": 7,
@@ -1220,6 +1313,7 @@
     "namespace": "",
     "decl": "src/deluge/gui/menu_item/generate/g_menus.inc:32"
    },
+   "source": 0,
    "stored_in": "mca",
    "value_type": "number",
    "range": [
@@ -1232,11 +1326,13 @@
     128
    ],
    "shown": "always",
+   "shown_if": "True",
    "hidden_reason": null,
    "route": "menu",
    "read_only": false,
    "roll_area": "fx",
    "cuts_voices": false,
+   "changes_shown": false,
    "cable_destination": false,
    "pad": {
     "x": 7,
@@ -1259,6 +1355,7 @@
     "namespace": "",
     "decl": "src/deluge/gui/menu_item/generate/g_menus.inc:33"
    },
+   "source": 0,
    "stored_in": "mca",
    "value_type": "number",
    "range": [
@@ -1271,11 +1368,13 @@
     128
    ],
    "shown": "always",
+   "shown_if": "True",
    "hidden_reason": null,
    "route": "menu",
    "read_only": false,
    "roll_area": "fx",
    "cuts_voices": false,
+   "changes_shown": false,
    "cable_destination": false,
    "pad": null,
    "not_in_preset": false,
@@ -1294,6 +1393,7 @@
     "namespace": "",
     "decl": "src/deluge/gui/menu_item/generate/g_menus.inc:34"
    },
+   "source": 0,
    "stored_in": "mca",
    "value_type": "number",
    "range": [
@@ -1306,11 +1406,13 @@
     128
    ],
    "shown": "always",
+   "shown_if": "True",
    "hidden_reason": null,
    "route": "menu",
    "read_only": false,
    "roll_area": "fx",
    "cuts_voices": false,
+   "changes_shown": false,
    "cable_destination": false,
    "pad": null,
    "not_in_preset": false,
@@ -1329,6 +1431,7 @@
     "namespace": "",
     "decl": "src/deluge/gui/menu_item/generate/g_menus.inc:35"
    },
+   "source": 0,
    "stored_in": "mca",
    "value_type": "number",
    "range": [
@@ -1341,11 +1444,13 @@
     128
    ],
    "shown": "always",
+   "shown_if": "True",
    "hidden_reason": null,
    "route": "menu",
    "read_only": false,
    "roll_area": "fx",
    "cuts_voices": false,
+   "changes_shown": false,
    "cable_destination": false,
    "pad": null,
    "not_in_preset": false,
@@ -1364,6 +1469,7 @@
     "namespace": "",
     "decl": "src/deluge/gui/menu_item/generate/g_menus.inc:36"
    },
+   "source": 0,
    "stored_in": "mca",
    "value_type": "number",
    "range": [
@@ -1376,11 +1482,13 @@
     128
    ],
    "shown": "always",
+   "shown_if": "True",
    "hidden_reason": null,
    "route": "menu",
    "read_only": false,
    "roll_area": "fx",
    "cuts_voices": false,
+   "changes_shown": false,
    "cable_destination": false,
    "pad": null,
    "not_in_preset": false,
@@ -1400,6 +1508,7 @@
     "namespace": "",
     "decl": "src/deluge/gui/menu_item/generate/g_menus.inc:2"
    },
+   "source": 0,
    "stored_in": "mca",
    "value_type": "text",
    "display": "enum",
@@ -1430,11 +1539,13 @@
     }
    ],
    "shown": "always",
+   "shown_if": "True",
    "hidden_reason": null,
    "route": "menu",
    "read_only": false,
    "roll_area": "filter",
    "cuts_voices": false,
+   "changes_shown": true,
    "cable_destination": false,
    "pad": {
     "x": 8,
@@ -1457,6 +1568,7 @@
     "namespace": "",
     "decl": "src/deluge/gui/menu_item/generate/g_menus.inc:3"
    },
+   "source": 0,
    "stored_in": "patched",
    "param": "LOCAL_LPF_FREQ",
    "value_type": "number",
@@ -1470,11 +1582,13 @@
     50
    ],
    "shown": "the filter's mode != Off",
+   "shown_if": "(hpfMode if '.hpf' in name else lpfMode) != 'Off'",
    "hidden_reason": "The filter is off",
    "route": "patched",
    "read_only": false,
    "roll_area": "filter",
    "cuts_voices": false,
+   "changes_shown": false,
    "cable_destination": true,
    "pad": {
     "x": 8,
@@ -1497,6 +1611,7 @@
     "namespace": "",
     "decl": "src/deluge/gui/menu_item/generate/g_menus.inc:4"
    },
+   "source": 0,
    "stored_in": "patched",
    "param": "LOCAL_LPF_RESONANCE",
    "value_type": "number",
@@ -1510,11 +1625,13 @@
     50
    ],
    "shown": "the filter's mode != Off",
+   "shown_if": "(hpfMode if '.hpf' in name else lpfMode) != 'Off'",
    "hidden_reason": "The filter is off",
    "route": "patched",
    "read_only": false,
    "roll_area": "filter",
    "cuts_voices": false,
+   "changes_shown": false,
    "cable_destination": true,
    "pad": {
     "x": 8,
@@ -1537,6 +1654,7 @@
     "namespace": "",
     "decl": "src/deluge/gui/menu_item/generate/g_menus.inc:5"
    },
+   "source": 0,
    "stored_in": "patched",
    "param": "LOCAL_LPF_MORPH",
    "value_type": "number",
@@ -1550,11 +1668,13 @@
     50
    ],
    "shown": "the filter's mode != Off",
+   "shown_if": "(hpfMode if '.hpf' in name else lpfMode) != 'Off'",
    "hidden_reason": "The filter is off",
    "route": "patched",
    "read_only": false,
    "roll_area": "filter",
    "cuts_voices": false,
+   "changes_shown": false,
    "cable_destination": true,
    "pad": {
     "x": 8,
@@ -1577,6 +1697,7 @@
     "namespace": "",
     "decl": "src/deluge/gui/menu_item/generate/g_menus.inc:13"
    },
+   "source": 0,
    "stored_in": "mca",
    "value_type": "text",
    "display": "enum",
@@ -1599,11 +1720,13 @@
     }
    ],
    "shown": "always",
+   "shown_if": "True",
    "hidden_reason": null,
    "route": "menu",
    "read_only": false,
    "roll_area": "filter",
    "cuts_voices": false,
+   "changes_shown": true,
    "cable_destination": false,
    "pad": {
     "x": 9,
@@ -1626,6 +1749,7 @@
     "namespace": "",
     "decl": "src/deluge/gui/menu_item/generate/g_menus.inc:14"
    },
+   "source": 0,
    "stored_in": "patched",
    "param": "LOCAL_HPF_FREQ",
    "value_type": "number",
@@ -1639,11 +1763,13 @@
     50
    ],
    "shown": "the filter's mode != Off",
+   "shown_if": "(hpfMode if '.hpf' in name else lpfMode) != 'Off'",
    "hidden_reason": "The filter is off",
    "route": "patched",
    "read_only": false,
    "roll_area": "filter",
    "cuts_voices": false,
+   "changes_shown": false,
    "cable_destination": true,
    "pad": {
     "x": 9,
@@ -1666,6 +1792,7 @@
     "namespace": "",
     "decl": "src/deluge/gui/menu_item/generate/g_menus.inc:15"
    },
+   "source": 0,
    "stored_in": "patched",
    "param": "LOCAL_HPF_RESONANCE",
    "value_type": "number",
@@ -1679,11 +1806,13 @@
     50
    ],
    "shown": "the filter's mode != Off",
+   "shown_if": "(hpfMode if '.hpf' in name else lpfMode) != 'Off'",
    "hidden_reason": "The filter is off",
    "route": "patched",
    "read_only": false,
    "roll_area": "filter",
    "cuts_voices": false,
+   "changes_shown": false,
    "cable_destination": true,
    "pad": {
     "x": 9,
@@ -1706,6 +1835,7 @@
     "namespace": "",
     "decl": "src/deluge/gui/menu_item/generate/g_menus.inc:16"
    },
+   "source": 0,
    "stored_in": "patched",
    "param": "LOCAL_HPF_MORPH",
    "value_type": "number",
@@ -1719,11 +1849,13 @@
     50
    ],
    "shown": "the filter's mode != Off",
+   "shown_if": "(hpfMode if '.hpf' in name else lpfMode) != 'Off'",
    "hidden_reason": "The filter is off",
    "route": "patched",
    "read_only": false,
    "roll_area": "filter",
    "cuts_voices": false,
+   "changes_shown": false,
    "cable_destination": true,
    "pad": {
     "x": 9,
@@ -1745,6 +1877,7 @@
     "namespace": "",
     "decl": "src/deluge/gui/menu_item/generate/g_menus.inc:24"
    },
+   "source": 0,
    "stored_in": "mca",
    "value_type": "text",
    "display": "enum",
@@ -1763,11 +1896,13 @@
     }
    ],
    "shown": "always",
+   "shown_if": "True",
    "hidden_reason": null,
    "route": "menu",
    "read_only": false,
    "roll_area": "filter",
    "cuts_voices": false,
+   "changes_shown": false,
    "cable_destination": false,
    "pad": null,
    "not_in_preset": false
@@ -1786,6 +1921,7 @@
     "namespace": "",
     "decl": "src/deluge/gui/ui/menus.cpp:495"
    },
+   "source": 0,
    "stored_in": "unpatched",
    "param": "UNPATCHED_BASS",
    "value_type": "number",
@@ -1799,11 +1935,13 @@
     50
    ],
    "shown": "always",
+   "shown_if": "True",
    "hidden_reason": null,
    "route": "unpatched",
    "read_only": false,
    "roll_area": "fx",
    "cuts_voices": false,
+   "changes_shown": false,
    "cable_destination": false,
    "pad": {
     "x": 10,
@@ -1826,6 +1964,7 @@
     "namespace": "",
     "decl": "src/deluge/gui/ui/menus.cpp:496"
    },
+   "source": 0,
    "stored_in": "unpatched",
    "param": "UNPATCHED_TREBLE",
    "value_type": "number",
@@ -1839,11 +1978,13 @@
     50
    ],
    "shown": "always",
+   "shown_if": "True",
    "hidden_reason": null,
    "route": "unpatched",
    "read_only": false,
    "roll_area": "fx",
    "cuts_voices": false,
+   "changes_shown": false,
    "cable_destination": false,
    "pad": {
     "x": 11,
@@ -1866,6 +2007,7 @@
     "namespace": "",
     "decl": "src/deluge/gui/ui/menus.cpp:497"
    },
+   "source": 0,
    "stored_in": "unpatched",
    "param": "UNPATCHED_BASS_FREQ",
    "value_type": "number",
@@ -1879,11 +2021,13 @@
     50
    ],
    "shown": "always",
+   "shown_if": "True",
    "hidden_reason": null,
    "route": "unpatched",
    "read_only": false,
    "roll_area": "fx",
    "cuts_voices": false,
+   "changes_shown": false,
    "cable_destination": false,
    "pad": {
     "x": 10,
@@ -1906,6 +2050,7 @@
     "namespace": "",
     "decl": "src/deluge/gui/ui/menus.cpp:499"
    },
+   "source": 0,
    "stored_in": "unpatched",
    "param": "UNPATCHED_TREBLE_FREQ",
    "value_type": "number",
@@ -1919,11 +2064,13 @@
     50
    ],
    "shown": "always",
+   "shown_if": "True",
    "hidden_reason": null,
    "route": "unpatched",
    "read_only": false,
    "roll_area": "fx",
    "cuts_voices": false,
+   "changes_shown": false,
    "cable_destination": false,
    "pad": {
     "x": 11,
@@ -1946,6 +2093,7 @@
     "namespace": "",
     "decl": "src/deluge/gui/ui/menus.cpp:513"
    },
+   "source": 0,
    "stored_in": "patched",
    "param": "GLOBAL_DELAY_FEEDBACK",
    "value_type": "number",
@@ -1959,11 +2107,13 @@
     50
    ],
    "shown": "always",
+   "shown_if": "True",
    "hidden_reason": null,
    "route": "patched",
    "read_only": false,
    "roll_area": "fx",
    "cuts_voices": false,
+   "changes_shown": false,
    "cable_destination": true,
    "pad": {
     "x": 14,
@@ -1986,6 +2136,7 @@
     "namespace": "",
     "decl": "src/deluge/gui/ui/menus.cpp:516"
    },
+   "source": 0,
    "stored_in": "mca",
    "value_type": "number",
    "range": [
@@ -2004,11 +2155,13 @@
     }
    ],
    "shown": "always",
+   "shown_if": "True",
    "hidden_reason": null,
    "route": "menu",
    "read_only": false,
    "roll_area": "fx",
    "cuts_voices": false,
+   "changes_shown": false,
    "cable_destination": false,
    "pad": {
     "x": 14,
@@ -2031,6 +2184,7 @@
     "namespace": "",
     "decl": "src/deluge/gui/ui/menus.cpp:518"
    },
+   "source": 0,
    "stored_in": "mca",
    "stores": [
     "delay.syncType",
@@ -2039,11 +2193,13 @@
    "value_type": "text",
    "display": "sync",
    "shown": "always",
+   "shown_if": "True",
    "hidden_reason": null,
    "route": "menu",
    "read_only": false,
    "roll_area": "fx",
    "cuts_voices": false,
+   "changes_shown": false,
    "cable_destination": false,
    "pad": {
     "x": 14,
@@ -2067,6 +2223,7 @@
     "namespace": "",
     "decl": "src/deluge/gui/ui/menus.cpp:515"
    },
+   "source": 0,
    "stored_in": "patched",
    "param": "GLOBAL_DELAY_RATE",
    "value_type": "number",
@@ -2080,11 +2237,13 @@
     50
    ],
    "shown": "always",
+   "shown_if": "True",
    "hidden_reason": null,
    "route": "patched",
    "read_only": false,
    "roll_area": "fx",
    "cuts_voices": false,
+   "changes_shown": false,
    "cable_destination": true,
    "pad": {
     "x": 14,
@@ -2107,6 +2266,7 @@
     "namespace": "",
     "decl": "src/deluge/gui/ui/menus.cpp:517"
    },
+   "source": 0,
    "stored_in": "mca",
    "value_type": "number",
    "display": "enum",
@@ -2121,11 +2281,13 @@
     }
    ],
    "shown": "always",
+   "shown_if": "True",
    "hidden_reason": null,
    "route": "menu",
    "read_only": false,
    "roll_area": "fx",
    "cuts_voices": false,
+   "changes_shown": false,
    "cable_destination": false,
    "pad": {
     "x": 14,
@@ -2148,6 +2310,7 @@
     "namespace": "",
     "decl": "src/deluge/gui/ui/menus.cpp:597"
    },
+   "source": 0,
    "stored_in": "patched",
    "param": "GLOBAL_REVERB_AMOUNT",
    "value_type": "number",
@@ -2161,11 +2324,13 @@
     50
    ],
    "shown": "always",
+   "shown_if": "True",
    "hidden_reason": null,
    "route": "patched",
    "read_only": false,
    "roll_area": "fx",
    "cuts_voices": false,
+   "changes_shown": false,
    "cable_destination": true,
    "pad": {
     "x": 13,
@@ -2188,6 +2353,7 @@
     "namespace": "",
     "decl": "src/deluge/gui/ui/menus.cpp:599"
    },
+   "source": 0,
    "stored_in": "song",
    "value_type": "number",
    "range": [
@@ -2200,11 +2366,13 @@
     50
    ],
    "shown": "always",
+   "shown_if": "True",
    "hidden_reason": null,
    "route": "menu",
    "read_only": false,
    "roll_area": null,
    "cuts_voices": false,
+   "changes_shown": false,
    "cable_destination": false,
    "pad": {
     "x": 13,
@@ -2227,6 +2395,7 @@
     "namespace": "",
     "decl": "src/deluge/gui/ui/menus.cpp:600"
    },
+   "source": 0,
    "stored_in": "song",
    "value_type": "number",
    "range": [
@@ -2239,11 +2408,13 @@
     50
    ],
    "shown": "always",
+   "shown_if": "True",
    "hidden_reason": null,
    "route": "menu",
    "read_only": false,
    "roll_area": null,
    "cuts_voices": false,
+   "changes_shown": false,
    "cable_destination": false,
    "pad": {
     "x": 13,
@@ -2266,6 +2437,7 @@
     "namespace": "",
     "decl": "src/deluge/gui/ui/menus.cpp:601"
    },
+   "source": 0,
    "stored_in": "song",
    "value_type": "number",
    "range": [
@@ -2278,11 +2450,13 @@
     50
    ],
    "shown": "always",
+   "shown_if": "True",
    "hidden_reason": null,
    "route": "menu",
    "read_only": false,
    "roll_area": null,
    "cuts_voices": false,
+   "changes_shown": false,
    "cable_destination": false,
    "pad": {
     "x": 13,
@@ -2306,6 +2480,7 @@
     "namespace": "",
     "decl": "src/deluge/gui/ui/menus.cpp:603"
    },
+   "source": 0,
    "stored_in": "song",
    "value_type": "number",
    "range": [
@@ -2332,11 +2507,13 @@
     }
    ],
    "shown": "always",
+   "shown_if": "True",
    "hidden_reason": null,
    "route": "menu",
    "read_only": false,
    "roll_area": null,
    "cuts_voices": false,
+   "changes_shown": false,
    "cable_destination": false,
    "pad": null,
    "not_in_preset": true
@@ -2355,6 +2532,7 @@
     "namespace": "",
     "decl": "src/deluge/gui/ui/menus.cpp:602"
    },
+   "source": 0,
    "stored_in": "song",
    "value_type": "number",
    "range": [
@@ -2367,11 +2545,13 @@
     25
    ],
    "shown": "always",
+   "shown_if": "True",
    "hidden_reason": null,
    "route": "menu",
    "read_only": false,
    "roll_area": null,
    "cuts_voices": false,
+   "changes_shown": false,
    "cable_destination": false,
    "pad": {
     "x": 13,
@@ -2394,6 +2574,7 @@
     "namespace": "",
     "decl": "src/deluge/gui/ui/menus.cpp:604"
    },
+   "source": 0,
    "stored_in": "song",
    "value_type": "number",
    "range": [
@@ -2411,6 +2592,7 @@
    "read_only": false,
    "roll_area": null,
    "cuts_voices": false,
+   "changes_shown": false,
    "cable_destination": false,
    "pad": null,
    "not_in_preset": true
@@ -2429,6 +2611,7 @@
     "namespace": "",
     "decl": "src/deluge/gui/ui/menus.cpp:605"
    },
+   "source": 0,
    "stored_in": "song",
    "value_type": "number",
    "range": [
@@ -2446,6 +2629,7 @@
    "read_only": false,
    "roll_area": null,
    "cuts_voices": false,
+   "changes_shown": false,
    "cable_destination": false,
    "pad": null,
    "not_in_preset": true
@@ -2465,6 +2649,7 @@
     "namespace": "",
     "decl": "src/deluge/gui/ui/menus.cpp:577"
    },
+   "source": 0,
    "stored_in": "song",
    "value_type": "number",
    "range": [
@@ -2477,11 +2662,13 @@
     50
    ],
    "shown": "always",
+   "shown_if": "True",
    "hidden_reason": null,
    "route": "menu",
    "read_only": false,
    "roll_area": null,
    "cuts_voices": false,
+   "changes_shown": false,
    "cable_destination": false,
    "pad": null,
    "not_in_preset": true,
@@ -2502,6 +2689,7 @@
     "namespace": "",
     "decl": "src/deluge/gui/ui/menus.cpp:583"
    },
+   "source": 0,
    "stored_in": "song",
    "value_type": "number",
    "range": [
@@ -2519,6 +2707,7 @@
    "read_only": false,
    "roll_area": null,
    "cuts_voices": false,
+   "changes_shown": false,
    "cable_destination": false,
    "pad": null,
    "not_in_preset": true
@@ -2538,6 +2727,7 @@
     "namespace": "",
     "decl": "src/deluge/gui/ui/menus.cpp:579"
    },
+   "source": 0,
    "stored_in": "song",
    "value_type": "number",
    "range": [
@@ -2555,6 +2745,7 @@
    "read_only": false,
    "roll_area": null,
    "cuts_voices": false,
+   "changes_shown": false,
    "cable_destination": false,
    "pad": null,
    "not_in_preset": true,
@@ -2575,6 +2766,7 @@
     "namespace": "",
     "decl": "src/deluge/gui/ui/menus.cpp:581"
    },
+   "source": 0,
    "stored_in": "song",
    "value_type": "number",
    "range": [
@@ -2592,6 +2784,7 @@
    "read_only": false,
    "roll_area": null,
    "cuts_voices": false,
+   "changes_shown": false,
    "cable_destination": false,
    "pad": null,
    "not_in_preset": true,
@@ -2612,6 +2805,7 @@
     "namespace": "",
     "decl": "src/deluge/gui/ui/menus.cpp:578"
    },
+   "source": 0,
    "stored_in": "song",
    "value_type": "number",
    "range": [
@@ -2629,6 +2823,7 @@
    "read_only": false,
    "roll_area": null,
    "cuts_voices": false,
+   "changes_shown": false,
    "cable_destination": false,
    "pad": null,
    "not_in_preset": true,
@@ -2648,6 +2843,7 @@
     "namespace": "",
     "decl": "src/deluge/gui/ui/menus.cpp:534"
    },
+   "source": 0,
    "stored_in": "unpatched",
    "param": "UNPATCHED_STUTTER_RATE",
    "value_type": "number",
@@ -2661,11 +2857,13 @@
     50
    ],
    "shown": "always",
+   "shown_if": "True",
    "hidden_reason": null,
    "route": "unpatched",
    "read_only": false,
    "roll_area": "fx",
    "cuts_voices": false,
+   "changes_shown": false,
    "cable_destination": false,
    "pad": {
     "x": 5,
@@ -2689,6 +2887,7 @@
     "namespace": "",
     "decl": "src/deluge/gui/ui/menus.cpp:532"
    },
+   "source": 0,
    "stored_in": "mca",
    "stores": [
     "stutter.reverse",
@@ -2715,11 +2914,13 @@
     }
    ],
    "shown": "always",
+   "shown_if": "True",
    "hidden_reason": null,
    "route": "menu",
    "read_only": false,
    "roll_area": "fx",
    "cuts_voices": false,
+   "changes_shown": true,
    "cable_destination": false,
    "pad": {
     "x": 5,
@@ -2743,6 +2944,7 @@
     "namespace": "",
     "decl": "src/deluge/gui/ui/menus.cpp:533"
    },
+   "source": 0,
    "stored_in": "mca",
    "value_type": "number",
    "range": [
@@ -2760,15 +2962,18 @@
      "label": "On"
     }
    ],
-   "shown": "always",
-   "hidden_reason": null,
+   "shown": "a stutter direction is chosen in the menu (not Use Song Settings)",
+   "shown_if": "not useSongStutter",
+   "hidden_reason": "The sound follows the song's stutter (Use Song Settings)",
    "route": "menu",
    "read_only": false,
    "roll_area": "fx",
    "cuts_voices": false,
+   "changes_shown": false,
    "cable_destination": false,
    "pad": null,
-   "not_in_preset": false
+   "not_in_preset": false,
+   "note": "useSongStutter isn't in the preset: every load sets it (Use Song Settings), and choosing a direction in the menu clears it"
   },
   {
    "name": "modFXType",
@@ -2784,6 +2989,7 @@
     "namespace": "",
     "decl": "src/deluge/gui/ui/menus.cpp:474"
    },
+   "source": 0,
    "stored_in": "mca",
    "value_type": "text",
    "display": "enum",
@@ -2822,11 +3028,13 @@
     }
    ],
    "shown": "always",
+   "shown_if": "True",
    "hidden_reason": null,
    "route": "menu",
    "read_only": false,
    "roll_area": "fx",
    "cuts_voices": false,
+   "changes_shown": true,
    "cable_destination": false,
    "pad": {
     "x": 12,
@@ -2849,6 +3057,7 @@
     "namespace": "",
     "decl": "src/deluge/gui/ui/menus.cpp:478"
    },
+   "source": 0,
    "stored_in": "patched",
    "param": "GLOBAL_MOD_FX_DEPTH",
    "value_type": "number",
@@ -2862,11 +3071,13 @@
     50
    ],
    "shown": "mod FX is Chorus, Stereo chorus, Grain, Phaser, Warble or Dimension",
+   "shown_if": "modFXType in ('chorus', 'StereoChorus', 'grainFX', 'phaser', 'TapeWarble', 'dimension')",
    "hidden_reason": "This Mod-FX type has no depth",
    "route": "patched",
    "read_only": false,
    "roll_area": "fx",
    "cuts_voices": false,
+   "changes_shown": false,
    "cable_destination": true,
    "pad": {
     "x": 12,
@@ -2889,6 +3100,7 @@
     "namespace": "",
     "decl": "src/deluge/gui/ui/menus.cpp:475"
    },
+   "source": 0,
    "stored_in": "patched",
    "param": "GLOBAL_MOD_FX_RATE",
    "value_type": "number",
@@ -2902,11 +3114,13 @@
     50
    ],
    "shown": "mod FX != None",
+   "shown_if": "modFXType != 'none'",
    "hidden_reason": "Mod-FX is off",
    "route": "patched",
    "read_only": false,
    "roll_area": "fx",
    "cuts_voices": false,
+   "changes_shown": false,
    "cable_destination": true,
    "pad": {
     "x": 12,
@@ -2929,6 +3143,7 @@
     "namespace": "",
     "decl": "src/deluge/gui/ui/menus.cpp:476"
    },
+   "source": 0,
    "stored_in": "unpatched",
    "param": "UNPATCHED_MOD_FX_FEEDBACK",
    "value_type": "number",
@@ -2942,11 +3157,13 @@
     50
    ],
    "shown": "mod FX is Flanger, Phaser, Grain or Warble",
+   "shown_if": "modFXType in ('flanger', 'phaser', 'grainFX', 'TapeWarble')",
    "hidden_reason": "This Mod-FX type has no feedback",
    "route": "unpatched",
    "read_only": false,
    "roll_area": "fx",
    "cuts_voices": false,
+   "changes_shown": false,
    "cable_destination": false,
    "pad": {
     "x": 12,
@@ -2969,6 +3186,7 @@
     "namespace": "",
     "decl": "src/deluge/gui/ui/menus.cpp:480"
    },
+   "source": 0,
    "stored_in": "unpatched",
    "param": "UNPATCHED_MOD_FX_OFFSET",
    "value_type": "number",
@@ -2982,11 +3200,13 @@
     50
    ],
    "shown": "mod FX is Chorus, Stereo chorus, Grain, Warble or Dimension",
+   "shown_if": "modFXType in ('chorus', 'StereoChorus', 'grainFX', 'TapeWarble', 'dimension')",
    "hidden_reason": "This Mod-FX type has no offset",
    "route": "unpatched",
    "read_only": false,
    "roll_area": "fx",
    "cuts_voices": false,
+   "changes_shown": false,
    "cable_destination": false,
    "pad": {
     "x": 12,
@@ -3009,6 +3229,7 @@
     "namespace": "",
     "decl": "src/deluge/gui/ui/menus.cpp:633"
    },
+   "source": 0,
    "stored_in": "mca",
    "value_type": "number",
    "range": [
@@ -3017,11 +3238,13 @@
    ],
    "display": "int",
    "shown": "always",
+   "shown_if": "True",
    "hidden_reason": null,
    "route": "menu",
    "read_only": false,
    "roll_area": "fx",
    "cuts_voices": false,
+   "changes_shown": false,
    "cable_destination": false,
    "pad": {
     "x": 6,
@@ -3045,6 +3268,7 @@
     "namespace": "",
     "decl": "src/deluge/gui/ui/menus.cpp:636"
    },
+   "source": 0,
    "stored_in": "unpatched",
    "param": "UNPATCHED_BITCRUSHING",
    "value_type": "number",
@@ -3058,11 +3282,13 @@
     50
    ],
    "shown": "always",
+   "shown_if": "True",
    "hidden_reason": null,
    "route": "unpatched",
    "read_only": false,
    "roll_area": "fx",
    "cuts_voices": false,
+   "changes_shown": false,
    "cable_destination": false,
    "pad": {
     "x": 6,
@@ -3085,6 +3311,7 @@
     "namespace": "",
     "decl": "src/deluge/gui/ui/menus.cpp:634"
    },
+   "source": 0,
    "stored_in": "unpatched",
    "param": "UNPATCHED_SAMPLE_RATE_REDUCTION",
    "value_type": "number",
@@ -3098,11 +3325,13 @@
     50
    ],
    "shown": "always",
+   "shown_if": "True",
    "hidden_reason": null,
    "route": "unpatched",
    "read_only": false,
    "roll_area": "fx",
    "cuts_voices": false,
+   "changes_shown": false,
    "cable_destination": false,
    "pad": {
     "x": 6,
@@ -3125,6 +3354,7 @@
     "namespace": "",
     "decl": "src/deluge/gui/ui/menus.cpp:637"
    },
+   "source": 0,
    "stored_in": "patched",
    "param": "LOCAL_FOLD",
    "value_type": "number",
@@ -3138,11 +3368,13 @@
     50
    ],
    "shown": "always",
+   "shown_if": "True",
    "hidden_reason": null,
    "route": "patched",
    "read_only": false,
    "roll_area": "fx",
    "cuts_voices": false,
+   "changes_shown": false,
    "cable_destination": true,
    "pad": {
     "x": 7,
@@ -3174,6 +3406,7 @@
     "namespace": "",
     "decl": "src/deluge/gui/menu_item/generate/g_menus.inc:148"
    },
+   "source": 0,
    "stored_in": "patched",
    "param": "LOCAL_NOISE_VOLUME",
    "value_type": "number",
@@ -3187,11 +3420,13 @@
     50
    ],
    "shown": "synthMode != FM",
+   "shown_if": "mode != 'fm'",
    "hidden_reason": "FM doesn't use noise",
    "route": "patched",
    "read_only": false,
    "roll_area": "oscillators",
    "cuts_voices": false,
+   "changes_shown": false,
    "cable_destination": true,
    "pad": {
     "x": 2,
@@ -3213,6 +3448,7 @@
     "namespace": "",
     "decl": "src/deluge/gui/ui/menus.cpp:556"
    },
+   "source": 0,
    "stored_in": "cable",
    "cable": {
     "source": "compressor",
@@ -3229,11 +3465,13 @@
     5000
    ],
    "shown": "always",
+   "shown_if": "True",
    "hidden_reason": null,
    "route": "cable",
    "read_only": false,
    "roll_area": "modulation",
    "cuts_voices": false,
+   "changes_shown": false,
    "cable_destination": false,
    "pad": {
     "x": 10,
@@ -3256,6 +3494,7 @@
     "namespace": "",
     "decl": "src/deluge/gui/ui/menus.cpp:558"
    },
+   "source": 0,
    "stored_in": "mca",
    "stores": [
     "sidechain.syncType",
@@ -3264,11 +3503,13 @@
    "value_type": "text",
    "display": "sync",
    "shown": "always",
+   "shown_if": "True",
    "hidden_reason": null,
    "route": "menu",
    "read_only": false,
    "roll_area": "fx",
    "cuts_voices": false,
+   "changes_shown": false,
    "cable_destination": false,
    "pad": {
     "x": 10,
@@ -3291,6 +3532,7 @@
     "namespace": "",
     "decl": "src/deluge/gui/ui/menus.cpp:561"
    },
+   "source": 0,
    "stored_in": "unpatched",
    "param": "UNPATCHED_SIDECHAIN_SHAPE",
    "value_type": "number",
@@ -3304,11 +3546,13 @@
     50
    ],
    "shown": "always",
+   "shown_if": "True",
    "hidden_reason": null,
    "route": "unpatched",
    "read_only": false,
    "roll_area": "fx",
    "cuts_voices": false,
+   "changes_shown": false,
    "cable_destination": false,
    "pad": {
     "x": 10,
@@ -3330,6 +3574,7 @@
     "namespace": "",
     "decl": "src/deluge/gui/ui/menus.cpp:559"
    },
+   "source": 0,
    "stored_in": "mca",
    "value_type": "number",
    "range": [
@@ -3342,11 +3587,13 @@
     50
    ],
    "shown": "always",
+   "shown_if": "True",
    "hidden_reason": null,
    "route": "menu",
    "read_only": false,
    "roll_area": "fx",
    "cuts_voices": false,
+   "changes_shown": false,
    "cable_destination": false,
    "pad": {
     "x": 10,
@@ -3369,6 +3616,7 @@
     "namespace": "",
     "decl": "src/deluge/gui/ui/menus.cpp:560"
    },
+   "source": 0,
    "stored_in": "mca",
    "value_type": "number",
    "range": [
@@ -3381,11 +3629,13 @@
     50
    ],
    "shown": "always",
+   "shown_if": "True",
    "hidden_reason": null,
    "route": "menu",
    "read_only": false,
    "roll_area": "fx",
    "cuts_voices": false,
+   "changes_shown": false,
    "cable_destination": false,
    "pad": {
     "x": 10,
@@ -3408,6 +3658,7 @@
     "namespace": "",
     "decl": "src/deluge/gui/menu_item/generate/g_menus.inc:62"
    },
+   "source": 0,
    "stored_in": "source",
    "value_type": "text",
    "display": "enum",
@@ -3462,11 +3713,13 @@
     }
    ],
    "shown": "synthMode != FM",
+   "shown_if": "mode != 'fm'",
    "hidden_reason": "FM doesn't use the oscillator type",
    "route": "menu",
    "read_only": false,
    "roll_area": "oscillators",
    "cuts_voices": true,
+   "changes_shown": true,
    "cable_destination": false,
    "pad": {
     "x": 2,
@@ -3491,16 +3744,20 @@
     "namespace": "deluge::gui::menu_item",
     "decl": "src/deluge/gui/menu_item/dx/global_params.cpp:32"
    },
+   "source": 0,
+   "entered_through": "osc0TypeMenu",
    "stored_in": "dx7",
    "value_type": "text",
    "display": "text",
    "shown": "oscillator type DX7",
+   "shown_if": "osc == 'dx7'",
    "hidden_reason": "Only a DX7 oscillator",
    "route": "dx7",
    "read_only": true,
    "read_only_reason": "the DX7 subtree comes with E54",
    "roll_area": "oscillators",
    "cuts_voices": false,
+   "changes_shown": false,
    "cable_destination": false,
    "pad": null,
    "not_in_preset": false,
@@ -3521,6 +3778,8 @@
     "namespace": "deluge::gui::menu_item",
     "decl": "src/deluge/gui/menu_item/dx/engine_select.cpp:31"
    },
+   "source": 0,
+   "entered_through": "osc0TypeMenu",
    "stored_in": "dx7",
    "value_type": "number",
    "display": "enum",
@@ -3539,12 +3798,14 @@
     }
    ],
    "shown": "oscillator type DX7",
+   "shown_if": "osc == 'dx7'",
    "hidden_reason": "Only a DX7 oscillator",
    "route": "dx7",
    "read_only": true,
    "read_only_reason": "the DX7 subtree comes with E54",
    "roll_area": "oscillators",
    "cuts_voices": false,
+   "changes_shown": false,
    "cable_destination": false,
    "pad": null,
    "not_in_preset": false
@@ -3562,6 +3823,7 @@
     "namespace": "",
     "decl": "src/deluge/gui/menu_item/generate/g_menus.inc:64"
    },
+   "source": 0,
    "stored_in": "source",
    "value_type": "number",
    "range": [
@@ -3570,11 +3832,13 @@
    ],
    "display": "semitones",
    "shown": "always; a Sample or Wavetable needs a file loaded",
+   "shown_if": "mode == 'fm' or osc not in ('sample', 'wavetable') or file",
    "hidden_reason": "A Sample or Wavetable oscillator needs a file",
    "route": "menu",
    "read_only": false,
    "roll_area": "oscillators",
    "cuts_voices": false,
+   "changes_shown": false,
    "cable_destination": false,
    "pad": {
     "x": 2,
@@ -3597,6 +3861,7 @@
     "namespace": "",
     "decl": "src/deluge/gui/menu_item/generate/g_menus.inc:64"
    },
+   "source": 0,
    "stored_in": "source",
    "value_type": "number",
    "range": [
@@ -3605,11 +3870,13 @@
    ],
    "display": "cents",
    "shown": "always; a Sample or Wavetable needs a file loaded",
+   "shown_if": "mode == 'fm' or osc not in ('sample', 'wavetable') or file",
    "hidden_reason": "A Sample or Wavetable oscillator needs a file",
    "route": "menu",
    "read_only": false,
    "roll_area": "oscillators",
    "cuts_voices": false,
+   "changes_shown": false,
    "cable_destination": false,
    "pad": {
     "x": 2,
@@ -3632,6 +3899,7 @@
     "namespace": "",
     "decl": "src/deluge/gui/menu_item/generate/g_menus.inc:65"
    },
+   "source": 0,
    "stored_in": "patched",
    "param": "LOCAL_OSC_A_WAVE_INDEX",
    "value_type": "number",
@@ -3645,11 +3913,13 @@
     50
    ],
    "shown": "not FM; Wavetable with a file loaded",
+   "shown_if": "mode != 'fm' and osc == 'wavetable' and file",
    "hidden_reason": "Only a Wavetable oscillator with a file",
    "route": "patched",
    "read_only": false,
    "roll_area": "oscillators",
    "cuts_voices": false,
+   "changes_shown": false,
    "cable_destination": true,
    "pad": {
     "x": 2,
@@ -3671,6 +3941,7 @@
     "namespace": "",
     "decl": "src/deluge/gui/menu_item/generate/g_menus.inc:66"
    },
+   "source": 0,
    "stored_in": "patched",
    "param": "LOCAL_OSC_A_PHASE_WIDTH",
    "patch_cable_name": "oscAPhaseWidth",
@@ -3685,11 +3956,13 @@
     50
    ],
    "shown": "not FM; not Sample or Input; a Wavetable needs a file",
+   "shown_if": "mode != 'fm' and osc != 'sample' and osc not in ('inLeft', 'inRight', 'inStereo') and (osc != 'wavetable' or file)",
    "hidden_reason": "This oscillator type has no pulse width",
    "route": "patched",
    "read_only": false,
    "roll_area": "oscillators",
    "cuts_voices": false,
+   "changes_shown": false,
    "cable_destination": true,
    "pad": {
     "x": 2,
@@ -3711,6 +3984,7 @@
     "namespace": "",
     "decl": "src/deluge/gui/menu_item/generate/g_menus.inc:67"
    },
+   "source": 0,
    "stored_in": "patched",
    "param": "LOCAL_CARRIER_0_FEEDBACK",
    "value_type": "number",
@@ -3724,11 +3998,13 @@
     50
    ],
    "shown": "FM, or the oscillator is DX7",
+   "shown_if": "mode == 'fm' or osc == 'dx7'",
    "hidden_reason": "Only FM and DX7 oscillators have feedback",
    "route": "patched",
    "read_only": false,
    "roll_area": "oscillators",
    "cuts_voices": false,
+   "changes_shown": false,
    "cable_destination": true,
    "pad": {
     "x": 2,
@@ -3750,6 +4026,7 @@
     "namespace": "",
     "decl": "src/deluge/gui/menu_item/generate/g_menus.inc:68"
    },
+   "source": 0,
    "stored_in": "sound",
    "value_type": "number",
    "range": [
@@ -3765,11 +4042,13 @@
     "-1": -1
    },
    "shown": "oscillator: not a Sample unless FM; a Wavetable needs a file. Modulator: FM only",
+   "shown_if": "(mode == 'fm' or not name.startswith('modulator')) and ((osc == 'wavetable' and file) or (osc != 'wavetable' and (osc != 'sample' or mode == 'fm')))",
    "hidden_reason": "Not used by this oscillator",
    "route": "menu",
    "read_only": false,
    "roll_area": "oscillators",
    "cuts_voices": false,
+   "changes_shown": false,
    "cable_destination": false,
    "pad": {
     "x": 2,
@@ -3792,6 +4071,7 @@
     "namespace": "",
     "decl": "src/deluge/gui/menu_item/generate/g_menus.inc:69"
    },
+   "source": 0,
    "stored_in": "source",
    "value_type": "number",
    "range": [
@@ -3810,11 +4090,13 @@
     }
    ],
    "shown": "Subtractive, a Sample with a file loaded",
+   "shown_if": "mode == 'subtractive' and osc == 'sample' and file",
    "hidden_reason": "Only a Sample oscillator",
    "route": "menu",
    "read_only": false,
    "roll_area": "oscillators",
    "cuts_voices": false,
+   "changes_shown": false,
    "cable_destination": false,
    "pad": {
     "x": 0,
@@ -3836,6 +4118,7 @@
     "namespace": "",
     "decl": "src/deluge/gui/menu_item/generate/g_menus.inc:70"
    },
+   "source": 0,
    "stored_in": "source",
    "value_type": "number",
    "display": "enum",
@@ -3858,11 +4141,13 @@
     }
    ],
    "shown": "Subtractive, a Sample with a file loaded",
+   "shown_if": "mode == 'subtractive' and osc == 'sample' and file",
    "hidden_reason": "Only a Sample oscillator",
    "route": "menu",
    "read_only": false,
    "roll_area": "oscillators",
    "cuts_voices": false,
+   "changes_shown": false,
    "cable_destination": false,
    "pad": {
     "x": 0,
@@ -3884,6 +4169,7 @@
     "namespace": "",
     "decl": "src/deluge/gui/menu_item/generate/g_menus.inc:71"
    },
+   "source": 0,
    "stored_in": "source",
    "value_type": "number",
    "range": [
@@ -3892,11 +4178,13 @@
    ],
    "display": "int",
    "shown": "Subtractive, a Sample with a file loaded",
+   "shown_if": "mode == 'subtractive' and osc == 'sample' and file",
    "hidden_reason": "Only a Sample oscillator",
    "route": "menu",
    "read_only": false,
    "roll_area": "oscillators",
    "cuts_voices": false,
+   "changes_shown": false,
    "cable_destination": false,
    "pad": {
     "x": 0,
@@ -3918,6 +4206,7 @@
     "namespace": "",
     "decl": "src/deluge/gui/menu_item/generate/g_menus.inc:72"
    },
+   "source": 0,
    "stored_in": "source",
    "value_type": "number",
    "display": "enum",
@@ -3932,11 +4221,13 @@
     }
    ],
    "shown": "Subtractive, a Sample with a file loaded",
+   "shown_if": "mode == 'subtractive' and osc == 'sample' and file",
    "hidden_reason": "Only a Sample oscillator",
    "route": "menu",
    "read_only": false,
    "roll_area": "oscillators",
    "cuts_voices": false,
+   "changes_shown": false,
    "cable_destination": false,
    "pad": {
     "x": 0,
@@ -3958,6 +4249,7 @@
     "namespace": "",
     "decl": "src/deluge/gui/menu_item/generate/g_menus.inc:73"
    },
+   "source": 0,
    "stored_in": "source",
    "value_type": "number",
    "display": "enum",
@@ -3972,11 +4264,13 @@
     }
    ],
    "shown": "Subtractive, a Sample with a file loaded, or an Input",
+   "shown_if": "mode == 'subtractive' and ((osc == 'sample' and file) or osc in ('inLeft', 'inRight', 'inStereo'))",
    "hidden_reason": "Only a Sample or Input oscillator",
    "route": "menu",
    "read_only": false,
    "roll_area": "oscillators",
    "cuts_voices": false,
+   "changes_shown": false,
    "cable_destination": false,
    "pad": {
     "x": 0,
@@ -3999,16 +4293,19 @@
     "namespace": "",
     "decl": "src/deluge/gui/menu_item/generate/g_menus.inc:74"
    },
+   "source": 0,
    "stored_in": "source",
    "value_type": "number",
    "display": "int",
    "shown": "Subtractive, a Sample with a file loaded",
+   "shown_if": "mode == 'subtractive' and osc == 'sample' and file",
    "hidden_reason": "Only a Sample oscillator",
    "route": "loop_point",
    "read_only": true,
    "read_only_reason": "a LoopPoint item: the Engine sets it on the SampleHolder (E53)",
    "roll_area": "oscillators",
    "cuts_voices": false,
+   "changes_shown": false,
    "cable_destination": false,
    "pad": {
     "x": 0,
@@ -4031,16 +4328,19 @@
     "namespace": "",
     "decl": "src/deluge/gui/menu_item/generate/g_menus.inc:75"
    },
+   "source": 0,
    "stored_in": "source",
    "value_type": "number",
    "display": "int",
    "shown": "Subtractive, a Sample with a file loaded",
+   "shown_if": "mode == 'subtractive' and osc == 'sample' and file",
    "hidden_reason": "Only a Sample oscillator",
    "route": "loop_point",
    "read_only": true,
    "read_only_reason": "a LoopPoint item: the Engine sets it on the SampleHolder (E53)",
    "roll_area": "oscillators",
    "cuts_voices": false,
+   "changes_shown": false,
    "cable_destination": false,
    "pad": null,
    "not_in_preset": false,
@@ -4059,6 +4359,7 @@
     "namespace": "",
     "decl": "src/deluge/gui/menu_item/generate/g_menus.inc:93"
    },
+   "source": 1,
    "stored_in": "source",
    "value_type": "text",
    "display": "enum",
@@ -4113,11 +4414,13 @@
     }
    ],
    "shown": "synthMode != FM",
+   "shown_if": "mode != 'fm'",
    "hidden_reason": "FM doesn't use the oscillator type",
    "route": "menu",
    "read_only": false,
    "roll_area": "oscillators",
    "cuts_voices": true,
+   "changes_shown": true,
    "cable_destination": false,
    "pad": {
     "x": 3,
@@ -4142,16 +4445,20 @@
     "namespace": "deluge::gui::menu_item",
     "decl": "src/deluge/gui/menu_item/dx/global_params.cpp:32"
    },
+   "source": 1,
+   "entered_through": "osc1TypeMenu",
    "stored_in": "dx7",
    "value_type": "text",
    "display": "text",
    "shown": "oscillator type DX7",
+   "shown_if": "osc == 'dx7'",
    "hidden_reason": "Only a DX7 oscillator",
    "route": "dx7",
    "read_only": true,
    "read_only_reason": "the DX7 subtree comes with E54",
    "roll_area": "oscillators",
    "cuts_voices": false,
+   "changes_shown": false,
    "cable_destination": false,
    "pad": null,
    "not_in_preset": false,
@@ -4172,6 +4479,8 @@
     "namespace": "deluge::gui::menu_item",
     "decl": "src/deluge/gui/menu_item/dx/engine_select.cpp:31"
    },
+   "source": 1,
+   "entered_through": "osc1TypeMenu",
    "stored_in": "dx7",
    "value_type": "number",
    "display": "enum",
@@ -4190,12 +4499,14 @@
     }
    ],
    "shown": "oscillator type DX7",
+   "shown_if": "osc == 'dx7'",
    "hidden_reason": "Only a DX7 oscillator",
    "route": "dx7",
    "read_only": true,
    "read_only_reason": "the DX7 subtree comes with E54",
    "roll_area": "oscillators",
    "cuts_voices": false,
+   "changes_shown": false,
    "cable_destination": false,
    "pad": null,
    "not_in_preset": false
@@ -4213,6 +4524,7 @@
     "namespace": "",
     "decl": "src/deluge/gui/menu_item/generate/g_menus.inc:95"
    },
+   "source": 1,
    "stored_in": "source",
    "value_type": "number",
    "range": [
@@ -4221,11 +4533,13 @@
    ],
    "display": "semitones",
    "shown": "always; a Sample or Wavetable needs a file loaded",
+   "shown_if": "mode == 'fm' or osc not in ('sample', 'wavetable') or file",
    "hidden_reason": "A Sample or Wavetable oscillator needs a file",
    "route": "menu",
    "read_only": false,
    "roll_area": "oscillators",
    "cuts_voices": false,
+   "changes_shown": false,
    "cable_destination": false,
    "pad": {
     "x": 3,
@@ -4248,6 +4562,7 @@
     "namespace": "",
     "decl": "src/deluge/gui/menu_item/generate/g_menus.inc:95"
    },
+   "source": 1,
    "stored_in": "source",
    "value_type": "number",
    "range": [
@@ -4256,11 +4571,13 @@
    ],
    "display": "cents",
    "shown": "always; a Sample or Wavetable needs a file loaded",
+   "shown_if": "mode == 'fm' or osc not in ('sample', 'wavetable') or file",
    "hidden_reason": "A Sample or Wavetable oscillator needs a file",
    "route": "menu",
    "read_only": false,
    "roll_area": "oscillators",
    "cuts_voices": false,
+   "changes_shown": false,
    "cable_destination": false,
    "pad": {
     "x": 3,
@@ -4283,6 +4600,7 @@
     "namespace": "",
     "decl": "src/deluge/gui/menu_item/generate/g_menus.inc:96"
    },
+   "source": 1,
    "stored_in": "patched",
    "param": "LOCAL_OSC_B_WAVE_INDEX",
    "value_type": "number",
@@ -4296,11 +4614,13 @@
     50
    ],
    "shown": "not FM; Wavetable with a file loaded",
+   "shown_if": "mode != 'fm' and osc == 'wavetable' and file",
    "hidden_reason": "Only a Wavetable oscillator with a file",
    "route": "patched",
    "read_only": false,
    "roll_area": "oscillators",
    "cuts_voices": false,
+   "changes_shown": false,
    "cable_destination": true,
    "pad": {
     "x": 3,
@@ -4322,6 +4642,7 @@
     "namespace": "",
     "decl": "src/deluge/gui/menu_item/generate/g_menus.inc:97"
    },
+   "source": 1,
    "stored_in": "patched",
    "param": "LOCAL_OSC_B_PHASE_WIDTH",
    "patch_cable_name": "oscBPhaseWidth",
@@ -4336,11 +4657,13 @@
     50
    ],
    "shown": "not FM; not Sample or Input; a Wavetable needs a file",
+   "shown_if": "mode != 'fm' and osc != 'sample' and osc not in ('inLeft', 'inRight', 'inStereo') and (osc != 'wavetable' or file)",
    "hidden_reason": "This oscillator type has no pulse width",
    "route": "patched",
    "read_only": false,
    "roll_area": "oscillators",
    "cuts_voices": false,
+   "changes_shown": false,
    "cable_destination": true,
    "pad": {
     "x": 3,
@@ -4362,6 +4685,7 @@
     "namespace": "",
     "decl": "src/deluge/gui/menu_item/generate/g_menus.inc:98"
    },
+   "source": 1,
    "stored_in": "patched",
    "param": "LOCAL_CARRIER_1_FEEDBACK",
    "value_type": "number",
@@ -4375,11 +4699,13 @@
     50
    ],
    "shown": "FM, or the oscillator is DX7",
+   "shown_if": "mode == 'fm' or osc == 'dx7'",
    "hidden_reason": "Only FM and DX7 oscillators have feedback",
    "route": "patched",
    "read_only": false,
    "roll_area": "oscillators",
    "cuts_voices": false,
+   "changes_shown": false,
    "cable_destination": true,
    "pad": {
     "x": 3,
@@ -4401,6 +4727,7 @@
     "namespace": "",
     "decl": "src/deluge/gui/menu_item/generate/g_menus.inc:99"
    },
+   "source": 1,
    "stored_in": "sound",
    "value_type": "number",
    "range": [
@@ -4416,11 +4743,13 @@
     "-1": -1
    },
    "shown": "oscillator: not a Sample unless FM; a Wavetable needs a file. Modulator: FM only",
+   "shown_if": "(mode == 'fm' or not name.startswith('modulator')) and ((osc == 'wavetable' and file) or (osc != 'wavetable' and (osc != 'sample' or mode == 'fm')))",
    "hidden_reason": "Not used by this oscillator",
    "route": "menu",
    "read_only": false,
    "roll_area": "oscillators",
    "cuts_voices": false,
+   "changes_shown": false,
    "cable_destination": false,
    "pad": {
     "x": 3,
@@ -4443,6 +4772,7 @@
     "namespace": "",
     "decl": "src/deluge/gui/menu_item/generate/g_menus.inc:100"
    },
+   "source": 1,
    "stored_in": "source",
    "value_type": "number",
    "range": [
@@ -4461,11 +4791,13 @@
     }
    ],
    "shown": "Subtractive, a Sample with a file loaded",
+   "shown_if": "mode == 'subtractive' and osc == 'sample' and file",
    "hidden_reason": "Only a Sample oscillator",
    "route": "menu",
    "read_only": false,
    "roll_area": "oscillators",
    "cuts_voices": false,
+   "changes_shown": false,
    "cable_destination": false,
    "pad": {
     "x": 1,
@@ -4487,6 +4819,7 @@
     "namespace": "",
     "decl": "src/deluge/gui/menu_item/generate/g_menus.inc:101"
    },
+   "source": 1,
    "stored_in": "source",
    "value_type": "number",
    "display": "enum",
@@ -4509,11 +4842,13 @@
     }
    ],
    "shown": "Subtractive, a Sample with a file loaded",
+   "shown_if": "mode == 'subtractive' and osc == 'sample' and file",
    "hidden_reason": "Only a Sample oscillator",
    "route": "menu",
    "read_only": false,
    "roll_area": "oscillators",
    "cuts_voices": false,
+   "changes_shown": false,
    "cable_destination": false,
    "pad": {
     "x": 1,
@@ -4535,6 +4870,7 @@
     "namespace": "",
     "decl": "src/deluge/gui/menu_item/generate/g_menus.inc:102"
    },
+   "source": 1,
    "stored_in": "source",
    "value_type": "number",
    "range": [
@@ -4543,11 +4879,13 @@
    ],
    "display": "int",
    "shown": "Subtractive, a Sample with a file loaded",
+   "shown_if": "mode == 'subtractive' and osc == 'sample' and file",
    "hidden_reason": "Only a Sample oscillator",
    "route": "menu",
    "read_only": false,
    "roll_area": "oscillators",
    "cuts_voices": false,
+   "changes_shown": false,
    "cable_destination": false,
    "pad": {
     "x": 1,
@@ -4569,6 +4907,7 @@
     "namespace": "",
     "decl": "src/deluge/gui/menu_item/generate/g_menus.inc:103"
    },
+   "source": 1,
    "stored_in": "source",
    "value_type": "number",
    "display": "enum",
@@ -4583,11 +4922,13 @@
     }
    ],
    "shown": "Subtractive, a Sample with a file loaded",
+   "shown_if": "mode == 'subtractive' and osc == 'sample' and file",
    "hidden_reason": "Only a Sample oscillator",
    "route": "menu",
    "read_only": false,
    "roll_area": "oscillators",
    "cuts_voices": false,
+   "changes_shown": false,
    "cable_destination": false,
    "pad": {
     "x": 1,
@@ -4609,6 +4950,7 @@
     "namespace": "",
     "decl": "src/deluge/gui/menu_item/generate/g_menus.inc:104"
    },
+   "source": 1,
    "stored_in": "source",
    "value_type": "number",
    "display": "enum",
@@ -4623,11 +4965,13 @@
     }
    ],
    "shown": "Subtractive, a Sample with a file loaded, or an Input",
+   "shown_if": "mode == 'subtractive' and ((osc == 'sample' and file) or osc in ('inLeft', 'inRight', 'inStereo'))",
    "hidden_reason": "Only a Sample or Input oscillator",
    "route": "menu",
    "read_only": false,
    "roll_area": "oscillators",
    "cuts_voices": false,
+   "changes_shown": false,
    "cable_destination": false,
    "pad": {
     "x": 1,
@@ -4650,16 +4994,19 @@
     "namespace": "",
     "decl": "src/deluge/gui/menu_item/generate/g_menus.inc:105"
    },
+   "source": 1,
    "stored_in": "source",
    "value_type": "number",
    "display": "int",
    "shown": "Subtractive, a Sample with a file loaded",
+   "shown_if": "mode == 'subtractive' and osc == 'sample' and file",
    "hidden_reason": "Only a Sample oscillator",
    "route": "loop_point",
    "read_only": true,
    "read_only_reason": "a LoopPoint item: the Engine sets it on the SampleHolder (E53)",
    "roll_area": "oscillators",
    "cuts_voices": false,
+   "changes_shown": false,
    "cable_destination": false,
    "pad": {
     "x": 1,
@@ -4682,16 +5029,19 @@
     "namespace": "",
     "decl": "src/deluge/gui/menu_item/generate/g_menus.inc:106"
    },
+   "source": 1,
    "stored_in": "source",
    "value_type": "number",
    "display": "int",
    "shown": "Subtractive, a Sample with a file loaded",
+   "shown_if": "mode == 'subtractive' and osc == 'sample' and file",
    "hidden_reason": "Only a Sample oscillator",
    "route": "loop_point",
    "read_only": true,
    "read_only_reason": "a LoopPoint item: the Engine sets it on the SampleHolder (E53)",
    "roll_area": "oscillators",
    "cuts_voices": false,
+   "changes_shown": false,
    "cable_destination": false,
    "pad": null,
    "not_in_preset": false,
@@ -4710,6 +5060,7 @@
     "namespace": "",
     "decl": "src/deluge/gui/menu_item/generate/g_menus.inc:124"
    },
+   "source": 0,
    "stored_in": "sound",
    "value_type": "number",
    "range": [
@@ -4718,11 +5069,13 @@
    ],
    "display": "semitones",
    "shown": "FM only",
+   "shown_if": "mode == 'fm'",
    "hidden_reason": "Only FM uses the modulators",
    "route": "menu",
    "read_only": false,
    "roll_area": "oscillators",
    "cuts_voices": false,
+   "changes_shown": false,
    "cable_destination": false,
    "pad": {
     "x": 4,
@@ -4745,6 +5098,7 @@
     "namespace": "",
     "decl": "src/deluge/gui/menu_item/generate/g_menus.inc:124"
    },
+   "source": 0,
    "stored_in": "sound",
    "value_type": "number",
    "range": [
@@ -4753,11 +5107,13 @@
    ],
    "display": "cents",
    "shown": "FM only",
+   "shown_if": "mode == 'fm'",
    "hidden_reason": "Only FM uses the modulators",
    "route": "menu",
    "read_only": false,
    "roll_area": "oscillators",
    "cuts_voices": false,
+   "changes_shown": false,
    "cable_destination": false,
    "pad": {
     "x": 4,
@@ -4780,6 +5136,7 @@
     "namespace": "",
     "decl": "src/deluge/gui/menu_item/generate/g_menus.inc:125"
    },
+   "source": 0,
    "stored_in": "patched",
    "param": "LOCAL_MODULATOR_0_FEEDBACK",
    "value_type": "number",
@@ -4793,11 +5150,13 @@
     50
    ],
    "shown": "FM only",
+   "shown_if": "mode == 'fm'",
    "hidden_reason": "Only FM uses the modulators",
    "route": "patched",
    "read_only": false,
    "roll_area": "oscillators",
    "cuts_voices": false,
+   "changes_shown": false,
    "cable_destination": true,
    "pad": {
     "x": 4,
@@ -4819,6 +5178,7 @@
     "namespace": "",
     "decl": "src/deluge/gui/menu_item/generate/g_menus.inc:126"
    },
+   "source": 0,
    "stored_in": "sound",
    "value_type": "number",
    "range": [
@@ -4834,11 +5194,13 @@
     "-1": -1
    },
    "shown": "oscillator: not a Sample unless FM; a Wavetable needs a file. Modulator: FM only",
+   "shown_if": "(mode == 'fm' or not name.startswith('modulator')) and ((osc == 'wavetable' and file) or (osc != 'wavetable' and (osc != 'sample' or mode == 'fm')))",
    "hidden_reason": "Not used by this oscillator",
    "route": "menu",
    "read_only": false,
    "roll_area": "oscillators",
    "cuts_voices": false,
+   "changes_shown": false,
    "cable_destination": false,
    "pad": {
     "x": 4,
@@ -4861,6 +5223,7 @@
     "namespace": "",
     "decl": "src/deluge/gui/menu_item/generate/g_menus.inc:133"
    },
+   "source": 1,
    "stored_in": "sound",
    "value_type": "number",
    "range": [
@@ -4869,11 +5232,13 @@
    ],
    "display": "semitones",
    "shown": "FM only",
+   "shown_if": "mode == 'fm'",
    "hidden_reason": "Only FM uses the modulators",
    "route": "menu",
    "read_only": false,
    "roll_area": "oscillators",
    "cuts_voices": false,
+   "changes_shown": false,
    "cable_destination": false,
    "pad": {
     "x": 5,
@@ -4896,6 +5261,7 @@
     "namespace": "",
     "decl": "src/deluge/gui/menu_item/generate/g_menus.inc:133"
    },
+   "source": 1,
    "stored_in": "sound",
    "value_type": "number",
    "range": [
@@ -4904,11 +5270,13 @@
    ],
    "display": "cents",
    "shown": "FM only",
+   "shown_if": "mode == 'fm'",
    "hidden_reason": "Only FM uses the modulators",
    "route": "menu",
    "read_only": false,
    "roll_area": "oscillators",
    "cuts_voices": false,
+   "changes_shown": false,
    "cable_destination": false,
    "pad": {
     "x": 5,
@@ -4931,6 +5299,7 @@
     "namespace": "",
     "decl": "src/deluge/gui/menu_item/generate/g_menus.inc:134"
    },
+   "source": 1,
    "stored_in": "patched",
    "param": "LOCAL_MODULATOR_1_FEEDBACK",
    "value_type": "number",
@@ -4944,11 +5313,13 @@
     50
    ],
    "shown": "FM only",
+   "shown_if": "mode == 'fm'",
    "hidden_reason": "Only FM uses the modulators",
    "route": "patched",
    "read_only": false,
    "roll_area": "oscillators",
    "cuts_voices": false,
+   "changes_shown": false,
    "cable_destination": true,
    "pad": {
     "x": 5,
@@ -4970,6 +5341,7 @@
     "namespace": "",
     "decl": "src/deluge/gui/menu_item/generate/g_menus.inc:135"
    },
+   "source": 1,
    "stored_in": "sound",
    "value_type": "number",
    "range": [
@@ -4985,11 +5357,13 @@
     "-1": -1
    },
    "shown": "oscillator: not a Sample unless FM; a Wavetable needs a file. Modulator: FM only",
+   "shown_if": "(mode == 'fm' or not name.startswith('modulator')) and ((osc == 'wavetable' and file) or (osc != 'wavetable' and (osc != 'sample' or mode == 'fm')))",
    "hidden_reason": "Not used by this oscillator",
    "route": "menu",
    "read_only": false,
    "roll_area": "oscillators",
    "cuts_voices": false,
+   "changes_shown": false,
    "cable_destination": false,
    "pad": {
     "x": 5,
@@ -5012,6 +5386,7 @@
     "namespace": "",
     "decl": "src/deluge/gui/menu_item/generate/g_menus.inc:136"
    },
+   "source": 0,
    "stored_in": "sound",
    "value_type": "number",
    "display": "enum",
@@ -5026,11 +5401,13 @@
     }
    ],
    "shown": "FM only",
+   "shown_if": "mode == 'fm'",
    "hidden_reason": "Only FM uses the modulators",
    "route": "menu",
    "read_only": false,
    "roll_area": "oscillators",
    "cuts_voices": false,
+   "changes_shown": false,
    "cable_destination": false,
    "pad": {
     "x": 5,
@@ -5052,6 +5429,7 @@
     "namespace": "",
     "decl": "src/deluge/gui/menu_item/generate/g_menus.inc:144"
    },
+   "source": 0,
    "stored_in": "patched",
    "param": "LOCAL_OSC_A_VOLUME",
    "value_type": "number",
@@ -5065,11 +5443,13 @@
     50
    ],
    "shown": "synthMode != Ringmod",
+   "shown_if": "mode != 'ringmod'",
    "hidden_reason": "Ringmod doesn't use the oscillator levels",
    "route": "patched",
    "read_only": false,
    "roll_area": "oscillators",
    "cuts_voices": false,
+   "changes_shown": false,
    "cable_destination": true,
    "pad": {
     "x": 2,
@@ -5091,6 +5471,7 @@
     "namespace": "",
     "decl": "src/deluge/gui/menu_item/generate/g_menus.inc:145"
    },
+   "source": 1,
    "stored_in": "patched",
    "param": "LOCAL_OSC_B_VOLUME",
    "value_type": "number",
@@ -5104,11 +5485,13 @@
     50
    ],
    "shown": "synthMode != Ringmod",
+   "shown_if": "mode != 'ringmod'",
    "hidden_reason": "Ringmod doesn't use the oscillator levels",
    "route": "patched",
    "read_only": false,
    "roll_area": "oscillators",
    "cuts_voices": false,
+   "changes_shown": false,
    "cable_destination": true,
    "pad": {
     "x": 3,
@@ -5130,6 +5513,7 @@
     "namespace": "",
     "decl": "src/deluge/gui/menu_item/generate/g_menus.inc:146"
    },
+   "source": 0,
    "stored_in": "patched",
    "param": "LOCAL_MODULATOR_0_VOLUME",
    "patch_cable_name": "modulator1Volume",
@@ -5144,11 +5528,13 @@
     50
    ],
    "shown": "FM only",
+   "shown_if": "mode == 'fm'",
    "hidden_reason": "Only FM uses the modulators",
    "route": "patched",
    "read_only": false,
    "roll_area": "oscillators",
    "cuts_voices": false,
+   "changes_shown": false,
    "cable_destination": true,
    "pad": {
     "x": 4,
@@ -5170,6 +5556,7 @@
     "namespace": "",
     "decl": "src/deluge/gui/menu_item/generate/g_menus.inc:147"
    },
+   "source": 1,
    "stored_in": "patched",
    "param": "LOCAL_MODULATOR_1_VOLUME",
    "patch_cable_name": "modulator2Volume",
@@ -5184,11 +5571,13 @@
     50
    ],
    "shown": "FM only",
+   "shown_if": "mode == 'fm'",
    "hidden_reason": "Only FM uses the modulators",
    "route": "patched",
    "read_only": false,
    "roll_area": "oscillators",
    "cuts_voices": false,
+   "changes_shown": false,
    "cable_destination": true,
    "pad": {
     "x": 5,
@@ -5210,6 +5599,7 @@
     "namespace": "",
     "decl": "src/deluge/gui/menu_item/generate/g_menus.inc:149"
    },
+   "source": 0,
    "stored_in": "sound",
    "value_type": "number",
    "range": [
@@ -5228,11 +5618,13 @@
     }
    ],
    "shown": "not FM, and neither oscillator is a Sample",
+   "shown_if": "mode != 'fm' and osc1 != 'sample' and osc2 != 'sample'",
    "hidden_reason": "Not with FM or a Sample oscillator",
    "route": "menu",
    "read_only": false,
    "roll_area": "oscillators",
    "cuts_voices": false,
+   "changes_shown": false,
    "cable_destination": false,
    "pad": {
     "x": 3,
@@ -5254,6 +5646,7 @@
     "namespace": "",
     "decl": "src/deluge/gui/menu_item/generate/g_menus.inc:159"
    },
+   "source": 0,
    "stored_in": "patched",
    "param": "LOCAL_ENV_0_ATTACK",
    "patch_cable_name": "env1Attack",
@@ -5268,11 +5661,13 @@
     50
    ],
    "shown": "always",
+   "shown_if": "True",
    "hidden_reason": null,
    "route": "patched",
    "read_only": false,
    "roll_area": "envelopes",
    "cuts_voices": false,
+   "changes_shown": false,
    "cable_destination": true,
    "pad": {
     "x": 8,
@@ -5294,6 +5689,7 @@
     "namespace": "",
     "decl": "src/deluge/gui/menu_item/generate/g_menus.inc:160"
    },
+   "source": 0,
    "stored_in": "patched",
    "param": "LOCAL_ENV_0_DECAY",
    "patch_cable_name": "env1Decay",
@@ -5308,11 +5704,13 @@
     50
    ],
    "shown": "always",
+   "shown_if": "True",
    "hidden_reason": null,
    "route": "patched",
    "read_only": false,
    "roll_area": "envelopes",
    "cuts_voices": false,
+   "changes_shown": false,
    "cable_destination": true,
    "pad": {
     "x": 8,
@@ -5334,6 +5732,7 @@
     "namespace": "",
     "decl": "src/deluge/gui/menu_item/generate/g_menus.inc:161"
    },
+   "source": 0,
    "stored_in": "patched",
    "param": "LOCAL_ENV_0_SUSTAIN",
    "patch_cable_name": "env1Sustain",
@@ -5348,11 +5747,13 @@
     50
    ],
    "shown": "always",
+   "shown_if": "True",
    "hidden_reason": null,
    "route": "patched",
    "read_only": false,
    "roll_area": "envelopes",
    "cuts_voices": false,
+   "changes_shown": false,
    "cable_destination": true,
    "pad": {
     "x": 8,
@@ -5374,6 +5775,7 @@
     "namespace": "",
     "decl": "src/deluge/gui/menu_item/generate/g_menus.inc:162"
    },
+   "source": 0,
    "stored_in": "patched",
    "param": "LOCAL_ENV_0_RELEASE",
    "patch_cable_name": "env1Release",
@@ -5388,11 +5790,13 @@
     50
    ],
    "shown": "always",
+   "shown_if": "True",
    "hidden_reason": null,
    "route": "patched",
    "read_only": false,
    "roll_area": "envelopes",
    "cuts_voices": false,
+   "changes_shown": false,
    "cable_destination": true,
    "pad": {
     "x": 8,
@@ -5414,6 +5818,7 @@
     "namespace": "",
     "decl": "src/deluge/gui/menu_item/generate/g_menus.inc:170"
    },
+   "source": 0,
    "stored_in": "patched",
    "param": "LOCAL_ENV_1_ATTACK",
    "patch_cable_name": "env2Attack",
@@ -5428,11 +5833,13 @@
     50
    ],
    "shown": "always",
+   "shown_if": "True",
    "hidden_reason": null,
    "route": "patched",
    "read_only": false,
    "roll_area": "envelopes",
    "cuts_voices": false,
+   "changes_shown": false,
    "cable_destination": true,
    "pad": {
     "x": 9,
@@ -5454,6 +5861,7 @@
     "namespace": "",
     "decl": "src/deluge/gui/menu_item/generate/g_menus.inc:171"
    },
+   "source": 0,
    "stored_in": "patched",
    "param": "LOCAL_ENV_1_DECAY",
    "patch_cable_name": "env2Decay",
@@ -5468,11 +5876,13 @@
     50
    ],
    "shown": "always",
+   "shown_if": "True",
    "hidden_reason": null,
    "route": "patched",
    "read_only": false,
    "roll_area": "envelopes",
    "cuts_voices": false,
+   "changes_shown": false,
    "cable_destination": true,
    "pad": {
     "x": 9,
@@ -5494,6 +5904,7 @@
     "namespace": "",
     "decl": "src/deluge/gui/menu_item/generate/g_menus.inc:172"
    },
+   "source": 0,
    "stored_in": "patched",
    "param": "LOCAL_ENV_1_SUSTAIN",
    "patch_cable_name": "env2Sustain",
@@ -5508,11 +5919,13 @@
     50
    ],
    "shown": "always",
+   "shown_if": "True",
    "hidden_reason": null,
    "route": "patched",
    "read_only": false,
    "roll_area": "envelopes",
    "cuts_voices": false,
+   "changes_shown": false,
    "cable_destination": true,
    "pad": {
     "x": 9,
@@ -5534,6 +5947,7 @@
     "namespace": "",
     "decl": "src/deluge/gui/menu_item/generate/g_menus.inc:173"
    },
+   "source": 0,
    "stored_in": "patched",
    "param": "LOCAL_ENV_1_RELEASE",
    "patch_cable_name": "env2Release",
@@ -5548,11 +5962,13 @@
     50
    ],
    "shown": "always",
+   "shown_if": "True",
    "hidden_reason": null,
    "route": "patched",
    "read_only": false,
    "roll_area": "envelopes",
    "cuts_voices": false,
+   "changes_shown": false,
    "cable_destination": true,
    "pad": {
     "x": 9,
@@ -5574,6 +5990,7 @@
     "namespace": "",
     "decl": "src/deluge/gui/menu_item/generate/g_menus.inc:181"
    },
+   "source": 0,
    "stored_in": "patched",
    "param": "LOCAL_ENV_2_ATTACK",
    "patch_cable_name": "env3Attack",
@@ -5588,11 +6005,13 @@
     50
    ],
    "shown": "always",
+   "shown_if": "True",
    "hidden_reason": null,
    "route": "patched",
    "read_only": false,
    "roll_area": "envelopes",
    "cuts_voices": false,
+   "changes_shown": false,
    "cable_destination": true,
    "pad": {
     "x": 8,
@@ -5614,6 +6033,7 @@
     "namespace": "",
     "decl": "src/deluge/gui/menu_item/generate/g_menus.inc:182"
    },
+   "source": 0,
    "stored_in": "patched",
    "param": "LOCAL_ENV_2_DECAY",
    "patch_cable_name": "env3Decay",
@@ -5628,11 +6048,13 @@
     50
    ],
    "shown": "always",
+   "shown_if": "True",
    "hidden_reason": null,
    "route": "patched",
    "read_only": false,
    "roll_area": "envelopes",
    "cuts_voices": false,
+   "changes_shown": false,
    "cable_destination": true,
    "pad": {
     "x": 8,
@@ -5654,6 +6076,7 @@
     "namespace": "",
     "decl": "src/deluge/gui/menu_item/generate/g_menus.inc:183"
    },
+   "source": 0,
    "stored_in": "patched",
    "param": "LOCAL_ENV_2_SUSTAIN",
    "patch_cable_name": "env3Sustain",
@@ -5668,11 +6091,13 @@
     50
    ],
    "shown": "always",
+   "shown_if": "True",
    "hidden_reason": null,
    "route": "patched",
    "read_only": false,
    "roll_area": "envelopes",
    "cuts_voices": false,
+   "changes_shown": false,
    "cable_destination": true,
    "pad": {
     "x": 8,
@@ -5694,6 +6119,7 @@
     "namespace": "",
     "decl": "src/deluge/gui/menu_item/generate/g_menus.inc:184"
    },
+   "source": 0,
    "stored_in": "patched",
    "param": "LOCAL_ENV_2_RELEASE",
    "patch_cable_name": "env3Release",
@@ -5708,11 +6134,13 @@
     50
    ],
    "shown": "always",
+   "shown_if": "True",
    "hidden_reason": null,
    "route": "patched",
    "read_only": false,
    "roll_area": "envelopes",
    "cuts_voices": false,
+   "changes_shown": false,
    "cable_destination": true,
    "pad": {
     "x": 8,
@@ -5734,6 +6162,7 @@
     "namespace": "",
     "decl": "src/deluge/gui/menu_item/generate/g_menus.inc:192"
    },
+   "source": 0,
    "stored_in": "patched",
    "param": "LOCAL_ENV_3_ATTACK",
    "patch_cable_name": "env4Attack",
@@ -5748,11 +6177,13 @@
     50
    ],
    "shown": "always",
+   "shown_if": "True",
    "hidden_reason": null,
    "route": "patched",
    "read_only": false,
    "roll_area": "envelopes",
    "cuts_voices": false,
+   "changes_shown": false,
    "cable_destination": true,
    "pad": {
     "x": 9,
@@ -5774,6 +6205,7 @@
     "namespace": "",
     "decl": "src/deluge/gui/menu_item/generate/g_menus.inc:193"
    },
+   "source": 0,
    "stored_in": "patched",
    "param": "LOCAL_ENV_3_DECAY",
    "patch_cable_name": "env4Decay",
@@ -5788,11 +6220,13 @@
     50
    ],
    "shown": "always",
+   "shown_if": "True",
    "hidden_reason": null,
    "route": "patched",
    "read_only": false,
    "roll_area": "envelopes",
    "cuts_voices": false,
+   "changes_shown": false,
    "cable_destination": true,
    "pad": {
     "x": 9,
@@ -5814,6 +6248,7 @@
     "namespace": "",
     "decl": "src/deluge/gui/menu_item/generate/g_menus.inc:194"
    },
+   "source": 0,
    "stored_in": "patched",
    "param": "LOCAL_ENV_3_SUSTAIN",
    "patch_cable_name": "env4Sustain",
@@ -5828,11 +6263,13 @@
     50
    ],
    "shown": "always",
+   "shown_if": "True",
    "hidden_reason": null,
    "route": "patched",
    "read_only": false,
    "roll_area": "envelopes",
    "cuts_voices": false,
+   "changes_shown": false,
    "cable_destination": true,
    "pad": {
     "x": 9,
@@ -5854,6 +6291,7 @@
     "namespace": "",
     "decl": "src/deluge/gui/menu_item/generate/g_menus.inc:195"
    },
+   "source": 0,
    "stored_in": "patched",
    "param": "LOCAL_ENV_3_RELEASE",
    "patch_cable_name": "env4Release",
@@ -5868,11 +6306,13 @@
     50
    ],
    "shown": "always",
+   "shown_if": "True",
    "hidden_reason": null,
    "route": "patched",
    "read_only": false,
    "roll_area": "envelopes",
    "cuts_voices": false,
+   "changes_shown": false,
    "cable_destination": true,
    "pad": {
     "x": 9,
@@ -5894,6 +6334,7 @@
     "namespace": "",
     "decl": "src/deluge/gui/menu_item/generate/g_menus.inc:203"
    },
+   "source": 0,
    "stored_in": "sound",
    "value_type": "text",
    "display": "enum",
@@ -5928,11 +6369,13 @@
     }
    ],
    "shown": "always",
+   "shown_if": "True",
    "hidden_reason": null,
    "route": "menu",
    "read_only": false,
    "roll_area": "modulation",
    "cuts_voices": false,
+   "changes_shown": false,
    "cable_destination": false,
    "pad": {
     "x": 12,
@@ -5954,6 +6397,7 @@
     "namespace": "",
     "decl": "src/deluge/gui/menu_item/generate/g_menus.inc:204"
    },
+   "source": 0,
    "stored_in": "sound",
    "stores": [
     "lfo1.syncType",
@@ -5962,11 +6406,13 @@
    "value_type": "text",
    "display": "sync",
    "shown": "always",
+   "shown_if": "True",
    "hidden_reason": null,
    "route": "menu",
    "read_only": false,
    "roll_area": "modulation",
    "cuts_voices": false,
+   "changes_shown": false,
    "cable_destination": false,
    "pad": {
     "x": 12,
@@ -5989,6 +6435,7 @@
     "namespace": "",
     "decl": "src/deluge/gui/menu_item/generate/g_menus.inc:205"
    },
+   "source": 0,
    "stored_in": "patched",
    "param": "GLOBAL_LFO_FREQ_1",
    "value_type": "number",
@@ -6002,11 +6449,13 @@
     50
    ],
    "shown": "always",
+   "shown_if": "True",
    "hidden_reason": null,
    "route": "patched",
    "read_only": false,
    "roll_area": "modulation",
    "cuts_voices": false,
+   "changes_shown": false,
    "cable_destination": true,
    "pad": {
     "x": 12,
@@ -6028,6 +6477,7 @@
     "namespace": "",
     "decl": "src/deluge/gui/menu_item/generate/g_menus.inc:212"
    },
+   "source": 0,
    "stored_in": "sound",
    "value_type": "text",
    "display": "enum",
@@ -6062,11 +6512,13 @@
     }
    ],
    "shown": "always",
+   "shown_if": "True",
    "hidden_reason": null,
    "route": "menu",
    "read_only": false,
    "roll_area": "modulation",
    "cuts_voices": false,
+   "changes_shown": false,
    "cable_destination": false,
    "pad": {
     "x": 13,
@@ -6088,6 +6540,7 @@
     "namespace": "",
     "decl": "src/deluge/gui/menu_item/generate/g_menus.inc:213"
    },
+   "source": 0,
    "stored_in": "sound",
    "stores": [
     "lfo2.syncType",
@@ -6096,11 +6549,13 @@
    "value_type": "text",
    "display": "sync",
    "shown": "always",
+   "shown_if": "True",
    "hidden_reason": null,
    "route": "menu",
    "read_only": false,
    "roll_area": "modulation",
    "cuts_voices": false,
+   "changes_shown": false,
    "cable_destination": false,
    "pad": {
     "x": 13,
@@ -6123,6 +6578,7 @@
     "namespace": "",
     "decl": "src/deluge/gui/menu_item/generate/g_menus.inc:214"
    },
+   "source": 0,
    "stored_in": "patched",
    "param": "LOCAL_LFO_LOCAL_FREQ_1",
    "value_type": "number",
@@ -6136,11 +6592,13 @@
     50
    ],
    "shown": "always",
+   "shown_if": "True",
    "hidden_reason": null,
    "route": "patched",
    "read_only": false,
    "roll_area": "modulation",
    "cuts_voices": false,
+   "changes_shown": false,
    "cable_destination": true,
    "pad": {
     "x": 13,
@@ -6162,6 +6620,7 @@
     "namespace": "",
     "decl": "src/deluge/gui/menu_item/generate/g_menus.inc:221"
    },
+   "source": 0,
    "stored_in": "sound",
    "value_type": "text",
    "display": "enum",
@@ -6196,11 +6655,13 @@
     }
    ],
    "shown": "always",
+   "shown_if": "True",
    "hidden_reason": null,
    "route": "menu",
    "read_only": false,
    "roll_area": "modulation",
    "cuts_voices": false,
+   "changes_shown": false,
    "cable_destination": false,
    "pad": {
     "x": 12,
@@ -6222,6 +6683,7 @@
     "namespace": "",
     "decl": "src/deluge/gui/menu_item/generate/g_menus.inc:222"
    },
+   "source": 0,
    "stored_in": "sound",
    "stores": [
     "lfo3.syncType",
@@ -6230,11 +6692,13 @@
    "value_type": "text",
    "display": "sync",
    "shown": "always",
+   "shown_if": "True",
    "hidden_reason": null,
    "route": "menu",
    "read_only": false,
    "roll_area": "modulation",
    "cuts_voices": false,
+   "changes_shown": false,
    "cable_destination": false,
    "pad": {
     "x": 12,
@@ -6257,6 +6721,7 @@
     "namespace": "",
     "decl": "src/deluge/gui/menu_item/generate/g_menus.inc:223"
    },
+   "source": 0,
    "stored_in": "patched",
    "param": "GLOBAL_LFO_FREQ_2",
    "value_type": "number",
@@ -6270,11 +6735,13 @@
     50
    ],
    "shown": "always",
+   "shown_if": "True",
    "hidden_reason": null,
    "route": "patched",
    "read_only": false,
    "roll_area": "modulation",
    "cuts_voices": false,
+   "changes_shown": false,
    "cable_destination": true,
    "pad": {
     "x": 12,
@@ -6296,6 +6763,7 @@
     "namespace": "",
     "decl": "src/deluge/gui/menu_item/generate/g_menus.inc:230"
    },
+   "source": 0,
    "stored_in": "sound",
    "value_type": "text",
    "display": "enum",
@@ -6330,11 +6798,13 @@
     }
    ],
    "shown": "always",
+   "shown_if": "True",
    "hidden_reason": null,
    "route": "menu",
    "read_only": false,
    "roll_area": "modulation",
    "cuts_voices": false,
+   "changes_shown": false,
    "cable_destination": false,
    "pad": {
     "x": 13,
@@ -6356,6 +6826,7 @@
     "namespace": "",
     "decl": "src/deluge/gui/menu_item/generate/g_menus.inc:231"
    },
+   "source": 0,
    "stored_in": "sound",
    "stores": [
     "lfo4.syncType",
@@ -6364,11 +6835,13 @@
    "value_type": "text",
    "display": "sync",
    "shown": "always",
+   "shown_if": "True",
    "hidden_reason": null,
    "route": "menu",
    "read_only": false,
    "roll_area": "modulation",
    "cuts_voices": false,
+   "changes_shown": false,
    "cable_destination": false,
    "pad": {
     "x": 13,
@@ -6391,6 +6864,7 @@
     "namespace": "",
     "decl": "src/deluge/gui/menu_item/generate/g_menus.inc:232"
    },
+   "source": 0,
    "stored_in": "patched",
    "param": "LOCAL_LFO_LOCAL_FREQ_2",
    "value_type": "number",
@@ -6404,11 +6878,13 @@
     50
    ],
    "shown": "always",
+   "shown_if": "True",
    "hidden_reason": null,
    "route": "patched",
    "read_only": false,
    "roll_area": "modulation",
    "cuts_voices": false,
+   "changes_shown": false,
    "cable_destination": true,
    "pad": {
     "x": 13,
@@ -6430,6 +6906,7 @@
     "namespace": "",
     "decl": "src/deluge/gui/ui/menus.cpp:455"
    },
+   "source": 0,
    "stored_in": "sound",
    "value_type": "number",
    "display": "enum",
@@ -6448,11 +6925,13 @@
     }
    ],
    "shown": "always",
+   "shown_if": "True",
    "hidden_reason": null,
    "route": "menu",
    "read_only": false,
    "roll_area": null,
    "cuts_voices": false,
+   "changes_shown": false,
    "cable_destination": false,
    "pad": {
     "x": 7,
@@ -6474,6 +6953,7 @@
     "namespace": "",
     "decl": "src/deluge/gui/ui/menus.cpp:452"
    },
+   "source": 0,
    "stored_in": "sound",
    "value_type": "text",
    "display": "enum",
@@ -6496,11 +6976,13 @@
     }
    ],
    "shown": "always",
+   "shown_if": "True",
    "hidden_reason": null,
    "route": "menu",
    "read_only": false,
    "roll_area": null,
    "cuts_voices": false,
+   "changes_shown": true,
    "cable_destination": false,
    "pad": {
     "x": 7,
@@ -6523,6 +7005,7 @@
     "namespace": "deluge::gui::menu_item::voice",
     "decl": "src/deluge/gui/ui/menus.cpp:453"
    },
+   "source": 0,
    "stored_in": "sound",
    "value_type": "number",
    "range": [
@@ -6538,11 +7021,13 @@
     "127": 0
    },
    "shown": "polyphony is Polyphonic",
+   "shown_if": "polyphonic == 'poly'",
    "hidden_reason": "Only for polyphonic voices",
    "route": "menu",
    "read_only": false,
    "roll_area": null,
    "cuts_voices": false,
+   "changes_shown": false,
    "cable_destination": false,
    "pad": {
     "x": 7,
@@ -6565,6 +7050,7 @@
     "namespace": "",
     "decl": "src/deluge/gui/ui/menus.cpp:454"
    },
+   "source": 0,
    "stored_in": "unpatched",
    "param": "UNPATCHED_PORTAMENTO",
    "value_type": "number",
@@ -6578,11 +7064,13 @@
     50
    ],
    "shown": "always",
+   "shown_if": "True",
    "hidden_reason": null,
    "route": "unpatched",
    "read_only": false,
    "roll_area": null,
    "cuts_voices": false,
+   "changes_shown": false,
    "cable_destination": false,
    "pad": {
     "x": 7,
@@ -6605,6 +7093,7 @@
     "namespace": "",
     "decl": "src/deluge/gui/menu_item/generate/g_menus.inc:46"
    },
+   "source": 0,
    "stored_in": "sound",
    "value_type": "number",
    "range": [
@@ -6613,11 +7102,13 @@
    ],
    "display": "int",
    "shown": "always",
+   "shown_if": "True",
    "hidden_reason": null,
    "route": "menu",
    "read_only": false,
    "roll_area": "oscillators",
    "cuts_voices": false,
+   "changes_shown": false,
    "cable_destination": false,
    "pad": {
     "x": 7,
@@ -6640,6 +7131,7 @@
     "namespace": "",
     "decl": "src/deluge/gui/menu_item/generate/g_menus.inc:47"
    },
+   "source": 0,
    "stored_in": "sound",
    "value_type": "number",
    "range": [
@@ -6648,11 +7140,13 @@
    ],
    "display": "int",
    "shown": "always",
+   "shown_if": "True",
    "hidden_reason": null,
    "route": "menu",
    "read_only": false,
    "roll_area": "oscillators",
    "cuts_voices": false,
+   "changes_shown": false,
    "cable_destination": false,
    "pad": {
     "x": 7,
@@ -6675,6 +7169,7 @@
     "namespace": "deluge::gui::menu_item::unison",
     "decl": "src/deluge/gui/menu_item/generate/g_menus.inc:48"
    },
+   "source": 0,
    "stored_in": "sound",
    "value_type": "number",
    "range": [
@@ -6683,11 +7178,13 @@
    ],
    "display": "int",
    "shown": "always",
+   "shown_if": "True",
    "hidden_reason": null,
    "route": "menu",
    "read_only": false,
    "roll_area": "oscillators",
    "cuts_voices": false,
+   "changes_shown": false,
    "cable_destination": false,
    "pad": {
     "x": 7,
@@ -6709,6 +7206,7 @@
     "namespace": "",
     "decl": "src/deluge/gui/ui/menus.cpp:542"
    },
+   "source": 0,
    "stored_in": "clip",
    "value_type": "number",
    "range": [
@@ -6721,11 +7219,13 @@
     96
    ],
    "shown": "always",
+   "shown_if": "True",
    "hidden_reason": null,
    "route": "menu",
    "read_only": false,
    "roll_area": null,
    "cuts_voices": false,
+   "changes_shown": false,
    "cable_destination": false,
    "pad": null,
    "not_in_preset": true
@@ -6752,6 +7252,7 @@
     "namespace": "",
     "decl": "src/deluge/gui/ui/menus.cpp:543"
    },
+   "source": 0,
    "stored_in": "clip",
    "value_type": "number",
    "range": [
@@ -6764,11 +7265,13 @@
     96
    ],
    "shown": "always",
+   "shown_if": "True",
    "hidden_reason": null,
    "route": "menu",
    "read_only": false,
    "roll_area": null,
    "cuts_voices": false,
+   "changes_shown": false,
    "cable_destination": false,
    "pad": null,
    "not_in_preset": true
@@ -6785,6 +7288,7 @@
     "namespace": "",
     "decl": "src/deluge/gui/ui/menus.cpp:685"
    },
+   "source": 0,
    "stored_in": "clip",
    "value_type": "number",
    "range": [
@@ -6811,11 +7315,13 @@
     }
    ],
    "shown": "always",
+   "shown_if": "True",
    "hidden_reason": null,
    "route": "menu",
    "read_only": false,
    "roll_area": null,
    "cuts_voices": false,
+   "changes_shown": false,
    "cable_destination": false,
    "pad": {
     "x": 4,
@@ -6838,6 +7344,7 @@
     "namespace": "",
     "decl": "src/deluge/gui/ui/menus.cpp:651"
    },
+   "source": 0,
    "stored_in": "sound",
    "value_type": "number",
    "range": [
@@ -6853,11 +7360,13 @@
     "255": 0
    },
    "shown": "always",
+   "shown_if": "True",
    "hidden_reason": null,
    "route": "menu",
    "read_only": false,
    "roll_area": null,
    "cuts_voices": false,
+   "changes_shown": false,
    "cable_destination": false,
    "pad": null,
    "not_in_preset": false,
