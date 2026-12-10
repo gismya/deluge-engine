@@ -1,6 +1,7 @@
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:deluge_engine_gui/model/recovery_copy.dart';
 import 'package:path/path.dart' as p;
 
 /// Metadata for a saved Piece Render, persisted inside `state.json` (spec §6.5, §7.3).
@@ -101,6 +102,7 @@ class AppDocumentState {
     this.renders = const [],
     this.slotAId,
     this.slotBId,
+    this.editorRecovery,
   });
 
   static const int currentSchemaVersion = 1;
@@ -132,6 +134,10 @@ class AppDocumentState {
   final String? slotAId;
   final String? slotBId;
 
+  /// The Editor sound beside its recovery copy (spec-v2 §11.8), or null
+  /// when no sound is open.
+  final EditorRecovery? editorRecovery;
+
   Map<String, dynamic> toJson() => {
         'version': currentSchemaVersion,
         'cardFolder': cardFolder,
@@ -158,6 +164,7 @@ class AppDocumentState {
         'renders': [for (final r in renders) r.toJson()],
         'slotAId': slotAId,
         'slotBId': slotBId,
+        'editor': editorRecovery?.toJson(),
       };
 
   static AppDocumentState? fromJson(Object? raw) {
@@ -250,6 +257,7 @@ class AppDocumentState {
       renders: renders,
       slotAId: slotAId,
       slotBId: slotBId,
+      editorRecovery: EditorRecovery.fromJson(raw['editor']),
     );
   }
 }

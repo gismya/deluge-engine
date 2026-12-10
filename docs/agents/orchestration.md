@@ -58,8 +58,8 @@ Include this in each implementer's prompt, with the ticket, its branch and its w
 3. Build test-first with the `tdd` skill. It asks you to confirm the test seams with the user, which a subagent can't do: choose the seams yourself, preferring existing ones, and list them in your report.
 4. Before reporting:
    - merge `origin/main`;
-   - run `python3 tools/check.py` until it passes: the full check before the first push; on fix rounds and merges of `main`, the steps the change touches, on the tree with `main` merged in;
-   - report the head the checks ran on;
+   - run `python3 tools/check.py` until it passes: the full check before the first push (under the shared lock, item 8); on fix rounds and merges of `main`, `python3 tools/check.py --changed` on the tree with `main` merged in, which picks the steps the change touches and prints why;
+   - report the head the checks ran on (check.py prints it) and the steps;
    - push with `git enginepush -u <branch>`;
    - open a PR into `main`, with the body from the `mattpocock-skills:pr` skill, a `Closes #<ticket>` line, and the choices the spec left open.
 5. Write `~/.cache/deluge-engine/notes/<ticket>.md` (outside the repo), short:

@@ -145,10 +145,10 @@ class PlayTests(unittest.TestCase):
         stats = re.search(r"play: engine_load.*", r.stderr).group(0)
         print(f"\nplay at 512: {stats}; underruns={s['underruns']}")
         if s["underruns"] > 0:
-            # Skip only with evidence the OS woke threads late (or on GitHub's runner, which does): otherwise an
-            # underrun at 512 is a failure of the pump, not of the machine.
+            # Skip only with evidence the OS woke threads late: otherwise an underrun at 512 is a failure of the
+            # pump, not of the machine.
             late = play_stats(r.stderr)
-            if late["backend_late_wakes"] > 0 or late["max_wait_ms"] > LATE_WAIT_MS or os.environ.get("GITHUB_ACTIONS"):
+            if late["backend_late_wakes"] > 0 or late["max_wait_ms"] > LATE_WAIT_MS:
                 self.skipTest(f"the OS woke threads later than 512 frames last ({stats}, underruns={s['underruns']})")
             self.fail(f"underran at the default FIFO with no late wake ({stats}, underruns={s['underruns']})")
         left, _ = read_wav24(out)
