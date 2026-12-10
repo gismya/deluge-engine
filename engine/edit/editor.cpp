@@ -26,6 +26,7 @@
 // through FatFS. The recovery copy, GetSoundXml, PlayPiece and SaveSound use it.
 #include "core/engine.h"
 #include "core/engine_internal.h"
+#include "core/sound_diff.h"
 #include "edit/menu_route.h"
 
 #include "definitions_cxx.hpp"
@@ -500,49 +501,7 @@ Snapshot snapshot() {
 }
 
 void diff(const Snapshot& before, const Snapshot& after, EditResult* out) {
-	for (const SettingValue& a : after.values) {
-		for (const SettingValue& b : before.values) {
-			if (b.name == a.name) {
-				if (b.value != a.value) {
-					out->changes.push_back({a.name, b.value, a.value});
-				}
-				break;
-			}
-		}
-	}
-	auto find = [](const std::vector<CableValue>& list, const CableId& id) -> const CableValue* {
-		for (const CableValue& v : list) {
-			if (v.cable == id) {
-				return &v;
-			}
-		}
-		return nullptr;
-	};
-	for (const CableValue& b : before.cables) {
-		const CableValue* a = find(after.cables, b.cable);
-		if (a == nullptr) {
-			out->cableChanges.push_back({b.cable, b.amount, 0, b.polarity, ""});
-		}
-		else if (a->amount != b.amount || a->polarity != b.polarity) {
-			out->cableChanges.push_back({b.cable, b.amount, a->amount, b.polarity, a->polarity});
-		}
-	}
-	for (const CableValue& a : after.cables) {
-		if (find(before.cables, a.cable) == nullptr) {
-			out->cableChanges.push_back({a.cable, 0, a.amount, "", a.polarity});
-		}
-	}
-	if (after.hidden != before.hidden) {
-		out->hiddenChanged = true;
-		out->hidden = after.hidden;
-	}
-	for (const SettingOptions& a : after.options) {
-		const auto b = std::find_if(before.options.begin(), before.options.end(),
-		                            [&](const SettingOptions& o) { return o.name == a.name; });
-		if (b == before.options.end() || *b != a) {
-			out->options.push_back(a);
-		}
-	}
+	diffSound(before, after, out);
 }
 
 // ---- Applying (spec-v2 §5.4).

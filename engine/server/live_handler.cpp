@@ -1,6 +1,8 @@
 // `serve`'s live firmware (E12). See live_handler.h.
 #include "server/live_handler.h"
 
+#include "core/sound_diff.h"
+
 #include "server/editor_messages.h"
 #include "server/render_messages.h"
 #include "server/roll_messages.h"
@@ -161,6 +163,7 @@ std::vector<std::string> LiveHandler::capabilities() const {
 	caps.emplace_back(capabilities::kEditor);
 	caps.emplace_back(capabilities::kSave);
 	caps.emplace_back(capabilities::kTryInPiece);
+	caps.emplace_back(capabilities::kTryUnsaved);
 	return caps;
 }
 
@@ -552,6 +555,12 @@ bool LiveHandler::applySetup(const LiveSetup& setup) {
 	if (!bringInLateFile(setup.fxSong)) {
 		return false;
 	}
+	// An FX song change puts the Song's reverb back (spec-v2 §15): the GUI hears what moved. Not while the sound is
+	// away for a Piece; reopenKeptSound reports that.
+	std::optional<core::SoundState> before;
+	if (sound_.open && !keptSound_) {
+		before = readSound();
+	}
 	auto outcome = std::make_shared<Outcome<LiveSetupResult>>();
 	firmware_.setSetup(setup, [outcome](LiveSetupResult r) { outcome->set(std::move(r)); });
 	if (!await(outcome)) {
@@ -570,6 +579,12 @@ bool LiveHandler::applySetup(const LiveSetup& setup) {
 	applied->set_editor_channel(outcome->value->editorChannel);
 	applied->set_editor_all_channels(outcome->value->editorAllChannels);
 	send(out);
+	if (before) {
+		const std::optional<core::SoundState> after = readSound();
+		if (after) {
+			reportChangesWithoutEdit(*before, *after);
+		}
+	}
 	return true;
 }
 
@@ -728,6 +743,7 @@ void LiveHandler::runCloseSound() {
 	if (piece_) {
 		// Unloaded already: it doesn't come back after the Piece.
 		keptSound_.reset();
+		keptState_.reset();
 		sound_ = EditorSound{};
 		return;
 	}
@@ -764,7 +780,7 @@ void LiveHandler::runEdit(const core::EditRequest& request) {
 		return;
 	}
 	sound_.lastSeq = r.seq;
-	if (!r.changes.empty() || !r.cableChanges.empty()) {
+	if (core::changesThePreset(r)) { // the values §15 lets the user try are never in the file
 		sound_.dirty = true;
 	}
 	if (sound_.dirty) {
@@ -1078,9 +1094,11 @@ void LiveHandler::runSaveSound(const std::string& path, bool overwrite) {
 
 bool LiveHandler::keepSoundForPiece(std::string* error) {
 	keptSound_.reset();
+	keptState_.reset();
 	if (!sound_.open) {
 		return true;
 	}
+	keptState_ = readSound();
 	const std::optional<Written> w = writeEditorXml();
 	if (!w) {
 		error->clear(); // shutting down
@@ -1115,14 +1133,45 @@ void LiveHandler::reopenKeptSound() {
 		return;
 	}
 	if (outcome->value->ok) {
-		return; // the same values: no SoundOpened, so the GUI's undo stays as it is
+		// The preset's values are the same: no SoundOpened, so the GUI's undo stays as it is. What the XML doesn't
+		// hold came back as the Song and a new clip have it (spec-v2 §15): the GUI hears what moved.
+		if (keptState_) {
+			reportChangesWithoutEdit(*keptState_, *outcome->value);
+		}
+		keptState_.reset();
+		return;
 	}
+	keptState_.reset();
 	std::fprintf(stderr, "serve: editor: the sound didn't load again after the Piece: %s\n",
 	             outcome->value->error.c_str());
 	sound_ = EditorSound{};
 	core::SoundState failed = *outcome->value;
 	failed.error = "it didn't load again after the Piece: " + failed.error;
 	send(soundOpenedFrom(failed, request));
+}
+
+std::optional<core::SoundState> LiveHandler::readSound() {
+	auto outcome = std::make_shared<Outcome<core::SoundState>>();
+	firmware_.soundState([outcome](core::SoundState s) { outcome->set(std::move(s)); });
+	if (!await(outcome) || !outcome->value->ok) {
+		return std::nullopt;
+	}
+	return std::move(*outcome->value);
+}
+
+void LiveHandler::reportChangesWithoutEdit(const core::SoundState& before, const core::SoundState& after) {
+	core::EditResult r;
+	r.ok = true;
+	r.seq = 0; // answers no Edit
+	core::diffSound(before, after, &r);
+	if (r.changes.empty() && r.cableChanges.empty() && !r.hiddenChanged && r.options.empty()) {
+		return;
+	}
+	if (core::changesThePreset(r)) {
+		sound_.dirty = true;
+		recoveryDue_ = std::chrono::steady_clock::now() + config_.recoveryDelay;
+	}
+	send(soundChangedFrom(r));
 }
 
 void LiveHandler::markActivity(const uint8_t* bytes, size_t len) {

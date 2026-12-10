@@ -58,7 +58,7 @@ class ProtocolServeTests(unittest.TestCase):
             # with MIDI and without --deluge-udp, has no route to a Deluge.
             self.assertEqual(list(hello.capabilities),
                              ["pieces", "render", "roll", "setups", "audition", "play_live", "editor", "save",
-                              "try_in_piece"])
+                              "try_in_piece", "try_unsaved"])
             for v2_cap in engine_client.V2_CAPABILITIES:
                 if v2_cap not in (engine_client.CAPABILITY_EDITOR, engine_client.CAPABILITY_SAVE,
                                   engine_client.CAPABILITY_TRY_IN_PIECE, engine_client.CAPABILITY_ROLL):

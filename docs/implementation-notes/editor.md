@@ -38,6 +38,13 @@ Part of the [implementation notes](../implementation-notes.md): the settings cat
   whose constructor drew a random one, so write → open → write isn't byte-identical (in a fresh process too, E46).
   Compare saved XML with `notePattern` masked; a firmware fix candidate. (E44, E46)
 
+- **With the reverb's ducking at Auto, the AudioEngine's reverb sidechain attack, release and sync follow the sound
+  sending the most reverb** (`AudioEngine::updateReverbParams` copies them at each reverb update), so loading a preset
+  moves them, and the next render undoes a push of the Song's. Compare Song FX summaries without those three while the
+  volume is Auto. (E51)
+- **`test_editor --engine` leaves GEN Sine Sub silent in its overlay:** testSaveAndLateFiles saves it with the volume
+  at its minimum, so a later test in that process that needs sound opens another one. (E51)
+
 ## Starting sounds (`engine/roll/`, `templates/`)
 
 - **A preset with no `<patchCables>` element reads with the firmware's default cables** (aftertouch → volume, y →
