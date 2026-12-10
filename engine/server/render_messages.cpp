@@ -7,6 +7,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <limits>
+#include <map>
 
 namespace deluge::engine::server {
 
@@ -47,6 +48,7 @@ const std::string kLastScale = std::to_string(core::kPieceScales - 1);
 const std::string kScaleRecipe = "scale takes 0 to " + kLastScale;
 const std::string kScaleFlag = "--scale takes the firmware's Scale, 0 to " + kLastScale;
 constexpr const char* kPickFlag = "--pick takes part:P=PATH (P 0 to 6) or lane:L=PATH (L 0 to 14)";
+constexpr const char* kPickXmlFlag = "--pick-xml takes part:P=XML (P 0 to 6): only a Synth Part takes an XML pick";
 constexpr const char* kLengthFlag = "--length takes at least one sample (1/44100 s) and at most 1200 seconds";
 
 bool parseDouble(const std::string& s, double* out) {
@@ -165,6 +167,13 @@ bool validatePieceRequest(const core::PieceRequest& r, PieceNames names, std::st
 			return refuse(p.lane ? "a pick's lane takes 0 to 14" : "a pick's part takes a roster index, 0 to 6",
 			              kPickFlag);
 		}
+		if (!p.xml.empty() && p.lane) {
+			return refuse("an XML pick takes a Part (only a Synth Part takes one), not a lane", kPickXmlFlag);
+		}
+		// A command line ends a string at a NUL: the worker would get other XML than serve was sent.
+		if (p.xml.find('\0') != std::string::npos) {
+			return refuse("an XML pick can't hold a NUL byte", "--pick-xml can't hold a NUL byte");
+		}
 	}
 	// The renderer plays llround(seconds * rate) frames and refuses none: so must this (E34).
 	if (!std::isfinite(r.seconds) || r.seconds > core::kMaxPieceSeconds
@@ -211,17 +220,26 @@ bool pieceRequestFromRecipe(const proto::Recipe& recipe, core::PieceRequest* out
 		else {
 			return fail(error, "a pick names neither a part nor a lane");
 		}
-		if (pick.has_xml() || pick.has_editor()) {
-			return fail(error, "XML and editor sound picks are not implemented");
+		if (pick.has_editor()) {
+			return fail(error, "an editor pick plays only in a RenderPiece, where the live Engine replaces it with the "
+			                   "Editor sound's XML (a PlayPiece unloads the Editor sound)");
 		}
-		p.path = pick.path();
+		if (pick.has_xml()) {
+			if (pick.xml().xml().empty()) {
+				return fail(error, "an XML pick needs its preset's XML");
+			}
+			p.xml = pick.xml().xml();
+		}
+		else {
+			p.path = pick.path();
+		}
 		r.picks.push_back(std::move(p));
 	}
 	if (!validatePieceRequest(r, PieceNames::Recipe, error)) {
 		return false;
 	}
-	// A pick with no path is checked like the others, then left to the roll.
-	std::erase_if(r.picks, [](const core::PiecePick& p) { return p.path.empty(); });
+	// A pick with no path (and no XML) is checked like the others, then left to the roll.
+	std::erase_if(r.picks, [](const core::PiecePick& p) { return p.path.empty() && p.xml.empty(); });
 	*out = std::move(r);
 	return true;
 }
@@ -263,8 +281,9 @@ std::vector<std::string> encodePieceArgs(const PieceArgs& args) {
 		a.insert(a.end(), {"--swing", std::to_string(*piece.swing)});
 	}
 	for (const core::PiecePick& pick : piece.picks) {
-		a.insert(a.end(), {"--pick", std::string(pick.lane ? "lane:" : "part:") + std::to_string(pick.index) + "="
-		                                 + pick.path});
+		a.insert(a.end(), {pick.xml.empty() ? "--pick" : "--pick-xml",
+		                   std::string(pick.lane ? "lane:" : "part:") + std::to_string(pick.index) + "="
+		                       + (pick.xml.empty() ? pick.path : pick.xml)});
 	}
 	// %.17g reads back as the same double: a length the validator took is the length the worker gets.
 	char length[64];
@@ -275,9 +294,10 @@ std::vector<std::string> encodePieceArgs(const PieceArgs& args) {
 
 bool parsePieceArgs(const std::vector<std::string>& args, const std::vector<std::string>& otherValued,
                     PieceArgs* out, std::vector<std::string>* rest, std::string* error) {
-	static const char* const kValued[] = {"--frames", "--audio",  "--card",  "--card-cache", "--genre",
-	                                      "--seed",   "--entropy", "--macros", "--tempo",     "--key",
-	                                      "--scale",  "--swing",  "--pick",  "--length",     "--out"};
+	static const char* const kValued[] = {"--frames", "--audio",  "--card",   "--card-cache", "--genre",
+	                                      "--seed",   "--entropy", "--macros", "--tempo",      "--key",
+	                                      "--scale",  "--swing",  "--pick",   "--pick-xml",   "--length",
+	                                      "--out"};
 	auto in = [](const auto& list, const std::string& arg) {
 		return std::find(std::begin(list), std::end(list), arg) != std::end(list);
 	};
@@ -361,6 +381,15 @@ bool parsePieceArgs(const std::vector<std::string>& args, const std::vector<std:
 			}
 			r.picks.push_back(std::move(pick));
 		}
+		else if (arg == "--pick-xml") {
+			core::PiecePick pick;
+			if (!parsePick(v, &pick)) {
+				return fail(error, kPickXmlFlag);
+			}
+			pick.xml = std::move(pick.path);
+			pick.path.clear();
+			r.picks.push_back(std::move(pick));
+		}
 		else if (arg == "--length") {
 			if (!parseDouble(v, &r.seconds)) {
 				return fail(error, kLengthFlag);
@@ -397,6 +426,14 @@ bool workerArgs(const proto::RenderPiece& request, const WorkerSetup& setup, std
 	if (!pieceRequestFromRecipe(request.recipe(), &a.request, error)) {
 		return false;
 	}
+	size_t xmlBytes = 0;
+	for (const core::PiecePick& p : a.request.picks) {
+		xmlBytes += p.xml.size();
+	}
+	if (xmlBytes > kMaxXmlPickBytes) {
+		return fail(error, "the XML picks hold " + std::to_string(xmlBytes) + " bytes; a render takes at most "
+		                       + std::to_string(kMaxXmlPickBytes));
+	}
 	a.request.seconds = request.length_s() == 0.0 ? core::kDefaultPieceSeconds : request.length_s();
 	if (!validatePieceRequest(a.request, PieceNames::Recipe, error)) {
 		return false;
@@ -410,6 +447,35 @@ bool workerArgs(const proto::RenderPiece& request, const WorkerSetup& setup, std
 	line.insert(line.end(), setup.extraArgs.begin(), setup.extraArgs.end());
 	*args = std::move(line);
 	return true;
+}
+
+void restoreXmlPicks(const proto::Recipe& sent, proto::RenderDone* done) {
+	// Each Part's last pick wins, as the recipe lines' order makes it in the firmware.
+	std::map<uint32_t, const proto::SoundPick*> last;
+	for (const proto::SoundPick& pick : sent.picks()) {
+		if (pick.has_part()) {
+			last[pick.part()] = &pick;
+		}
+	}
+	for (const auto& [part, pick] : last) {
+		if (!pick->has_xml()) {
+			continue;
+		}
+		const std::string fixed = core::pieceXmlPickPath(static_cast<int32_t>(part));
+		bool synthPart = false;
+		for (proto::SoundPick& played : *done->mutable_recipe()->mutable_picks()) {
+			if (played.has_part() && played.part() == part) {
+				synthPart = true;
+				if (played.path() == fixed) {
+					*played.mutable_xml() = pick->xml();
+				}
+			}
+		}
+		if (!synthPart) {
+			done->add_warnings("part " + std::to_string(part) + ": only a Synth Part (one with no lanes) takes an XML "
+			                   "pick, so \"" + pick->xml().name() + "\" didn't play");
+		}
+	}
 }
 
 proto::FromEngine renderProgressMessage(const std::string& id, double doneSeconds, double totalSeconds) {

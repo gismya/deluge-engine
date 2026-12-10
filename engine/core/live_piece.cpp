@@ -37,6 +37,9 @@ class EngineFirmware final : public LivePiece::Firmware {
 public:
 	explicit EngineFirmware(Engine& engine) : engine_(engine) {}
 	bool unloadSetup(std::string_view loaded, std::string* error) override { return engine_.unloadSetup(loaded, error); }
+	bool writeCardFile(std::string_view path, std::string_view bytes, std::string* error) override {
+		return engine_.writeCardFile(path, bytes, error);
+	}
 	TestLineStatus testLine(std::string_view line) override { return engine_.testLine(line); }
 	double virtualSeconds() const override { return engine_.virtualSeconds(); }
 	bool contextMenuOpen() const override { return engine_.contextMenuOpen(); }
@@ -74,6 +77,15 @@ bool LivePiece::start(const PieceRequest& request, std::string* error) {
 	const std::vector<std::string> entry = pieceEntryLinesFromSongView(request.entryText);
 	if (entry.empty()) {
 		*error = "the Perform entry text has no \"#@ song-view\" line";
+		return false;
+	}
+	// The XML picks go into the overlay first (spec-v2 §9): one that can't be written leaves the Setup playing.
+	if (!writePieceXmlPicks(
+	        request,
+	        [this](std::string_view path, std::string_view xml, std::string* why) {
+		        return firmware_.writeCardFile(path, xml, why);
+	        },
+	        error)) {
 		return false;
 	}
 	const std::string loaded = "piece " + request.genre + " seed " + std::to_string(request.seed);

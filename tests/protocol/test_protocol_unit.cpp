@@ -361,7 +361,8 @@ void testProtocolV2MessagesAndUnimplemented() {
 		CHECK(g3.sound_case() == epb::SoundPick::kEditor && g3.has_editor());
 	}
 
-	// pieceRequestFromRecipe rejects xml/editor picks cleanly until E47 implements them.
+	// E47: an XML pick is kept with its XML (spec-v2 §9); an editor pick reaching it (no live Engine replaced it, or a
+	// PlayPiece) is refused by name.
 	{
 		epb::Recipe r;
 		r.set_genre("techno-dub");
@@ -371,11 +372,13 @@ void testProtocolV2MessagesAndUnimplemented() {
 		p->mutable_xml()->set_xml("<sound/>");
 		deluge::engine::core::PieceRequest out;
 		std::string err;
-		CHECK(!srv::pieceRequestFromRecipe(r, &out, &err) && err.find("not implemented") != std::string::npos);
+		CHECK(srv::pieceRequestFromRecipe(r, &out, &err));
+		CHECK(out.picks.size() == 1 && out.picks[0].index == 1 && !out.picks[0].lane && out.picks[0].path.empty()
+		      && out.picks[0].xml == "<sound/>");
 
 		r.mutable_picks(0)->mutable_editor();
 		err.clear();
-		CHECK(!srv::pieceRequestFromRecipe(r, &out, &err) && err.find("not implemented") != std::string::npos);
+		CHECK(!srv::pieceRequestFromRecipe(r, &out, &err) && err.find("editor pick") != std::string::npos);
 	}
 
 	// Round-trip every new ToEngine and FromEngine message over a socketpair.
@@ -729,7 +732,7 @@ bool samePiece(const deluge::engine::core::PieceRequest& a, const deluge::engine
 	}
 	for (size_t i = 0; same && i < a.picks.size(); ++i) {
 		same = a.picks[i].lane == b.picks[i].lane && a.picks[i].index == b.picks[i].index
-		       && a.picks[i].path == b.picks[i].path;
+		       && a.picks[i].path == b.picks[i].path && a.picks[i].xml == b.picks[i].xml;
 	}
 	return same;
 }
@@ -873,6 +876,123 @@ void testParsePieceArgsRefuses() {
 	                          {"--result"}, &got, &rest, &error));
 	CHECK((rest == std::vector<std::string>{"--events", "--result", "--seed", "--x"}));
 	CHECK(got.request.seed == 3u && !got.frames && got.outPath == "o");
+}
+
+// E47 (spec-v2 §9): an XML pick on the worker's command line and back, its refusals, and RenderDone's recipe giving
+// the pick back as sent.
+void testXmlPicks() {
+	namespace core = deluge::engine::core;
+	CHECK(core::pieceXmlPickPath(0) == "SYNTHS/_EDITOR/PART_0.XML");
+	CHECK(core::pieceXmlPickPath(6) == "SYNTHS/_EDITOR/PART_6.XML");
+
+	// XML that looks like flags, holds '=', ':', quotes, newlines and non-ASCII: exactly the same bytes come back.
+	const std::string xml = "<?xml version=\"1.0\"?>\n<sound name=\"a=b: --genre\">\r\n\t<osc1 type=\"saw\"/>é</sound>\n";
+	epb::RenderPiece req;
+	req.set_id("T");
+	req.set_wav_path("/r/t.wav");
+	epb::Recipe* r = req.mutable_recipe();
+	r->set_genre("techno-dub");
+	r->set_seed(3);
+	epb::SoundPick* path = r->add_picks();
+	path->set_part(1);
+	path->set_path("SYNTHS/GEN Sub.XML");
+	epb::SoundPick* xmlPick = r->add_picks();
+	xmlPick->set_part(2);
+	xmlPick->mutable_xml()->set_name("My Pad");
+	xmlPick->mutable_xml()->set_xml(xml);
+	const srv::WorkerSetup setup{"/c", "", {}};
+	std::vector<std::string> args;
+	std::string error;
+	CHECK(srv::workerArgs(req, setup, &args, &error));
+	const std::vector<std::string> picks = {"--pick", "part:1=SYNTHS/GEN Sub.XML", "--pick-xml", "part:2=" + xml};
+	CHECK(std::search(args.begin(), args.end(), picks.begin(), picks.end()) != args.end());
+	// No user text reaches a card path: the name isn't on the worker's command line at all.
+	CHECK(std::none_of(args.begin(), args.end(), [](const std::string& a) { return a.find("My Pad") != std::string::npos; }));
+	srv::PieceArgs got;
+	std::vector<std::string> rest;
+	CHECK(roundTrip(req, setup, &got, &rest));
+	core::PieceRequest want;
+	CHECK(srv::pieceRequestFromRecipe(*r, &want, &error));
+	want.seconds = core::kDefaultPieceSeconds;
+	CHECK(samePiece(got.request, want));
+	CHECK(got.request.picks.size() == 2 && got.request.picks[1].xml == xml && got.request.picks[1].path.empty());
+	// (The recipe line naming the fixed path is tests/core/test_engine.cpp's testLivePieceXmlPicks.)
+
+	// Refused: on a lane (only Synth Parts take one), empty XML, a NUL byte (the command line would cut it), and
+	// more XML than a command line holds.
+	auto refused = [&](auto edit, const char* text) {
+		epb::RenderPiece bad = req;
+		edit(*bad.mutable_recipe()->mutable_picks(1));
+		std::vector<std::string> out;
+		std::string why;
+		const bool ok = srv::workerArgs(bad, setup, &out, &why);
+		if (ok || why.find(text) == std::string::npos) {
+			std::fprintf(stderr, "workerArgs: ok %d, error '%s'\n", ok, why.c_str());
+		}
+		return !ok && why.find(text) != std::string::npos;
+	};
+	CHECK(refused([](epb::SoundPick& p) { p.set_lane(3); }, "XML pick"));
+	CHECK(refused([](epb::SoundPick& p) { p.mutable_xml()->clear_xml(); }, "XML pick"));
+	CHECK(refused([](epb::SoundPick& p) { p.mutable_xml()->set_xml(std::string("<a>\0</a>", 8)); }, "NUL"));
+	CHECK(refused([](epb::SoundPick& p) { p.mutable_xml()->set_xml(std::string(srv::kMaxXmlPickBytes + 1, 'x')); },
+	              "XML"));
+	{
+		epb::RenderPiece big = req;
+		big.mutable_recipe()->mutable_picks(1)->mutable_xml()->set_xml(std::string(srv::kMaxXmlPickBytes, 'x'));
+		CHECK(srv::workerArgs(big, setup, &args, &error));
+	}
+
+	// The worker side: --pick-xml takes a Part, and refuses a lane or no XML, each by its flag.
+	const std::vector<std::string> base = {"--piece", "--genre", "techno-dub", "--seed", "1", "--out", "/o.wav"};
+	for (const auto& [value, text] : std::vector<std::pair<std::string, std::string>>{
+	         {"lane:1=<a/>", "--pick-xml"}, {"part:1=", "--pick-xml"}, {"part:7=<a/>", "--pick"}}) {
+		std::vector<std::string> a = base;
+		a.insert(a.end(), {"--pick-xml", value});
+		CHECK(!srv::parsePieceArgs(a, {}, &got, &rest, &error) && error.find(text) != std::string::npos);
+	}
+
+	// RenderDone's recipe: the Part whose pick played from the fixed path gets the XML pick back, byte for byte, with
+	// the request's name. A Part that played another file (the XML didn't load: a fallback) keeps that path, and a
+	// path pick that happens to name the fixed path stays a path.
+	epb::RenderDone done;
+	epb::Recipe* played = done.mutable_recipe();
+	auto add = [&](uint32_t part, const std::string& p) {
+		epb::SoundPick* s = played->add_picks();
+		s->set_part(part);
+		s->set_path(p);
+	};
+	add(1, "SYNTHS/GEN Sub.XML");
+	add(2, "SYNTHS/_EDITOR/PART_2.XML");
+	add(3, "SYNTHS/Fallback.XML");
+	add(4, "SYNTHS/_EDITOR/PART_4.XML");
+	played->add_picks()->set_lane(0);
+	epb::Recipe sent = *r;
+	epb::SoundPick* failed = sent.add_picks();
+	failed->set_part(3);
+	failed->mutable_xml()->set_name("Broken");
+	failed->mutable_xml()->set_xml("<nope");
+	epb::SoundPick* pathToFixed = sent.add_picks();
+	pathToFixed->set_part(4);
+	pathToFixed->set_path("SYNTHS/_EDITOR/PART_4.XML");
+	srv::restoreXmlPicks(sent, &done);
+	CHECK(played->picks_size() == 5);
+	CHECK(played->picks(0).path() == "SYNTHS/GEN Sub.XML");
+	CHECK(played->picks(1).has_xml() && played->picks(1).part() == 2 && played->picks(1).xml().name() == "My Pad"
+	      && played->picks(1).xml().xml() == xml);
+	CHECK(played->picks(2).path() == "SYNTHS/Fallback.XML");
+	CHECK(played->picks(3).path() == "SYNTHS/_EDITOR/PART_4.XML" && !played->picks(3).has_xml());
+	CHECK(done.warnings_size() == 0);
+
+	// An XML pick for a Part that took no Synth pick (a Part with lanes, or none of the genre's): a warning says so.
+	epb::RenderDone lanes;
+	lanes.mutable_recipe()->add_picks()->set_lane(0);
+	epb::Recipe onDrums;
+	epb::SoundPick* drums = onDrums.add_picks();
+	drums->set_part(0);
+	drums->mutable_xml()->set_name("Kit?");
+	drums->mutable_xml()->set_xml("<sound/>");
+	srv::restoreXmlPicks(onDrums, &lanes);
+	CHECK(lanes.warnings_size() == 1 && lanes.warnings(0).find("part 0") != std::string::npos);
 }
 
 // E15: a finished render as RenderDone (spec §7.5).
@@ -1117,6 +1237,7 @@ int main() {
 	testPieceArgsRoundTrip();
 	testParsePieceArgsRefuses();
 	testSpawnChildPassesNoOtherFds();
+	testXmlPicks();
 	testRenderDone();
 	testSendHandler();
 	testHeartbeatsWhileShuttingDown(false);

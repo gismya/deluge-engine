@@ -44,6 +44,7 @@ public:
 	public:
 		virtual ~Firmware() = default;
 		virtual bool unloadSetup(std::string_view loaded, std::string* error) = 0;
+		virtual bool writeCardFile(std::string_view path, std::string_view bytes, std::string* error) = 0;
 		virtual TestLineStatus testLine(std::string_view line) = 0;
 		virtual double virtualSeconds() const = 0;
 		virtual bool contextMenuOpen() const = 0;
@@ -52,9 +53,9 @@ public:
 	explicit LivePiece(Engine& engine);
 	explicit LivePiece(Firmware& firmware) : firmware_(firmware) {}
 
-	// Engine thread. Unloads the Setup and starts entering Perform with `request`'s Recipe (its entryText is the whole
-	// entry file: the lines from Song view are taken). False (nothing started) when it isn't Idle or the Setup can't
-	// be unloaded now.
+	// Engine thread. Writes the XML picks into the overlay, unloads the Setup and starts entering Perform with
+	// `request`'s Recipe (its entryText is the whole entry file: the lines from Song view are taken). False (nothing
+	// started) when it isn't Idle, an XML pick can't be written, or the Setup can't be unloaded now.
 	bool start(const PieceRequest& request, std::string* error);
 	// Engine thread. Leaves Perform: from Playing, or from a failed start or leave that got into Perform. From Idle, or
 	// a start that failed before Perform was entered, poll() reports it done at once. A leave that fails lets go of
