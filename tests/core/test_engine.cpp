@@ -434,13 +434,25 @@ void testPieceHelpers() {
 // and the events, all the test's.
 class ScriptedFirmware final : public core::LivePiece::Firmware {
 public:
-	bool unloadSetup(std::string_view, std::string*) override { return true; }
+	bool unloadSetup(std::string_view, std::string*) override {
+		order.emplace_back("unload");
+		return true;
+	}
+	bool writeCardFile(std::string_view path, std::string_view bytes, std::string* error) override {
+		if (failWrite) {
+			*error = "FatFS 7";
+			return false;
+		}
+		order.push_back("write " + std::string(path) + " " + std::string(bytes));
+		return true;
+	}
 	core::TestLineStatus testLine(std::string_view line) override {
 		++lineCalls;
 		if (line == refuse) {
 			return core::TestLineStatus::ParseError;
 		}
 		sent.emplace_back(line);
+		order.emplace_back(line);
 		return core::TestLineStatus::Queued;
 	}
 	double virtualSeconds() const override {
@@ -455,7 +467,9 @@ public:
 	double now = 100.0;
 	bool menuOpen = false;
 	std::string refuse;
+	bool failWrite = false;
 	std::vector<std::string> sent;
+	std::vector<std::string> order; // unloads, card file writes and lines, in turn
 	int lineCalls = 0;
 	mutable int clockReads = 0;
 };
@@ -516,6 +530,36 @@ void leavesAgain(core::LivePiece& piece, ScriptedFirmware& fw) {
 	const std::optional<core::LivePiece::Outcome> left = piece.poll();
 	CHECK(left && left->ok);
 	CHECK(piece.phase() == core::LivePiece::Phase::Idle && !piece.inPerform());
+}
+
+// E47 (spec-v2 §9): a live Piece's XML picks go into the overlay at their fixed names before anything else (the Setup
+// still plays if one can't be written), and the recipe lines name those paths.
+void testLivePieceXmlPicks() {
+	core::PieceRequest request = livePieceRequest();
+	request.picks.push_back({false, 1, "SYNTHS/P.XML", ""});
+	request.picks.push_back({false, 2, "", "<sound v=1/>"});
+	{
+		ScriptedFirmware fw;
+		core::LivePiece piece(fw);
+		std::string err;
+		CHECK(piece.start(request, &err));
+		piece.onEvent("1.0000: gen_recipe_reset done");
+		piece.poll();
+		piece.poll();
+		CHECK(fw.order.size() > 3 && fw.order[0] == "write SYNTHS/_EDITOR/PART_2.XML <sound v=1/>"
+		      && fw.order[1] == "unload" && fw.order[2] == "reset recipe");
+		CHECK(count(fw.order, "next recipe part 2 SYNTHS/_EDITOR/PART_2.XML") == 1);
+		CHECK(count(fw.order, "next recipe part 1 SYNTHS/P.XML") == 1);
+	}
+	{
+		ScriptedFirmware fw;
+		fw.failWrite = true;
+		core::LivePiece piece(fw);
+		std::string err;
+		CHECK(!piece.start(request, &err) && err.find("SYNTHS/_EDITOR/PART_2.XML") != std::string::npos
+		      && err.find("FatFS 7") != std::string::npos);
+		CHECK(fw.order.empty() && piece.phase() == core::LivePiece::Phase::Idle);
+	}
 }
 
 void testLivePieceFailures() {
@@ -728,6 +772,7 @@ int runPureTests(const std::string& tmpDir) {
 	testWavWriter24(tmpDir);
 	testPieceHelpers();
 	testLivePieceFailures();
+	testLivePieceXmlPicks();
 	testNotesParser();
 	testMidiParser();
 	testScriptParser();

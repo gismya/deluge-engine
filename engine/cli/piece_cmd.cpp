@@ -153,15 +153,18 @@ int claimStdoutForFrames() {
 void printPieceUsage() {
 	std::fprintf(stderr,
 	             "  deluge-engine render --piece --card FOLDER --genre NAME --seed N [--entropy N]\n"
-	             "                       [--pick part:P=PATH]... [--pick lane:L=PATH]... [--length S] --out WAV\n"
+	             "                       [--pick part:P=PATH]... [--pick lane:L=PATH]... [--pick-xml part:P=XML]...\n"
+	             "                       [--length S] --out WAV\n"
 	             "                       [--macros E,D,C,M] [--tempo BPM] [--key K] [--scale S] [--swing W]\n"
 	             "                       [--result JSON] [--card-image FILE] [--card-cache DIR] [--audio null]\n"
 	             "                       [--frames ID] [--recipe-file XML]\n"
 	             "      a Piece (spec 6.2): S seconds (default 60, at most 1200) from gen_start; the result goes to\n"
 	             "      JSON (default: WAV's name with .json). --frames ID makes it a render worker (spec 6.4):\n"
 	             "      RenderProgress and RenderDone or RenderFailed as protocol frames on stdout, and no JSON\n"
-	             "      unless --result asks. --events prints the test events. --recipe-file writes the Current Recipe\n"
-	             "      as it played, as a Recipe file (Piece Parity's check 1). Test options: --test-no-recipe,\n"
+	             "      unless --result asks. --pick-xml gives Part P a preset's XML itself (spec-v2 9), written into the\n"
+	             "      overlay at SYNTHS/_EDITOR/PART_P.XML, never the card folder. --events prints the test events.\n"
+	             "      --recipe-file writes the Current Recipe as it played, as a Recipe file (Piece Parity's check 1).\n"
+	             "      Test options: --test-no-recipe,\n"
 	             "      --test-freeze-at S, --test-stall-at S (the worker stops making progress),\n"
 	             "      --test-stall-before-done (it stalls with the WAV in place, before RenderDone)\n");
 }

@@ -66,7 +66,14 @@ server::BootResult ServeLive::boot(const std::string& cardFolder, std::string* e
 		std::fprintf(stderr, "serve: live Engine: %.*s\n", static_cast<int>(msg.size()), msg.data());
 	};
 	cfg.callbacks.onVoiceCount = [this](int32_t voices) { voices_.store(voices, std::memory_order_relaxed); };
-	cfg.callbacks.onTestEvent = [this](std::string_view event) { piece_.onEvent(event); }; // engine thread
+	cfg.callbacks.onTestEvent = [this](std::string_view event) { // engine thread
+		// What each Part and lane of a live Piece loaded (a few lines at its entry): the log shows an XML pick's
+		// SYNTHS/_EDITOR path (E47).
+		if (event.find(" gen_sound ") != std::string_view::npos || event.rfind("gen_sound ", 0) == 0) {
+			std::fprintf(stderr, "serve: live Piece: %.*s\n", static_cast<int>(event.size()), event.data());
+		}
+		piece_.onEvent(event);
+	};
 	cfg.callbacks.onFreeze = [this](std::string_view code, std::string_view loaded, std::string_view backtrace) {
 		// The freezing thread, just before _Exit(70). No lock: a freeze inside setOnFreeze can't happen.
 		if (!onFreeze_) {

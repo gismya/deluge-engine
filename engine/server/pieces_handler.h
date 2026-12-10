@@ -8,7 +8,8 @@
 //   rest queued in order, and none starts while the list helper runs (it may be building the same card image). Its
 //   RenderProgress frames are passed on as they come; its RenderDone or RenderFailed once it
 //   has exited. A worker that exits without either (a crash) or sends nothing for `stallTimeout` (a hang: it is
-//   killed) becomes RenderFailed, with freeze_code HANG for the hang. After every worker, serve removes
+//   killed) becomes RenderFailed, with freeze_code HANG for the hang. An XML pick (E47, spec-v2 §9) travels on the
+//   worker's command line; the worker writes it into its own overlay, and its RenderDone gets the pick back as sent. After every worker, serve removes
 //   `<wav_path>.part`, and the WAV too unless it passed the worker's RenderDone on (only then is it a Render).
 // - CancelRender drops a queued render or kills its worker, removes its files as above, then sends
 //   RenderFailed{error: "cancelled"}. An unknown id (a render that has already finished) gets no reply.

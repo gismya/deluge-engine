@@ -51,6 +51,13 @@
 //   is), and the Editor sound takes the file's name and path. SoundSaved{path} names the file as the card has it
 //   (a replaced file keeps its own case). Then the card image refreshes as a same-folder SetCard does: `next` gets
 //   one, so its CardStatus, Catalog and Genres follow SoundSaved.
+// - Try in a Piece (E47, spec-v2 §9), capability `try_in_piece`: a RenderPiece with an `editor` pick is a live-thread
+//   job in the same queue, so it holds every Edit before it. Its editor picks become `xml{name, xml}` with the Editor
+//   sound's name and the overlay writer's bytes (while a Piece plays, the bytes the sound left with), and it goes on to
+//   `next` (the PiecesHandler) as an XML pick. With no sound open it answers RenderFailed{"no sound is open in the
+//   editor"}; a CancelRender that finds it still queued answers RenderFailed{cancelled} when its turn comes. Other
+//   RenderPieces and CancelRenders go straight on. PlayPiece takes XML picks and refuses an editor pick
+//   (ErrorReply{play_piece}): the Editor sound leaves while a Piece plays.
 // - Late files (E45, spec-v2 §6.3): before a command that names a card path reads it (OpenSound by path, SetSetup's
 //   bindings and FX song, a preset Audition, PlayPiece's picks), a file the card folder has that the image the
 //   firmware booted on lacks, or holds with another size or mtime, is copied into the overlay through FatFS. The
@@ -265,6 +272,8 @@ private:
 	void runGetSoundXml();
 	void runRecoveryCopy();
 	void runSaveSound(const std::string& path, bool overwrite);
+	// Live thread (E47): a RenderPiece whose editor picks become the Editor sound's XML, passed on to `next`.
+	void runEditorRender(proto::RenderPiece request);
 	// Live thread (E45): copies a late file named by `cardPath` into the overlay. Empty when there was nothing to do
 	// or it was copied; else why it couldn't be. Empty optional when shutting down.
 	std::optional<std::string> bringInLateFile(const std::string& cardPath);
@@ -313,6 +322,10 @@ private:
 	bool bootStarted_ = false;              // a boot has started or succeeded (failures clear it: a SetCard retries)
 	std::string bootedCard_;
 	std::string bootError_;
+	// RenderPieces with an editor pick waiting in the queue (E47), by id: true once a CancelRender asked to stop it.
+	// Its own mutex, held while a job hands its render on to `next` (lock order: this, then the PiecesHandler's).
+	std::mutex editorRendersMutex_;
+	std::map<std::string, bool> editorRenders_;
 	std::thread liveThread_;
 	// Live thread only: the Setup the last SetSetup asked for (a Piece's end loads it again), and whether a Piece holds
 	// the firmware (from PlayPiece until StopPiece, a failed start included).

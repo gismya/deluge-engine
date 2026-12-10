@@ -481,6 +481,8 @@ A refusal of the whole save (no card, a Piece playing live, no sound open) is `E
 
 `SoundPick` gains `xml{name, xml}` and `editor` beside `path`, as a `oneof` (§9). `RenderDone.recipe` returns an XML pick as `xml{name, xml}`. `PlayPiece` takes `xml` picks and refuses `editor` ones.
 
+An XML pick's XML comes back in `RenderDone.recipe` byte for byte as sent, so the GUI can key its working pick on it. A RenderPiece with an `editor` pick and no sound open answers `RenderFailed{id, "no sound is open in the editor"}`, not `ErrorReply` (which has no id), and a CancelRender reaches it while it waits behind earlier Edits. The worker gets an XML pick's XML on its command line (`--pick-xml part:P=XML`, at most 512 KiB in all); the name stays in serve (E47).
+
 ## 11. The GUI
 
 ### 11.1 The reference design

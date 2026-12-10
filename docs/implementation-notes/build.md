@@ -57,6 +57,8 @@ on the host, and building against a firmware other than the pin.
   the prefix header and the `snprintf` macro as `PUBLIC`. A new bridge between the two sides goes behind a plain C++
   PIMPL header like `engine/core/engine.h` (no firmware or protobuf headers); `test_protocol_unit` proves
   `engine_server` links no firmware. (E4, E10)
+- **`engine_server` links none of `engine/core/`'s code either,** though it includes `core/piece_render.h`: a helper
+  of that header it calls must be inline there (`pieceXmlPickPath`), or `test_protocol_unit` fails to link. (E47)
 
 ## Building against another firmware (the generative tip)
 

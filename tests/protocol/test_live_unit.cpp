@@ -177,7 +177,14 @@ public:
 		     });
 	}
 	void playPiece(const deluge::engine::core::PieceRequest& piece, std::function<void(bool, std::string)> done) override {
-		post("play " + piece.genre + " " + std::to_string(piece.seed) + " picks " + std::to_string(piece.picks.size()),
+		std::string xmlPicks; // E47: XML picks reach the firmware with their XML
+		for (const core::PiecePick& p : piece.picks) {
+			if (!p.xml.empty()) {
+				xmlPicks += " xml " + std::to_string(p.index) + " " + p.xml;
+			}
+		}
+		post("play " + piece.genre + " " + std::to_string(piece.seed) + " picks " + std::to_string(piece.picks.size())
+		         + xmlPicks,
 		     [this, piece, done = std::move(done)] {
 			     soundOpen = false; // the Setup's unload frees the Editor sound too
 			     const bool bad = piece.genre == "no-such-genre";
@@ -506,7 +513,9 @@ struct Rig {
 void testCapabilitiesAndBeforeTheCard() {
 	Rig rig;
 	const std::vector<std::string> caps = rig.handler->capabilities();
-	CHECK((caps == std::vector<std::string>{"pieces", "render", "setups", "audition", "play_live", "editor", "save"}));
+	CHECK((caps
+	       == std::vector<std::string>{"pieces", "render", "setups", "audition", "play_live", "editor", "save",
+	                                   "try_in_piece"}));
 	CHECK(rig.handler->heartbeatStats().voices == 0); // next's until the firmware runs
 
 	// Devices at connect carries both lists.
@@ -846,6 +855,23 @@ epb::ToEngine playPiece(const std::string& genre, uint32_t seed) {
 epb::ToEngine stopPiece() {
 	epb::ToEngine m;
 	m.mutable_stop_piece();
+	return m;
+}
+
+// A RenderPiece with a path pick on Part 1 and an `editor` pick on Part 2 (E47, spec-v2 §9).
+epb::ToEngine editorRender(const std::string& id) {
+	epb::ToEngine m;
+	m.mutable_render_piece()->set_id(id);
+	m.mutable_render_piece()->set_wav_path("/r/" + id + ".wav");
+	auto* recipe = m.mutable_render_piece()->mutable_recipe();
+	recipe->set_genre("techno-dub");
+	recipe->set_seed(1);
+	auto* pick = recipe->add_picks();
+	pick->set_part(1);
+	pick->set_path("SYNTHS/P.XML");
+	pick = recipe->add_picks();
+	pick->set_part(2);
+	pick->mutable_editor();
 	return m;
 }
 
@@ -1453,6 +1479,116 @@ void testLateFiles() {
 
 } // namespace
 
+// E47 (spec-v2 §9): an `editor` pick is the Editor sound's XML as it is when its turn comes in the live queue (after
+// every Edit before it), named by the sound's name, passed on to the PiecesHandler as an XML pick. With no sound open
+// it is RenderFailed (it has an id; an ErrorReply would leave the render pending). A CancelRender that finds it still
+// queued ends it. A Piece playing live gives the bytes the sound left with. PlayPiece takes XML picks to the firmware
+// and refuses an editor pick.
+void testTryInPiece() {
+	Rig rig(true, 10s);
+	epb::FromEngine msg;
+	size_t at = 0;
+	auto renderPassedOn = [&](const std::string& id, epb::RenderPiece* out) {
+		for (int i = 0; i < 2000; ++i) { // up to 10 s: a limit, not a speed
+			{
+				std::lock_guard<std::mutex> lock(rig.next.mutex);
+				for (const epb::ToEngine& m : rig.next.got) {
+					if (m.has_render_piece() && m.render_piece().id() == id) {
+						*out = m.render_piece();
+						return true;
+					}
+				}
+			}
+			std::this_thread::sleep_for(5ms);
+		}
+		return false;
+	};
+	auto failed = [&](const std::string& id, const std::string& error) {
+		const bool got = rig.sender.waitFor(epb::FromEngine::kRenderFailed, &msg, &at, 10s,
+		                                    [&](const epb::FromEngine& m) { return m.render_failed().id() == id; });
+		return got && msg.render_failed().error() == error;
+	};
+	epb::RenderPiece passed;
+
+	// Before the card, and with no sound open: RenderFailed with the GUI's wording, nothing passed on.
+	rig.send(editorRender("R0"));
+	CHECK(failed("R0", "no sound is open in the editor"));
+	rig.setCard("/cards/pack");
+	CHECK(rig.waitBooted());
+	rig.send(editorRender("R1"));
+	CHECK(failed("R1", "no sound is open in the editor"));
+	CHECK(rig.next.count(epb::ToEngine::kRenderPiece) == 0);
+
+	// The sound as it is at the request: Edit 1 is in it, Edit 2 (after it) isn't.
+	rig.openSound("SYNTHS/B.XML");
+	rig.edit(1, "v", 42);
+	rig.send(editorRender("R2"));
+	rig.edit(2, "v", 43);
+	CHECK((rig.editReplies(2) == std::vector<std::string>{"1", "2"}));
+	CHECK(renderPassedOn("R2", &passed));
+	CHECK(passed.wav_path() == "/r/R2.wav" && passed.recipe().genre() == "techno-dub"
+	      && passed.recipe().picks_size() == 2);
+	CHECK(passed.recipe().picks(0).part() == 1 && passed.recipe().picks(0).path() == "SYNTHS/P.XML");
+	CHECK(passed.recipe().picks(1).part() == 2 && passed.recipe().picks(1).has_xml()
+	      && passed.recipe().picks(1).xml().name() == "Sound" && passed.recipe().picks(1).xml().xml() == "<sound v=42/>");
+	// A RenderPiece with no editor pick goes straight on.
+	epb::ToEngine plain = editorRender("R3");
+	plain.mutable_render_piece()->mutable_recipe()->mutable_picks()->RemoveLast();
+	rig.send(plain);
+	CHECK(renderPassedOn("R3", &passed) && passed.recipe().picks_size() == 1);
+
+	// Cancelled while it waits in the live queue: RenderFailed{cancelled}, and it never reaches the PiecesHandler.
+	rig.firmware.hold(true);
+	rig.edit(3, "v", 44);
+	rig.send(editorRender("R4"));
+	epb::ToEngine cancel;
+	cancel.mutable_cancel_render()->set_id("R4");
+	rig.send(cancel);
+	rig.firmware.hold(false);
+	CHECK(failed("R4", "cancelled"));
+	CHECK((rig.editReplies(3) == std::vector<std::string>{"1", "2", "3"}));
+	rig.getSoundXml(); // the queue has run past R4's job
+	size_t xmlAt = 0;
+	CHECK(rig.sender.waitFor(epb::FromEngine::kSoundXml, &msg, &xmlAt));
+	{
+		std::lock_guard<std::mutex> lock(rig.next.mutex);
+		CHECK(std::none_of(rig.next.got.begin(), rig.next.got.end(), [](const epb::ToEngine& m) {
+			return m.has_render_piece() && m.render_piece().id() == "R4";
+		}));
+	}
+	CHECK(rig.sender.count(epb::FromEngine::kRenderFailed,
+	                       [](const epb::FromEngine& m) { return m.render_failed().id() == "R4"; })
+	      == 1);
+
+	// PlayPiece: an editor pick is refused at once; an XML pick reaches the firmware with its XML.
+	epb::ToEngine withEditor = playPiece("techno-dub", 7);
+	withEditor.mutable_play_piece()->mutable_recipe()->mutable_picks(0)->mutable_editor();
+	rig.send(withEditor);
+	CHECK(rig.sender.waitFor(epb::FromEngine::kError, &msg, &at, 10s,
+	                         [](const epb::FromEngine& m) { return m.error().command() == "play_piece"; }));
+	CHECK(msg.error().message().find("editor pick") != std::string::npos);
+	epb::ToEngine withXml = playPiece("techno-dub", 8);
+	withXml.mutable_play_piece()->mutable_recipe()->mutable_picks(0)->mutable_xml()->set_name("Mine");
+	withXml.mutable_play_piece()->mutable_recipe()->mutable_picks(0)->mutable_xml()->set_xml("<sound v=7/>");
+	rig.send(withXml);
+	// While it plays, an editor pick is the bytes the sound left with.
+	rig.send(editorRender("R5"));
+	CHECK(renderPassedOn("R5", &passed));
+	CHECK(passed.recipe().picks(1).xml().xml() == "<sound v=44/>" && passed.recipe().picks(1).xml().name() == "Sound");
+	const std::vector<std::string> ran = rig.firmware.ran();
+	CHECK(std::find(ran.begin(), ran.end(), "play techno-dub 8 picks 1 xml 1 <sound v=7/>") != ran.end());
+	CHECK(std::none_of(ran.begin(), ran.end(), [](const std::string& r) { return r.rfind("play techno-dub 7", 0) == 0; }));
+	rig.send(stopPiece());
+	CHECK(rig.sender.waitFor(epb::FromEngine::kSetupApplied, &msg, &at));
+
+	// CloseSound: no sound again.
+	epb::ToEngine close;
+	close.mutable_close_sound();
+	rig.send(close);
+	rig.send(editorRender("R6"));
+	CHECK(failed("R6", "no sound is open in the editor"));
+}
+
 int main() {
 	testDevicesReporter();
 	testActivityThrottle();
@@ -1474,6 +1610,7 @@ int main() {
 	testPieceKeepsTheSound();
 	testSaveSound();
 	testLateFiles();
+	testTryInPiece();
 	if (gFailures != 0) {
 		std::fprintf(stderr, "test_live_unit: %d failure(s)\n", gFailures);
 		return 1;

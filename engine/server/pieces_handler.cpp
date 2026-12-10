@@ -35,6 +35,7 @@ struct PiecesHandler::Child {
 struct PiecesHandler::RenderJob {
 	std::string id;
 	std::string wavPath;
+	proto::Recipe recipe; // as sent: RenderDone gives its XML picks back (restoreXmlPicks)
 	std::vector<std::string> args;
 	Child child;
 	bool cancelled = false; // guarded by mutex_
@@ -280,6 +281,7 @@ void PiecesHandler::renderPiece(const proto::RenderPiece& msg, MessageSender& se
 	auto job = std::make_shared<RenderJob>();
 	job->id = msg.id();
 	job->wavPath = msg.wav_path();
+	job->recipe = msg.recipe();
 	WorkerSetup setup{cardFolder_, config_.cardCacheDir, config_.workerExtraArgs};
 	std::string error;
 	if (!workerArgs(msg, setup, &job->args, &error)) {
@@ -318,6 +320,9 @@ void PiecesHandler::runRender(std::shared_ptr<RenderJob> job, MessageSender* sen
 		else if ((m.has_render_done() && m.render_done().id() == job->id)
 		         || (m.has_render_failed() && m.render_failed().id() == job->id)) {
 			terminal = std::move(m);
+			if (terminal.has_render_done()) {
+				restoreXmlPicks(job->recipe, terminal.mutable_render_done());
+			}
 		}
 	});
 	const bool stalled = end == ReadEnd::Stalled;

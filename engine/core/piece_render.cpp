@@ -96,7 +96,16 @@ public:
 		targetFrames_ = static_cast<uint64_t>(std::llround(request_.seconds * kSampleRate));
 		bucketFrames_ = std::max<uint64_t>(1, (targetFrames_ + kPeakPairs - 1) / kPeakPairs);
 
-		// 2. The Recipe, one field a line (spec §6.1).
+		// 2. The Recipe, one field a line (spec §6.1), after its XML picks are in the overlay (spec-v2 §9).
+		std::string written;
+		if (!writePieceXmlPicks(
+		        request_,
+		        [this](std::string_view path, std::string_view xml, std::string* why) {
+			        return engine_.writeCardFile(path, xml, why);
+		        },
+		        &written)) {
+			return fail(written);
+		}
 		if (!request_.skipRecipeLines) {
 			for (const std::string& line : pieceRecipeLines(request_)) {
 				if (!inject(line)) {
@@ -418,6 +427,23 @@ std::vector<std::string> pieceEntryLines(std::string_view text) {
 	return lines;
 }
 
+bool writePieceXmlPicks(const PieceRequest& request,
+                        const std::function<bool(std::string_view path, std::string_view xml, std::string* error)>& write,
+                        std::string* error) {
+	for (const PiecePick& pick : request.picks) {
+		if (pick.xml.empty()) {
+			continue;
+		}
+		const std::string path = pieceXmlPickPath(pick.index);
+		std::string why;
+		if (!write(path, pick.xml, &why)) {
+			*error = "the XML pick for part " + std::to_string(pick.index) + " couldn't be written to " + path + ": " + why;
+			return false;
+		}
+	}
+	return true;
+}
+
 std::vector<std::string> pieceRecipeLines(const PieceRequest& request) {
 	std::vector<std::string> lines;
 	lines.push_back("next recipe genre " + request.genre);
@@ -437,7 +463,7 @@ std::vector<std::string> pieceRecipeLines(const PieceRequest& request) {
 	}
 	for (const PiecePick& pick : request.picks) {
 		lines.push_back(std::string("next recipe ") + (pick.lane ? "lane " : "part ") + std::to_string(pick.index) + " "
-		                + pick.path);
+		                + (pick.xml.empty() ? pick.path : pieceXmlPickPath(pick.index)));
 	}
 	return lines;
 }
@@ -544,7 +570,7 @@ std::string pieceResultJson(const PieceRequest& request, const PieceResult& resu
 		const PiecePick& p = request.picks[i];
 		o += i ? ", " : "";
 		o += std::string("{\"") + (p.lane ? "lane" : "part") + "\": " + std::to_string(p.index) + ", \"path\": ";
-		jsonString(o, p.path);
+		jsonString(o, p.xml.empty() ? p.path : pieceXmlPickPath(p.index)); // an XML pick: where it was written
 		o += "}";
 	}
 	o += "]},\n";

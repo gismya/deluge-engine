@@ -74,6 +74,17 @@ struct Outcome {
 constexpr const char* kEditorXml = "_ENGINE/EDITOR.XML"; // the recovery copy (spec-v2 §5.7, §5.8)
 constexpr const char* kSaveXml = "_ENGINE/SAVE.XML";     // a save's bytes, before they reach the card folder (E45)
 constexpr const char* kNotRunning = "the live Engine isn't running: send SetCard first";
+// The GUI's wording (G26): an editor pick's render with no Editor sound fails by its id.
+constexpr const char* kNoEditorSound = "no sound is open in the editor";
+
+bool hasEditorPick(const proto::ToEngine& msg) {
+	if (!msg.has_render_piece()) {
+		return false;
+	}
+	const auto& picks = msg.render_piece().recipe().picks();
+	return std::any_of(picks.begin(), picks.end(), [](const proto::SoundPick& p) { return p.has_editor(); });
+}
+
 // A late file bigger than this isn't copied (presets and songs are far smaller).
 constexpr size_t kLateFileLimit = 16u << 20;
 
@@ -134,6 +145,8 @@ bool LiveHandler::takes(const proto::ToEngine& msg) {
 	case proto::ToEngine::kGetSoundXml:
 	case proto::ToEngine::kSaveSound:
 		return true;
+	case proto::ToEngine::kRenderPiece:
+		return hasEditorPick(msg);
 	case proto::ToEngine::kAudition:
 		return !endsWithWav(msg.audition().path());
 	default:
@@ -148,6 +161,7 @@ std::vector<std::string> LiveHandler::capabilities() const {
 	caps.emplace_back(capabilities::kPlayLive);
 	caps.emplace_back(capabilities::kEditor);
 	caps.emplace_back(capabilities::kSave);
+	caps.emplace_back(capabilities::kTryInPiece);
 	return caps;
 }
 
@@ -242,6 +256,33 @@ void LiveHandler::handle(const proto::ToEngine& msg, MessageSender& sender) {
 	case proto::ToEngine::kStopPiece:
 		enqueue([this] { runStopPiece(); });
 		return;
+	// Try in a Piece (E47): an editor pick becomes the Editor sound's XML when its turn comes in the queue, so it holds
+	// every Edit sent before it. A render with none goes straight on to the PiecesHandler.
+	case proto::ToEngine::kRenderPiece:
+		if (hasEditorPick(msg)) {
+			{
+				std::lock_guard<std::mutex> lock(editorRendersMutex_);
+				editorRenders_[msg.render_piece().id()] = false;
+			}
+			enqueue([this, request = msg.render_piece()] { runEditorRender(request); });
+			return;
+		}
+		break;
+	case proto::ToEngine::kCancelRender: {
+		bool queued = false;
+		{
+			// Held by the job while it hands its render on: a cancel then finds it in the PiecesHandler.
+			std::lock_guard<std::mutex> lock(editorRendersMutex_);
+			if (auto it = editorRenders_.find(msg.cancel_render().id()); it != editorRenders_.end()) {
+				it->second = true; // its job answers RenderFailed{cancelled}
+				queued = true;
+			}
+		}
+		if (queued) {
+			return;
+		}
+		break;
+	}
 	case proto::ToEngine::kSetDevices:
 		setDevices(msg.set_devices(), sender);
 		next_.handle(msg, sender); // the audio half
@@ -743,6 +784,71 @@ void LiveHandler::runGetSoundXml() {
 	sound_.dirty = false;
 	recoveryDue_.reset();
 	send(soundXmlFrom(w->xml, sound_.lastSeq));
+}
+
+void LiveHandler::runEditorRender(proto::RenderPiece request) {
+	// Ends the render here (cancelled, or no sound), once: it leaves the waiting list.
+	auto finish = [this, &request](const std::string& error) {
+		{
+			std::lock_guard<std::mutex> lock(editorRendersMutex_);
+			editorRenders_.erase(request.id());
+		}
+		send(renderFailedMessage(request.id(), error, ""));
+	};
+	auto cancelled = [this, &request] {
+		const auto it = editorRenders_.find(request.id());
+		return it != editorRenders_.end() && it->second;
+	};
+	{
+		std::unique_lock<std::mutex> lock(editorRendersMutex_);
+		if (cancelled()) {
+			lock.unlock();
+			finish("cancelled");
+			return;
+		}
+	}
+	// The sound as it is now: while a Piece plays, the bytes it left with (spec-v2 §5.8).
+	std::string xml;
+	if (piece_) {
+		if (!keptSound_) {
+			finish(kNoEditorSound);
+			return;
+		}
+		xml = keptSound_->xml;
+	}
+	else {
+		if (!booted_.load(std::memory_order_acquire) || !sound_.open) {
+			finish(kNoEditorSound);
+			return;
+		}
+		const std::optional<Written> w = writeEditorXml();
+		if (!w) {
+			return; // shutting down
+		}
+		if (!w->ok) {
+			finish("the Editor sound couldn't be written: " + w->error);
+			return;
+		}
+		xml = w->xml;
+	}
+	for (proto::SoundPick& pick : *request.mutable_recipe()->mutable_picks()) {
+		if (pick.has_editor()) {
+			pick.mutable_xml()->set_name(sound_.name);
+			pick.mutable_xml()->set_xml(xml);
+		}
+	}
+	MessageSender* sender = sender_.load();
+	std::unique_lock<std::mutex> lock(editorRendersMutex_);
+	if (cancelled() || sender == nullptr) {
+		lock.unlock();
+		finish("cancelled");
+		return;
+	}
+	editorRenders_.erase(request.id());
+	// Handed on with the lock held, so a CancelRender that no longer finds it here finds it in the PiecesHandler.
+	proto::ToEngine msg;
+	*msg.mutable_render_piece() = std::move(request);
+	next_.handle(msg, *sender);
 }
 
 void LiveHandler::runRecoveryCopy() {

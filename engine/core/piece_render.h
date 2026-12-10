@@ -33,11 +33,20 @@ constexpr int32_t kPieceScales = DELUGE_FIRMWARE_NUM_SCALES;
 constexpr int32_t kPieceMaxSwing = 49;
 
 // A Sound pick: `next recipe part P PATH` (roster index) or `next recipe lane L PATH` (the firmware's Lane order).
+// An XML pick (E47, spec-v2 §9) has `xml` and no path: a Part's preset, written into the overlay at
+// pieceXmlPickPath(index) before the recipe lines, which name that path.
 struct PiecePick {
 	bool lane = false;
 	int32_t index = 0;
 	std::string path;
+	std::string xml;
 };
+
+// Where a Part's XML pick goes in the overlay: a fixed name, so no user text reaches a card path (spec-v2 §9). Inline:
+// serve's portable code (restoreXmlPicks) maps it back without the renderer.
+inline std::string pieceXmlPickPath(int32_t part) {
+	return "SYNTHS/_EDITOR/PART_" + std::to_string(part) + ".XML";
+}
 
 struct PieceRequest {
 	std::string genre;              // stable name (techno-dub)
@@ -111,8 +120,13 @@ struct PieceCallbacks {
 
 // The entry text's lines, comments and blanks skipped.
 std::vector<std::string> pieceEntryLines(std::string_view text);
-// The "next recipe" lines a request sends, in order (spec §6.1).
+// The "next recipe" lines a request sends, in order (spec §6.1). An XML pick's line names pieceXmlPickPath.
 std::vector<std::string> pieceRecipeLines(const PieceRequest& request);
+// Writes each XML pick of `request` with `write` (the Engine's writeCardFile: into the overlay, never the card
+// folder), before its recipe lines. False with why at the first that fails.
+bool writePieceXmlPicks(const PieceRequest& request,
+                        const std::function<bool(std::string_view path, std::string_view xml, std::string* error)>& write,
+                        std::string* error);
 // Parses one gen_sound event against the genre's parts and lanes. False for anything else.
 bool parsePieceSound(std::string_view event, const CurrentRecipeInfo& recipe, PieceSound* out);
 // The result as JSON (RenderDone's fields, spec §7.5), the same bytes for the same render.
