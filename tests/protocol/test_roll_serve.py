@@ -123,8 +123,9 @@ class RollServeTests(unittest.TestCase):
         non-drag Edit, turns the Editor sound into RollDone's XML."""
         before = files_under(self.card)
         with RollLive(self.tmp) as live:
-            live.card_with_templates(self.card)
-            templates = {t.id: t for t in live.seen[-1].templates.templates}
+            listed = live.card_with_templates(self.card)
+            self.assertEqual(kind(listed), "templates", listed)
+            templates = {t.id: t for t in listed.templates.templates}
             self.assertEqual(len(templates), 9)
             self.assertEqual(list(templates["blank"].areas), ["oscillators", "filter", "envelopes"])
 

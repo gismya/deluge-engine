@@ -11,6 +11,7 @@
     python3 -m tools.parity resave [--card FOLDER [--preset PATH ...] [--save-card DIR]]
     python3 -m tools.parity saved-sound [--preset PATH ...] [--repo-report] [--no-listen]
     python3 -m tools.parity saved-fixture
+    python3 -m tools.parity roll-fixtures
 
 render   renders each preset's script (spec §9.1) in delugemu (the Reference, cached by firmware commit, preset hash
          and script hash in ~/.cache/deluge-engine/references/) and in the Engine (`deluge-engine render --script`),
@@ -80,6 +81,10 @@ saved-sound
 saved-fixture
          (re)writes the smoke tier's saved, edited pack/ synth (tests/fixtures/saved-card/SYNTHS/SAVED/): GEN House
          Stab opened, edited by the session and saved by the Engine. Then `store --saved` stores its Reference.
+roll-fixtures
+         (re)writes the smoke tier's rolls (E50, spec-v2 §12): each Starting-sound template at Roll number 1, rolled by
+         `deluge-engine roll`, in tests/fixtures/saved-card/SYNTHS/ROLLED/. Then `store --saved --accept-worse ...`
+         stores their References (a new Reference that fails or listens needs --accept-worse, E18).
 
 Local only: delugemu and the factory card never run in CI. Never commit or upload what this writes from the factory
 card (spec §2). The Engine always runs with --audio null.
@@ -203,6 +208,8 @@ def parser():
 
     x = sub.add_parser("saved-fixture", help="(re)write the smoke tier's saved, edited pack/ synth")
     engine_only(x)
+    y = sub.add_parser("roll-fixtures", help="(re)write the smoke tier's rolls, one per template (E50)")
+    engine_only(y)
     return p
 
 
@@ -269,6 +276,14 @@ def run_saved_sound(args):
     counts = {s: sum(1 for r in results if r.status == s) for s in saved.VERDICTS + ("not run",)}
     print("saved sound: " + ", ".join(f"{n} {s}" for s, n in counts.items()) + " (not a gate: the re-save is)")
     return 1 if counts["not run"] else 0
+
+
+def run_roll_fixtures(args):
+    with tempfile.TemporaryDirectory(prefix="deluge-roll-fixtures-") as tmp:
+        paths = saved.write_roll_fixtures(args.engine, tier.SAVED_CARD, card_cache=args.card_cache or str(Path(tmp) / "c"))
+    print(f"wrote {len(paths)} rolls in {paths[0].parent}; store their References with python3 -m tools.parity "
+          "store --saved")
+    return 0
 
 
 def run_saved_fixture(args):
@@ -444,7 +459,8 @@ def saved_synths():
 def stored_sets():
     return [("pack", pack_synths(), tier.PACK_REFS, tier.KNOWN_FAILURES, "pack/ synths"),
             ("dx7", dx7_synths(), tier.DX7_REFS, tier.DX7_KNOWN, "DX7 test card synths"),
-            ("saved", saved_synths(), tier.SAVED_REFS, tier.SAVED_KNOWN, "saved, edited pack/ synths (E46)"),
+            ("saved", saved_synths(), tier.SAVED_REFS, tier.SAVED_KNOWN,
+             "saved, edited pack/ synths (E46) and one roll per template (E50)"),
             ("songfx", songfx.pack_presets(), tier.SONGFX_REFS, tier.SONGFX_KNOWN,
              "pack/ synths with a send, 4 s tail (song FX)"),
             ("songfx-fx", songfx.fx_pack_presets(), tier.SONGFX_FX_REFS, tier.SONGFX_FX_KNOWN,
@@ -529,6 +545,8 @@ def main(argv=None):
         return run_saved_sound(args)
     if args.command == "saved-fixture":
         return run_saved_fixture(args)
+    if args.command == "roll-fixtures":
+        return run_roll_fixtures(args)
     if args.command == "pieces":
         return run_pieces(args)
     if args.command == "songfx":
@@ -562,7 +580,8 @@ def main(argv=None):
             if stored is None:
                 return 1
             results, meta, written = stored
-            tier.report(results, title="saved, edited pack/ synths (E46)", path=tier.SAVED_REPORT, presets=presets,
+            tier.report(results, title="saved, edited pack/ synths (E46) and one roll per template (E50)",
+                        path=tier.SAVED_REPORT, presets=presets,
                         meta={"firmware": meta["firmware_commit"]}, known=tier.load_known(tier.SAVED_KNOWN),
                         known_path=tier.SAVED_KNOWN, notes=[tier.REPEATABILITY_NOTE, saved.SMOKE_NOTE])
             print(f"stored {len(written)} of {len(results)} References in {tier.SAVED_REFS}, "
