@@ -167,12 +167,23 @@ public:
 	                      std::chrono::milliseconds timeout, uint8_t retryOf = 0);
 	ReadReply readBlock(uint32_t fid, uint32_t addr, uint32_t maxLen, std::chrono::milliseconds timeout);
 	SimpleReply deleteFile(std::string_view delugePath, std::chrono::milliseconds timeout, uint8_t retryOf = 0);
+	// `ping` does nothing on the Deluge. Its reply proves every earlier request has been answered (the firmware
+	// answers in order), so it settles write opens still waiting for a reply.
+	SimpleReply ping(std::chrono::milliseconds timeout, uint8_t retryOf = 0);
+
+	// Write opens that returned without their own reply may still have opened a handle on the Deluge. Their replies
+	// come late, during some later request's wait, and their fids are kept here. Once any later request is answered,
+	// all of them have come: then `hasPendingWriteOpens()` is false and `takeStrayWriteFids()` has every one.
+	bool hasPendingWriteOpens() const { return !pendingWriteOpens_.empty(); }
+	std::vector<uint32_t> takeStrayWriteFids();
 
 private:
 	SysexLink& link_;
 	bool hasSession_ = false;
 	SessionInfo session_;
 	uint8_t nextMid_ = 0;
+	std::vector<uint8_t> pendingWriteOpens_; // msgIds of write opens still waiting for their reply
+	std::vector<uint32_t> strayWriteFids_;   // fids those late replies opened
 };
 
 } // namespace deluge::engine::send

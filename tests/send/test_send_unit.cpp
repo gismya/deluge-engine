@@ -332,6 +332,12 @@ public:
 			return true;
 		}
 
+		if (json.find("{\"ping\":") == 0) {
+			log.push_back("ping");
+			reply("ping", makeReply(snd::kCmdJsonReply, msgId, "{\"^ping\": {}}"));
+			return true;
+		}
+
 		if (json.find("{\"delete\":") == 0) {
 			++deleteCalls;
 			const std::string path = extractStr(json, "path");
@@ -692,8 +698,9 @@ void testWrongVerbWithSameMsgIdIsSkipped() {
 	CHECK(mock.files["/SYNTHS/WrongVerb.XML"] == payload);
 }
 
-// Cancelled after a write `open` timed out: remove what it may have created, as for an unanswered open.
-void testCancelAfterUnansweredWriteOpenDeletesFile() {
+// A cancel doesn't split a write `open` from its retry. Both tries go unanswered here, so the file the first may
+// have created is removed.
+void testCancelDuringUnansweredWriteOpenStillRetriesAndDeletes() {
 	MockDelugeLink mock;
 	mock.faults.dropWriteOpenReply = true;
 
@@ -702,10 +709,52 @@ void testCancelAfterUnansweredWriteOpenDeletesFile() {
 	opts.timeout = std::chrono::milliseconds(20);
 	opts.isCancelled = [&mock]() { return mock.writeOpenCalls > 0; };
 	const auto res = snd::sendBytes(mock, "SYNTHS/CancelOpen.XML", payload.data(), payload.size(), opts);
-	CHECK(res.status == snd::SendStatus::Cancelled);
-	CHECK(mock.writeOpenCalls == 1);
+	CHECK(res.status == snd::SendStatus::Error);
+	CHECK(mock.writeOpenCalls == 2);
 	CHECK(mock.deleteCalls == 1);
 	CHECK(mock.files.find("/SYNTHS/CancelOpen.XML") == mock.files.end());
+}
+
+// Both write `open` replies come late: the retry takes the first's fid, the second's reply comes during the ping that
+// follows, and that handle is closed before any block is written.
+void testBothWriteOpenRepliesLateLeaveNoHandle() {
+	MockDelugeLink mock;
+	mock.faults.lateReplyVerb = "open_w";
+	mock.faults.lateReplies = 2;
+
+	std::vector<uint8_t> payload(1300, 0x39);
+	snd::SendOptions opts;
+	opts.timeout = std::chrono::milliseconds(20);
+	const auto res = snd::sendBytes(mock, "SYNTHS/BothLate.XML", payload.data(), payload.size(), opts);
+	CHECK(res.status == snd::SendStatus::Ok);
+	CHECK(mock.openWriteHandles() == 0);
+	CHECK(mock.files["/SYNTHS/BothLate.XML"] == payload);
+	const auto firstWrite = std::find_if(mock.log.begin(), mock.log.end(),
+	                                     [](const std::string& l) { return l.rfind("write:", 0) == 0; });
+	const auto closeSecondFid = std::find(mock.log.begin(), mock.log.end(), std::string("close:2"));
+	CHECK(closeSecondFid != mock.log.end() && closeSecondFid < firstWrite);
+}
+
+// Cancelled while a write `open` reply is late: every handle either try opened is closed, under Fail and Replace.
+void testCancelAfterLateWriteOpenLeavesNoHandle(snd::ClashPolicy policy) {
+	MockDelugeLink mock;
+	if (policy == snd::ClashPolicy::Replace) {
+		mock.files["/SYNTHS/CancelLate.XML"] = {1, 2, 3};
+	}
+	mock.faults.lateReplyVerb = "open_w";
+	mock.faults.lateReplies = 1;
+
+	std::vector<uint8_t> payload(800, 0x3A);
+	snd::SendOptions opts;
+	opts.onClash = policy;
+	opts.timeout = std::chrono::milliseconds(20);
+	opts.isCancelled = [&mock]() { return mock.writeOpenCalls > 0; };
+	const auto res = snd::sendBytes(mock, "SYNTHS/CancelLate.XML", payload.data(), payload.size(), opts);
+	CHECK(res.status == snd::SendStatus::Cancelled);
+	CHECK(mock.writeOpenCalls == 2);
+	CHECK(mock.openWriteHandles() == 0);
+	CHECK(mock.files.find("/SYNTHS/CancelLate.XML") == mock.files.end());
+	CHECK(res.error.find("partial file removed") != std::string::npos);
 }
 
 // The first write `open` ran with its reply lost, then the retry is answered with an error: still remove the file
@@ -979,7 +1028,10 @@ int main() {
 	testLateWriteReplyIsTaken();
 	testLateReadOpenReplyClosesBothHandles();
 	testWrongVerbWithSameMsgIdIsSkipped();
-	testCancelAfterUnansweredWriteOpenDeletesFile();
+	testCancelDuringUnansweredWriteOpenStillRetriesAndDeletes();
+	testBothWriteOpenRepliesLateLeaveNoHandle();
+	testCancelAfterLateWriteOpenLeavesNoHandle(snd::ClashPolicy::Fail);
+	testCancelAfterLateWriteOpenLeavesNoHandle(snd::ClashPolicy::Replace);
 	testTimedOutThenFailedWriteOpenDeletesFile();
 	testCancelStopsAndDeletesPartialFile();
 	testUdpLinkLoopbackAndRealtimeStrip();

@@ -118,10 +118,38 @@ ExistsStatus probeExists(SmSysexClient& client, std::string_view delugePath, con
 	return ExistsStatus::Exists;
 }
 
+// A write open that timed out may have left a handle open on the Deluge, and a handle left open writes its stale
+// directory entry (an empty file, or into a deleted slot) when the firmware recycles its slot. Its late reply names
+// it (SmSysexClient::takeStrayWriteFids). Pings first if some write open is still waiting, so every such reply has
+// come, then closes every stray handle but `keepFid`. False when the Deluge didn't answer the ping.
+bool settleStrayWriteOpens(SmSysexClient& client, uint32_t keepFid, std::chrono::milliseconds timeout,
+                           std::string* errorOut) {
+	bool settled = true;
+	if (client.hasPendingWriteOpens()) {
+		const SimpleReply first = client.ping(timeout);
+		if (!first.transportOk) {
+			const SimpleReply retry = client.ping(timeout, retryOf(first));
+			if (!retry.transportOk && !retry.earlier.answered) {
+				*errorOut = "the Deluge did not answer a ping: " + retry.error;
+				settled = false;
+			}
+		}
+	}
+	for (const uint32_t stray : client.takeStrayWriteFids()) {
+		if (stray != keepFid) {
+			std::string ignored;
+			(void)closeWithRetry(client, stray, timeout, &ignored);
+		}
+	}
+	return settled;
+}
+
 std::string cleanupPartialFile(SmSysexClient& client, uint32_t fid, bool closeFirst, std::string_view delugePath,
                                std::chrono::milliseconds timeout, const std::string& reason) {
+	// Close stray write handles before the delete, so none later writes into the deleted directory slot.
+	std::string ignored;
+	(void)settleStrayWriteOpens(client, fid, timeout, &ignored);
 	if (closeFirst && fid != 0) {
-		std::string ignored;
 		(void)closeWithRetry(client, fid, timeout, &ignored);
 	}
 
@@ -299,20 +327,10 @@ SendResult sendBytes(SysexLink& link, std::string_view cardPath, const uint8_t* 
 	}
 
 	// 4. Open for writing (write: 1 creates missing directories and truncates existing files). A try that timed out
-	// may have run: it then created (or, with Replace, emptied) the file and holds a write handle on the Deluge.
+	// may have run: it then created (or, with Replace, emptied) the file and holds a write handle on the Deluge. The
+	// retry is part of the same request, so a cancel waits until both tries are done.
 	const std::string wirePath = "/" + targetPath;
 	const bool replacing = (options.onClash == ClashPolicy::Replace);
-	// After an open that timed out: remove what it may have created, unless the file may be the user's own.
-	const auto failOpen = [&](SendStatus status, const std::string& reason) {
-		res.status = status;
-		if (!replacing) {
-			res.error = cleanupPartialFile(client, 0, /*closeFirst=*/false, wirePath, options.timeout, reason);
-		}
-		else {
-			res.error = reason + "; the open may have emptied the file on the Deluge";
-		}
-		return res;
-	};
 	uint32_t fid = 0;
 	bool openTimedOut = false;
 	std::string openReason;
@@ -322,34 +340,13 @@ SendResult sendBytes(SysexLink& link, std::string_view cardPath, const uint8_t* 
 		fid = first.fid;
 	}
 	else {
-		if (cancelled(options)) {
-			if (openTimedOut) {
-				return failOpen(SendStatus::Cancelled, "cancelled");
-			}
-			res.status = SendStatus::Cancelled;
-			res.error = "cancelled";
-			return res;
-		}
 		const OpenReply retry = client.openFile(wirePath, /*forWrite=*/true, options.timeout, retryOf(first));
 		openTimedOut = openTimedOut || retry.timedOut;
-		const uint32_t lateFid =
-		    (retry.earlier.answered && retry.earlier.err == kFrOk) ? retry.earlier.fid : 0;
 		if (retry.transportOk && retry.err == kFrOk && retry.fid != 0) {
 			fid = retry.fid;
-			// Both tries opened the file. Close the first handle before writing: left open, it would write its
-			// stale directory entry (an empty file) over the sent one when the firmware recycles its slot.
-			if (lateFid != 0) {
-				std::string detail;
-				if (!closeWithRetry(client, lateFid, options.timeout, &detail)) {
-					res.status = SendStatus::Error;
-					res.error = cleanupPartialFile(client, fid, /*closeFirst=*/true, wirePath, options.timeout,
-					                               "could not close the extra handle of the first open: " + detail);
-					return res;
-				}
-			}
 		}
-		else if (lateFid != 0) {
-			fid = lateFid;
+		else if (retry.earlier.answered && retry.earlier.err == kFrOk && retry.earlier.fid != 0) {
+			fid = retry.earlier.fid;
 		}
 		else if (!retry.transportOk) {
 			openReason = "open for write failed: " + retry.error;
@@ -360,11 +357,28 @@ SendResult sendBytes(SysexLink& link, std::string_view cardPath, const uint8_t* 
 		}
 	}
 	if (fid == 0) {
-		if (openTimedOut) {
-			return failOpen(SendStatus::Error, openReason);
-		}
 		res.status = SendStatus::Error;
 		res.error = openReason;
+		if (!openTimedOut) {
+			return res;
+		}
+		// An open that timed out may have created the file: remove it, unless it may be the user's own (Replace).
+		if (!replacing) {
+			res.error = cleanupPartialFile(client, 0, /*closeFirst=*/false, wirePath, options.timeout, openReason);
+		}
+		else {
+			std::string ignored;
+			(void)settleStrayWriteOpens(client, 0, options.timeout, &ignored);
+			res.error += "; the open may have emptied the file on the Deluge";
+		}
+		return res;
+	}
+
+	// Close any other handle the tries opened before a block goes through `fid`: left open, it would later write its
+	// stale directory entry (an empty file) over the sent one.
+	if (std::string settleErr; !settleStrayWriteOpens(client, fid, options.timeout, &settleErr)) {
+		res.status = SendStatus::Error;
+		res.error = cleanupPartialFile(client, fid, /*closeFirst=*/true, wirePath, options.timeout, settleErr);
 		return res;
 	}
 

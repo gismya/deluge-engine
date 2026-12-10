@@ -186,10 +186,11 @@ class SmSysexUdpReader:
 
 class InOrderDelayProxy:
     """Sits between the sender and the fake Deluge: sender -> `from_sender` -> fake's SEND port, and fake ->
-    `from_fake` -> sender. Holds the first reply that `hold(msg)` picks for `delay_s`, and every later reply behind it,
-    then sends them in order. That is a late reply as a busy Deluge gives one: the firmware answers in order."""
+    `from_fake` -> sender. The k-th reply that `hold(msg)` picks is held for `delays_s[k]`, and every later reply
+    waits behind it: replies leave in the order the fake sent them. That is a late reply as a busy Deluge gives one
+    (the firmware answers in order)."""
 
-    def __init__(self, from_sender_port, to_fake_port, from_fake_port, to_sender_port, hold, delay_s):
+    def __init__(self, from_sender_port, to_fake_port, from_fake_port, to_sender_port, hold, delays_s):
         self.up_sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
         self.up_sock.bind(("127.0.0.1", from_sender_port))
         self.down_sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
@@ -197,10 +198,9 @@ class InOrderDelayProxy:
         self.to_fake = ("127.0.0.1", to_fake_port)
         self.to_sender = ("127.0.0.1", to_sender_port)
         self.hold = hold
-        self.delay_s = delay_s
-        self.held_once = False
-        self.release_at = None
-        self.queue = []
+        self.delays_s = list(delays_s)
+        self.held = 0
+        self.queue = []  # (release time, message), in the fake's order
         self.buf = bytearray()
         self.stopping = threading.Event()
         self.threads = [threading.Thread(target=self._up, daemon=True), threading.Thread(target=self._down, daemon=True)]
@@ -217,14 +217,12 @@ class InOrderDelayProxy:
             self.down_sock.sendto(data, self.to_fake)
 
     def _flush_due(self):
-        if self.release_at is not None and time.monotonic() >= self.release_at:
-            for msg in self.queue:
-                self.up_sock.sendto(msg, self.to_sender)
-            self.queue.clear()
-            self.release_at = None
+        now = time.monotonic()
+        while self.queue and self.queue[0][0] <= now:
+            self.up_sock.sendto(self.queue.pop(0)[1], self.to_sender)
 
     def _down(self):
-        self.down_sock.settimeout(0.05)
+        self.down_sock.settimeout(0.02)
         while not self.stopping.is_set():
             self._flush_due()
             try:
@@ -239,13 +237,14 @@ class InOrderDelayProxy:
                     break
                 msg = bytes(self.buf[start : stop + 1])
                 del self.buf[: stop + 1]
-                if not self.held_once and self.hold(msg):
-                    self.held_once = True
-                    self.release_at = time.monotonic() + self.delay_s
-                if self.release_at is not None:
-                    self.queue.append(msg)
-                else:
-                    self.up_sock.sendto(msg, self.to_sender)
+                release = time.monotonic()
+                if self.held < len(self.delays_s) and self.hold(msg):
+                    release += self.delays_s[self.held]
+                    self.held += 1
+                if self.queue:
+                    release = max(release, self.queue[-1][0])
+                self.queue.append((release, msg))
+            self._flush_due()
 
     def close(self):
         self.stopping.set()
@@ -367,6 +366,8 @@ class SendIntegrationTests(unittest.TestCase):
         # Files for the late-reply tests, sent through InOrderDelayProxy (a few blocks each).
         cls.late_close_path = "SYNTHS/E48/LATE CLOSE.XML"
         cls.late_open_path = "SYNTHS/E48/LATE OPEN.XML"
+        cls.late_open2_path = "SYNTHS/E48/LATE OPEN TWICE.XML"
+        cls._put(cls.sender_card, cls.late_open2_path, cls.new_bytes)
         cls._put(cls.sender_card, cls.late_close_path, cls.new_bytes)
         cls._put(cls.sender_card, cls.late_open_path, cls.new_bytes)
         cls.filler_paths = ["/" + p for p in synths[:4]]
@@ -403,22 +404,22 @@ class SendIntegrationTests(unittest.TestCase):
         finally:
             reader.close()
 
-    def _send_through_late_proxy(self, path, hold):
-        """Sends `path` with the fake's first reply that `hold` picks held for 2.5 s (the sender waits 2 s)."""
+    def _send_through_late_proxy(self, path, hold, delays_s=(2.5,)):
+        """Sends `path` with the fake's replies that `hold` picks held for `delays_s` (the sender waits 2 s)."""
         sender_listen = free_udp_port()
         proxy_port = free_udp_port()
         while proxy_port == sender_listen:
             proxy_port = free_udp_port()
         proxy = InOrderDelayProxy(from_sender_port=proxy_port, to_fake_port=self.send_port,
                                   from_fake_port=self.listen_port, to_sender_port=sender_listen,
-                                  hold=hold, delay_s=2.5)
+                                  hold=hold, delays_s=delays_s)
         try:
             r = self._run_send(self.sender_card, path, udp=f"{sender_listen}:{proxy_port}")
-            held = proxy.held_once
-            time.sleep(0.6)  # let the held replies drain before the proxy goes
+            held = proxy.held
+            time.sleep(max(delays_s) + 0.3)  # let the held replies drain before the proxy goes
         finally:
             proxy.close()
-        self.assertTrue(held, "the proxy never held a reply")
+        self.assertEqual(held, len(delays_s), "the proxy held fewer replies than asked")
         return r
 
     def test_01_send_new_preset_and_read_back_identical_bytes(self):
@@ -483,23 +484,35 @@ class SendIntegrationTests(unittest.TestCase):
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
         self.assertEqual(self._read_from_fake(self.late_close_path), self.new_bytes)
 
-    def test_09_late_write_open_reply_leaves_no_handle_to_empty_the_file(self):
-        # The firmware opens the file for writing, but its ^open reply comes late, so the sender retries and gets a
-        # second handle. Filling the fake's 4 file slots afterwards recycles any handle left open: a leaked write
-        # handle would then write its stale directory entry (an empty file) over the sent one.
-        def write_open_reply(msg):
-            return b"^open" in msg and re.search(rb'"err":\s*0\b', msg) is not None and b'"size": 0' in msg
+    @staticmethod
+    def _is_write_open_reply(msg):
+        return b"^open" in msg and re.search(rb'"err":\s*0\b', msg) is not None and b'"size": 0' in msg
 
-        r = self._send_through_late_proxy(self.late_open_path, hold=write_open_reply)
-        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+    def _assert_survives_slot_recycling(self, path):
+        # Filling the fake's 4 file slots recycles any handle left open: a leaked write handle would then write its
+        # stale directory entry (an empty file) over the sent one.
         reader = SmSysexUdpReader(self.listen_port, self.send_port)
         try:
             reader.open_session()
-            for path in self.filler_paths:
-                self.assertEqual(reader.open_without_close(path).get("err"), 0, path)
+            for filler in self.filler_paths:
+                self.assertEqual(reader.open_without_close(filler).get("err"), 0, filler)
         finally:
             reader.close()
-        self.assertEqual(self._read_from_fake(self.late_open_path), self.new_bytes)
+        self.assertEqual(self._read_from_fake(path), self.new_bytes)
+
+    def test_09_late_write_open_reply_leaves_no_handle_to_empty_the_file(self):
+        # The firmware opens the file for writing, but its ^open reply comes late (during the retry's wait), so the
+        # sender retries and the retry opens a second handle.
+        r = self._send_through_late_proxy(self.late_open_path, hold=self._is_write_open_reply)
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self._assert_survives_slot_recycling(self.late_open_path)
+
+    def test_10_both_write_open_replies_late_leave_no_handle(self):
+        # Both ^open replies come late: the first during the retry's wait, the retry's own after it (the sender's
+        # ping then collects it).
+        r = self._send_through_late_proxy(self.late_open2_path, hold=self._is_write_open_reply, delays_s=(2.5, 2.5))
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self._assert_survives_slot_recycling(self.late_open2_path)
 
     def test_06_cli_rejects_coremidi_port_and_conflicting_flags(self):
         r_port = subprocess.run(

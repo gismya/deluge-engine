@@ -8,6 +8,7 @@
 #include <limits>
 #include <map>
 #include <variant>
+#include <vector>
 
 namespace deluge::engine::send {
 
@@ -327,12 +328,19 @@ EarlierReply earlierFrom(const JsonObject& fields) {
 // Sends one request and waits for the reply with its msgId. When `earlierMsgId` is non-zero (a retry), a reply to
 // that earlier try, which the firmware sends first, goes into `earlierOut` and the wait goes on for this try's own.
 // Anything else (other SysEx, stale replies, a matching msgId with another verb) is skipped.
+//
+// `pendingWriteOpens` holds the msgIds of write opens still waiting for a reply. A reply to one of them, whichever
+// request is waiting, goes into `strayFids` when it opened a file. When this request's own reply comes, every
+// earlier reply has come (the firmware answers in order), so nothing is pending any more.
 bool sendAndAwaitReply(SysexLink& link, uint8_t msgId, std::string_view reqJson, std::string_view expectedVerb,
                        const uint8_t* binary, size_t binaryLen, std::chrono::milliseconds timeout,
                        ParsedReply& parsedOut, JsonObject& fieldsOut, bool& timedOutOut, std::string& errorOut,
-                       uint8_t earlierMsgId, EarlierReply& earlierOut) {
+                       uint8_t earlierMsgId, EarlierReply& earlierOut, std::vector<uint8_t>& pendingWriteOpens,
+                       std::vector<uint32_t>& strayFids) {
 	timedOutOut = false;
 	errorOut.clear();
+	// This msgId is being reused: an older request that had it can no longer be told apart.
+	std::erase(pendingWriteOpens, msgId);
 
 	const auto frame = buildRequestFrame(msgId, reqJson, binary, binaryLen);
 	if (frame.size() > kMaxInboundSysexBytes) {
@@ -364,6 +372,20 @@ bool sendAndAwaitReply(SysexLink& link, uint8_t msgId, std::string_view reqJson,
 			return false;
 		}
 		ParsedReply reply = parseReplyFrame(raw.data(), raw.size());
+		if (reply.ok && reply.command == kCmdJsonReply && std::find(pendingWriteOpens.begin(), pendingWriteOpens.end(), reply.msgId) != pendingWriteOpens.end()) {
+			MiniJsonParser strayParser(reply.json);
+			std::string strayVerb;
+			JsonObject strayFields;
+			if (strayParser.parseTopLevel(strayVerb, strayFields) && strayVerb == "^open") {
+				std::erase(pendingWriteOpens, reply.msgId);
+				int64_t err = -1;
+				int64_t fid = 0;
+				if (getIntField(strayFields, "err", &err) && err == kFrOk && getIntField(strayFields, "fid", &fid)
+				    && fid > 0) {
+					strayFids.push_back(static_cast<uint32_t>(fid));
+				}
+			}
+		}
 		const bool ours = reply.ok && reply.command == kCmdJsonReply && reply.msgId == msgId;
 		const bool earlier = reply.ok && reply.command == kCmdJsonReply && earlierMsgId != 0
 		                     && reply.msgId == earlierMsgId && !earlierOut.answered;
@@ -390,6 +412,7 @@ bool sendAndAwaitReply(SysexLink& link, uint8_t msgId, std::string_view reqJson,
 			}
 			continue;
 		}
+		pendingWriteOpens.clear();
 		parsedOut = std::move(reply);
 		fieldsOut = std::move(fields);
 		return true;
@@ -727,7 +750,10 @@ OpenReply SmSysexClient::openFile(std::string_view delugePath, bool forWrite, st
 	JsonObject fields;
 	out.msgId = nextMsgId();
 	if (!sendAndAwaitReply(link_, out.msgId, reqJson, "^open", nullptr, 0, timeout, parsed, fields, out.timedOut,
-	                       out.error, retryOf, out.earlier)) {
+	                       out.error, retryOf, out.earlier, pendingWriteOpens_, strayWriteFids_)) {
+		if (forWrite && out.timedOut) {
+			pendingWriteOpens_.push_back(out.msgId);
+		}
 		return out;
 	}
 	int64_t fid = 0;
@@ -754,7 +780,7 @@ SimpleReply SmSysexClient::closeFile(uint32_t fid, std::chrono::milliseconds tim
 	JsonObject fields;
 	out.msgId = nextMsgId();
 	if (!sendAndAwaitReply(link_, out.msgId, reqJson, "^close", nullptr, 0, timeout, parsed, fields, out.timedOut,
-	                       out.error, retryOf, out.earlier)) {
+	                       out.error, retryOf, out.earlier, pendingWriteOpens_, strayWriteFids_)) {
 		return out;
 	}
 	int64_t err = -1;
@@ -780,7 +806,7 @@ WriteReply SmSysexClient::writeBlock(uint32_t fid, uint32_t addr, const uint8_t*
 	JsonObject fields;
 	out.msgId = nextMsgId();
 	if (!sendAndAwaitReply(link_, out.msgId, reqJson, "^write", ptr, len, timeout, parsed, fields, out.timedOut,
-	                       out.error, retryOf, out.earlier)) {
+	                       out.error, retryOf, out.earlier, pendingWriteOpens_, strayWriteFids_)) {
 		return out;
 	}
 	int64_t replyFid = 0;
@@ -810,7 +836,7 @@ ReadReply SmSysexClient::readBlock(uint32_t fid, uint32_t addr, uint32_t maxLen,
 	JsonObject fields;
 	out.msgId = nextMsgId();
 	if (!sendAndAwaitReply(link_, out.msgId, reqJson, "^read", nullptr, 0, timeout, parsed, fields, out.timedOut,
-	                       out.error, 0, out.earlier)) {
+	                       out.error, 0, out.earlier, pendingWriteOpens_, strayWriteFids_)) {
 		return out;
 	}
 	int64_t replyFid = 0;
@@ -844,7 +870,7 @@ SimpleReply SmSysexClient::deleteFile(std::string_view delugePath, std::chrono::
 	JsonObject fields;
 	out.msgId = nextMsgId();
 	if (!sendAndAwaitReply(link_, out.msgId, reqJson, "^delete", nullptr, 0, timeout, parsed, fields, out.timedOut,
-	                       out.error, retryOf, out.earlier)) {
+	                       out.error, retryOf, out.earlier, pendingWriteOpens_, strayWriteFids_)) {
 		return out;
 	}
 	int64_t err = -1;
@@ -854,6 +880,26 @@ SimpleReply SmSysexClient::deleteFile(std::string_view delugePath, std::chrono::
 	}
 	out.transportOk = true;
 	out.err = static_cast<int>(err);
+	return out;
+}
+
+SimpleReply SmSysexClient::ping(std::chrono::milliseconds timeout, uint8_t retryOf) {
+	SimpleReply out;
+	ParsedReply parsed;
+	JsonObject fields;
+	out.msgId = nextMsgId();
+	if (!sendAndAwaitReply(link_, out.msgId, "{\"ping\":{}}", "^ping", nullptr, 0, timeout, parsed, fields,
+	                       out.timedOut, out.error, retryOf, out.earlier, pendingWriteOpens_, strayWriteFids_)) {
+		return out;
+	}
+	out.transportOk = true;
+	out.err = kFrOk;
+	return out;
+}
+
+std::vector<uint32_t> SmSysexClient::takeStrayWriteFids() {
+	std::vector<uint32_t> out;
+	out.swap(strayWriteFids_);
 	return out;
 }
 
