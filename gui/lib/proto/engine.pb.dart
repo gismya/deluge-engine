@@ -4802,6 +4802,8 @@ class PatchCable extends $pb.GeneratedMessage {
   @$pb.TagNumber(3)
   void clearAmount() => $_clearField(3);
 
+  /// "bipolar" or "unipolar". In an Edit, empty keeps the cable's own polarity, or for a cable the edit makes the
+  /// firmware's default for its source (spec-v2 §10.3).
   @$pb.TagNumber(4)
   $core.String get polarity => $_getSZ(3);
   @$pb.TagNumber(4)
