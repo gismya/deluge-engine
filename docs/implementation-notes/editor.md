@@ -42,6 +42,10 @@ Part of the [implementation notes](../implementation-notes.md): the settings cat
   sending the most reverb** (`AudioEngine::updateReverbParams` copies them at each reverb update), so loading a preset
   moves them, and the next render undoes a push of the Song's. Compare Song FX summaries without those three while the
   volume is Auto. (E51)
+- **Switching the reverb to the Freeverb is undefined behaviour in the firmware:** `Freeverb()` calls `update()` (via
+  `setWet`) before it sets `roomsize`, `damp` and `width`, which then hold the old model's bytes, so UBSan stops the
+  ASan build on some switches and not others. Tests switch between Mutable and Digital until the firmware fixes it.
+  (E51)
 - **`test_editor --engine` leaves GEN Sine Sub silent in its overlay:** testSaveAndLateFiles saves it with the volume
   at its minimum, so a later test in that process that needs sound opens another one. (E51)
 
