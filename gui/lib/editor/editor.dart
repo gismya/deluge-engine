@@ -6,3 +6,4 @@ export 'module_list.dart';
 export 'modules.dart';
 export 'send_dialog.dart';
 export 'shapes.dart';
+export 'try_in_piece.dart';

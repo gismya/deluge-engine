@@ -26,6 +26,7 @@ class FakeBackend extends Backend {
     RestartPolicy? restartPolicy,
     DateTime Function()? now,
     List<String> delugePorts = const ['Deluge Port 1'],
+    pb.Genres? genres,
   })  : delugePorts = List<String>.of(delugePorts),
         _capabilities = capabilities ??
             const [
@@ -37,7 +38,7 @@ class FakeBackend extends Backend {
         _now = now ?? DateTime.now,
         _restartPolicy = restartPolicy ?? RestartPolicy(now: now),
         _catalog = buildFakeCatalog(),
-        _genres = buildFakeGenres();
+        _genres = genres ?? buildFakeGenres();
 
   /// Override the `Hello.protocol_version` to simulate a version mismatch.
   final int? protocolVersionOverride;
@@ -679,8 +680,29 @@ class FakeBackend extends Backend {
         : pb.FxSongResult(ok: false, error: error);
   }
 
-  Future<void> _handleRenderPiece(pb.RenderPiece req) async {
-    _cancelledRenders.remove(req.id);
+  Future<void> _handleRenderPiece(pb.RenderPiece input) async {
+    _cancelledRenders.remove(input.id);
+    // An `editor` pick plays the Editor sound as it is when the request
+    // comes (spec-v2 §9).
+    final req = input.deepCopy();
+    for (final p in req.recipe.picks) {
+      if (!p.hasEditor()) continue;
+      final xml = editor.asPick;
+      if (!hasCapability(Capabilities.tryInPiece) || xml == null) {
+        _emit(
+          pb.FromEngine(
+            renderFailed: pb.RenderFailed(
+              id: req.id,
+              error: xml == null
+                  ? 'no sound is open in the editor'
+                  : 'unimplemented: try_in_piece',
+            ),
+          ),
+        );
+        return;
+      }
+      p.xml = xml;
+    }
     final duration = req.lengthS > 0 ? req.lengthS : 60.0;
     final genre = _genres.genres.firstWhere(
       (g) => g.id == req.recipe.genre,
@@ -767,13 +789,13 @@ class FakeBackend extends Backend {
 
   pb.Recipe _fillRecipe(pb.GenreInfo genre, pb.Recipe input) {
     final rng = Random(input.seed);
-    final existingParts = <int, String>{};
-    final existingLanes = <int, String>{};
+    final existingParts = <int, pb.SoundPick>{};
+    final existingLanes = <int, pb.SoundPick>{};
     for (final pick in input.picks) {
       if (pick.whichTarget() == pb.SoundPick_Target.part) {
-        existingParts[pick.part] = pick.path;
+        existingParts[pick.part] = pick;
       } else if (pick.whichTarget() == pb.SoundPick_Target.lane) {
-        existingLanes[pick.lane] = pick.path;
+        existingLanes[pick.lane] = pick;
       }
     }
 
@@ -792,11 +814,17 @@ class FakeBackend extends Backend {
     final picks = <pb.SoundPick>[];
     for (final part in genre.parts) {
       if (part.lanes.isEmpty) {
-        final chosen = existingParts[part.index] ?? rollPalette(part.palette);
-        picks.add(pb.SoundPick(part: part.index, path: chosen));
+        final given = existingParts[part.index];
+        if (given != null && given.hasXml()) {
+          picks.add(pb.SoundPick(part: part.index, xml: given.xml));
+        } else {
+          final chosen = given?.path ?? rollPalette(part.palette);
+          picks.add(pb.SoundPick(part: part.index, path: chosen));
+        }
       } else {
         for (final lane in part.lanes) {
-          final chosen = existingLanes[lane.index] ?? rollPalette(lane.palette);
+          final chosen =
+              existingLanes[lane.index]?.path ?? rollPalette(lane.palette);
           picks.add(pb.SoundPick(lane: lane.index, path: chosen));
         }
       }
@@ -821,7 +849,7 @@ class FakeBackend extends Backend {
   static int _deterministicWaveSeed(pb.Recipe recipe) {
     var hash = 0x811c9dc5 ^ (recipe.seed & 0xFFFFFFFF);
     for (final pick in recipe.picks) {
-      for (final unit in pick.path.codeUnits) {
+      for (final unit in (pick.hasXml() ? pick.xml.xml : pick.path).codeUnits) {
         hash ^= unit & 0xFF;
         hash = (hash * 0x01000193) & 0xFFFFFFFF;
       }

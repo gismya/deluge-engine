@@ -15,6 +15,7 @@ class FakeEditor {
   final Map<String, pb.Value> _values = {};
   final List<pb.PatchCable> _cables = [];
   bool _open = false;
+  String _name = '';
   int _lastSeq = 0;
   int _rollNumber = 4120;
 
@@ -42,6 +43,11 @@ class FakeEditor {
 
   /// Whether a sound is open.
   bool get isOpen => _open;
+
+  /// The sound as an XML pick, as serve replaces an `editor` pick with it
+  /// (spec-v2 §9); null with no sound open.
+  pb.SoundPickXml? get asPick =>
+      _open ? pb.SoundPickXml(name: _name, xml: _xml()) : null;
 
   /// The value of Setting [name] now, for tests.
   pb.Value? valueOf(String name) => _values[name];
@@ -105,6 +111,7 @@ class FakeEditor {
       ..addAll([for (final c in fileCables) c.deepCopy()]);
     if (req.hasXml()) _readXml(req.xml);
     _open = true;
+    _name = name;
     _lastSeq = 0;
     return pb.SoundOpened(
       ok: true,

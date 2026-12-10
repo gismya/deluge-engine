@@ -204,6 +204,17 @@ void main() {
       e.setPickerOpen(false);
       await env.open('SYNTHS/Night Bass 2.XML');
       overflows.check('Night Bass 2');
+      // A try's strip under the preset bar (spec-v2 §11.10).
+      env.backend.holdRenders = true;
+      await model.tryInPiece('part:0');
+      await env.settle();
+      overflows.check('a try rendering A');
+      env.backend.holdRenders = false;
+      env.backend.releaseRender(env.backend.heldRenderIds.single);
+      await env.settle();
+      await tester.pump(const Duration(milliseconds: 700));
+      await env.settle();
+      overflows.check('a try done');
       for (final module in ['Filters', 'Oscillator 1', 'Arpeggiator', 'Sidechain']) {
         e.selectModule(module);
         await env.settle();

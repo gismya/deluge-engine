@@ -32,6 +32,8 @@ test. The protocol's generated Dart names are in [protocol-serve.md](protocol-se
 - **The top bar's tabs go compact only when the Backend offers `editor`,** so v1's goldens don't move. (G20)
 - **An enabled preset bar button moves the Editor's goldens at every size.** After a merge of main, regenerate the
   Editor goldens rather than merging the PNGs. (G27)
+- **The preset bar's buttons already overflow it at 1440 dp and scroll sideways,** so a button added at their end is
+  off screen. Status the user must see after an action goes in its own row under the bar, as `TryStrip` does. (G26)
 
 ## Widget-test traps
 
@@ -70,6 +72,11 @@ test. The protocol's generated Dart names are in [protocol-serve.md](protocol-se
 - **A render lands in the slot it was started for,** not the slot free when it finishes: `_onRenderDone` asks
   `_slotFor` before it drops the render from `_pendingRenders`. (G9)
 - **A new slot state goes in `AppModel.slotStatus(ab)`, not in a tab:** Compare and the Timeline both read it. (G14)
+- **A working pick isn't always a card path:** an XML pick from Try in a Piece is a token, `xml:<hash>:<name>`, with its
+  XML in `AppModel._xmlPicks`. Build `SoundPick`s through `_workingPicks` and check `isXmlPick` before using a pick as
+  a file (auditions skip them). (G26)
+- **With no A, a try's B waits for A to land.** Sent beside A, B rolls its unpicked rows on its own and they differ
+  from A's, so Compare would show more than the tried Part changing. (G26)
 - **`notesBySlot` makes new lists,** so painters would repaint on every `Position`; keep the result while the
   `RenderDone` is the same object. (G4)
 - **A focus-loss commit doesn't run when Done unmounts a field,** so the Settings field commits as it is typed. (G6)

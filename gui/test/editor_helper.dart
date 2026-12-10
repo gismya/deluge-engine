@@ -66,6 +66,7 @@ Future<EditorEnv> pumpEditor(
   List<String> capabilities = editorScreenCapabilities,
   Map<int, String> bindings = editorTestBindings,
   String? open,
+  pb.Genres? genres,
 }) async {
   tester.view.physicalSize = size;
   tester.view.devicePixelRatio = 1;
@@ -74,6 +75,7 @@ Future<EditorEnv> pumpEditor(
     capabilities: capabilities,
     stepDelay: Duration.zero,
     restartDelay: Duration.zero,
+    genres: genres,
   );
   final model = AppModel(
     backend: backend,

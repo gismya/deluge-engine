@@ -5,6 +5,7 @@ import 'package:deluge_engine_gui/backend/backend.dart';
 import 'package:deluge_engine_gui/editor/detail_pane.dart';
 import 'package:deluge_engine_gui/editor/module_list.dart';
 import 'package:deluge_engine_gui/editor/send_dialog.dart';
+import 'package:deluge_engine_gui/editor/try_in_piece.dart';
 import 'package:deluge_engine_gui/model/app_model.dart';
 import 'package:deluge_engine_gui/model/editor_model.dart';
 import 'package:deluge_engine_gui/picker/picker.dart';
@@ -60,6 +61,7 @@ class EditorScreen extends StatelessWidget {
                       child: PresetBar(model: model, width: box.maxWidth),
                     ),
                     const Hr(),
+                    TryStrip(model: model),
                   ],
                   Expanded(
                     child: FillOrScroll.minHeight(_modulesMinHeight, body),
@@ -367,11 +369,7 @@ class PresetBar extends StatelessWidget {
             const SizedBox(width: 8),
           ],
           if (has(Capabilities.tryInPiece)) ...[
-            AppButton(
-              short ? 'Try in Piece' : 'Try in a Piece',
-              icon: Icons.queue_music_rounded,
-              tooltip: later,
-            ),
+            TryInPieceButton(model: model, short: short),
             const SizedBox(width: 8),
           ],
           AppIconButton(
