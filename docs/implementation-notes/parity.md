@@ -92,6 +92,17 @@ E23, E37) for what was tried on each known failure.
   didn't change (GEN Fall's f0 moved 0.3 to 20 cents with the start sample alone). GEN Impact's release rise is not explained by
   the draw: it was outside self-variation and the window spread, a known failure since v8. (E23)
 
+## Saved files (`tools/parity/saved.py`, spec-v2 §12)
+
+- **No two Engine loads of one file write the same arp `notePattern`, even in a fresh process,** so the re-save gate
+  masks that one value and fails on any other byte. The spike's byte-identical re-saves (#143) went through
+  `load synth`, not the Editor. Remove the mask once the firmware's `cloneFrom` copies the pattern. (E46)
+- **An `edit open` line always ends the script's setup,** so a `wait` can't move when it loads, and `--start-sample`
+  moves only the notes. Padding the file before `<sound` with newlines does move the load: about 1 sample per 95
+  newlines. (E46)
+- **The writer leaves `retrigPhase` out for a sample oscillator,** so the session's retrigPhase edit doesn't show in
+  the saves of the four sample-playing FX synths. (E46)
+
 ## Song FX Parity, presets (`tools/parity/songfx.py`, `python3 -m tools.parity songfx`)
 
 - **The tail agrees within the Reference's own spread** on all 13 judged presets; the song FX are firmware code. (E18)

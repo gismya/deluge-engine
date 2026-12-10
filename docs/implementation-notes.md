@@ -37,8 +37,8 @@ are listed after it.
 - [The protocol and serve](implementation-notes/protocol-serve.md): codegen and naming, render workers and the `list`
   helper, the live firmware in serve, Devices, shutdown. E10, E12, E15, E16, E24, E41, E44, E45, E47, E61, G1, G7, G10.
 - [Parity: the Reference driver and the preset tiers](implementation-notes/parity.md): delugemu References, the
-  sample clock, the metrics, baselines and the gate, why presets fail, Song FX presets. E1, E5, E6, E7, E11, E13, E18,
-  E20, E23, E35, E37, T1.
+  sample clock, the metrics, baselines and the gate, why presets fail, saved files, Song FX presets. E1, E5, E6, E7,
+  E11, E13, E18, E20, E23, E35, E37, E46, T1.
 - [Piece Parity](implementation-notes/piece-parity.md): Piece References, delugemu's lost dump frames, the checks, the
   pack Piece, Song FX Pieces. E17, E18, E26, E28, E29.
 - [Sending to a Deluge](implementation-notes/send.md): the guard against a real Deluge, smSysex quirks, retries and
