@@ -7,6 +7,7 @@ import 'package:deluge_engine_gui/shell/chrome.dart';
 import 'package:deluge_engine_gui/setup/setup.dart';
 import 'package:deluge_engine_gui/ui/ui.dart';
 import 'package:fixnum/fixnum.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -371,6 +372,110 @@ void main() {
     ];
     // 80 ms of dragging: a handful of sends, never one per move.
     expect(drags.length, inInclusiveRange(2, 8));
+  });
+
+  testWidgets('Undo and Redo take a step back and forth; disabled with none '
+      '(spec-v2 §11.7)', (tester) async {
+    final env = await pumpEditor(tester, open: _nightBass);
+    AppIconButton button(String k) => tester.widget<AppIconButton>(_key(k));
+    expect(button('editor-undo').onTap, isNull);
+    expect(button('editor-redo').onTap, isNull);
+
+    await env.model.editor.setValue('lpfMode', pb.Value(text: 'Off'));
+    await env.settle();
+    expect(button('editor-undo').onTap, isNotNull);
+
+    await env.tap(_key('editor-undo'));
+    expect(
+      env.sent(pb.ToEngine_Kind.edit).last.edit.settings.single.value.text,
+      '24dB',
+    );
+    expect(env.model.editor.value('lpfMode')!.text, '24dB');
+    expect(button('editor-undo').onTap, isNull);
+    expect(button('editor-redo').onTap, isNotNull);
+
+    await env.tap(_key('editor-redo'));
+    expect(env.model.editor.value('lpfMode')!.text, 'Off');
+  });
+
+  testWidgets('⌘Z and ⇧⌘Z undo and redo', (tester) async {
+    final env = await pumpEditor(tester, open: _nightBass);
+    await env.model.editor.setValue('lpfMode', pb.Value(text: 'Off'));
+    await env.settle();
+
+    await tester.sendKeyDownEvent(LogicalKeyboardKey.metaLeft);
+    await tester.sendKeyEvent(LogicalKeyboardKey.keyZ);
+    await tester.sendKeyUpEvent(LogicalKeyboardKey.metaLeft);
+    await env.settle();
+    expect(env.model.editor.value('lpfMode')!.text, '24dB');
+
+    await tester.sendKeyDownEvent(LogicalKeyboardKey.metaLeft);
+    await tester.sendKeyDownEvent(LogicalKeyboardKey.shiftLeft);
+    await tester.sendKeyEvent(LogicalKeyboardKey.keyZ);
+    await tester.sendKeyUpEvent(LogicalKeyboardKey.shiftLeft);
+    await tester.sendKeyUpEvent(LogicalKeyboardKey.metaLeft);
+    await env.settle();
+    expect(env.model.editor.value('lpfMode')!.text, 'Off');
+  });
+
+  testWidgets('a cancelled drag ends the drag, so Undo takes it back', (
+    tester,
+  ) async {
+    final env = await pumpEditor(tester, open: _nightBass);
+    env.model.editor.selectModule('Filters');
+    await env.settle();
+    final track = find.descendant(
+      of: _key('bar-defaultParams.lpfResonance'),
+      matching: find.byWidgetPredicate(
+        (w) => w is GestureDetector && w.onHorizontalDragUpdate != null,
+      ),
+    );
+    final rect = tester.getRect(track);
+    final gesture = await tester.startGesture(
+      rect.centerLeft + const Offset(20, 0),
+    );
+    for (var i = 0; i < 10; i++) {
+      await gesture.moveBy(const Offset(10, 0));
+      await tester.pump(const Duration(milliseconds: 4));
+    }
+    await gesture.cancel();
+    await tester.pump(const Duration(milliseconds: 50));
+    expect(env.model.editor.canUndo, isTrue);
+    await env.tap(_key('editor-undo'));
+    expect(env.sent(pb.ToEngine_Kind.edit).last.edit.drag, isFalse);
+  });
+
+  testWidgets('a bar removed mid-drag ends the drag, so Undo still works', (
+    tester,
+  ) async {
+    final env = await pumpEditor(tester, open: _nightBass);
+    env.model.editor.selectModule('Filters');
+    await env.settle();
+    final track = find.descendant(
+      of: _key('bar-defaultParams.lpfResonance'),
+      matching: find.byWidgetPredicate(
+        (w) => w is GestureDetector && w.onHorizontalDragUpdate != null,
+      ),
+    );
+    final rect = tester.getRect(track);
+    final gesture = await tester.startGesture(
+      rect.centerLeft + const Offset(20, 0),
+    );
+    for (var i = 0; i < 10; i++) {
+      await gesture.moveBy(const Offset(10, 0));
+      await tester.pump(const Duration(milliseconds: 4));
+    }
+    // The row goes while the finger is still down.
+    env.model.editor.selectModule('Envelope 1');
+    await tester.pump(const Duration(milliseconds: 50));
+    expect(_key('bar-defaultParams.lpfResonance'), findsNothing);
+    await gesture.up();
+    await tester.pump(const Duration(milliseconds: 50));
+
+    expect(env.model.editor.canUndo, isTrue);
+    await env.model.editor.undo();
+    await env.settle();
+    expect(env.sent(pb.ToEngine_Kind.edit).last.edit.drag, isFalse);
   });
 
   testWidgets('a Setting row is touch-sized', (tester) async {

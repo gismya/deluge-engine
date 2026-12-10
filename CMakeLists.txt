@@ -3,7 +3,7 @@
 #   cmake -S . -B build/release -G Ninja -DCMAKE_BUILD_TYPE=Release                    (-O2)
 #   cmake -S . -B build/asan    -G Ninja -DCMAKE_BUILD_TYPE=Debug -DDELUGE_SANITIZE=ON  (-O1, ASan + UBSan)
 #
-# tools/check.py runs both, as CI does. Build output goes under build/, which is never tracked.
+# tools/check.py runs both. Build output goes under build/, which is never tracked.
 cmake_minimum_required(VERSION 3.25)
 cmake_policy(SET CMP0135 NEW)
 project(deluge_engine LANGUAGES C CXX)
@@ -228,7 +228,7 @@ target_compile_options(engine_platform PRIVATE ${ENGINE_WARNINGS})
 # firmware compile flags or macros.
 add_library(engine_core_obj OBJECT engine/core/engine.cpp engine/core/perform_state.cpp
   engine/core/piece_notes.cpp engine/core/setup.cpp
-  engine/core/fx_song.cpp engine/edit/editor.cpp)
+  engine/core/fx_song.cpp engine/edit/editor.cpp engine/edit/menu_route.cpp)
 set_target_properties(engine_core_obj PROPERTIES CXX_STANDARD 23 CXX_EXTENSIONS ON)
 target_include_directories(engine_core_obj PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/engine")
 target_link_libraries(engine_core_obj PRIVATE engine_platform firmware firmware_ranges)
@@ -323,14 +323,16 @@ add_library(engine_server STATIC
   engine/server/pieces_handler.cpp
   engine/server/player_handler.cpp
   engine/server/devices.cpp
-  engine/server/live_handler.cpp)
+  engine/server/live_handler.cpp
+  engine/server/send_handler.cpp)
 set_target_properties(engine_server PROPERTIES CXX_STANDARD 23)
 target_include_directories(engine_server PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/engine" "${GEN}")
 target_compile_options(engine_server PRIVATE ${ENGINE_WARNINGS} ${SAN_FLAGS})
-target_link_libraries(engine_server PUBLIC engine_proto engine_pump firmware_ranges)
+target_link_libraries(engine_server PUBLIC engine_proto engine_pump engine_send firmware_ranges)
 
-# ---- Audio output (E21, spec §3.8): the mixer, the FIFO, the null and CoreAudio backends; MIDI input (E9). Portable
-# C++ except coreaudio_output.cpp and coremidi_input.cpp, the files with Apple code (spec §3.5). No firmware flags: it never calls the firmware.
+# ---- Audio output (E21, spec §3.8): the mixer, the FIFO, the null and CoreAudio backends; MIDI input (E9); the
+# Deluge's MIDI port (E61). Portable C++ except coreaudio_output.cpp and coremidi_*.cpp, the files with Apple code
+# (spec §3.5). No firmware flags: it never calls the firmware.
 add_library(engine_pump STATIC
   engine/pump/mixer.cpp
   engine/pump/frame_fifo.cpp
@@ -342,7 +344,10 @@ add_library(engine_pump STATIC
   engine/pump/player.cpp
   engine/pump/output_switch.cpp
   engine/pump/midi_in.cpp
-  engine/pump/coremidi_input.cpp)
+  engine/pump/coremidi_hub.cpp
+  engine/pump/coremidi_input.cpp
+  engine/pump/deluge_midi.cpp
+  engine/pump/coremidi_deluge.cpp)
 set_target_properties(engine_pump PROPERTIES CXX_STANDARD 23)
 target_include_directories(engine_pump PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/engine")
 target_compile_options(engine_pump PRIVATE ${ENGINE_WARNINGS} ${SAN_FLAGS})
@@ -362,6 +367,13 @@ target_compile_options(test_midi_in PRIVATE ${ENGINE_WARNINGS} ${SAN_FLAGS})
 target_link_libraries(test_midi_in PRIVATE engine_pump)
 target_link_options(test_midi_in PRIVATE ${SAN_FLAGS})
 
+# E61: the Deluge's MIDI port (port picking, SysEx <-> UMP) and the CoreMIDI link through virtual endpoints.
+add_executable(test_deluge_midi tests/pump/test_deluge_midi.cpp)
+set_target_properties(test_deluge_midi PROPERTIES CXX_STANDARD 23)
+target_compile_options(test_deluge_midi PRIVATE ${ENGINE_WARNINGS} ${SAN_FLAGS})
+target_link_libraries(test_deluge_midi PRIVATE engine_pump)
+target_link_options(test_deluge_midi PRIVATE ${SAN_FLAGS})
+
 add_executable(test_player tests/pump/test_player.cpp)
 set_target_properties(test_player PROPERTIES CXX_STANDARD 23)
 target_compile_options(test_player PRIVATE ${ENGINE_WARNINGS} ${SAN_FLAGS})
@@ -374,6 +386,13 @@ set_target_properties(test_editor PROPERTIES CXX_STANDARD 23)
 target_compile_options(test_editor PRIVATE ${ENGINE_WARNINGS} ${SAN_FLAGS})
 target_link_libraries(test_editor PRIVATE engine_core)
 target_link_options(test_editor PRIVATE -Wl,-dead_strip ${SAN_FLAGS})
+
+# The menu route (E43): Settings that aren't params, the first pass, hidden Settings and options from the firmware.
+add_executable(test_menu_route tests/edit/test_menu_route.cpp)
+set_target_properties(test_menu_route PROPERTIES CXX_STANDARD 23)
+target_compile_options(test_menu_route PRIVATE ${ENGINE_WARNINGS} ${SAN_FLAGS})
+target_link_libraries(test_menu_route PRIVATE engine_core)
+target_link_options(test_menu_route PRIVATE -Wl,-dead_strip ${SAN_FLAGS})
 
 # Setups (E11): the Engine API with the pump's command queue.
 add_executable(test_setup tests/setup/test_setup.cpp)

@@ -9,6 +9,7 @@ import 'package:deluge_engine_gui/model/editor_model.dart';
 import 'package:deluge_engine_gui/picker/picker.dart';
 import 'package:deluge_engine_gui/setup/audition_keyboard.dart';
 import 'package:deluge_engine_gui/ui/ui.dart';
+import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 /// Below this width the detail pane goes under the module list (spec-v2
@@ -69,33 +70,65 @@ class EditorScreen extends StatelessWidget {
             );
           },
         );
-        if (!e.pickerOpen) return main;
-        return PickerSplit(
-          mainFlex: 3,
-          pickerFlex: 2,
-          main: main,
-          picker: SoundPicker(
-            key: const ValueKey('editor-picker'),
-            model: model,
-            target: 'editor',
-            heading: 'Open in the editor  ·  Synth',
-            current: e.isOpen && e.sourcePath.isNotEmpty ? e.sourcePath : null,
-            kinds: const [PresetKind.synth],
-            auditionOnPick: false,
-            onPick: (path) => unawaited(openInEditor(context, model, path)),
-            actions: [
-              AppIconButton(
-                Icons.close_rounded,
-                key: const ValueKey('editor-picker-close'),
-                tooltip: 'Close the picker',
-                onTap: () => e.setPickerOpen(false),
-              ),
-            ],
-          ),
+        return _UndoKeys(
+          editor: e,
+          child: !e.pickerOpen ? main : _withPicker(context, e, main),
         );
       },
     );
   }
+
+  Widget _withPicker(BuildContext context, EditorModel e, Widget main) =>
+      PickerSplit(
+        mainFlex: 3,
+        pickerFlex: 2,
+        main: main,
+        picker: SoundPicker(
+          key: const ValueKey('editor-picker'),
+          model: model,
+          target: 'editor',
+          heading: 'Open in the editor  ·  Synth',
+          current: e.isOpen && e.sourcePath.isNotEmpty ? e.sourcePath : null,
+          kinds: const [PresetKind.synth],
+          auditionOnPick: false,
+          onPick: (path) => unawaited(openInEditor(context, model, path)),
+          actions: [
+            AppIconButton(
+              Icons.close_rounded,
+              key: const ValueKey('editor-picker-close'),
+              tooltip: 'Close the picker',
+              onTap: () => e.setPickerOpen(false),
+            ),
+          ],
+        ),
+      );
+}
+
+/// ⌘Z and ⇧⌘Z (spec-v2 §11.2: extras beside the Undo and Redo buttons).
+///
+/// A text field added under it later (a typed value, Save as's name) must
+/// keep ⌘Z for its text, not the sound: give it its own undo shortcuts, or
+/// skip these while it has focus.
+class _UndoKeys extends StatelessWidget {
+  const _UndoKeys({required this.editor, required this.child});
+
+  final EditorModel editor;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) => CallbackShortcuts(
+    bindings: {
+      const SingleActivator(LogicalKeyboardKey.keyZ, meta: true): () =>
+          unawaited(editor.undo()),
+      const SingleActivator(
+        LogicalKeyboardKey.keyZ,
+        meta: true,
+        shift: true,
+      ): () =>
+          unawaited(editor.redo()),
+    },
+    child: Focus(autofocus: true, child: child),
+  );
 }
 
 /// Opens [path] in the editor, asking first when the open sound has unsaved
@@ -343,8 +376,18 @@ class PresetBar extends StatelessWidget {
             ),
             const SizedBox(width: 8),
           ],
-          const AppIconButton(Icons.undo_rounded, tooltip: 'Undo (⌘Z)'),
-          const AppIconButton(Icons.redo_rounded, tooltip: 'Redo (⇧⌘Z)'),
+          AppIconButton(
+            Icons.undo_rounded,
+            key: const ValueKey('editor-undo'),
+            tooltip: 'Undo (⌘Z)',
+            onTap: e.canUndo ? () => unawaited(e.undo()) : null,
+          ),
+          AppIconButton(
+            Icons.redo_rounded,
+            key: const ValueKey('editor-redo'),
+            tooltip: 'Redo (⇧⌘Z)',
+            onTap: e.canRedo ? () => unawaited(e.redo()) : null,
+          ),
         ];
         final buttons = SingleChildScrollView(
           scrollDirection: Axis.horizontal,

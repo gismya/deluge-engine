@@ -191,6 +191,57 @@ void main() {
     });
   }
 
+  test('the first pass is the catalogue\'s changesShown (E43)', () {
+    expect(
+      FakeEditor.showsFirst,
+      containsAll([
+        'mode',
+        'osc1.type',
+        'osc2.type',
+        'lpfMode',
+        'hpfMode',
+        'modFXType',
+        'arpeggiator.arpMode',
+        'polyphonic',
+      ]),
+    );
+    expect(FakeEditor.showsFirst, isNot(contains('defaultParams.modFXDepth')));
+  });
+
+  test('a Setting a Mod-FX type, the arp or polyphony shows applies when '
+      'listed first', () {
+    final e = FakeEditor();
+    _open(e);
+    expect(e.valueOf('modFXType')!.text, 'none');
+    final depth = settingNamed('defaultParams.modFXDepth')!;
+    final c = _edit(e, {
+      'defaultParams.modFXDepth': numberValue(storedNumber(depth, 30)),
+      'maxVoices': numberValue(5),
+      'modFXType': _t('chorus'),
+      'polyphonic': _t('poly'),
+    }, seq: 2);
+    expect(c.errors, isEmpty);
+    expect(shownNumber(depth, e.valueOf(depth.name)!.number.toInt()), 30);
+    expect(e.valueOf('maxVoices')!.number.toInt(), 5);
+  });
+
+  for (final (order, wins, refused) in const [
+    (['osc1.type', 'mode'], 'osc1.type', 'mode'),
+    (['mode', 'osc1.type'], 'mode', 'osc1.type'),
+  ]) {
+    test('of two Settings that can\'t both hold, the one listed first wins '
+        '(${order.join(', ')})', () {
+      final e = FakeEditor();
+      _open(e);
+      // A Sample oscillator hides the synth mode; ring mod offers no Sample.
+      final values = {'osc1.type': _t('sample'), 'mode': _t('ringmod')};
+      final c = _edit(e, {for (final n in order) n: values[n]!}, seq: 2);
+      expect(e.valueOf(wins)!.text, values[wins]!.text);
+      expect(e.valueOf(refused)!.text, isNot(values[refused]!.text));
+      expect(c.errors.map((x) => x.name), [refused]);
+    });
+  }
+
   test('a value out of range is clamped', () {
     final e = FakeEditor();
     _open(e);
