@@ -1651,6 +1651,7 @@ const SoundOpened$json = {
       '10': 'options'
     },
     {'1': 'warnings', '3': 10, '4': 3, '5': 9, '10': 'warnings'},
+    {'1': 'engine_initiated', '3': 11, '4': 1, '5': 8, '10': 'engineInitiated'},
   ],
 };
 
@@ -1663,7 +1664,7 @@ final $typed_data.Uint8List soundOpenedDescriptor = $convert.base64Decode(
     'UGF0Y2hDYWJsZVIGY2FibGVzEjoKBmhpZGRlbhgIIAMoCzIiLmRlbHVnZS5lbmdpbmUucHJvdG'
     '8uSGlkZGVuU2V0dGluZ1IGaGlkZGVuEj0KB29wdGlvbnMYCSADKAsyIy5kZWx1Z2UuZW5naW5l'
     'LnByb3RvLlNldHRpbmdPcHRpb25zUgdvcHRpb25zEhoKCHdhcm5pbmdzGAogAygJUgh3YXJuaW'
-    '5ncw==');
+    '5ncxIpChBlbmdpbmVfaW5pdGlhdGVkGAsgASgIUg9lbmdpbmVJbml0aWF0ZWQ=');
 
 @$core.Deprecated('Use settingChangeDescriptor instead')
 const SettingChange$json = {
