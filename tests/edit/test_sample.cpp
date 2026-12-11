@@ -10,6 +10,7 @@
 #include <algorithm>
 #include <cstdio>
 #include <cstdlib>
+#include <climits>
 #include <cstring>
 #include <string>
 #include <vector>
@@ -325,6 +326,21 @@ void testSynthReplaceUndo(core::Engine& engine) {
 	// An edit that loads no file carries nothing unchanged.
 	r = edit(engine, {num("osc1.loopMode", 2)});
 	CHECK_MSG(changeOf(r, "osc1.loopMode") != nullptr && changeOf(r, "osc1.transpose") == nullptr, describe(r));
+
+	// The other way: an edit that takes the file away (emptied, or another type) carries them too, since its undo
+	// loads the file again.
+	r = edit(engine, {num("osc1.loopMode", 0), num("defaultParams.oscAVolume", INT32_MIN)});
+	CHECK_MSG(r.errors.empty(), describe(r));
+	const std::string loaded = written(engine);
+	for (const core::SettingValue& away : {txt("osc1.fileName", ""), txt("osc1.type", "saw")}) {
+		r = edit(engine, {away});
+		CHECK_MSG(r.errors.empty() && changeOf(r, "osc1.loopMode") != nullptr
+		              && changeOf(r, "defaultParams.oscAVolume") != nullptr,
+		          describe(r));
+		const core::EditResult back = undoFileLast(engine, r);
+		CHECK_MSG(back.errors.empty(), describe(back));
+		CHECK_MSG(written(engine) == loaded, "the undo of taking the file away puts the Synth back: " + away.name);
+	}
 }
 
 // The same for a drum: its name and sidechain send too.
@@ -342,6 +358,24 @@ void testDrumReplaceUndo(core::Engine& engine) {
 	const core::EditResult u = undoFileLast(engine, r);
 	CHECK_MSG(u.errors.empty(), describe(u));
 	CHECK_MSG(written(engine) == before, "the undo of a replacement puts the drum back byte for byte");
+
+	// Emptied: the undo loads the file again, and the name, repeat mode and send go back after it.
+	r = edit(engine, {txt("soundSources.0.osc1.fileName", "")});
+	CHECK_MSG(r.errors.empty() && changeOf(r, "soundSources.0.name") != nullptr, describe(r));
+	core::EditResult back = undoFileLast(engine, r);
+	CHECK_MSG(back.errors.empty(), describe(back));
+	CHECK_MSG(written(engine) == before, "the undo of an emptied drum puts it back byte for byte");
+
+	// Another drum takes the kick, its send off and a name of its own, then loses the file.
+	CHECK_MSG(edit(engine, {txt("soundSources.3.osc1.fileName", kKick)}).errors.empty(), "assign drum 3");
+	r = edit(engine, {num("soundSources.3.sideChainSend", 0), txt("soundSources.3.name", "Woody")});
+	CHECK_MSG(r.errors.empty(), describe(r));
+	const std::string woody = written(engine);
+	r = edit(engine, {txt("soundSources.3.osc1.fileName", "")});
+	CHECK_MSG(r.errors.empty(), describe(r));
+	back = undoFileLast(engine, r);
+	CHECK_MSG(back.errors.empty(), describe(back));
+	CHECK_MSG(written(engine) == woody, "the undo of an emptied kick drum keeps its send and name");
 }
 
 // Refusals: a file the card hasn't got, a Wavetable oscillator (E54), a hidden Setting, the read-only range count.

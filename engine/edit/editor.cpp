@@ -1233,17 +1233,20 @@ std::vector<std::string> oscillatorsLeavingSample(
 	return out;
 }
 
-// E53 (spec-v2 §13.2): a file an edit loads into an oscillator resets what the sample browser sets (loadAsSample):
+// E53 (spec-v2 §13.2): a file loaded into an oscillator resets what the sample browser sets (loadAsSample):
 // the oscillator's repeat mode, transpose and cents, markers and volume, and a drum's name and sidechain send. The
-// reply carries each of those Settings, changed or not, so that the undo built from it (every old value, the file in
-// the first pass and the rest after) puts them back once it has loaded the old file again. `changes` comes back in the
+// reply of an edit that changes the file, either way, carries each of those Settings, changed or not, so that the
+// undo built from it (every old value, the file in the first pass and the rest after) puts them back once it has
+// loaded the old file again; and so its redo, for an edit that loads one. `changes` comes back in the
 // reading's (catalogue) order.
 void addLoadResets(const Snapshot& before, const Snapshot& after, std::vector<SettingChange>* changes) {
 	const std::string pre = prefix();
 	std::vector<std::string> keep;
 	for (const SettingChange& c : *changes) {
 		for (const char* osc : {"osc1.", "osc2."}) {
-			if (c.name == pre + osc + "fileName" && c.newValue.isText && !c.newValue.text.empty()) {
+			// Either way: an edit that loads a file, or one whose undo does (an emptied file, a type or mode that
+			// takes the sample away, all of which change the file's reading).
+			if (c.name == pre + osc + "fileName") {
 				for (const char* tail : {"loopMode", "transpose", "cents", "zone.startSamplePos", "zone.startLoopPos",
 				                         "zone.endLoopPos", "zone.endSamplePos"}) {
 					keep.push_back(pre + osc + tail);
