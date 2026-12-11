@@ -8,8 +8,9 @@
 
 namespace deluge::engine::server {
 
-SampleHandler::SampleHandler(std::function<std::string()> cardFolder, RequestHandler& next)
-    : cardFolder_(std::move(cardFolder)), next_(next), thread_([this] { run(); }) {}
+SampleHandler::SampleHandler(std::function<std::string()> cardFolder, RequestHandler& next, Dx7BankNames dx7BankNames)
+    : cardFolder_(std::move(cardFolder)), next_(next), dx7BankNames_(std::move(dx7BankNames)),
+      thread_([this] { run(); }) {}
 
 SampleHandler::~SampleHandler() {
 	{
@@ -23,8 +24,9 @@ SampleHandler::~SampleHandler() {
 	}
 }
 
-bool SampleHandler::takes(const proto::ToEngine& msg) {
-	return msg.kind_case() == proto::ToEngine::kListFolder || msg.kind_case() == proto::ToEngine::kGetWaveform;
+bool SampleHandler::takes(const proto::ToEngine& msg) const {
+	return msg.kind_case() == proto::ToEngine::kListFolder || msg.kind_case() == proto::ToEngine::kGetWaveform
+	       || (msg.kind_case() == proto::ToEngine::kListDx7Bank && dx7BankNames_ != nullptr);
 }
 
 std::vector<std::string> SampleHandler::capabilities() const {
@@ -79,7 +81,32 @@ void SampleHandler::run() {
 	}
 }
 
-proto::FromEngine SampleHandler::answer(const proto::ToEngine& msg, const std::string& cardFolder) {
+proto::FromEngine SampleHandler::answerDx7Bank(const proto::ListDx7Bank& msg, const std::string& cardFolder) const {
+	const sample_files::Dx7File file = sample_files::readDx7Bank(cardFolder, msg.path());
+	if (!file.ok) {
+		return makeErrorReply("list_dx7_bank", utf8_text::valid(file.error));
+	}
+	std::vector<std::string> names;
+	std::string error;
+	if (!dx7BankNames_(file.bytes, &names, &error)) {
+		return makeErrorReply("list_dx7_bank", utf8_text::valid(error));
+	}
+	proto::FromEngine out;
+	proto::Dx7Bank* reply = out.mutable_dx7_bank();
+	reply->set_path(msg.path());
+	for (const std::string& name : names) {
+		reply->add_names(utf8_text::valid(name)); // DX7Cartridge::normalizePgmName leaves ASCII only
+	}
+	return out;
+}
+
+proto::FromEngine SampleHandler::answer(const proto::ToEngine& msg, const std::string& cardFolder) const {
+	if (msg.kind_case() == proto::ToEngine::kListDx7Bank) {
+		if (cardFolder.empty()) {
+			return makeErrorReply("list_dx7_bank", "no card: send SetCard first");
+		}
+		return answerDx7Bank(msg.list_dx7_bank(), cardFolder);
+	}
 	const bool list = msg.kind_case() == proto::ToEngine::kListFolder;
 	const char* command = list ? "list_folder" : "get_waveform";
 	if (cardFolder.empty()) {
@@ -124,7 +151,7 @@ proto::FromEngine SampleHandler::answer(const proto::ToEngine& msg, const std::s
 		p->set_min(lo);
 		p->set_max(hi);
 	}
-	reply->set_cycle_frames(0); // a sample's; E54 gives a wavetable's
+	reply->set_cycle_frames(w.cycleFrames);
 	return out;
 }
 

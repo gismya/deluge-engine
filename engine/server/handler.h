@@ -26,6 +26,7 @@ inline constexpr const char* kTryInPiece = "try_in_piece";
 inline constexpr const char* kTryUnsaved = "try_unsaved";
 inline constexpr const char* kKits = "kits";
 inline constexpr const char* kSamples = "samples"; // E53: ListFolder, GetWaveform, ImportSample, kit_from_sample
+inline constexpr const char* kDx7Banks = "dx7_banks"; // E54: ListDx7Bank, LoadDx7Patch
 } // namespace capabilities
 
 struct HeartbeatStats {

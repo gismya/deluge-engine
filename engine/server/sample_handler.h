@@ -7,6 +7,9 @@
 //   FolderListing or ErrorReply{list_folder}, and every GetWaveform one, Waveform or ErrorReply{get_waveform}, in the
 //   order they came, so the GUI can match a refusal to its request by that order (a reply echoes the path, and a
 //   Waveform the range).
+// - E54: ListDx7Bank, a .syx file's voice names, read in turn with them by `dx7BankNames` (serve passes the firmware's
+//   reader, core::Engine::dx7BankNames): exactly one reply, Dx7Bank or ErrorReply{list_dx7_bank}. Without a reader it
+//   goes on to `next` like any other message.
 // - The card folder is the current card's (the PiecesHandler's, `cardFolder`); none: ErrorReply "no card".
 // - Everything else goes on to `next`.
 //
@@ -20,16 +23,21 @@
 #include <functional>
 #include <mutex>
 #include <string>
+#include <string_view>
 #include <thread>
+#include <vector>
 
 namespace deluge::engine::server {
 
 class SampleHandler : public RequestHandler {
 public:
-	SampleHandler(std::function<std::string()> cardFolder, RequestHandler& next);
+	// A .syx file's voice names (E54): true with the names, false with why.
+	using Dx7BankNames = std::function<bool(std::string_view bank, std::vector<std::string>* names, std::string* error)>;
+
+	SampleHandler(std::function<std::string()> cardFolder, RequestHandler& next, Dx7BankNames dx7BankNames = nullptr);
 	~SampleHandler() override;
 
-	static bool takes(const proto::ToEngine& msg);
+	bool takes(const proto::ToEngine& msg) const;
 
 	std::vector<std::string> capabilities() const override;
 	HeartbeatStats heartbeatStats() const override { return next_.heartbeatStats(); }
@@ -40,10 +48,12 @@ public:
 
 private:
 	void run();
-	static proto::FromEngine answer(const proto::ToEngine& msg, const std::string& cardFolder);
+	proto::FromEngine answer(const proto::ToEngine& msg, const std::string& cardFolder) const;
+	proto::FromEngine answerDx7Bank(const proto::ListDx7Bank& msg, const std::string& cardFolder) const;
 
 	std::function<std::string()> cardFolder_;
 	RequestHandler& next_;
+	Dx7BankNames dx7BankNames_;
 	std::mutex mutex_;
 	std::condition_variable cv_;
 	std::deque<std::pair<proto::ToEngine, MessageSender*>> jobs_;

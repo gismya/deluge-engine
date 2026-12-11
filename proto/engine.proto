@@ -22,8 +22,9 @@ package deluge.engine.proto;
 enum ProtocolVersion {
   PROTOCOL_VERSION_UNSPECIFIED = 0;
   // 3: Kits in the editor (E52: EditKit, KitChanged, SoundOpened.drums). 4: samples (E53: ListFolder, FolderListing,
-  // GetWaveform, Waveform, ImportSample, SampleImported, OpenSound.kit_from_sample)
-  PROTOCOL_VERSION_CURRENT = 4;
+  // GetWaveform, Waveform, ImportSample, SampleImported, OpenSound.kit_from_sample). 5: DX7 banks (E54: ListDx7Bank,
+  // Dx7Bank, LoadDx7Patch)
+  PROTOCOL_VERSION_CURRENT = 5;
 }
 
 // ---- Envelopes (spec §7.1, spec-v2 §10) ----
@@ -68,6 +69,10 @@ message ToEngine {
     ListFolder list_folder = 23;
     GetWaveform get_waveform = 24;
     ImportSample import_sample = 25;
+
+    // DX7 banks (spec-v2 §13.4, §10.9; E54). 26 is E58's SliceSample.
+    ListDx7Bank list_dx7_bank = 27;
+    LoadDx7Patch load_dx7_patch = 28;
   }
 }
 
@@ -116,6 +121,9 @@ message FromEngine {
     FolderListing folder_listing = 26;
     Waveform waveform = 27;
     SampleImported sample_imported = 28;
+
+    // DX7 banks (spec-v2 §13.4, §10.9; E54)
+    Dx7Bank dx7_bank = 29;
   }
 }
 
@@ -604,11 +612,11 @@ message FolderListing {
   repeated FileEntry files = 3;     // samples (.WAV, .AIF, .AIFF) under SAMPLES, banks (.SYX) under DX7; by name
 }
 
-// A WAV's waveform over a range of its frames (the whole file without one). Answered by Waveform, or
-// ErrorReply{get_waveform} for a range outside the file or start_frame >= end_frame (never clamped), one per request in
-// the order they came.
+// A WAV's or a plain AIFF's (E54) waveform over a range of its frames (the whole file without one). Answered by
+// Waveform, or ErrorReply{get_waveform} for a range outside the file or start_frame >= end_frame (never clamped), one
+// per request in the order they came.
 message GetWaveform {
-  string path = 1; // card path of a WAV
+  string path = 1; // card path of a WAV or AIFF
   optional uint64 start_frame = 2;
   optional uint64 end_frame = 3; // exclusive
 }
@@ -621,7 +629,8 @@ message Waveform {
   uint64 end_frame = 5;
   repeated PeakPair peaks = 6;  // about 2000 min/max pairs over the range (-1..1, every channel); one per frame when
                                 // the range is shorter
-  uint32 cycle_frames = 7;      // a wavetable's cycle length; 0 for a sample (E54 fills it)
+  uint32 cycle_frames = 7;      // a wavetable's cycle length (E54): its clm chunk's, else 2048 for a mono WAV of whole
+                                // 2048-frame cycles; 0 for a sample
 }
 
 // Copies a file from elsewhere on the computer into the card folder under SAMPLES/IMPORTED/, never overwriting (a
@@ -636,6 +645,31 @@ message SampleImported {
   bool ok = 2;
   string error = 3;
   string host_path = 4; // as sent
+}
+
+// ---- v2: DX7 banks (spec-v2 §13.4, §10.9; E54) ----
+
+// A .syx file's voice names, read by the firmware's DX7Cartridge from the card folder (as ListFolder reads it).
+// Answered by Dx7Bank, or ErrorReply{list_dx7_bank} (no card, a path outside DX7, a file the reader refuses), one per
+// request in the order they came, beside ListFolder and GetWaveform.
+message ListDx7Bank {
+  string path = 1; // card path of a .syx file under DX7, e.g. "DX7/ROM1A.SYX"
+}
+
+message Dx7Bank {
+  string path = 1;           // as sent
+  repeated string names = 2; // 32 for a bank, 1 for a single voice, as the Deluge's cartridge menu lists them
+}
+
+// Loads voice `index` of a .syx bank into a DX7 oscillator, as the Deluge's cartridge menu does. An edit: answered in
+// the editor's queue by SoundChanged (every DX7 Setting the voice changed, so its old values undo it), or
+// ErrorReply{load_dx7_patch}, which changes nothing.
+message LoadDx7Patch {
+  uint64 seq = 1;   // echoed in SoundChanged.seq, as an Edit's
+  uint32 osc = 2;   // always 1: only oscillator 1 can be DX7
+  string path = 3;  // card path of the .syx file
+  uint32 index = 4; // the voice, 0 to 31 (0 for a single-voice file)
+  optional uint32 drum = 5; // a Kit's drum (soundSources.<i>); required for a Kit, ignored for a Synth
 }
 
 // ---- v2: Saving and sending (spec-v2 §10.4) ----

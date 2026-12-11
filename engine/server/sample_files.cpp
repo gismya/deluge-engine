@@ -6,7 +6,10 @@
 
 #include <algorithm>
 #include <array>
+#include <cctype>
 #include <cerrno>
+#include <climits>
+#include <cstdint>
 #include <cmath>
 #include <cstdio>
 #include <cstring>
@@ -85,8 +88,37 @@ uint32_t le32(const uint8_t* p) {
 	       | (static_cast<uint32_t>(p[3]) << 24);
 }
 
+uint16_t be16(const uint8_t* p) {
+	return static_cast<uint16_t>((p[0] << 8) | p[1]);
+}
+
+uint32_t be32(const uint8_t* p) {
+	return (static_cast<uint32_t>(p[0]) << 24) | (static_cast<uint32_t>(p[1]) << 16) | (static_cast<uint32_t>(p[2]) << 8)
+	       | static_cast<uint32_t>(p[3]);
+}
+
+// An AIFF COMM chunk's 80-bit IEEE extended sample rate, as a whole number of hertz (0 when it isn't one).
+uint32_t extendedRate(const uint8_t* p) {
+	const int exponent = ((p[0] & 0x7F) << 8 | p[1]) - 16383;
+	uint64_t mantissa = 0;
+	for (int k = 0; k < 8; ++k) {
+		mantissa = (mantissa << 8) | p[2 + k];
+	}
+	if ((p[0] & 0x80) != 0 || exponent < 0 || exponent > 31) {
+		return 0;
+	}
+	return static_cast<uint32_t>(mantissa >> (63 - exponent));
+}
+
+// The firmware's default wavetable cycle (AudioFile::loadFile's waveTableCycleSize) and its length rule: a mono file
+// with no clm chunk is a wavetable when its length is whole cycles of it.
+constexpr uint32_t kWaveTableCycle = 2048;
+
 struct WavFormat {
 	bool isFloat = false;
+	bool bigEndian = false; // AIFF
+	bool clm = false;       // a Serum `clm ` chunk claims the file is a wavetable (`<!>`)
+	uint32_t clmCycle = 0;  // the cycle length it gives (0: none readable, so the firmware's default)
 	uint16_t channels = 0;
 	uint32_t sampleRate = 0;
 	uint16_t blockAlign = 0;
@@ -100,10 +132,71 @@ struct FileCloser {
 };
 using File = std::unique_ptr<FILE, FileCloser>;
 
+// An AIFF's COMM and SSND chunks, as the Deluge reads them (AudioFile::loadFile): a COMM of 18 bytes (plain AIFF, not
+// AIFF-C), PCM of 8 to 32 bits, big-endian, its 8 bits signed.
+bool readAiffFormat(FILE* f, WavFormat* out, std::string* error) {
+	bool haveComm = false;
+	for (;;) {
+		uint8_t chunk[8];
+		if (std::fread(chunk, 1, 8, f) != 8) {
+			*error = "an AIFF file with no data";
+			return false;
+		}
+		const uint32_t size = be32(chunk + 4);
+		if (std::memcmp(chunk, "COMM", 4) == 0) {
+			uint8_t comm[18];
+			if (size != 18 || std::fread(comm, 1, 18, f) != 18) {
+				*error = "an AIFF format this doesn't read (AIFF-C, or a broken COMM chunk)";
+				return false;
+			}
+			out->channels = be16(comm);
+			out->bits = be16(comm + 6);
+			out->sampleRate = extendedRate(comm + 8);
+			out->bigEndian = true;
+			if (out->channels == 0 || !(out->bits == 8 || out->bits == 16 || out->bits == 24 || out->bits == 32)) {
+				*error = "an AIFF format this doesn't read (PCM 8 to 32 bits)";
+				return false;
+			}
+			out->blockAlign = static_cast<uint16_t>(out->channels * (out->bits / 8));
+			haveComm = true;
+		}
+		else if (std::memcmp(chunk, "SSND", 4) == 0) {
+			uint8_t head[8];
+			if (!haveComm || size < 8 || std::fread(head, 1, 8, f) != 8) {
+				*error = haveComm ? "an AIFF file with a broken SSND chunk" : "an AIFF file with its data before its format";
+				return false;
+			}
+			const uint32_t offset = be32(head);
+			if (offset > size - 8 || std::fseek(f, static_cast<long>(offset), SEEK_CUR) != 0) {
+				*error = "an AIFF file with a broken SSND chunk";
+				return false;
+			}
+			out->dataOffset = static_cast<uint64_t>(std::ftell(f));
+			std::fseek(f, 0, SEEK_END);
+			const uint64_t available = static_cast<uint64_t>(std::ftell(f)) - out->dataOffset;
+			out->frames = std::min<uint64_t>(uint64_t{size} - 8 - offset, available) / out->blockAlign;
+			return true;
+		}
+		else if (std::fseek(f, static_cast<long>(uint64_t{size} + (size & 1)), SEEK_CUR) != 0) {
+			*error = "an AIFF file cut short";
+			return false;
+		}
+	}
+}
+
+// A WAV's or an AIFF's format and where its frames start (E54 added AIFF and the clm chunk).
 bool readWavFormat(FILE* f, WavFormat* out, std::string* error) {
 	uint8_t head[12];
-	if (std::fread(head, 1, 12, f) != 12 || std::memcmp(head, "RIFF", 4) != 0 || std::memcmp(head + 8, "WAVE", 4) != 0) {
-		*error = "not a WAV file";
+	if (std::fread(head, 1, 12, f) == 12 && std::memcmp(head, "FORM", 4) == 0) {
+		if (std::memcmp(head + 8, "AIFF", 4) == 0) {
+			return readAiffFormat(f, out, error);
+		}
+		*error = std::memcmp(head + 8, "AIFC", 4) == 0 ? "an AIFF-C file, which the Deluge doesn't load"
+		                                               : "not a WAV or AIFF file";
+		return false;
+	}
+	if (std::memcmp(head, "RIFF", 4) != 0 || std::memcmp(head + 8, "WAVE", 4) != 0) {
+		*error = "not a WAV or AIFF file";
 		return false;
 	}
 	bool haveFmt = false;
@@ -143,6 +236,27 @@ bool readWavFormat(FILE* f, WavFormat* out, std::string* error) {
 				return false;
 			}
 		}
+		else if (std::memcmp(chunk, "clm ", 4) == 0) {
+			// Serum's wavetable chunk, as AudioFile::loadFile reads it: `<!>` then four digits, the cycle length.
+			uint8_t data[7] = {};
+			const size_t want = std::min<uint32_t>(size, sizeof data);
+			if (std::fread(data, 1, want, f) != want) {
+				*error = "a WAV file cut short";
+				return false;
+			}
+			if (want == sizeof data && std::memcmp(data, "<!>", 3) == 0) {
+				out->clm = true;
+				uint32_t number = 0; // memToUIntOrError: any other character than a digit gives none
+				for (size_t k = 3; k < sizeof data && number != UINT32_MAX; ++k) {
+					number = data[k] >= '0' && data[k] <= '9' ? number * 10 + (data[k] - '0') : UINT32_MAX;
+				}
+				out->clmCycle = number != UINT32_MAX && number >= 1 ? number : 0;
+			}
+			if (std::fseek(f, static_cast<long>(uint64_t{size} - want + (size & 1)), SEEK_CUR) != 0) {
+				*error = "a WAV file cut short";
+				return false;
+			}
+		}
 		else if (std::memcmp(chunk, "data", 4) == 0) {
 			if (!haveFmt) {
 				*error = "a WAV file with its data before its format";
@@ -176,6 +290,21 @@ float sampleAt(const uint8_t* p, const WavFormat& w) {
 		// A peak is -1 to 1 (spec-v2 §10.8): an over is full scale, a NaN silence.
 		return std::isnan(v) ? 0.0f : std::clamp(v, -1.0f, 1.0f);
 	}
+	if (w.bigEndian) { // AIFF: big-endian, and its 8 bits signed
+		switch (w.bits) {
+		case 8:
+			return static_cast<int8_t>(p[0]) / 128.0f;
+		case 16:
+			return static_cast<int16_t>(be16(p)) / 32768.0f;
+		case 24: {
+			const int32_t v = static_cast<int32_t>((static_cast<uint32_t>(p[0]) << 24)
+			                                       | (static_cast<uint32_t>(p[1]) << 16) | (static_cast<uint32_t>(p[2]) << 8));
+			return static_cast<float>(v) / 2147483648.0f;
+		}
+		default:
+			return static_cast<float>(static_cast<int32_t>(be32(p))) / 2147483648.0f;
+		}
+	}
 	switch (w.bits) {
 	case 8:
 		return (static_cast<int32_t>(p[0]) - 128) / 128.0f;
@@ -189,6 +318,19 @@ float sampleAt(const uint8_t* p, const WavFormat& w) {
 	default:
 		return static_cast<float>(static_cast<int32_t>(le32(p))) / 2147483648.0f;
 	}
+}
+
+// A file's wavetable cycle as the Deluge would take it into a Wavetable oscillator (AudioFile::loadFile): mono WAVs
+// only (an AIFF is a wavetable only when the user insists, a stereo file never); a clm chunk's length (the firmware's
+// 2048 when it gives none readable), else 2048 for a length of whole 2048-frame cycles; 0 for a sample.
+uint32_t cycleFramesOf(const WavFormat& w) {
+	if (w.bigEndian || w.channels != 1) {
+		return 0;
+	}
+	if (w.clm) {
+		return w.clmCycle != 0 ? w.clmCycle : kWaveTableCycle;
+	}
+	return w.frames != 0 && w.frames % kWaveTableCycle == 0 ? kWaveTableCycle : 0;
 }
 
 bool isAudioFile(const std::string& bytes) {
@@ -263,6 +405,7 @@ Waveform waveform(const std::string& cardFolder, std::string_view path, std::opt
 	}
 	out.frames = w.frames;
 	out.sampleRate = w.sampleRate;
+	out.cycleFrames = cycleFramesOf(w);
 	out.startFrame = start.value_or(0);
 	out.endFrame = end.value_or(w.frames);
 	if ((start || end) && (out.startFrame >= out.endFrame || out.endFrame > w.frames)) {
@@ -313,6 +456,35 @@ Waveform waveform(const std::string& cardFolder, std::string_view path, std::opt
 			}
 		}
 	}
+	out.ok = true;
+	return out;
+}
+
+Dx7File readDx7Bank(const std::string& cardFolder, std::string_view path) {
+	Dx7File out;
+	const size_t slash = path.find('/');
+	std::string top(path.substr(0, slash));
+	std::transform(top.begin(), top.end(), top.begin(), [](unsigned char c) { return std::toupper(c); });
+	if (top != "DX7" || slash == std::string_view::npos) {
+		out.error = "a DX7 bank is a file under DX7/: " + std::string(path);
+		return out;
+	}
+	const card_folder::Resolved r = card_folder::resolve(cardFolder, path);
+	if (!r.ok) {
+		out.error = r.error;
+		return out;
+	}
+	if (!r.isFile) {
+		out.error = "no such file on the card: " + std::string(path);
+		return out;
+	}
+	File f(std::fopen((cardFolder + "/" + r.path).c_str(), "rb"));
+	if (!f) {
+		out.error = "the file couldn't be opened: " + std::string(std::strerror(errno));
+		return out;
+	}
+	out.bytes.resize(kDx7ReadLimit);
+	out.bytes.resize(std::fread(out.bytes.data(), 1, kDx7ReadLimit, f.get()));
 	out.ok = true;
 	return out;
 }

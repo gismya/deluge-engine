@@ -21,9 +21,10 @@ class ProtocolVersion extends $pb.ProtobufEnum {
       0, _omitEnumNames ? '' : 'PROTOCOL_VERSION_UNSPECIFIED');
 
   /// 3: Kits in the editor (E52: EditKit, KitChanged, SoundOpened.drums). 4: samples (E53: ListFolder, FolderListing,
-  /// GetWaveform, Waveform, ImportSample, SampleImported, OpenSound.kit_from_sample)
+  /// GetWaveform, Waveform, ImportSample, SampleImported, OpenSound.kit_from_sample). 5: DX7 banks (E54: ListDx7Bank,
+  /// Dx7Bank, LoadDx7Patch)
   static const ProtocolVersion PROTOCOL_VERSION_CURRENT =
-      ProtocolVersion._(4, _omitEnumNames ? '' : 'PROTOCOL_VERSION_CURRENT');
+      ProtocolVersion._(5, _omitEnumNames ? '' : 'PROTOCOL_VERSION_CURRENT');
 
   static const $core.List<ProtocolVersion> values = <ProtocolVersion>[
     PROTOCOL_VERSION_UNSPECIFIED,

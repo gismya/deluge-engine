@@ -46,7 +46,7 @@ class ProtocolServeTests(unittest.TestCase):
         with engine_client.EngineClient(engine_binary(), audio="null") as client:
             hello = client.hello
             self.assertEqual(hello.protocol_version, engine_pb2.PROTOCOL_VERSION_CURRENT)
-            self.assertEqual(hello.protocol_version, 4)
+            self.assertEqual(hello.protocol_version, 5)
             self.assertTrue(hello.engine_version, "engine_version should be non-empty")
             self.assertTrue(hello.firmware_commit, "firmware_commit should be non-empty")
             # E15, E12, E19, E44 (editor), E45 (save), E49 (roll), E51 (try_unsaved); E41 adds v2 schema without advertising unimplemented v2
@@ -55,12 +55,12 @@ class ProtocolServeTests(unittest.TestCase):
             # with MIDI and without --deluge-udp, has no route to a Deluge.
             self.assertEqual(list(hello.capabilities),
                              ["pieces", "render", "roll", "samples", "setups", "audition", "play_live", "editor",
-                              "kits", "save", "try_in_piece", "try_unsaved"])
+                              "kits", "dx7_banks", "save", "try_in_piece", "try_unsaved"])
             for v2_cap in engine_client.V2_CAPABILITIES:
                 if v2_cap not in (engine_client.CAPABILITY_EDITOR, engine_client.CAPABILITY_SAVE,
                                   engine_client.CAPABILITY_TRY_IN_PIECE, engine_client.CAPABILITY_ROLL,
                                   engine_client.CAPABILITY_TRY_UNSAVED, engine_client.CAPABILITY_KITS,
-                                  engine_client.CAPABILITY_SAMPLES):
+                                  engine_client.CAPABILITY_SAMPLES, engine_client.CAPABILITY_DX7_BANKS):
                     self.assertNotIn(v2_cap, hello.capabilities)
 
             # E16: Devices goes out right after Hello (spec §7.4).
@@ -182,7 +182,7 @@ class ProtocolServeTests(unittest.TestCase):
             self.assertEqual(rc, 0)
             stderr = client.stderr_text()
             self.assertIn("hello {", stderr)
-            self.assertIn("protocol_version: 4", stderr)
+            self.assertIn("protocol_version: 5", stderr)
             self.assertIn("set_setup {", stderr)
             self.assertIn("SYNTHS/trace-card.XML", stderr)
             self.assertIn("setup_applied {", stderr)
