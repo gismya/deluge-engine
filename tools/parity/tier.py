@@ -643,8 +643,8 @@ def stamp_note(results):
             "after the Reference's start sample."]
 
 
-TRIED_NOTE = ("What was tried on the known failures, and why they stay failed: docs/implementation-notes.md, the E7 and "
-              "E23 sections.")
+TRIED_NOTE = ("What was tried on the known failures, and why they stay failed: the notes tagged (E7) and (E23) in "
+              "docs/implementation-notes/.")
 
 
 FACTORY_RESULTS = REPORT_ROOT / "full" / "results.json"

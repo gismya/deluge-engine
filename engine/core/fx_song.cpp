@@ -4,14 +4,17 @@
 // GlobalEffectable::readTagFromFile for the globalEffectable tags (delay, audioCompressor, sidechain, stutter, the
 // filter modes, the mod FX type), GlobalEffectable::readParamsFromFile for songParams. The `reverb` block and the
 // legacy `songCompressor` are read inline in Song::readFromFile, with no function of their own to call, so they are
-// read here tag by tag as it reads them. It stops at the first clip or instrument tag: nothing of those is read, nothing loads.
+// read here tag by tag as it reads them. It stops at the first clip or instrument tag: nothing of those is read,
+// nothing loads.
+// readReverb, readLegacyCompressor, bpmOf and pushReverb are small host copies (spec-v2 §2): the text-hash guard
+// engine/core/fx_song_hashes.json (tools/startup_guard.py --copy fx-song) covers the firmware code each follows.
 //
 // The file is read into a scratch blank song, not the live one: reading yields on card reads, and the live song
 // mustn't play half a change, or the blank defaults in between. Then every Song FX setting and param is copied onto
 // the live song at once (settings only: the song delay keeps its buffer, the reverb its model unless the model
 // changes), so what rings goes on through the new FX.
 //
-// Traps (docs/implementation-notes.md, E36):
+// Traps (docs/implementation-notes/, the notes tagged E36):
 // - The live reverb is AudioEngine's, not the Song's: the Song's fields are pushed to it, and Reverb::setModel() is
 //   called only when the model changes (it emplaces a fresh reverb even for the same model, cutting the tail).
 // - The file's sync levels count from its own inputTickMagnitude, and its tempo is ticks at that magnitude. Read into
@@ -72,7 +75,7 @@ bool notSongFx(const char* tag) {
 	return false;
 }
 
-// Song::readFromFile's `reverb` block, into `song`'s reverb fields.
+// Song::readFromFile's `reverb` block (model/song/song.cpp, firmware fc5aa8f67), into `song`'s reverb fields.
 void readReverb(Deserializer& reader, Song* song) {
 	const char* tag;
 	reader.match('{');
@@ -150,7 +153,8 @@ void readReverb(Deserializer& reader, Song* song) {
 	reader.exitTag(nullptr, true);
 }
 
-// Song::readFromFile's legacy `songCompressor` (files before c1.1 keep the master compressor there).
+// Song::readFromFile's legacy `songCompressor` (model/song/song.cpp, firmware fc5aa8f67; files before c1.1 keep the
+// master compressor there).
 void readLegacyCompressor(Deserializer& reader, Song* song) {
 	RMSFeedbackCompressor& c = song->globalEffectable.compressor;
 	const char* tag;
@@ -182,7 +186,8 @@ void readLegacyCompressor(Deserializer& reader, Song* song) {
 	reader.exitTag("songCompressor");
 }
 
-// Song::calculateBPM() for ticks of `timePerTimerTickBig` (32.32 samples) at tick magnitude `magnitude`.
+// Song::calculateBPM(float) (model/song/song.h, firmware fc5aa8f67) for ticks of `timePerTimerTickBig` (32.32
+// samples) at tick magnitude `magnitude`.
 // A power of two by ldexp, not a shift: a malformed magnitude far outside [-31, 31] gives 0 or inf (refused by the
 // caller's range check), not a shift of undefined width.
 float bpmOf(uint64_t timePerTimerTickBig, int32_t magnitude) {
@@ -214,8 +219,9 @@ std::string fixed(double value, int decimals) {
 // The editor changed the AudioEngine's reverb, not the Song's (spec-v2 §15): the Song still holds its own.
 bool gReverbTried = false;
 
-// The song's reverb into the AudioEngine's live one (getReverbParamsFromSong(), but the model is set only when it
-// changes: Reverb::setModel() emplaces a fresh, empty reverb even for the same model, which would cut its tail).
+// The song's reverb into the AudioEngine's live one (AudioEngine::getReverbParamsFromSong(),
+// processing/engines/audio_engine.cpp, firmware fc5aa8f67; but the model is set only when it changes:
+// Reverb::setModel() emplaces a fresh, empty reverb even for the same model, which would cut its tail).
 void pushReverb(Song* song) {
 	gReverbTried = false;
 	dsp::Reverb& reverb = AudioEngine::reverb;

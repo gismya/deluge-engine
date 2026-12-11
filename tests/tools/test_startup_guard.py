@@ -1,11 +1,15 @@
-"""startup_guard.py: the text hash of deluge_main and registerTasks (spec §3.4)."""
+"""startup_guard.py: the text hash of deluge_main and registerTasks (spec §3.4), and of the firmware code each small
+host copy follows (spec-v2 §2: COPIES)."""
 
+import contextlib
+import io
 import json
 import os
 import subprocess
 import sys
 import tempfile
 import unittest
+import unittest.mock
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -26,6 +30,48 @@ extern "C" int32_t deluge_main(void) {
 	registerTasks();
 	return 0;
 }
+"""
+
+
+SONG_CPP = """
+Error Song::readFromFile(Deserializer& reader) {
+	while (*(tagName = reader.readNextTagOrAttributeName())) {
+		switch (*(uint32_t*)tagName) {
+		case 0x65766572:
+			if (!strcmp(tagName, "reverb")) {
+				while (*(tagName = reader.readNextTagOrAttributeName())) {
+					if (!strcmp(tagName, "roomSize")) {
+						reverbRoomSize = (float)reader.readTagOrAttributeValueInt() / 2147483648u;
+					}
+					reader.exitTag("model");
+				}
+			}
+			else {
+				goto unknownTag;
+			}
+			break;
+		default:
+			if (!strcmp(tagName, "xScroll")) {
+				xScroll = 1;
+			}
+			else if (!strcmp(tagName, "songCompressor")) {
+				// a } in a comment
+				reader.exitTag("songCompressor");
+			}
+			else if (!strcmp(tagName, "twice")) {}
+			else if (!strcmp(tagName, "twice")) {}
+		}
+	}
+}
+
+class Song {
+	float calculateBPM() {
+		return calculateBPM(getTimePerTimerTickFloat());
+	}
+	float calculateBPM(float t) {
+		return 110250 / t;
+	}
+};
 """
 
 
@@ -59,15 +105,15 @@ class StartupGuard(unittest.TestCase):
                             str(firmware / "src/deluge/deluge.cpp")], capture_output=True, text=True)
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
 
-    def test_the_pinned_firmware_matches_the_blank_synth_hashes(self):
-        """E50's small host copy (spec-v2 §2): Blank's new synth follows InstrumentClipMinder::createNewInstrument."""
+    def test_the_pinned_firmware_matches_every_copys_hashes(self):
+        """Each small host copy (spec-v2 §2) against the firmware text it follows, as check.py's guards step runs it."""
         firmware = Path(os.environ.get("DELUGE_FIRMWARE_DIR", ROOT / "firmware"))
-        blank = startup_guard.BLANK_SYNTH
-        r = subprocess.run([sys.executable, str(ROOT / "tools/startup_guard.py"), "--source",
-                            str(firmware / blank["source"]), "--hashes", str(ROOT / blank["hashes"]),
-                            *[a for f in blank["functions"] for a in ("--function", f)]],
-                           capture_output=True, text=True, timeout=60)
-        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertIn("fx-song", startup_guard.COPIES)
+        for name in startup_guard.COPIES:
+            with self.subTest(copy=name):
+                r = subprocess.run([sys.executable, str(ROOT / "tools/startup_guard.py"), "--copy", name,
+                                    "--firmware-dir", str(firmware)], capture_output=True, text=True, timeout=60)
+                self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
 
     def test_a_copy_names_itself_and_its_update_command(self):
         with tempfile.TemporaryDirectory() as d:
@@ -82,6 +128,65 @@ class StartupGuard(unittest.TestCase):
             self.assertEqual(r.returncode, 1)
             self.assertIn("my/copy.cpp", r.stderr)
             self.assertIn("--function other --host 'my/copy.cpp' --update", r.stderr)
+
+    def test_a_qualified_name_and_an_overload(self):
+        self.assertTrue(startup_guard.function_text(SONG_CPP, "Song::readFromFile").startswith("Error Song::readFromFile("))
+        self.assertEqual(startup_guard.function_text(SONG_CPP, "calculateBPM(float t)"),
+                         "\tfloat calculateBPM(float t) {\n\t\treturn 110250 / t;\n\t}")
+        self.assertIn("float calculateBPM() {", startup_guard.function_text(SONG_CPP, "calculateBPM"))
+
+    def test_a_tag_branch_of_a_reader(self):
+        """NAME:TAG is the `if (!strcmp(tagName, "TAG"))` branch of NAME's tag reader, from its line to its brace."""
+        branch = startup_guard.function_text(SONG_CPP, "Song::readFromFile:reverb")
+        self.assertTrue(branch.startswith("\t\t\tif (!strcmp(tagName, \"reverb\")) {"), branch)
+        self.assertTrue(branch.endswith("reader.exitTag(\"model\");\n\t\t\t\t}\n\t\t\t}"), branch)
+        self.assertNotIn("goto unknownTag", branch)
+        legacy = startup_guard.function_text(SONG_CPP, "Song::readFromFile:songCompressor")
+        self.assertTrue(legacy.startswith("\t\t\telse if (!strcmp(tagName, \"songCompressor\")) {"), legacy)
+        self.assertTrue(legacy.endswith("reader.exitTag(\"songCompressor\");\n\t\t\t}"), legacy)
+        with self.assertRaises(startup_guard.GuardError):
+            startup_guard.function_text(SONG_CPP, "Song::readFromFile:delay")
+        with self.assertRaises(startup_guard.GuardError):  # twice: which one the copy follows is unclear
+            startup_guard.function_text(SONG_CPP, "Song::readFromFile:twice")
+
+    def test_a_copy_fails_on_edited_text_and_update_stores_new_hashes(self):
+        with tempfile.TemporaryDirectory() as d:
+            firmware, stored = Path(d) / "fw", Path(d) / "copy_hashes.json"
+            (firmware / "src").mkdir(parents=True)
+            (firmware / "src/song.cpp").write_text(SONG_CPP)
+            (firmware / "src/deluge.cpp").write_text(DELUGE_CPP)
+            copy = {"host": "my/fx.cpp (readReverb)", "hashes": str(stored), "note": "branches only",
+                    "follows": [("src/song.cpp", "Song::readFromFile:reverb"), ("src/deluge.cpp", "other")]}
+            args = ["--copy", "test", "--firmware-dir", str(firmware)]
+            with unittest.mock.patch.dict(startup_guard.COPIES, {"test": copy}):
+                self.assertEqual(startup_guard.main(args), 1)  # no hashes yet
+                self.assertEqual(startup_guard.main(args + ["--update"]), 0)
+                saved = json.loads(stored.read_text())
+                self.assertEqual(set(saved), {"Song::readFromFile:reverb", "other", "checked_at_firmware", "note"})
+                self.assertEqual(saved["note"], "branches only")
+                self.assertEqual(startup_guard.main(args), 0)
+                # A change outside the branch doesn't count; one inside it does, and the message says what to run.
+                (firmware / "src/song.cpp").write_text(SONG_CPP.replace("xScroll = 1;", "xScroll = 2;"))
+                self.assertEqual(startup_guard.main(args), 0)
+                (firmware / "src/song.cpp").write_text(SONG_CPP.replace("/ 2147483648u", "/ 2147483647u"))
+                err = io.StringIO()
+                with contextlib.redirect_stderr(err):
+                    self.assertEqual(startup_guard.main(args), 1)
+                self.assertIn("Song::readFromFile:reverb (src/song.cpp) changed", err.getvalue())
+                self.assertIn("my/fx.cpp (readReverb)", err.getvalue())
+                self.assertIn("tools/startup_guard.py --copy test --update", err.getvalue())
+                self.assertEqual(startup_guard.main(args + ["--update"]), 0)
+                self.assertEqual(startup_guard.main(args), 0)
+                self.assertNotEqual(json.loads(stored.read_text())["Song::readFromFile:reverb"],
+                                    saved["Song::readFromFile:reverb"])
+
+    def test_every_copy_has_a_hashes_file_and_names_its_host(self):
+        for name, copy in startup_guard.COPIES.items():
+            with self.subTest(copy=name):
+                self.assertTrue((ROOT / copy["hashes"]).exists())
+                self.assertTrue((ROOT / copy["host"].split(" ")[0]).exists(), copy["host"])
+                stored = json.loads((ROOT / copy["hashes"]).read_text())
+                self.assertEqual(set(stored) - {"checked_at_firmware", "note"}, {f for _, f in copy["follows"]})
 
 
 if __name__ == "__main__":

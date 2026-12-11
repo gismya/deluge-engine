@@ -1,0 +1,8 @@
+{
+  "Song::readFromFile:reverb": "f61944a735c994bd863d73686393a80df8282c43963e7cc38a504f6eb6a0b8e1",
+  "Song::readFromFile:songCompressor": "c90f9f58958bedd3f2ab6888779fad60637af35a3aafc4ceeca642b9b60128e9",
+  "calculateBPM(float timePerTimerTick)": "cf6ac28ed27a2ea9d16bbc8cae1e127b192e2f9764e46b8dd61b08dc214b928f",
+  "getReverbParamsFromSong": "b4215957edf8a399f8f501b3bdb746c41a20ad348f9c93d590978dcefdc7168e",
+  "checked_at_firmware": "fc5aa8f67",
+  "note": "Song::readFromFile:TAG hashes only that tag's `if` branch, not the whole function (it is long and changes often); the reverb case's exitTag(nullptr, true) after it is not covered."
+}
