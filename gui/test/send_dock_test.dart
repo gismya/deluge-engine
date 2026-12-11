@@ -210,6 +210,98 @@ void main() {
     );
   });
 
+  testWidgets("the preset's clash after its samples: they stay, the preset "
+      "isn't sent", (tester) async {
+    final env = await _pumpKit(tester);
+    final deluge = env.backend.deluge;
+    // E55's second check: the preset's path turns up while the samples go.
+    deluge.clashBeforePreset = true;
+    await _send(env);
+
+    // The question is up; the dock no longer says sending.
+    expect(_key('send-clash'), findsOneWidget);
+    expect(_text(tester, 'send-dock-title'), 'Replace or keep both?');
+    expect(_text(tester, 'send-trigger-text'), 'Asking');
+    expect(
+      _text(tester, 'send-dock-line'),
+      startsWith('2 samples were sent and stay on the Deluge'),
+    );
+
+    await env.tap(_key('send-clash-cancel'));
+    expect(_text(tester, 'send-dock-title'), "000 TR-808 wasn't sent");
+    expect(
+      _text(tester, 'send-dock-line'),
+      '2 samples were sent and stay on the Deluge; a later send skips them. '
+      "$_kit is already on the Deluge, so the preset wasn't sent.",
+    );
+    expect(_text(tester, 'send-trigger-text'), 'Not sent');
+    expect(deluge.files, containsAll([_kick, _rain]));
+    expect(env.model.delugeSend.sentFiles, [_kick, _rain]);
+  });
+
+  testWidgets("the preset's clash after its samples, then Keep both", (
+    tester,
+  ) async {
+    final env = await _pumpKit(tester);
+    env.backend.deluge.clashBeforePreset = true;
+    await _send(env);
+    await env.tap(_key('send-clash-keep-both'));
+    // The resend finds the samples there, and sends the preset under a new
+    // name.
+    expect(_text(tester, 'send-dock-title'), 'Sent 000 TR-808');
+    expect(
+      _text(tester, 'send-dock-line'),
+      contains('It landed as KITS/000 TR-808 2.XML.'),
+    );
+  });
+
+  testWidgets('a cancel while the Deluge is checked: nothing was written', (
+    tester,
+  ) async {
+    final env = await _pumpKit(tester);
+    env.backend.deluge.holdChecking = true;
+    await _send(env);
+    await env.tap(_key('send-dock-cancel'));
+    expect(_text(tester, 'send-dock-title'), 'Send cancelled');
+    expect(
+      _text(tester, 'send-dock-line'),
+      'Nothing was written: the send stopped while the Deluge was checked.',
+    );
+    expect(env.backend.deluge.files, [_hat]);
+  });
+
+  testWidgets('a failure after a sample: the sample sent stays', (
+    tester,
+  ) async {
+    final env = await _pumpKit(tester);
+    final deluge = env.backend.deluge;
+    deluge.hold = true;
+    deluge.nextError = 'write failed: FR_DISK_ERR';
+    await _send(env);
+    deluge.release();
+    await env.settle();
+    expect(_text(tester, 'send-dock-title'), 'Send failed');
+    expect(env.model.delugeSend.sentFiles, [_kick]);
+    expect(env.model.delugeSend.bytesSent, 1503700);
+    expect(deluge.files, contains(_kick));
+  });
+
+  testWidgets('an Engine restart after a sample names the sample that stays', (
+    tester,
+  ) async {
+    final env = await _pumpKit(tester);
+    env.backend.deluge.hold = true;
+    await _send(env);
+    await env.model.restartBackend();
+    await env.settle();
+    expect(_text(tester, 'send-dock-title'), 'Send failed');
+    expect(
+      _text(tester, 'send-dock-line'),
+      contains("the preset wasn't sent; 1 sample sent before it stays"),
+    );
+    expect(env.model.delugeSend.sentFiles, [_kick]);
+  });
+
   testWidgets('a sample nobody has is listed, and nothing is sent', (
     tester,
   ) async {

@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:deluge_engine_gui/backend/backend.dart';
 import 'package:deluge_engine_gui/backend/fake_backend.dart';
 import 'package:deluge_engine_gui/catalogue/values.dart';
@@ -23,7 +25,11 @@ const _nightBass = 'SYNTHS/Night Bass 2.XML';
 /// ([throwOnSend]), or whose ASK sends get a `SendClash` naming the path as
 /// the Engine normalises it ([normalisedClash]: no leading slash, other case).
 class _OddBackend extends FakeBackend {
-  _OddBackend({this.throwOnSend = false, this.normalisedClash = false})
+  _OddBackend({
+    this.throwOnSend = false,
+    this.normalisedClash = false,
+    this.throwOnCancel = false,
+  })
     : super(
         capabilities: _caps,
         stepDelay: Duration.zero,
@@ -31,10 +37,17 @@ class _OddBackend extends FakeBackend {
       );
 
   final bool throwOnSend;
+
+  /// CancelSend fails before it reaches the Engine.
+  final bool throwOnCancel;
   final bool normalisedClash;
 
   @override
   Future<void> send(pb.ToEngine message) async {
+    if (throwOnCancel && message.hasCancelSend()) {
+      sentMessages.add(message);
+      throw StateError('the Engine is gone');
+    }
     if (message.hasSendToDeluge()) {
       final s = message.sendToDeluge;
       if (throwOnSend) {
@@ -279,6 +292,20 @@ void main() {
         expect(out.delugePath, 'SYNTHS/Night Bass 2 3.XML');
       },
     );
+
+    test("a Cancel that can't reach the Engine can be tapped again", () async {
+      final env = _Env(using: _OddBackend(throwOnCancel: true));
+      addTearDown(env.model.dispose);
+      await env.start();
+      env.backend.deluge.hold = true;
+      unawaited(env.send.send());
+      await pumpEventQueue();
+      await env.send.cancel();
+      expect(env.send.busy, isTrue);
+      expect(env.send.cancelling, isFalse);
+      expect(env.model.statusMessage, startsWith("Couldn't cancel the send"));
+      env.backend.deluge.release();
+    });
 
     test('CancelSend stops a held send', () async {
       final env = _Env();

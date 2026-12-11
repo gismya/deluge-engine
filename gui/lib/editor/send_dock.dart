@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:deluge_engine_gui/editor/waveform.dart' show sampleSize;
@@ -51,7 +52,11 @@ class _Dock extends StatelessWidget {
       ),
       SendPhase.sent => (Icons.check_circle_outline_rounded, 'Sent $name'),
       SendPhase.cancelled => (Icons.cancel_outlined, 'Send cancelled'),
-      SendPhase.notSent => (Icons.error_outline_rounded, 'Nothing was sent'),
+      SendPhase.asking => (Icons.help_outline_rounded, 'Replace or keep both?'),
+      SendPhase.notSent => (
+        Icons.error_outline_rounded,
+        s.sentFiles.isEmpty ? 'Nothing was sent' : "$name wasn't sent",
+      ),
       SendPhase.failed => (Icons.error_outline_rounded, 'Send failed'),
     };
     final buttons = <Widget>[
@@ -72,7 +77,7 @@ class _Dock extends StatelessWidget {
           tooltip:
               'Stop after the current request; the partial file is '
               'removed from the Deluge',
-          onTap: s.cancelling ? null : s.cancel,
+          onTap: s.cancelling ? null : () => unawaited(s.cancel()),
         ),
       ] else
         AppButton(
@@ -109,7 +114,7 @@ class _Dock extends StatelessWidget {
       ],
     );
     final body = switch (phase) {
-      SendPhase.notSent => _notSent(context, t),
+      SendPhase.asking || SendPhase.notSent => _notSent(context, t),
       SendPhase.failed => [
         Text(
           "Couldn't send ${s.path}: ${s.error}",
@@ -180,9 +185,12 @@ class _Dock extends StatelessWidget {
                   '${kept == 1 ? 'was' : 'were'} sent and stay on the Deluge; '
                   "a later send skips them. ${s.path} wasn't sent, so the "
                   'Deluge never has it without its samples.'
+            : s.files.isEmpty
+            ? 'Nothing was written: the send stopped while the Deluge was '
+                  'checked.'
             : "${s.path} wasn't sent; its partial file was removed from the "
                   'Deluge.';
-      case SendPhase.notSent || SendPhase.failed:
+      case SendPhase.asking || SendPhase.notSent || SendPhase.failed:
         line = '';
     }
     return [
@@ -335,9 +343,22 @@ class _Dock extends StatelessWidget {
     final s = send;
     final presetClash = s.presetClash;
     if (presetClash != null) {
+      // The samples sent before the preset's clash stay (E55's second check).
+      final kept = s.sentFiles.length;
+      final stay = kept == 0
+          ? ''
+          : '$kept ${_plural(kept, 'sample')} ${kept == 1 ? 'was' : 'were'} '
+                'sent and stay on the Deluge; a later send skips them. ';
+      final line = phase == SendPhase.asking
+          ? '$stay$presetClash is already on the Deluge: replace it, or keep '
+                'both under a new name?'
+          : kept == 0
+          ? "$presetClash is already on the Deluge, and it wasn't replaced."
+          : "$stay$presetClash is already on the Deluge, so the preset wasn't "
+                'sent.';
       return [
         Text(
-          "$presetClash is already on the Deluge, and it wasn't replaced.",
+          line,
           key: const ValueKey('send-dock-line'),
           style: t.body.copyWith(color: t.text2),
         ),
@@ -452,6 +473,7 @@ class SendTrigger extends StatelessWidget {
           frac,
         ),
         SendPhase.sent => (Icons.check_rounded, 'Sent', 1.0),
+        SendPhase.asking => (Icons.priority_high_rounded, 'Asking', 1.0),
         SendPhase.cancelled => (Icons.close_rounded, 'Cancelled', 1.0),
         SendPhase.notSent ||
         SendPhase.failed => (Icons.priority_high_rounded, 'Not sent', 1.0),
@@ -530,7 +552,7 @@ String durationText(Duration d) {
 Color _phaseColor(AppTokens t, SendPhase phase) => switch (phase) {
   SendPhase.checking || SendPhase.sending => t.accent,
   SendPhase.sent => t.ok,
-  SendPhase.cancelled => t.warn,
+  SendPhase.cancelled || SendPhase.asking => t.warn,
   SendPhase.notSent || SendPhase.failed => t.err,
 };
 

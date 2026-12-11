@@ -57,6 +57,13 @@ class FakeDeluge {
   bool holdChecking = false;
 
   void Function()? _checking;
+  String? _checkingId;
+
+  /// When `true`, the preset's path turns up on the Deluge while the next
+  /// send's samples go, so E55's second check, just before the preset's
+  /// write, finds it: Ask gives `SendClash` (the samples stay), Keep both
+  /// picks a free name again, Replace writes.
+  bool clashBeforePreset = false;
 
   _Held? _held;
 
@@ -95,6 +102,7 @@ class FakeDeluge {
     _emit(pb.FromEngine(sendProgress: pb.SendProgress(id: s.id)));
     if (holdChecking) {
       _checking = () => _afterChecking(s);
+      _checkingId = s.id;
       return;
     }
     _afterChecking(s);
@@ -168,7 +176,7 @@ class FakeDeluge {
           return;
       }
     }
-    final send = _Held(s.id, [
+    final send = _Held(s, [
       ...toSend,
       pb.SendProgress_File(path: path, size: Int64(fileBytes)),
     ], present);
@@ -187,6 +195,7 @@ class FakeDeluge {
     final checking = _checking;
     if (checking != null) {
       _checking = null;
+      _checkingId = null;
       holdChecking = false;
       checking();
       return;
@@ -200,6 +209,14 @@ class FakeDeluge {
   /// `CancelSend` (spec-v2 §7.2, §13.5): the held send stops, its partial
   /// file goes, and the samples sent whole before it stay.
   void cancel(String id) {
+    if (_checking != null && _checkingId == id) {
+      // Stopped while the Deluge was checked: nothing was written.
+      _checking = null;
+      _checkingId = null;
+      holdChecking = false;
+      _done(id, ok: false, error: 'cancelled');
+      return;
+    }
     final h = _held;
     if (h?.id != id) return;
     _held = null;
@@ -231,9 +248,51 @@ class FakeDeluge {
   void _finish(_Held send) {
     final error = nextError;
     if (error != null) {
+      // As the Engine's failure: the samples sent whole stay.
       nextError = null;
-      _done(send.id, ok: false, error: error);
+      final kept = send.whole;
+      for (final f in kept) {
+        files.add(f.path);
+      }
+      _emit(
+        pb.FromEngine(
+          sendDone: pb.SendDone(
+            id: send.id,
+            ok: false,
+            error: error,
+            sent: [for (final f in kept) f.path],
+            present: send.present,
+            bytesSent: Int64(send.done),
+          ),
+        ),
+      );
       return;
+    }
+    if (clashBeforePreset && send.files.length > 1) {
+      // The samples are whole; then the preset's path is checked again.
+      clashBeforePreset = false;
+      final preset = send.files.length - 1;
+      _progressTo(send, send.total - send.files[preset].size.toInt());
+      for (final f in send.files.take(preset)) {
+        files.add(f.path);
+      }
+      files.add(send.files[preset].path);
+      switch (send.request.onClash) {
+        case pb.SendToDeluge_OnClash.REPLACE:
+          break;
+        case pb.SendToDeluge_OnClash.KEEP_BOTH:
+          send.files[preset] = pb.SendProgress_File(
+            path: _keepBothName(send.request.path),
+            size: send.files[preset].size,
+          );
+        default:
+          _emit(
+            pb.FromEngine(
+              sendClash: pb.SendClash(id: send.id, path: send.request.path),
+            ),
+          );
+          return;
+      }
     }
     _progressTo(send, send.total);
     for (final f in send.files) {
@@ -309,9 +368,10 @@ class FakeDeluge {
 
 /// A send under way: what it writes, and how far it is.
 class _Held {
-  _Held(this.id, this.files, this.present);
+  _Held(this.request, this.files, this.present);
 
-  final String id;
+  final pb.SendToDeluge request;
+  String get id => request.id;
   final List<pb.SendProgress_File> files;
   final List<String> present;
   int done = 0;

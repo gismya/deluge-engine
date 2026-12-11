@@ -27,8 +27,13 @@ enum SendPhase {
   /// The user's Cancel stopped it.
   cancelled,
 
-  /// It stopped before writing anything: a sample at the same path with
-  /// another size, one nobody has, or the preset's clash left unanswered.
+  /// The preset's path is on the Deluge: the Replace or Keep both question
+  /// is up (spec-v2 §7.2 step 2).
+  asking,
+
+  /// The preset wasn't sent: a sample at the same path with another size or
+  /// one nobody has (nothing was written), or the preset's clash left
+  /// unanswered (the samples sent before it stay, [SendFlow.sentFiles]).
   notSent,
 
   /// It failed, or the Engine stopped.
@@ -192,15 +197,22 @@ class SendFlow extends ChangeNotifier {
     return (_endedAt ?? _now()).difference(from);
   }
 
-  /// About how long the rest takes: at the send's own rate once it has run
-  /// a few seconds, at [kDelugeBytesPerSecond] before.
+  /// About how long the rest takes: [kDelugeBytesPerSecond] for the first
+  /// 3 s, then blended into the send's own rate until [_rateSettles], so an
+  /// early stall (a timeout and a retry) doesn't read as hours.
   Duration? get timeLeft {
     if (_phase != SendPhase.sending || _total <= 0) return null;
     var rate = kDelugeBytesPerSecond;
     final secs = elapsed.inMilliseconds / 1000;
-    if (secs >= 3 && _done > 0) rate = _done / secs;
+    if (secs >= 3 && _done > 0) {
+      final own = (secs / _rateSettles.inSeconds).clamp(0.0, 1.0);
+      rate = own * (_done / secs) + (1 - own) * kDelugeBytesPerSecond;
+    }
+    if (rate <= 0) return null;
     return Duration(seconds: ((_total - _done) / rate).round());
   }
+
+  static const Duration _rateSettles = Duration(seconds: 10);
 
   /// Minimizes the dock to the send trigger, or brings it back (the dock's
   /// minimize button, the trigger, ⌘⇧U).
@@ -238,7 +250,16 @@ class SendFlow extends ChangeNotifier {
     _cancelling = true;
     _status('Cancelling the send…');
     notifyListeners();
-    await backend.cancelSend(id);
+    try {
+      await backend.cancelSend(id);
+    } catch (e) {
+      // The Cancel never reached the Engine: the send goes on, and Cancel
+      // can be tapped again.
+      if (_id != id) return;
+      _cancelling = false;
+      _status("Couldn't cancel the send: $e", error: true);
+      if (!_disposed) notifyListeners();
+    }
   }
 
   /// The send has a file to send and none is under way: the sound has a file
@@ -327,6 +348,16 @@ class SendFlow extends ChangeNotifier {
         final c = msg.sendClash;
         if (c.id != _id) return;
         _status('${c.path} is already on the Deluge');
+        // After samples, the Engine checks the preset's path again just
+        // before its write (E55): every sample before it is whole on the
+        // Deluge and stays there.
+        if (_files.length > 1) {
+          _sentFiles = List.unmodifiable([
+            for (final f in _files.take(_files.length - 1)) f.path,
+          ]);
+        }
+        _phase = SendPhase.asking;
+        _presetClash = c.path;
         // The resend asks for the same path as this send, not the Engine's
         // normalised one.
         _end(
@@ -417,7 +448,8 @@ class SendFlow extends ChangeNotifier {
     if (!_disposed) notifyListeners();
   }
 
-  /// The user cancelled a clash's question: nothing was sent.
+  /// The user cancelled a clash's question: the preset wasn't sent (and
+  /// the samples sent before the question stay, [sentFiles]).
   void notSent(String path) {
     _status('Not sent: $path is already on the Deluge');
     if (busy || _phase == null) return;
@@ -447,6 +479,16 @@ class SendFlow extends ChangeNotifier {
     }
     _phase = SendPhase.failed;
     _error = 'the Engine stopped during the send';
+    // The samples before the one under way were whole on the Deluge.
+    if (_files.length > 1 && _current > 0) {
+      _sentFiles = List.unmodifiable([
+        for (final f in _files.take(_current)) f.path,
+      ]);
+      final n = _current;
+      _error +=
+          "; the preset wasn't sent; $n ${n == 1 ? 'sample' : 'samples'} "
+          'sent before it ${n == 1 ? 'stays' : 'stay'} on the Deluge';
+    }
     _end(SendOutcome(FlowEnd.abandoned, path: _path));
   }
 
