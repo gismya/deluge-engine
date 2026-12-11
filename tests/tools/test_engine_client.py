@@ -79,6 +79,17 @@ class SetupMessageTests(unittest.TestCase):
         self.assertEqual(edit.edit.cables[0].depth_of, "velocity")
         self.assertTrue(edit.edit.drag)
 
+        # E52: EditKit's three changes; add_drum's xml is optional (absent: the firmware's new drum).
+        add = engine_client.add_drum_message()
+        self.assertEqual((add.WhichOneof("kind"), add.edit_kit.WhichOneof("change")), ("edit_kit", "add_drum"))
+        self.assertEqual(add.edit_kit.add_drum.after, -1)
+        self.assertFalse(add.edit_kit.add_drum.HasField("xml"))
+        back = engine_client.add_drum_message(2, "<sound/>")
+        self.assertEqual((back.edit_kit.add_drum.after, back.edit_kit.add_drum.xml), (2, "<sound/>"))
+        self.assertEqual(engine_client.remove_drum_message(3).edit_kit.remove_drum.index, 3)
+        move = engine_client.move_drum_message(0, 4).edit_kit.move_drum
+        self.assertEqual((move.from_index, move.to_index), (0, 4))
+
         save = engine_client.save_sound_message("SYNTHS/New.XML", overwrite=True)
         self.assertEqual((save.save_sound.path, save.save_sound.overwrite), ("SYNTHS/New.XML", True))
 
