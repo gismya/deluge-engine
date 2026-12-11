@@ -38,6 +38,14 @@ card, spec-v2 §2): a base preset `<id>.xml` and a ranges table `<id>.ranges.jso
   the base has them. A cable's destination is its protocol name (the catalogue's `cable_destinations`).
 - `targets`: `rms_db` and `release_s` for the playability rules (spec-v2 §8.4); `caps` holds a Setting's highest
   display value, checked on the rolled values.
+- `kind` (E56): "synth" (left out) or "kit". A Kit's base is a `<kit>` file; its drums' Settings are named
+  `soundSources.<i>.<name>` (spec-v2 §13.1, i counting the base's drums), and its `fixed` holds the Kit's volume and
+  each sound drum's volume, synth mode and polyphony (KIT_DRUM_FIXED) instead of REQUIRED_FIXED. A Kit has no cables.
+- `samples` (E56, spec-v2 §13.7): {fileName Setting: WORD}. A roll picks each such file at random, before the ranges,
+  from the card's WAV files under SAMPLES/ in a folder whose name holds WORD (any case; files in its subfolders count
+  too). A Kit's drum whose word finds nothing is left out of the roll (none found: "no drum samples under SAMPLES/");
+  a Synth's fails the roll. Kit words are spec-v2 §13.7's DRUM_WORDS; a Synth's file is a Wavetable's (WAVETABLE).
+- A DX7 voice's Settings (`osc1.dx7patch.<param>`) are read from the base's `dx7patch` bytes (spec-v2 §13.4's names).
 
 The check (`--check`, and every build): every name exists and can be set, every range and cap fits the Setting's
 display range, every choice is an option, every cable is one the firmware lets an edit make, every base file parses
@@ -73,6 +81,13 @@ AREAS = ("oscillators", "filter", "envelopes", "modulation", "fx")
 REQUIRED_FIXED = ("defaultParams.volume", "mode", "polyphonic", "maxVoices", "arpeggiator.arpMode",
                   "arpeggiator.noteMode", "arpeggiator.octaveMode")
 XML_DELIMITER = "deluge_xml"  # the raw string's delimiter in the generated table
+KINDS = ("synth", "kit")
+KIT_FIXED = ("defaultParams.volume",)  # a Kit's own volume
+KIT_DRUM_FIXED = ("defaultParams.volume", "mode", "polyphonic")  # each sound drum's, as soundSources.<i>.<name>
+DRUM_WORDS = ("KICK", "SNARE", "HAT", "CLAP", "TOM", "PERC", "CYMBAL", "RIDE", "CRASH")  # spec-v2 §13.7
+WAVETABLE_WORD = "WAVETABLE"
+DRUM = re.compile(r"soundSources\.(\d+)\.(.+)")
+DX7_PATCH = re.compile(r"(osc1)\.dx7patch\.(?:op([1-6])\.)?(\w+)")
 
 
 class TemplateError(Exception):
@@ -134,9 +149,48 @@ def shown_number(setting, stored):
     return stored
 
 
+def kit_drums(kit):
+    """A Kit file's drums, in file order (every kind: spec-v2 §13.1's i counts them all)."""
+    sources = kit.find("soundSources")
+    return [] if sources is None else list(sources)
+
+
+def dx7_value(patch_hex, op, param):
+    """One DX7 parameter of a `dx7patch` (156 bytes, operator 6 first; tools/sound_catalogue.py's names), or None."""
+    from sound_catalogue import DX7_OP_NAMES, DX7_VOICE_NAMES
+    try:
+        patch = bytes.fromhex(patch_hex)
+    except ValueError:
+        return None
+    if op is not None:
+        if param not in DX7_OP_NAMES:
+            return None
+        at = (6 - int(op)) * len(DX7_OP_NAMES) + DX7_OP_NAMES.index(param)
+    elif param in DX7_VOICE_NAMES:
+        at = 6 * len(DX7_OP_NAMES) + DX7_VOICE_NAMES.index(param)
+    elif param == "transpose":
+        at = 6 * len(DX7_OP_NAMES) + len(DX7_VOICE_NAMES)
+    else:
+        return None
+    return patch[at] if at < len(patch) else None
+
+
 def base_value(sound, name):
     """The base preset's value of Setting `name` (its path below <sound>, attributes and child tags alike, spec-v2
-    §5.3): a number (hex as the file's signed 32-bit form) or a string; None when the file doesn't hold it."""
+    §5.3): a number (hex as the file's signed 32-bit form) or a string; None when the file doesn't hold it. In a Kit
+    (`sound` is its <kit>), `soundSources.<i>.<name>` is drum i's; a DX7 parameter is read from `dx7patch`."""
+    drum = DRUM.fullmatch(name)
+    if drum and sound.tag == "kit":
+        drums = kit_drums(sound)
+        i = int(drum.group(1))
+        return base_value(drums[i], drum.group(2)) if i < len(drums) else None
+    dx7 = DX7_PATCH.fullmatch(name)
+    if dx7:
+        osc = sound.find(dx7.group(1))
+        patch = None if osc is None else osc.get("dx7patch")
+        if patch is None and osc is not None and osc.find("dx7patch") is not None:
+            patch = (osc.find("dx7patch").text or "").strip()
+        return None if patch is None else dx7_value(patch, dx7.group(2), dx7.group(3))
     *path, last = name.split(".")
     el = sound
     for part in path:
@@ -183,7 +237,9 @@ def parse_base(text):
     root = ET.fromstring("<r>" + body + "</r>")
     sound = root.find("sound")
     if sound is None:
-        raise ET.ParseError("no <sound> element")
+        sound = root.find("kit")
+    if sound is None:
+        raise ET.ParseError("no <sound> or <kit> element")
     return sound
 
 
@@ -200,7 +256,17 @@ class Checker:
         self.destinations = {d["name"]: d for d in catalogue["cable_destinations"]}
         self.sources = {s["name"] for s in catalogue["patch_sources"]}
 
-    def setting(self, name, where):
+    def setting(self, name, where, drums=None):
+        """The catalogue's Setting for `name`. In a Kit (`drums`: its base's drums), only a sound drum's Settings,
+        `soundSources.<i>.<name>`."""
+        if drums is not None:
+            m = DRUM.fullmatch(name)
+            if m is None:
+                raise TemplateError(f"{where}: a Kit template draws only its drums' Settings (soundSources.<i>.<name>)")
+            i = int(m.group(1))
+            if i >= len(drums) or drums[i].tag != "sound":
+                raise TemplateError(f"{where}: the base has no sound drum {i}")
+            name = m.group(2)
         s = self.settings.get(name)
         if s is None:
             raise TemplateError(f"{where}: unknown Setting {name!r}")
@@ -258,10 +324,10 @@ class Checker:
             raise TemplateError(f"{where}: {key!r} is outside {setting['name']!r}'s range {allowed}")
         return stored_number(setting, shown)
 
-    def base_in_range(self, sound, setting, spec, candidates, where):
+    def base_in_range(self, sound, name, setting, spec, candidates, where):
         """The base's value of a ranged Setting must be one the range could draw, so a draw that leaves it (a Setting
         the drawn sound hides keeps the base's value) never holds a value outside the template."""
-        have = base_value(sound, setting["name"])
+        have = base_value(sound, name)
         if have is None:
             raise TemplateError(f"{where}: the base file doesn't hold it (write every ranged Setting in the base)")
         if "choices" in spec:
@@ -304,6 +370,31 @@ class Checker:
             raise TemplateError(f"{where}: display {[lo, hi]} holds only 0, which deletes the cable")
         return amounts
 
+    def samples(self, t, sound, drums, where):
+        """spec-v2 §13.7's picks: [(fileName Setting, WORD, area)], in the table's order."""
+        samples = t.get("samples", {})
+        if not isinstance(samples, dict):
+            raise TemplateError(f"{where}: samples is an object of fileName Setting: WORD")
+        if drums is not None and not samples:
+            raise TemplateError(f"{where}: a Kit template picks its drums' samples (samples)")
+        out = []
+        for name, word in samples.items():
+            w = f"{where}: samples.{name}"
+            s = self.setting(name, w, drums)
+            if s.get("route") != "sample_file":
+                raise TemplateError(f"{w}: not a file Setting (an oscillator's fileName)")
+            if name in t.get("ranges", {}) or name in t.get("fixed", []):
+                raise TemplateError(f"{w}: it is also ranged or fixed")
+            words = DRUM_WORDS if drums is not None else (WAVETABLE_WORD,)
+            if word not in words:
+                raise TemplateError(f"{w}: {word!r} isn't one of {list(words)} (spec-v2 §13.7)")
+            osc_type = "sample" if drums is not None else "wavetable"
+            have = base_value(sound, name.rsplit(".", 1)[0] + ".type")
+            if have != osc_type:
+                raise TemplateError(f"{w}: its oscillator in the base must be a {osc_type} (it is {have!r})")
+            out.append((name, word, self.area(s, {}, w)))
+        return out
+
     def template(self, path):
         """Checks one ranges table; returns it in the generated table's form."""
         where = path.name
@@ -311,7 +402,7 @@ class Checker:
             t = json.loads(path.read_text(encoding="utf-8"))
         except json.JSONDecodeError as e:
             raise TemplateError(f"{where}: not JSON: {e}") from None
-        keys = set(t) - {"id", "name", "base", "fixed", "ranges", "cables", "targets"}
+        keys = set(t) - {"id", "name", "kind", "base", "fixed", "ranges", "cables", "targets", "samples"}
         if keys:
             raise TemplateError(f"{where}: unknown keys {sorted(keys)}")
         tid = t.get("id")
@@ -337,17 +428,33 @@ class Checker:
             # The firmware's new synth (setupAsBlankSynth): its values are checked by the Engine when it rolls.
             base, xml, sound = Path(f"setupAsBlankSynth ({tid})"), "", None
 
+        kind = t.get("kind", "synth")
+        if kind not in KINDS:
+            raise TemplateError(f"{where}: kind is one of {list(KINDS)}")
+        drums = None
+        if kind == "kit":
+            if sound is None or sound.tag != "kit":
+                raise TemplateError(f"{where}: a Kit template's base is a <kit> file")
+            drums = kit_drums(sound)
+        elif sound is not None and sound.tag != "sound":
+            raise TemplateError(f"{where}: a Synth template's base is a <sound> file")
+
         fixed = t.get("fixed")
         if not isinstance(fixed, list):
             raise TemplateError(f"{where}: fixed is a list of Setting names")
         for name in fixed:
-            if name not in self.settings:
+            m = DRUM.fullmatch(name) if drums is not None else None
+            if (m.group(2) if m else name) not in self.settings:
                 raise TemplateError(f"{where}: fixed: unknown Setting {name!r}")
-        missing = [n for n in REQUIRED_FIXED if n not in fixed]
+        required = REQUIRED_FIXED
+        if drums is not None:
+            required = KIT_FIXED + tuple(f"soundSources.{i}.{n}" for i, d in enumerate(drums) if d.tag == "sound"
+                                         for n in KIT_DRUM_FIXED)
+        missing = [n for n in required if n not in fixed]
         if missing:
             raise TemplateError(f"{where}: fixed must hold {missing} (spec-v2 §8.2)")
         arp = sound.find("arpeggiator") if sound is not None else None
-        if sound is not None and (arp is None or arp.get("arpMode") != "off"):
+        if drums is None and sound is not None and (arp is None or arp.get("arpMode") != "off"):
             raise TemplateError(f"{base.name}: the arp must be off (<arpeggiator arpMode=\"off\" ...>)")
 
         ranges = t.get("ranges")
@@ -360,16 +467,18 @@ class Checker:
                 raise TemplateError(f"{w}: it is fixed")
             if not isinstance(spec, dict):
                 raise TemplateError(f"{w}: a range is an object")
-            s = self.setting(name, w)
+            s = self.setting(name, w, drums)
             candidates = self.candidates(s, spec, w)
             if sound is not None:
-                self.base_in_range(sound, s, spec, candidates, f"{base.name}: {name}")
+                self.base_in_range(sound, name, s, spec, candidates, f"{base.name}: {name}")
             out_ranges.append((name, self.area(s, spec, w), candidates, "display" in spec))
 
         cables = t.get("cables", {"count": [0, 0], "from": []})
         if not isinstance(cables, dict) or set(cables) != {"count", "from"} or not isinstance(cables["from"], list):
             raise TemplateError(f"{where}: cables is {{count, from}}")
         lo, hi = check_int_pair(cables["count"], f"{where}: cables.count")
+        if drums is not None and (cables["from"] or hi):
+            raise TemplateError(f"{where}: a Kit template has no cables")
         if lo < 0 or hi > min(MAX_CABLES, len(cables["from"])):
             raise TemplateError(f"{where}: cables.count must be within 0..{min(MAX_CABLES, len(cables['from']))}")
         out_cables, seen = [], set()
@@ -398,7 +507,8 @@ class Checker:
         out_caps = []
         for name, shown in caps.items():
             w = f"{where}: targets.caps.{name}"
-            s = self.settings.get(name)
+            m = DRUM.fullmatch(name) if drums is not None else None
+            s = self.settings.get(m.group(2) if m else name)
             if s is None or s.get("not_in_preset") or s["value_type"] != "number":
                 raise TemplateError(f"{w}: not a number Setting of the preset")
             allowed = display_range(s)
@@ -410,12 +520,15 @@ class Checker:
                 raise TemplateError(f"{base.name}: {name} is {shown_number(s, have)}, above its cap {shown}")
             out_caps.append((name, cap, str(shown)))
 
-        return dict(id=tid, name=t["name"], xml=xml, ranges=out_ranges, cables=out_cables, cable_count=(lo, hi),
-                    rms_db=float(rms), release_s=float(release), caps=out_caps)
+        samples = self.samples(t, sound, drums, where) if sound is not None else []
+        if sound is None and t.get("samples"):
+            raise TemplateError(f"{where}: samples needs a base file")
+        return dict(id=tid, name=t["name"], kind=kind, xml=xml, ranges=out_ranges, cables=out_cables,
+                    cable_count=(lo, hi), rms_db=float(rms), release_s=float(release), caps=out_caps, samples=samples)
 
 
-# spec-v2 §8.1's order, which Templates (§10.5) keeps; a template not listed goes after them, by id.
-ORDER = ("bass", "lead", "pad", "pluck", "keys", "bell", "texture", "fx", "blank")
+# spec-v2 §8.1's order, which Templates (§10.5) keeps, then §13.7's (E56); a template not listed goes after them, by id.
+ORDER = ("bass", "lead", "pad", "pluck", "keys", "bell", "texture", "fx", "blank", "wavetable", "dx7", "kit")
 
 
 def template_paths(folder=TEMPLATES):
@@ -475,13 +588,15 @@ def generate(templates):
                        [f"{{{c_string(s)}, {c_string(d)}, {p}_c{i}}}" for i, (s, d, _) in enumerate(t["cables"])])
         out += c_array("Cap", f"{p}_caps",
                        [f"{{{c_string(n)}, INT64_C({v}), {c_string(shown)}}}" for n, v, shown in t["caps"]])
+        out += c_array("SamplePick", f"{p}_samples",
+                       [f"{{{c_string(n)}, {c_string(w)}, {c_string(a)}}}" for n, w, a in t["samples"]])
         names.append(p)
         out.append("")
     out.append("constexpr Template kTemplates[] = {")
     for t, p in zip(templates, names):
         lo, hi = t["cable_count"]
         out.append(f"\t{{{c_string(t['id'])}, {c_string(t['name'])}, {p}_xml, {p}_ranges, {p}_cables, {lo}, {hi}, "
-                   f"{t['rms_db']!r}, {t['release_s']!r}, {p}_caps}},")
+                   f"{t['rms_db']!r}, {t['release_s']!r}, {p}_caps, {c_string(t['kind'])}, {p}_samples}},")
     out.append("};")
     return "\n".join(out) + "\n"
 

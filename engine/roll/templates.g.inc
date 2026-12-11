@@ -351,6 +351,7 @@ constexpr CableEntry k_bass_cables[] = {
 constexpr Cap k_bass_caps[] = {
 	{"defaultParams.lpfResonance", INT64_C(-858993473), "15"},
 };
+constexpr std::span<const SamplePick> k_bass_samples{};
 
 // ---- lead: Lead
 constexpr std::string_view k_lead_xml = R"deluge_xml(<?xml version="1.0" encoding="UTF-8"?>
@@ -804,6 +805,7 @@ constexpr CableEntry k_lead_cables[] = {
 constexpr Cap k_lead_caps[] = {
 	{"defaultParams.lpfResonance", INT64_C(-601295438), "18"},
 };
+constexpr std::span<const SamplePick> k_lead_samples{};
 
 // ---- pad: Pad
 constexpr std::string_view k_pad_xml = R"deluge_xml(<?xml version="1.0" encoding="UTF-8"?>
@@ -1278,6 +1280,7 @@ constexpr CableEntry k_pad_cables[] = {
 constexpr Cap k_pad_caps[] = {
 	{"defaultParams.lpfResonance", INT64_C(-858993473), "15"},
 };
+constexpr std::span<const SamplePick> k_pad_samples{};
 
 // ---- pluck: Pluck
 constexpr std::string_view k_pluck_xml = R"deluge_xml(<?xml version="1.0" encoding="UTF-8"?>
@@ -1648,6 +1651,7 @@ constexpr CableEntry k_pluck_cables[] = {
 constexpr Cap k_pluck_caps[] = {
 	{"defaultParams.lpfResonance", INT64_C(-601295438), "18"},
 };
+constexpr std::span<const SamplePick> k_pluck_samples{};
 
 // ---- keys: Keys
 constexpr std::string_view k_keys_xml = R"deluge_xml(<?xml version="1.0" encoding="UTF-8"?>
@@ -2117,6 +2121,7 @@ constexpr Cap k_keys_caps[] = {
 	{"defaultParams.modulator1Feedback", INT64_C(-1632087578), "6"},
 	{"defaultParams.carrier1Feedback", INT64_C(-1803886268), "4"},
 };
+constexpr std::span<const SamplePick> k_keys_samples{};
 
 // ---- bell: Bell
 constexpr std::string_view k_bell_xml = R"deluge_xml(<?xml version="1.0" encoding="UTF-8"?>
@@ -2641,6 +2646,7 @@ constexpr Cap k_bell_caps[] = {
 	{"defaultParams.modulator1Feedback", INT64_C(-1460288888), "8"},
 	{"defaultParams.carrier1Feedback", INT64_C(-1632087578), "6"},
 };
+constexpr std::span<const SamplePick> k_bell_samples{};
 
 // ---- texture: Texture/Drone
 constexpr std::string_view k_texture_xml = R"deluge_xml(<?xml version="1.0" encoding="UTF-8"?>
@@ -3160,6 +3166,7 @@ constexpr CableEntry k_texture_cables[] = {
 constexpr Cap k_texture_caps[] = {
 	{"defaultParams.lpfResonance", INT64_C(-944892818), "14"},
 };
+constexpr std::span<const SamplePick> k_texture_samples{};
 
 // ---- fx: FX/Noise
 constexpr std::string_view k_fx_xml = R"deluge_xml(<?xml version="1.0" encoding="UTF-8"?>
@@ -3783,6 +3790,7 @@ constexpr CableEntry k_fx_cables[] = {
 constexpr Cap k_fx_caps[] = {
 	{"defaultParams.lpfResonance", INT64_C(-944892818), "14"},
 };
+constexpr std::span<const SamplePick> k_fx_samples{};
 
 // ---- blank: Blank
 constexpr std::string_view k_blank_xml = R"deluge_xml()deluge_xml";
@@ -3871,15 +3879,1708 @@ constexpr std::span<const CableEntry> k_blank_cables{};
 constexpr Cap k_blank_caps[] = {
 	{"defaultParams.lpfResonance", INT64_C(-1288490198), "10"},
 };
+constexpr std::span<const SamplePick> k_blank_samples{};
+
+// ---- wavetable: Wavetable
+constexpr std::string_view k_wavetable_xml = R"deluge_xml(<?xml version="1.0" encoding="UTF-8"?>
+<sound
+	firmwareVersion="c1.3.0"
+	earliestCompatibleFirmware="4.1.0-alpha"
+	polyphonic="poly"
+	voicePriority="1"
+	mode="subtractive"
+	modFXType="none"
+	lpfMode="24dB"
+	hpfMode="HPLadder"
+	filterRoute="H2L"
+	maxVoices="8">
+	<osc1
+		type="wavetable"
+		transpose="0"
+		cents="0"
+		retrigPhase="0"
+		fileName="" />
+	<osc2
+		type="sine"
+		transpose="-12"
+		cents="0"
+		retrigPhase="0" />
+	<lfo1 type="triangle" syncLevel="0" syncType="0" />
+	<lfo2 type="triangle" syncLevel="0" syncType="0" />
+	<lfo3 type="sine" syncLevel="0" syncType="0" />
+	<lfo4 type="triangle" syncLevel="0" syncType="0" />
+	<unison num="1" detune="8" spread="20" />
+	<defaultParams
+		portamento="0x80000000"
+		oscAVolume="0x7FFFFFFF"
+		oscAPulseWidth="0x00000000"
+		oscAWavetablePosition="0x00000000"
+		oscBVolume="0xB333332A"
+		oscBPulseWidth="0x00000000"
+		oscBWavetablePosition="0x00000000"
+		noiseVolume="0x80000000"
+		volume="0x3D70A3B5"
+		pan="0x00000000"
+		lpfFrequency="0x33333328"
+		lpfResonance="0x99999995"
+		hpfFrequency="0x80000000"
+		hpfResonance="0x80000000"
+		lfo1Rate="0xB333332A"
+		lfo2Rate="0xCCCCCCBF"
+		lfo3Rate="0x1999997E"
+		lfo4Rate="0x00000000"
+		modulator1Amount="0x80000000"
+		modulator1Feedback="0x80000000"
+		modulator2Amount="0x80000000"
+		modulator2Feedback="0x80000000"
+		carrier1Feedback="0x80000000"
+		carrier2Feedback="0x80000000"
+		modFXRate="0xCCCCCCBF"
+		modFXDepth="0xE6666654"
+		delayRate="0x00000000"
+		delayFeedback="0x80000000"
+		reverbAmount="0x80000000"
+		arpeggiatorRate="0x00000000"
+		stutterRate="0x00000000"
+		sampleRateReduction="0x80000000"
+		bitCrush="0x80000000"
+		modFXOffset="0x00000000"
+		modFXFeedback="0x00000000"
+		compressorShape="0x7FFFFFFF"
+		compressorThreshold="0x00000000"
+		lpfMorph="0x80000000"
+		hpfMorph="0x80000000"
+		waveFold="0x80000000">
+		<envelope1
+			attack="0x80000000"
+			decay="0x1999997E"
+			sustain="0x4CCCCCA8"
+			release="0xCCCCCCBF" />
+		<envelope2
+			attack="0x80000000"
+			decay="0x1999997E"
+			sustain="0xE6666654"
+			release="0x1999997E" />
+		<envelope3
+			attack="0x00000000"
+			decay="0x00000000"
+			sustain="0x00000000"
+			release="0x00000000" />
+		<envelope4
+			attack="0x00000000"
+			decay="0x00000000"
+			sustain="0x00000000"
+			release="0x00000000" />
+		<patchCables>
+			<patchCable
+				source="velocity"
+				destination="volume"
+				polarity="unipolar"
+				amount="0x20000000" />
+			<patchCable
+				source="envelope2"
+				destination="lpfFrequency"
+				polarity="unipolar"
+				amount="0x147AE140" />
+		</patchCables>
+		<equalizer
+			bass="0x00000000"
+			treble="0x00000000"
+			bassFrequency="0x00000000"
+			trebleFrequency="0x00000000" />
+	</defaultParams>
+	<arpeggiator
+		mode="off"
+		syncLevel="7"
+		numOctaves="2"
+		syncType="0"
+		arpMode="off"
+		noteMode="up"
+		octaveMode="up" />
+	<delay
+		pingPong="1"
+		analog="0"
+		syncLevel="7"
+		syncType="0" />
+</sound>
+)deluge_xml";
+constexpr Choice k_wavetable_r0[] = {
+	{"0", {false, INT64_C(-2147483648), ""}, 1},
+	{"1", {false, INT64_C(-2061584303), ""}, 1},
+	{"2", {false, INT64_C(-1975684958), ""}, 1},
+	{"3", {false, INT64_C(-1889785613), ""}, 1},
+	{"4", {false, INT64_C(-1803886268), ""}, 1},
+	{"5", {false, INT64_C(-1717986923), ""}, 1},
+	{"6", {false, INT64_C(-1632087578), ""}, 1},
+	{"7", {false, INT64_C(-1546188233), ""}, 1},
+	{"8", {false, INT64_C(-1460288888), ""}, 1},
+	{"9", {false, INT64_C(-1374389543), ""}, 1},
+	{"10", {false, INT64_C(-1288490198), ""}, 1},
+	{"11", {false, INT64_C(-1202590853), ""}, 1},
+	{"12", {false, INT64_C(-1116691508), ""}, 1},
+	{"13", {false, INT64_C(-1030792163), ""}, 1},
+	{"14", {false, INT64_C(-944892818), ""}, 1},
+	{"15", {false, INT64_C(-858993473), ""}, 1},
+	{"16", {false, INT64_C(-773094128), ""}, 1},
+	{"17", {false, INT64_C(-687194783), ""}, 1},
+	{"18", {false, INT64_C(-601295438), ""}, 1},
+	{"19", {false, INT64_C(-515396093), ""}, 1},
+	{"20", {false, INT64_C(-429496748), ""}, 1},
+	{"21", {false, INT64_C(-343597403), ""}, 1},
+	{"22", {false, INT64_C(-257698058), ""}, 1},
+	{"23", {false, INT64_C(-171798713), ""}, 1},
+	{"24", {false, INT64_C(-85899368), ""}, 1},
+	{"25", {false, INT64_C(-23), ""}, 1},
+	{"26", {false, INT64_C(85899322), ""}, 1},
+	{"27", {false, INT64_C(171798667), ""}, 1},
+	{"28", {false, INT64_C(257698012), ""}, 1},
+	{"29", {false, INT64_C(343597357), ""}, 1},
+	{"30", {false, INT64_C(429496702), ""}, 1},
+	{"31", {false, INT64_C(515396047), ""}, 1},
+	{"32", {false, INT64_C(601295392), ""}, 1},
+	{"33", {false, INT64_C(687194737), ""}, 1},
+	{"34", {false, INT64_C(773094082), ""}, 1},
+	{"35", {false, INT64_C(858993427), ""}, 1},
+	{"36", {false, INT64_C(944892772), ""}, 1},
+	{"37", {false, INT64_C(1030792117), ""}, 1},
+	{"38", {false, INT64_C(1116691462), ""}, 1},
+	{"39", {false, INT64_C(1202590807), ""}, 1},
+	{"40", {false, INT64_C(1288490152), ""}, 1},
+	{"41", {false, INT64_C(1374389497), ""}, 1},
+	{"42", {false, INT64_C(1460288842), ""}, 1},
+	{"43", {false, INT64_C(1546188187), ""}, 1},
+	{"44", {false, INT64_C(1632087532), ""}, 1},
+	{"45", {false, INT64_C(1717986877), ""}, 1},
+	{"46", {false, INT64_C(1803886222), ""}, 1},
+	{"47", {false, INT64_C(1889785567), ""}, 1},
+	{"48", {false, INT64_C(1975684912), ""}, 1},
+	{"49", {false, INT64_C(2061584257), ""}, 1},
+	{"50", {false, INT64_C(2147483647), ""}, 1},
+};
+constexpr Choice k_wavetable_r1[] = {
+	{"sine", {true, 0, "sine"}, 3},
+	{"triangle", {true, 0, "triangle"}, 1},
+};
+constexpr Choice k_wavetable_r2[] = {
+	{"0", {false, INT64_C(-2147483648), ""}, 1},
+	{"1", {false, INT64_C(-2061584303), ""}, 1},
+	{"2", {false, INT64_C(-1975684958), ""}, 1},
+	{"3", {false, INT64_C(-1889785613), ""}, 1},
+	{"4", {false, INT64_C(-1803886268), ""}, 1},
+	{"5", {false, INT64_C(-1717986923), ""}, 1},
+	{"6", {false, INT64_C(-1632087578), ""}, 1},
+	{"7", {false, INT64_C(-1546188233), ""}, 1},
+	{"8", {false, INT64_C(-1460288888), ""}, 1},
+	{"9", {false, INT64_C(-1374389543), ""}, 1},
+	{"10", {false, INT64_C(-1288490198), ""}, 1},
+	{"11", {false, INT64_C(-1202590853), ""}, 1},
+	{"12", {false, INT64_C(-1116691508), ""}, 1},
+	{"13", {false, INT64_C(-1030792163), ""}, 1},
+	{"14", {false, INT64_C(-944892818), ""}, 1},
+	{"15", {false, INT64_C(-858993473), ""}, 1},
+	{"16", {false, INT64_C(-773094128), ""}, 1},
+	{"17", {false, INT64_C(-687194783), ""}, 1},
+	{"18", {false, INT64_C(-601295438), ""}, 1},
+	{"19", {false, INT64_C(-515396093), ""}, 1},
+	{"20", {false, INT64_C(-429496748), ""}, 1},
+};
+constexpr Choice k_wavetable_r3[] = {
+	{"1", {false, INT64_C(1), ""}, 3},
+	{"2", {false, INT64_C(2), ""}, 2},
+};
+constexpr Choice k_wavetable_r4[] = {
+	{"4", {false, INT64_C(4), ""}, 1},
+	{"5", {false, INT64_C(5), ""}, 1},
+	{"6", {false, INT64_C(6), ""}, 1},
+	{"7", {false, INT64_C(7), ""}, 1},
+	{"8", {false, INT64_C(8), ""}, 1},
+	{"9", {false, INT64_C(9), ""}, 1},
+	{"10", {false, INT64_C(10), ""}, 1},
+	{"11", {false, INT64_C(11), ""}, 1},
+	{"12", {false, INT64_C(12), ""}, 1},
+};
+constexpr Choice k_wavetable_r5[] = {
+	{"28", {false, INT64_C(257698012), ""}, 1},
+	{"29", {false, INT64_C(343597357), ""}, 1},
+	{"30", {false, INT64_C(429496702), ""}, 1},
+	{"31", {false, INT64_C(515396047), ""}, 1},
+	{"32", {false, INT64_C(601295392), ""}, 1},
+	{"33", {false, INT64_C(687194737), ""}, 1},
+	{"34", {false, INT64_C(773094082), ""}, 1},
+	{"35", {false, INT64_C(858993427), ""}, 1},
+	{"36", {false, INT64_C(944892772), ""}, 1},
+	{"37", {false, INT64_C(1030792117), ""}, 1},
+	{"38", {false, INT64_C(1116691462), ""}, 1},
+	{"39", {false, INT64_C(1202590807), ""}, 1},
+	{"40", {false, INT64_C(1288490152), ""}, 1},
+	{"41", {false, INT64_C(1374389497), ""}, 1},
+	{"42", {false, INT64_C(1460288842), ""}, 1},
+};
+constexpr Choice k_wavetable_r6[] = {
+	{"0", {false, INT64_C(-2147483648), ""}, 1},
+	{"1", {false, INT64_C(-2061584303), ""}, 1},
+	{"2", {false, INT64_C(-1975684958), ""}, 1},
+	{"3", {false, INT64_C(-1889785613), ""}, 1},
+	{"4", {false, INT64_C(-1803886268), ""}, 1},
+	{"5", {false, INT64_C(-1717986923), ""}, 1},
+	{"6", {false, INT64_C(-1632087578), ""}, 1},
+	{"7", {false, INT64_C(-1546188233), ""}, 1},
+	{"8", {false, INT64_C(-1460288888), ""}, 1},
+	{"9", {false, INT64_C(-1374389543), ""}, 1},
+	{"10", {false, INT64_C(-1288490198), ""}, 1},
+	{"11", {false, INT64_C(-1202590853), ""}, 1},
+	{"12", {false, INT64_C(-1116691508), ""}, 1},
+	{"13", {false, INT64_C(-1030792163), ""}, 1},
+	{"14", {false, INT64_C(-944892818), ""}, 1},
+	{"15", {false, INT64_C(-858993473), ""}, 1},
+};
+constexpr Choice k_wavetable_r7[] = {
+	{"0", {false, INT64_C(-2147483648), ""}, 1},
+	{"1", {false, INT64_C(-2061584303), ""}, 1},
+	{"2", {false, INT64_C(-1975684958), ""}, 1},
+	{"3", {false, INT64_C(-1889785613), ""}, 1},
+	{"4", {false, INT64_C(-1803886268), ""}, 1},
+	{"5", {false, INT64_C(-1717986923), ""}, 1},
+	{"6", {false, INT64_C(-1632087578), ""}, 1},
+	{"7", {false, INT64_C(-1546188233), ""}, 1},
+	{"8", {false, INT64_C(-1460288888), ""}, 1},
+	{"9", {false, INT64_C(-1374389543), ""}, 1},
+	{"10", {false, INT64_C(-1288490198), ""}, 1},
+};
+constexpr Choice k_wavetable_r8[] = {
+	{"25", {false, INT64_C(-23), ""}, 1},
+	{"26", {false, INT64_C(85899322), ""}, 1},
+	{"27", {false, INT64_C(171798667), ""}, 1},
+	{"28", {false, INT64_C(257698012), ""}, 1},
+	{"29", {false, INT64_C(343597357), ""}, 1},
+	{"30", {false, INT64_C(429496702), ""}, 1},
+	{"31", {false, INT64_C(515396047), ""}, 1},
+	{"32", {false, INT64_C(601295392), ""}, 1},
+	{"33", {false, INT64_C(687194737), ""}, 1},
+	{"34", {false, INT64_C(773094082), ""}, 1},
+	{"35", {false, INT64_C(858993427), ""}, 1},
+};
+constexpr Choice k_wavetable_r9[] = {
+	{"30", {false, INT64_C(429496702), ""}, 1},
+	{"31", {false, INT64_C(515396047), ""}, 1},
+	{"32", {false, INT64_C(601295392), ""}, 1},
+	{"33", {false, INT64_C(687194737), ""}, 1},
+	{"34", {false, INT64_C(773094082), ""}, 1},
+	{"35", {false, INT64_C(858993427), ""}, 1},
+	{"36", {false, INT64_C(944892772), ""}, 1},
+	{"37", {false, INT64_C(1030792117), ""}, 1},
+	{"38", {false, INT64_C(1116691462), ""}, 1},
+	{"39", {false, INT64_C(1202590807), ""}, 1},
+	{"40", {false, INT64_C(1288490152), ""}, 1},
+	{"41", {false, INT64_C(1374389497), ""}, 1},
+	{"42", {false, INT64_C(1460288842), ""}, 1},
+	{"43", {false, INT64_C(1546188187), ""}, 1},
+	{"44", {false, INT64_C(1632087532), ""}, 1},
+	{"45", {false, INT64_C(1717986877), ""}, 1},
+};
+constexpr Choice k_wavetable_r10[] = {
+	{"10", {false, INT64_C(-1288490198), ""}, 1},
+	{"11", {false, INT64_C(-1202590853), ""}, 1},
+	{"12", {false, INT64_C(-1116691508), ""}, 1},
+	{"13", {false, INT64_C(-1030792163), ""}, 1},
+	{"14", {false, INT64_C(-944892818), ""}, 1},
+	{"15", {false, INT64_C(-858993473), ""}, 1},
+	{"16", {false, INT64_C(-773094128), ""}, 1},
+	{"17", {false, INT64_C(-687194783), ""}, 1},
+	{"18", {false, INT64_C(-601295438), ""}, 1},
+	{"19", {false, INT64_C(-515396093), ""}, 1},
+	{"20", {false, INT64_C(-429496748), ""}, 1},
+	{"21", {false, INT64_C(-343597403), ""}, 1},
+	{"22", {false, INT64_C(-257698058), ""}, 1},
+};
+constexpr Choice k_wavetable_r11[] = {
+	{"0", {false, INT64_C(-2147483648), ""}, 1},
+	{"1", {false, INT64_C(-2061584303), ""}, 1},
+	{"2", {false, INT64_C(-1975684958), ""}, 1},
+	{"3", {false, INT64_C(-1889785613), ""}, 1},
+	{"4", {false, INT64_C(-1803886268), ""}, 1},
+	{"5", {false, INT64_C(-1717986923), ""}, 1},
+	{"6", {false, INT64_C(-1632087578), ""}, 1},
+	{"7", {false, INT64_C(-1546188233), ""}, 1},
+	{"8", {false, INT64_C(-1460288888), ""}, 1},
+	{"9", {false, INT64_C(-1374389543), ""}, 1},
+	{"10", {false, INT64_C(-1288490198), ""}, 1},
+	{"11", {false, INT64_C(-1202590853), ""}, 1},
+	{"12", {false, INT64_C(-1116691508), ""}, 1},
+	{"13", {false, INT64_C(-1030792163), ""}, 1},
+	{"14", {false, INT64_C(-944892818), ""}, 1},
+	{"15", {false, INT64_C(-858993473), ""}, 1},
+	{"16", {false, INT64_C(-773094128), ""}, 1},
+	{"17", {false, INT64_C(-687194783), ""}, 1},
+	{"18", {false, INT64_C(-601295438), ""}, 1},
+	{"19", {false, INT64_C(-515396093), ""}, 1},
+	{"20", {false, INT64_C(-429496748), ""}, 1},
+};
+constexpr Choice k_wavetable_r12[] = {
+	{"20", {false, INT64_C(-429496748), ""}, 1},
+	{"21", {false, INT64_C(-343597403), ""}, 1},
+	{"22", {false, INT64_C(-257698058), ""}, 1},
+	{"23", {false, INT64_C(-171798713), ""}, 1},
+	{"24", {false, INT64_C(-85899368), ""}, 1},
+	{"25", {false, INT64_C(-23), ""}, 1},
+	{"26", {false, INT64_C(85899322), ""}, 1},
+	{"27", {false, INT64_C(171798667), ""}, 1},
+	{"28", {false, INT64_C(257698012), ""}, 1},
+	{"29", {false, INT64_C(343597357), ""}, 1},
+	{"30", {false, INT64_C(429496702), ""}, 1},
+	{"31", {false, INT64_C(515396047), ""}, 1},
+	{"32", {false, INT64_C(601295392), ""}, 1},
+	{"33", {false, INT64_C(687194737), ""}, 1},
+	{"34", {false, INT64_C(773094082), ""}, 1},
+	{"35", {false, INT64_C(858993427), ""}, 1},
+};
+constexpr Choice k_wavetable_r13[] = {
+	{"8", {false, INT64_C(-1460288888), ""}, 1},
+	{"9", {false, INT64_C(-1374389543), ""}, 1},
+	{"10", {false, INT64_C(-1288490198), ""}, 1},
+	{"11", {false, INT64_C(-1202590853), ""}, 1},
+	{"12", {false, INT64_C(-1116691508), ""}, 1},
+	{"13", {false, INT64_C(-1030792163), ""}, 1},
+	{"14", {false, INT64_C(-944892818), ""}, 1},
+	{"15", {false, INT64_C(-858993473), ""}, 1},
+	{"16", {false, INT64_C(-773094128), ""}, 1},
+	{"17", {false, INT64_C(-687194783), ""}, 1},
+	{"18", {false, INT64_C(-601295438), ""}, 1},
+	{"19", {false, INT64_C(-515396093), ""}, 1},
+	{"20", {false, INT64_C(-429496748), ""}, 1},
+	{"21", {false, INT64_C(-343597403), ""}, 1},
+	{"22", {false, INT64_C(-257698058), ""}, 1},
+	{"23", {false, INT64_C(-171798713), ""}, 1},
+	{"24", {false, INT64_C(-85899368), ""}, 1},
+	{"25", {false, INT64_C(-23), ""}, 1},
+};
+constexpr Choice k_wavetable_r14[] = {
+	{"0", {false, INT64_C(-2147483648), ""}, 1},
+	{"1", {false, INT64_C(-2061584303), ""}, 1},
+	{"2", {false, INT64_C(-1975684958), ""}, 1},
+	{"3", {false, INT64_C(-1889785613), ""}, 1},
+	{"4", {false, INT64_C(-1803886268), ""}, 1},
+	{"5", {false, INT64_C(-1717986923), ""}, 1},
+	{"6", {false, INT64_C(-1632087578), ""}, 1},
+	{"7", {false, INT64_C(-1546188233), ""}, 1},
+	{"8", {false, INT64_C(-1460288888), ""}, 1},
+	{"9", {false, INT64_C(-1374389543), ""}, 1},
+	{"10", {false, INT64_C(-1288490198), ""}, 1},
+	{"11", {false, INT64_C(-1202590853), ""}, 1},
+	{"12", {false, INT64_C(-1116691508), ""}, 1},
+};
+constexpr Choice k_wavetable_c0[] = {
+	{"5", {false, INT64_C(107374182), ""}, 1},
+	{"6", {false, INT64_C(128849018), ""}, 1},
+	{"7", {false, INT64_C(150323855), ""}, 1},
+	{"8", {false, INT64_C(171798691), ""}, 1},
+	{"9", {false, INT64_C(193273528), ""}, 1},
+	{"10", {false, INT64_C(214748364), ""}, 1},
+	{"11", {false, INT64_C(236223201), ""}, 1},
+	{"12", {false, INT64_C(257698037), ""}, 1},
+	{"13", {false, INT64_C(279172874), ""}, 1},
+	{"14", {false, INT64_C(300647710), ""}, 1},
+	{"15", {false, INT64_C(322122547), ""}, 1},
+	{"16", {false, INT64_C(343597383), ""}, 1},
+	{"17", {false, INT64_C(365072220), ""}, 1},
+	{"18", {false, INT64_C(386547056), ""}, 1},
+	{"19", {false, INT64_C(408021893), ""}, 1},
+	{"20", {false, INT64_C(429496729), ""}, 1},
+	{"21", {false, INT64_C(450971566), ""}, 1},
+	{"22", {false, INT64_C(472446402), ""}, 1},
+	{"23", {false, INT64_C(493921239), ""}, 1},
+	{"24", {false, INT64_C(515396075), ""}, 1},
+	{"25", {false, INT64_C(536870911), ""}, 1},
+};
+constexpr Choice k_wavetable_c1[] = {
+	{"-25", {false, INT64_C(-536870912), ""}, 1},
+	{"-24", {false, INT64_C(-515396076), ""}, 1},
+	{"-23", {false, INT64_C(-493921240), ""}, 1},
+	{"-22", {false, INT64_C(-472446403), ""}, 1},
+	{"-21", {false, INT64_C(-450971567), ""}, 1},
+	{"-20", {false, INT64_C(-429496730), ""}, 1},
+	{"-19", {false, INT64_C(-408021894), ""}, 1},
+	{"-18", {false, INT64_C(-386547057), ""}, 1},
+	{"-17", {false, INT64_C(-365072221), ""}, 1},
+	{"-16", {false, INT64_C(-343597384), ""}, 1},
+	{"-15", {false, INT64_C(-322122548), ""}, 1},
+	{"-14", {false, INT64_C(-300647711), ""}, 1},
+	{"-13", {false, INT64_C(-279172875), ""}, 1},
+	{"-12", {false, INT64_C(-257698038), ""}, 1},
+	{"-11", {false, INT64_C(-236223202), ""}, 1},
+	{"-10", {false, INT64_C(-214748365), ""}, 1},
+	{"-9", {false, INT64_C(-193273529), ""}, 1},
+	{"-8", {false, INT64_C(-171798692), ""}, 1},
+	{"-7", {false, INT64_C(-150323856), ""}, 1},
+	{"-6", {false, INT64_C(-128849019), ""}, 1},
+	{"-5", {false, INT64_C(-107374183), ""}, 1},
+	{"-4", {false, INT64_C(-85899346), ""}, 1},
+	{"-3", {false, INT64_C(-64424510), ""}, 1},
+	{"-2", {false, INT64_C(-42949673), ""}, 1},
+	{"-1", {false, INT64_C(-21474837), ""}, 1},
+	{"1", {false, INT64_C(21474836), ""}, 1},
+	{"2", {false, INT64_C(42949672), ""}, 1},
+	{"3", {false, INT64_C(64424509), ""}, 1},
+	{"4", {false, INT64_C(85899345), ""}, 1},
+	{"5", {false, INT64_C(107374182), ""}, 1},
+	{"6", {false, INT64_C(128849018), ""}, 1},
+	{"7", {false, INT64_C(150323855), ""}, 1},
+	{"8", {false, INT64_C(171798691), ""}, 1},
+	{"9", {false, INT64_C(193273528), ""}, 1},
+	{"10", {false, INT64_C(214748364), ""}, 1},
+	{"11", {false, INT64_C(236223201), ""}, 1},
+	{"12", {false, INT64_C(257698037), ""}, 1},
+	{"13", {false, INT64_C(279172874), ""}, 1},
+	{"14", {false, INT64_C(300647710), ""}, 1},
+	{"15", {false, INT64_C(322122547), ""}, 1},
+	{"16", {false, INT64_C(343597383), ""}, 1},
+	{"17", {false, INT64_C(365072220), ""}, 1},
+	{"18", {false, INT64_C(386547056), ""}, 1},
+	{"19", {false, INT64_C(408021893), ""}, 1},
+	{"20", {false, INT64_C(429496729), ""}, 1},
+	{"21", {false, INT64_C(450971566), ""}, 1},
+	{"22", {false, INT64_C(472446402), ""}, 1},
+	{"23", {false, INT64_C(493921239), ""}, 1},
+	{"24", {false, INT64_C(515396075), ""}, 1},
+	{"25", {false, INT64_C(536870911), ""}, 1},
+};
+constexpr Choice k_wavetable_c2[] = {
+	{"5", {false, INT64_C(107374182), ""}, 1},
+	{"6", {false, INT64_C(128849018), ""}, 1},
+	{"7", {false, INT64_C(150323855), ""}, 1},
+	{"8", {false, INT64_C(171798691), ""}, 1},
+	{"9", {false, INT64_C(193273528), ""}, 1},
+	{"10", {false, INT64_C(214748364), ""}, 1},
+	{"11", {false, INT64_C(236223201), ""}, 1},
+	{"12", {false, INT64_C(257698037), ""}, 1},
+	{"13", {false, INT64_C(279172874), ""}, 1},
+	{"14", {false, INT64_C(300647710), ""}, 1},
+	{"15", {false, INT64_C(322122547), ""}, 1},
+};
+constexpr RangeEntry k_wavetable_ranges[] = {
+	{"defaultParams.oscAWavetablePosition", "oscillators", k_wavetable_r0, true},
+	{"osc2.type", "oscillators", k_wavetable_r1, false},
+	{"defaultParams.oscBVolume", "oscillators", k_wavetable_r2, true},
+	{"unison.num", "oscillators", k_wavetable_r3, false},
+	{"unison.detune", "oscillators", k_wavetable_r4, true},
+	{"defaultParams.lpfFrequency", "filter", k_wavetable_r5, true},
+	{"defaultParams.lpfResonance", "filter", k_wavetable_r6, true},
+	{"defaultParams.envelope1.attack", "envelopes", k_wavetable_r7, true},
+	{"defaultParams.envelope1.decay", "envelopes", k_wavetable_r8, true},
+	{"defaultParams.envelope1.sustain", "envelopes", k_wavetable_r9, true},
+	{"defaultParams.envelope1.release", "envelopes", k_wavetable_r10, true},
+	{"defaultParams.envelope2.attack", "envelopes", k_wavetable_r11, true},
+	{"defaultParams.envelope2.decay", "envelopes", k_wavetable_r12, true},
+	{"defaultParams.lfo1Rate", "modulation", k_wavetable_r13, true},
+	{"defaultParams.reverbAmount", "fx", k_wavetable_r14, true},
+};
+constexpr CableEntry k_wavetable_cables[] = {
+	{"lfo1", "defaultParams.oscAWavetablePosition", k_wavetable_c0},
+	{"envelope2", "defaultParams.oscAWavetablePosition", k_wavetable_c1},
+	{"velocity", "defaultParams.lpfFrequency", k_wavetable_c2},
+};
+constexpr Cap k_wavetable_caps[] = {
+	{"defaultParams.lpfResonance", INT64_C(-858993473), "15"},
+};
+constexpr SamplePick k_wavetable_samples[] = {
+	{"osc1.fileName", "WAVETABLE", "oscillators"},
+};
+
+// ---- dx7: DX7
+constexpr std::string_view k_dx7_xml = R"deluge_xml(<?xml version="1.0" encoding="UTF-8"?>
+<sound
+	firmwareVersion="c1.3.0"
+	earliestCompatibleFirmware="4.1.0-alpha"
+	polyphonic="poly"
+	voicePriority="1"
+	mode="subtractive"
+	modFXType="none"
+	lpfMode="24dB"
+	hpfMode="HPLadder"
+	filterRoute="H2L"
+	maxVoices="8">
+	<osc1
+		type="dx7"
+		transpose="0"
+		cents="0"
+		retrigPhase="-1"
+		dx7patch="5F3C2D376341320027000000000000033C000300075F2D233763554B00270000000000000252000100065F37283763463700270000000000000341000100075F2D233763554B00270000000000000258000100085F322837634B3C00270000000000000346000200075F2D233763554B0027000000000000025F0001000763636363323232320402012300000001040018453536204458372020203F"
+		dx7enginemode="1" />
+	<osc2
+		type="square"
+		transpose="0"
+		cents="0"
+		retrigPhase="-1" />
+	<lfo1 type="triangle" syncLevel="0" syncType="0" />
+	<lfo2 type="triangle" syncLevel="0" syncType="0" />
+	<lfo3 type="sine" syncLevel="0" syncType="0" />
+	<lfo4 type="triangle" syncLevel="0" syncType="0" />
+	<unison num="1" detune="8" spread="20" />
+	<defaultParams
+		portamento="0x80000000"
+		oscAVolume="0x7FFFFFFF"
+		oscAPulseWidth="0x00000000"
+		oscAWavetablePosition="0x00000000"
+		oscBVolume="0x80000000"
+		oscBPulseWidth="0x00000000"
+		oscBWavetablePosition="0x00000000"
+		noiseVolume="0x80000000"
+		volume="0x3D70A3B5"
+		pan="0x00000000"
+		lpfFrequency="0x7FFFFFFF"
+		lpfResonance="0x80000000"
+		hpfFrequency="0x80000000"
+		hpfResonance="0x80000000"
+		lfo1Rate="0xB333332A"
+		lfo2Rate="0xCCCCCCBF"
+		lfo3Rate="0x1999997E"
+		lfo4Rate="0x00000000"
+		modulator1Amount="0x80000000"
+		modulator1Feedback="0x80000000"
+		modulator2Amount="0x80000000"
+		modulator2Feedback="0x80000000"
+		carrier1Feedback="0x80000000"
+		carrier2Feedback="0x80000000"
+		modFXRate="0xCCCCCCBF"
+		modFXDepth="0x80000000"
+		delayRate="0x00000000"
+		delayFeedback="0x80000000"
+		reverbAmount="0x80000000"
+		arpeggiatorRate="0x00000000"
+		stutterRate="0x00000000"
+		sampleRateReduction="0x80000000"
+		bitCrush="0x80000000"
+		modFXOffset="0x00000000"
+		modFXFeedback="0x00000000"
+		compressorShape="0x7FFFFFFF"
+		compressorThreshold="0x00000000"
+		lpfMorph="0x80000000"
+		hpfMorph="0x80000000"
+		waveFold="0x80000000">
+		<envelope1
+			attack="0x80000000"
+			decay="0xE6666654"
+			sustain="0x7FFFFFFF"
+			release="0xE6666654" />
+		<envelope2
+			attack="0x0F5C28DC"
+			decay="0x1999997E"
+			sustain="0xE6666654"
+			release="0x1999997E" />
+		<envelope3
+			attack="0x00000000"
+			decay="0x00000000"
+			sustain="0x00000000"
+			release="0x00000000" />
+		<envelope4
+			attack="0x00000000"
+			decay="0x00000000"
+			sustain="0x00000000"
+			release="0x00000000" />
+		<patchCables>
+			<patchCable
+				source="velocity"
+				destination="volume"
+				polarity="unipolar"
+				amount="0x20000000" />
+		</patchCables>
+		<equalizer
+			bass="0x00000000"
+			treble="0x00000000"
+			bassFrequency="0x00000000"
+			trebleFrequency="0x00000000" />
+	</defaultParams>
+	<arpeggiator
+		mode="off"
+		syncLevel="7"
+		numOctaves="2"
+		syncType="0"
+		arpMode="off"
+		noteMode="up"
+		octaveMode="up" />
+	<delay
+		pingPong="1"
+		analog="0"
+		syncLevel="7"
+		syncType="0" />
+</sound>
+)deluge_xml";
+constexpr Choice k_dx7_r0[] = {
+	{"1", {false, INT64_C(0), ""}, 1},
+	{"2", {false, INT64_C(1), ""}, 1},
+	{"5", {false, INT64_C(4), ""}, 3},
+	{"6", {false, INT64_C(5), ""}, 1},
+};
+constexpr Choice k_dx7_r1[] = {
+	{"0", {false, INT64_C(0), ""}, 1},
+	{"1", {false, INT64_C(1), ""}, 1},
+	{"2", {false, INT64_C(2), ""}, 1},
+	{"3", {false, INT64_C(3), ""}, 1},
+	{"4", {false, INT64_C(4), ""}, 1},
+	{"5", {false, INT64_C(5), ""}, 1},
+};
+constexpr Choice k_dx7_r2[] = {
+	{"1", {false, INT64_C(1), ""}, 2},
+	{"2", {false, INT64_C(2), ""}, 2},
+	{"3", {false, INT64_C(3), ""}, 1},
+	{"4", {false, INT64_C(4), ""}, 1},
+};
+constexpr Choice k_dx7_r3[] = {
+	{"1", {false, INT64_C(1), ""}, 2},
+	{"2", {false, INT64_C(2), ""}, 1},
+	{"3", {false, INT64_C(3), ""}, 1},
+	{"5", {false, INT64_C(5), ""}, 1},
+};
+constexpr Choice k_dx7_r4[] = {
+	{"1", {false, INT64_C(1), ""}, 1},
+	{"2", {false, INT64_C(2), ""}, 1},
+	{"3", {false, INT64_C(3), ""}, 2},
+	{"7", {false, INT64_C(7), ""}, 1},
+};
+constexpr Choice k_dx7_r5[] = {
+	{"93", {false, INT64_C(93), ""}, 1},
+	{"94", {false, INT64_C(94), ""}, 1},
+	{"95", {false, INT64_C(95), ""}, 1},
+	{"96", {false, INT64_C(96), ""}, 1},
+	{"97", {false, INT64_C(97), ""}, 1},
+	{"98", {false, INT64_C(98), ""}, 1},
+	{"99", {false, INT64_C(99), ""}, 1},
+};
+constexpr Choice k_dx7_r6[] = {
+	{"85", {false, INT64_C(85), ""}, 1},
+	{"86", {false, INT64_C(86), ""}, 1},
+	{"87", {false, INT64_C(87), ""}, 1},
+	{"88", {false, INT64_C(88), ""}, 1},
+	{"89", {false, INT64_C(89), ""}, 1},
+	{"90", {false, INT64_C(90), ""}, 1},
+	{"91", {false, INT64_C(91), ""}, 1},
+	{"92", {false, INT64_C(92), ""}, 1},
+};
+constexpr Choice k_dx7_r7[] = {
+	{"76", {false, INT64_C(76), ""}, 1},
+	{"77", {false, INT64_C(77), ""}, 1},
+	{"78", {false, INT64_C(78), ""}, 1},
+	{"79", {false, INT64_C(79), ""}, 1},
+	{"80", {false, INT64_C(80), ""}, 1},
+	{"81", {false, INT64_C(81), ""}, 1},
+	{"82", {false, INT64_C(82), ""}, 1},
+	{"83", {false, INT64_C(83), ""}, 1},
+	{"84", {false, INT64_C(84), ""}, 1},
+	{"85", {false, INT64_C(85), ""}, 1},
+	{"86", {false, INT64_C(86), ""}, 1},
+};
+constexpr Choice k_dx7_r8[] = {
+	{"55", {false, INT64_C(55), ""}, 1},
+	{"56", {false, INT64_C(56), ""}, 1},
+	{"57", {false, INT64_C(57), ""}, 1},
+	{"58", {false, INT64_C(58), ""}, 1},
+	{"59", {false, INT64_C(59), ""}, 1},
+	{"60", {false, INT64_C(60), ""}, 1},
+	{"61", {false, INT64_C(61), ""}, 1},
+	{"62", {false, INT64_C(62), ""}, 1},
+	{"63", {false, INT64_C(63), ""}, 1},
+	{"64", {false, INT64_C(64), ""}, 1},
+	{"65", {false, INT64_C(65), ""}, 1},
+	{"66", {false, INT64_C(66), ""}, 1},
+	{"67", {false, INT64_C(67), ""}, 1},
+	{"68", {false, INT64_C(68), ""}, 1},
+	{"69", {false, INT64_C(69), ""}, 1},
+	{"70", {false, INT64_C(70), ""}, 1},
+	{"71", {false, INT64_C(71), ""}, 1},
+	{"72", {false, INT64_C(72), ""}, 1},
+	{"73", {false, INT64_C(73), ""}, 1},
+	{"74", {false, INT64_C(74), ""}, 1},
+	{"75", {false, INT64_C(75), ""}, 1},
+	{"76", {false, INT64_C(76), ""}, 1},
+	{"77", {false, INT64_C(77), ""}, 1},
+	{"78", {false, INT64_C(78), ""}, 1},
+	{"79", {false, INT64_C(79), ""}, 1},
+	{"80", {false, INT64_C(80), ""}, 1},
+};
+constexpr Choice k_dx7_r9[] = {
+	{"50", {false, INT64_C(50), ""}, 1},
+	{"51", {false, INT64_C(51), ""}, 1},
+	{"52", {false, INT64_C(52), ""}, 1},
+	{"53", {false, INT64_C(53), ""}, 1},
+	{"54", {false, INT64_C(54), ""}, 1},
+	{"55", {false, INT64_C(55), ""}, 1},
+	{"56", {false, INT64_C(56), ""}, 1},
+	{"57", {false, INT64_C(57), ""}, 1},
+	{"58", {false, INT64_C(58), ""}, 1},
+	{"59", {false, INT64_C(59), ""}, 1},
+	{"60", {false, INT64_C(60), ""}, 1},
+	{"61", {false, INT64_C(61), ""}, 1},
+	{"62", {false, INT64_C(62), ""}, 1},
+	{"63", {false, INT64_C(63), ""}, 1},
+	{"64", {false, INT64_C(64), ""}, 1},
+	{"65", {false, INT64_C(65), ""}, 1},
+	{"66", {false, INT64_C(66), ""}, 1},
+	{"67", {false, INT64_C(67), ""}, 1},
+	{"68", {false, INT64_C(68), ""}, 1},
+	{"69", {false, INT64_C(69), ""}, 1},
+	{"70", {false, INT64_C(70), ""}, 1},
+	{"71", {false, INT64_C(71), ""}, 1},
+	{"72", {false, INT64_C(72), ""}, 1},
+	{"73", {false, INT64_C(73), ""}, 1},
+	{"74", {false, INT64_C(74), ""}, 1},
+	{"75", {false, INT64_C(75), ""}, 1},
+};
+constexpr Choice k_dx7_r10[] = {
+	{"45", {false, INT64_C(45), ""}, 1},
+	{"46", {false, INT64_C(46), ""}, 1},
+	{"47", {false, INT64_C(47), ""}, 1},
+	{"48", {false, INT64_C(48), ""}, 1},
+	{"49", {false, INT64_C(49), ""}, 1},
+	{"50", {false, INT64_C(50), ""}, 1},
+	{"51", {false, INT64_C(51), ""}, 1},
+	{"52", {false, INT64_C(52), ""}, 1},
+	{"53", {false, INT64_C(53), ""}, 1},
+	{"54", {false, INT64_C(54), ""}, 1},
+	{"55", {false, INT64_C(55), ""}, 1},
+	{"56", {false, INT64_C(56), ""}, 1},
+	{"57", {false, INT64_C(57), ""}, 1},
+	{"58", {false, INT64_C(58), ""}, 1},
+	{"59", {false, INT64_C(59), ""}, 1},
+	{"60", {false, INT64_C(60), ""}, 1},
+	{"61", {false, INT64_C(61), ""}, 1},
+	{"62", {false, INT64_C(62), ""}, 1},
+	{"63", {false, INT64_C(63), ""}, 1},
+	{"64", {false, INT64_C(64), ""}, 1},
+	{"65", {false, INT64_C(65), ""}, 1},
+	{"66", {false, INT64_C(66), ""}, 1},
+	{"67", {false, INT64_C(67), ""}, 1},
+	{"68", {false, INT64_C(68), ""}, 1},
+	{"69", {false, INT64_C(69), ""}, 1},
+	{"70", {false, INT64_C(70), ""}, 1},
+};
+constexpr Choice k_dx7_r11[] = {
+	{"80", {false, INT64_C(80), ""}, 1},
+	{"81", {false, INT64_C(81), ""}, 1},
+	{"82", {false, INT64_C(82), ""}, 1},
+	{"83", {false, INT64_C(83), ""}, 1},
+	{"84", {false, INT64_C(84), ""}, 1},
+	{"85", {false, INT64_C(85), ""}, 1},
+	{"86", {false, INT64_C(86), ""}, 1},
+	{"87", {false, INT64_C(87), ""}, 1},
+	{"88", {false, INT64_C(88), ""}, 1},
+	{"89", {false, INT64_C(89), ""}, 1},
+	{"90", {false, INT64_C(90), ""}, 1},
+	{"91", {false, INT64_C(91), ""}, 1},
+	{"92", {false, INT64_C(92), ""}, 1},
+	{"93", {false, INT64_C(93), ""}, 1},
+	{"94", {false, INT64_C(94), ""}, 1},
+	{"95", {false, INT64_C(95), ""}, 1},
+	{"96", {false, INT64_C(96), ""}, 1},
+	{"97", {false, INT64_C(97), ""}, 1},
+	{"98", {false, INT64_C(98), ""}, 1},
+	{"99", {false, INT64_C(99), ""}, 1},
+};
+constexpr Choice k_dx7_r12[] = {
+	{"35", {false, INT64_C(35), ""}, 1},
+	{"36", {false, INT64_C(36), ""}, 1},
+	{"37", {false, INT64_C(37), ""}, 1},
+	{"38", {false, INT64_C(38), ""}, 1},
+	{"39", {false, INT64_C(39), ""}, 1},
+	{"40", {false, INT64_C(40), ""}, 1},
+	{"41", {false, INT64_C(41), ""}, 1},
+	{"42", {false, INT64_C(42), ""}, 1},
+	{"43", {false, INT64_C(43), ""}, 1},
+	{"44", {false, INT64_C(44), ""}, 1},
+	{"45", {false, INT64_C(45), ""}, 1},
+	{"46", {false, INT64_C(46), ""}, 1},
+	{"47", {false, INT64_C(47), ""}, 1},
+	{"48", {false, INT64_C(48), ""}, 1},
+	{"49", {false, INT64_C(49), ""}, 1},
+	{"50", {false, INT64_C(50), ""}, 1},
+};
+constexpr Choice k_dx7_r13[] = {
+	{"50", {false, INT64_C(50), ""}, 1},
+	{"51", {false, INT64_C(51), ""}, 1},
+	{"52", {false, INT64_C(52), ""}, 1},
+	{"53", {false, INT64_C(53), ""}, 1},
+	{"54", {false, INT64_C(54), ""}, 1},
+	{"55", {false, INT64_C(55), ""}, 1},
+	{"56", {false, INT64_C(56), ""}, 1},
+	{"57", {false, INT64_C(57), ""}, 1},
+	{"58", {false, INT64_C(58), ""}, 1},
+	{"59", {false, INT64_C(59), ""}, 1},
+	{"60", {false, INT64_C(60), ""}, 1},
+	{"61", {false, INT64_C(61), ""}, 1},
+	{"62", {false, INT64_C(62), ""}, 1},
+	{"63", {false, INT64_C(63), ""}, 1},
+	{"64", {false, INT64_C(64), ""}, 1},
+	{"65", {false, INT64_C(65), ""}, 1},
+	{"66", {false, INT64_C(66), ""}, 1},
+	{"67", {false, INT64_C(67), ""}, 1},
+	{"68", {false, INT64_C(68), ""}, 1},
+	{"69", {false, INT64_C(69), ""}, 1},
+	{"70", {false, INT64_C(70), ""}, 1},
+};
+constexpr Choice k_dx7_r14[] = {
+	{"35", {false, INT64_C(35), ""}, 1},
+	{"36", {false, INT64_C(36), ""}, 1},
+	{"37", {false, INT64_C(37), ""}, 1},
+	{"38", {false, INT64_C(38), ""}, 1},
+	{"39", {false, INT64_C(39), ""}, 1},
+	{"40", {false, INT64_C(40), ""}, 1},
+	{"41", {false, INT64_C(41), ""}, 1},
+	{"42", {false, INT64_C(42), ""}, 1},
+	{"43", {false, INT64_C(43), ""}, 1},
+	{"44", {false, INT64_C(44), ""}, 1},
+	{"45", {false, INT64_C(45), ""}, 1},
+	{"46", {false, INT64_C(46), ""}, 1},
+	{"47", {false, INT64_C(47), ""}, 1},
+	{"48", {false, INT64_C(48), ""}, 1},
+	{"49", {false, INT64_C(49), ""}, 1},
+	{"50", {false, INT64_C(50), ""}, 1},
+	{"51", {false, INT64_C(51), ""}, 1},
+	{"52", {false, INT64_C(52), ""}, 1},
+	{"53", {false, INT64_C(53), ""}, 1},
+	{"54", {false, INT64_C(54), ""}, 1},
+	{"55", {false, INT64_C(55), ""}, 1},
+	{"56", {false, INT64_C(56), ""}, 1},
+	{"57", {false, INT64_C(57), ""}, 1},
+	{"58", {false, INT64_C(58), ""}, 1},
+	{"59", {false, INT64_C(59), ""}, 1},
+	{"60", {false, INT64_C(60), ""}, 1},
+	{"61", {false, INT64_C(61), ""}, 1},
+	{"62", {false, INT64_C(62), ""}, 1},
+	{"63", {false, INT64_C(63), ""}, 1},
+	{"64", {false, INT64_C(64), ""}, 1},
+	{"65", {false, INT64_C(65), ""}, 1},
+	{"66", {false, INT64_C(66), ""}, 1},
+	{"67", {false, INT64_C(67), ""}, 1},
+	{"68", {false, INT64_C(68), ""}, 1},
+	{"69", {false, INT64_C(69), ""}, 1},
+	{"70", {false, INT64_C(70), ""}, 1},
+};
+constexpr Choice k_dx7_r15[] = {
+	{"80", {false, INT64_C(80), ""}, 1},
+	{"81", {false, INT64_C(81), ""}, 1},
+	{"82", {false, INT64_C(82), ""}, 1},
+	{"83", {false, INT64_C(83), ""}, 1},
+	{"84", {false, INT64_C(84), ""}, 1},
+	{"85", {false, INT64_C(85), ""}, 1},
+	{"86", {false, INT64_C(86), ""}, 1},
+	{"87", {false, INT64_C(87), ""}, 1},
+	{"88", {false, INT64_C(88), ""}, 1},
+	{"89", {false, INT64_C(89), ""}, 1},
+	{"90", {false, INT64_C(90), ""}, 1},
+	{"91", {false, INT64_C(91), ""}, 1},
+	{"92", {false, INT64_C(92), ""}, 1},
+	{"93", {false, INT64_C(93), ""}, 1},
+	{"94", {false, INT64_C(94), ""}, 1},
+	{"95", {false, INT64_C(95), ""}, 1},
+	{"96", {false, INT64_C(96), ""}, 1},
+	{"97", {false, INT64_C(97), ""}, 1},
+	{"98", {false, INT64_C(98), ""}, 1},
+	{"99", {false, INT64_C(99), ""}, 1},
+};
+constexpr Choice k_dx7_r16[] = {
+	{"35", {false, INT64_C(35), ""}, 1},
+	{"36", {false, INT64_C(36), ""}, 1},
+	{"37", {false, INT64_C(37), ""}, 1},
+	{"38", {false, INT64_C(38), ""}, 1},
+	{"39", {false, INT64_C(39), ""}, 1},
+	{"40", {false, INT64_C(40), ""}, 1},
+	{"41", {false, INT64_C(41), ""}, 1},
+	{"42", {false, INT64_C(42), ""}, 1},
+	{"43", {false, INT64_C(43), ""}, 1},
+	{"44", {false, INT64_C(44), ""}, 1},
+	{"45", {false, INT64_C(45), ""}, 1},
+	{"46", {false, INT64_C(46), ""}, 1},
+	{"47", {false, INT64_C(47), ""}, 1},
+	{"48", {false, INT64_C(48), ""}, 1},
+	{"49", {false, INT64_C(49), ""}, 1},
+	{"50", {false, INT64_C(50), ""}, 1},
+	{"51", {false, INT64_C(51), ""}, 1},
+	{"52", {false, INT64_C(52), ""}, 1},
+	{"53", {false, INT64_C(53), ""}, 1},
+	{"54", {false, INT64_C(54), ""}, 1},
+	{"55", {false, INT64_C(55), ""}, 1},
+	{"56", {false, INT64_C(56), ""}, 1},
+	{"57", {false, INT64_C(57), ""}, 1},
+	{"58", {false, INT64_C(58), ""}, 1},
+	{"59", {false, INT64_C(59), ""}, 1},
+	{"60", {false, INT64_C(60), ""}, 1},
+};
+constexpr Choice k_dx7_r17[] = {
+	{"50", {false, INT64_C(50), ""}, 1},
+	{"51", {false, INT64_C(51), ""}, 1},
+	{"52", {false, INT64_C(52), ""}, 1},
+	{"53", {false, INT64_C(53), ""}, 1},
+	{"54", {false, INT64_C(54), ""}, 1},
+	{"55", {false, INT64_C(55), ""}, 1},
+	{"56", {false, INT64_C(56), ""}, 1},
+	{"57", {false, INT64_C(57), ""}, 1},
+	{"58", {false, INT64_C(58), ""}, 1},
+	{"59", {false, INT64_C(59), ""}, 1},
+	{"60", {false, INT64_C(60), ""}, 1},
+	{"61", {false, INT64_C(61), ""}, 1},
+	{"62", {false, INT64_C(62), ""}, 1},
+	{"63", {false, INT64_C(63), ""}, 1},
+	{"64", {false, INT64_C(64), ""}, 1},
+	{"65", {false, INT64_C(65), ""}, 1},
+	{"66", {false, INT64_C(66), ""}, 1},
+	{"67", {false, INT64_C(67), ""}, 1},
+	{"68", {false, INT64_C(68), ""}, 1},
+	{"69", {false, INT64_C(69), ""}, 1},
+	{"70", {false, INT64_C(70), ""}, 1},
+};
+constexpr Choice k_dx7_r18[] = {
+	{"35", {false, INT64_C(35), ""}, 1},
+	{"36", {false, INT64_C(36), ""}, 1},
+	{"37", {false, INT64_C(37), ""}, 1},
+	{"38", {false, INT64_C(38), ""}, 1},
+	{"39", {false, INT64_C(39), ""}, 1},
+	{"40", {false, INT64_C(40), ""}, 1},
+	{"41", {false, INT64_C(41), ""}, 1},
+	{"42", {false, INT64_C(42), ""}, 1},
+	{"43", {false, INT64_C(43), ""}, 1},
+	{"44", {false, INT64_C(44), ""}, 1},
+	{"45", {false, INT64_C(45), ""}, 1},
+	{"46", {false, INT64_C(46), ""}, 1},
+	{"47", {false, INT64_C(47), ""}, 1},
+	{"48", {false, INT64_C(48), ""}, 1},
+	{"49", {false, INT64_C(49), ""}, 1},
+	{"50", {false, INT64_C(50), ""}, 1},
+	{"51", {false, INT64_C(51), ""}, 1},
+	{"52", {false, INT64_C(52), ""}, 1},
+	{"53", {false, INT64_C(53), ""}, 1},
+	{"54", {false, INT64_C(54), ""}, 1},
+	{"55", {false, INT64_C(55), ""}, 1},
+	{"56", {false, INT64_C(56), ""}, 1},
+	{"57", {false, INT64_C(57), ""}, 1},
+	{"58", {false, INT64_C(58), ""}, 1},
+	{"59", {false, INT64_C(59), ""}, 1},
+	{"60", {false, INT64_C(60), ""}, 1},
+	{"61", {false, INT64_C(61), ""}, 1},
+	{"62", {false, INT64_C(62), ""}, 1},
+	{"63", {false, INT64_C(63), ""}, 1},
+	{"64", {false, INT64_C(64), ""}, 1},
+	{"65", {false, INT64_C(65), ""}, 1},
+	{"66", {false, INT64_C(66), ""}, 1},
+	{"67", {false, INT64_C(67), ""}, 1},
+	{"68", {false, INT64_C(68), ""}, 1},
+	{"69", {false, INT64_C(69), ""}, 1},
+	{"70", {false, INT64_C(70), ""}, 1},
+};
+constexpr Choice k_dx7_r19[] = {
+	{"80", {false, INT64_C(80), ""}, 1},
+	{"81", {false, INT64_C(81), ""}, 1},
+	{"82", {false, INT64_C(82), ""}, 1},
+	{"83", {false, INT64_C(83), ""}, 1},
+	{"84", {false, INT64_C(84), ""}, 1},
+	{"85", {false, INT64_C(85), ""}, 1},
+	{"86", {false, INT64_C(86), ""}, 1},
+	{"87", {false, INT64_C(87), ""}, 1},
+	{"88", {false, INT64_C(88), ""}, 1},
+	{"89", {false, INT64_C(89), ""}, 1},
+	{"90", {false, INT64_C(90), ""}, 1},
+	{"91", {false, INT64_C(91), ""}, 1},
+	{"92", {false, INT64_C(92), ""}, 1},
+	{"93", {false, INT64_C(93), ""}, 1},
+	{"94", {false, INT64_C(94), ""}, 1},
+	{"95", {false, INT64_C(95), ""}, 1},
+	{"96", {false, INT64_C(96), ""}, 1},
+	{"97", {false, INT64_C(97), ""}, 1},
+	{"98", {false, INT64_C(98), ""}, 1},
+	{"99", {false, INT64_C(99), ""}, 1},
+};
+constexpr Choice k_dx7_r20[] = {
+	{"35", {false, INT64_C(35), ""}, 1},
+	{"36", {false, INT64_C(36), ""}, 1},
+	{"37", {false, INT64_C(37), ""}, 1},
+	{"38", {false, INT64_C(38), ""}, 1},
+	{"39", {false, INT64_C(39), ""}, 1},
+	{"40", {false, INT64_C(40), ""}, 1},
+	{"41", {false, INT64_C(41), ""}, 1},
+	{"42", {false, INT64_C(42), ""}, 1},
+	{"43", {false, INT64_C(43), ""}, 1},
+	{"44", {false, INT64_C(44), ""}, 1},
+	{"45", {false, INT64_C(45), ""}, 1},
+	{"46", {false, INT64_C(46), ""}, 1},
+	{"47", {false, INT64_C(47), ""}, 1},
+	{"48", {false, INT64_C(48), ""}, 1},
+	{"49", {false, INT64_C(49), ""}, 1},
+	{"50", {false, INT64_C(50), ""}, 1},
+	{"51", {false, INT64_C(51), ""}, 1},
+	{"52", {false, INT64_C(52), ""}, 1},
+	{"53", {false, INT64_C(53), ""}, 1},
+	{"54", {false, INT64_C(54), ""}, 1},
+	{"55", {false, INT64_C(55), ""}, 1},
+	{"56", {false, INT64_C(56), ""}, 1},
+	{"57", {false, INT64_C(57), ""}, 1},
+	{"58", {false, INT64_C(58), ""}, 1},
+	{"59", {false, INT64_C(59), ""}, 1},
+	{"60", {false, INT64_C(60), ""}, 1},
+};
+constexpr Choice k_dx7_r21[] = {
+	{"50", {false, INT64_C(50), ""}, 1},
+	{"51", {false, INT64_C(51), ""}, 1},
+	{"52", {false, INT64_C(52), ""}, 1},
+	{"53", {false, INT64_C(53), ""}, 1},
+	{"54", {false, INT64_C(54), ""}, 1},
+	{"55", {false, INT64_C(55), ""}, 1},
+	{"56", {false, INT64_C(56), ""}, 1},
+	{"57", {false, INT64_C(57), ""}, 1},
+	{"58", {false, INT64_C(58), ""}, 1},
+	{"59", {false, INT64_C(59), ""}, 1},
+	{"60", {false, INT64_C(60), ""}, 1},
+	{"61", {false, INT64_C(61), ""}, 1},
+	{"62", {false, INT64_C(62), ""}, 1},
+	{"63", {false, INT64_C(63), ""}, 1},
+	{"64", {false, INT64_C(64), ""}, 1},
+	{"65", {false, INT64_C(65), ""}, 1},
+	{"66", {false, INT64_C(66), ""}, 1},
+	{"67", {false, INT64_C(67), ""}, 1},
+	{"68", {false, INT64_C(68), ""}, 1},
+	{"69", {false, INT64_C(69), ""}, 1},
+	{"70", {false, INT64_C(70), ""}, 1},
+};
+constexpr Choice k_dx7_r22[] = {
+	{"35", {false, INT64_C(35), ""}, 1},
+	{"36", {false, INT64_C(36), ""}, 1},
+	{"37", {false, INT64_C(37), ""}, 1},
+	{"38", {false, INT64_C(38), ""}, 1},
+	{"39", {false, INT64_C(39), ""}, 1},
+	{"40", {false, INT64_C(40), ""}, 1},
+	{"41", {false, INT64_C(41), ""}, 1},
+	{"42", {false, INT64_C(42), ""}, 1},
+	{"43", {false, INT64_C(43), ""}, 1},
+	{"44", {false, INT64_C(44), ""}, 1},
+	{"45", {false, INT64_C(45), ""}, 1},
+	{"46", {false, INT64_C(46), ""}, 1},
+	{"47", {false, INT64_C(47), ""}, 1},
+	{"48", {false, INT64_C(48), ""}, 1},
+	{"49", {false, INT64_C(49), ""}, 1},
+	{"50", {false, INT64_C(50), ""}, 1},
+	{"51", {false, INT64_C(51), ""}, 1},
+	{"52", {false, INT64_C(52), ""}, 1},
+	{"53", {false, INT64_C(53), ""}, 1},
+	{"54", {false, INT64_C(54), ""}, 1},
+	{"55", {false, INT64_C(55), ""}, 1},
+	{"56", {false, INT64_C(56), ""}, 1},
+	{"57", {false, INT64_C(57), ""}, 1},
+	{"58", {false, INT64_C(58), ""}, 1},
+	{"59", {false, INT64_C(59), ""}, 1},
+	{"60", {false, INT64_C(60), ""}, 1},
+	{"61", {false, INT64_C(61), ""}, 1},
+	{"62", {false, INT64_C(62), ""}, 1},
+	{"63", {false, INT64_C(63), ""}, 1},
+	{"64", {false, INT64_C(64), ""}, 1},
+	{"65", {false, INT64_C(65), ""}, 1},
+	{"66", {false, INT64_C(66), ""}, 1},
+	{"67", {false, INT64_C(67), ""}, 1},
+	{"68", {false, INT64_C(68), ""}, 1},
+	{"69", {false, INT64_C(69), ""}, 1},
+	{"70", {false, INT64_C(70), ""}, 1},
+};
+constexpr Choice k_dx7_r23[] = {
+	{"0", {false, INT64_C(-2147483648), ""}, 1},
+	{"1", {false, INT64_C(-2061584303), ""}, 1},
+	{"2", {false, INT64_C(-1975684958), ""}, 1},
+	{"3", {false, INT64_C(-1889785613), ""}, 1},
+	{"4", {false, INT64_C(-1803886268), ""}, 1},
+	{"5", {false, INT64_C(-1717986923), ""}, 1},
+	{"6", {false, INT64_C(-1632087578), ""}, 1},
+	{"7", {false, INT64_C(-1546188233), ""}, 1},
+	{"8", {false, INT64_C(-1460288888), ""}, 1},
+	{"9", {false, INT64_C(-1374389543), ""}, 1},
+	{"10", {false, INT64_C(-1288490198), ""}, 1},
+	{"11", {false, INT64_C(-1202590853), ""}, 1},
+	{"12", {false, INT64_C(-1116691508), ""}, 1},
+};
+constexpr RangeEntry k_dx7_ranges[] = {
+	{"osc1.dx7patch.algorithm", "oscillators", k_dx7_r0, false},
+	{"osc1.dx7patch.feedback", "oscillators", k_dx7_r1, true},
+	{"osc1.dx7patch.op2.freqCoarse", "oscillators", k_dx7_r2, false},
+	{"osc1.dx7patch.op4.freqCoarse", "oscillators", k_dx7_r3, false},
+	{"osc1.dx7patch.op6.freqCoarse", "oscillators", k_dx7_r4, false},
+	{"osc1.dx7patch.op1.outputLevel", "oscillators", k_dx7_r5, true},
+	{"osc1.dx7patch.op3.outputLevel", "oscillators", k_dx7_r6, true},
+	{"osc1.dx7patch.op5.outputLevel", "oscillators", k_dx7_r7, true},
+	{"osc1.dx7patch.op2.outputLevel", "oscillators", k_dx7_r8, true},
+	{"osc1.dx7patch.op4.outputLevel", "oscillators", k_dx7_r9, true},
+	{"osc1.dx7patch.op6.outputLevel", "oscillators", k_dx7_r10, true},
+	{"osc1.dx7patch.op1.rate1", "oscillators", k_dx7_r11, true},
+	{"osc1.dx7patch.op1.rate2", "oscillators", k_dx7_r12, true},
+	{"osc1.dx7patch.op1.rate4", "oscillators", k_dx7_r13, true},
+	{"osc1.dx7patch.op2.rate2", "oscillators", k_dx7_r14, true},
+	{"osc1.dx7patch.op3.rate1", "oscillators", k_dx7_r15, true},
+	{"osc1.dx7patch.op3.rate2", "oscillators", k_dx7_r16, true},
+	{"osc1.dx7patch.op3.rate4", "oscillators", k_dx7_r17, true},
+	{"osc1.dx7patch.op4.rate2", "oscillators", k_dx7_r18, true},
+	{"osc1.dx7patch.op5.rate1", "oscillators", k_dx7_r19, true},
+	{"osc1.dx7patch.op5.rate2", "oscillators", k_dx7_r20, true},
+	{"osc1.dx7patch.op5.rate4", "oscillators", k_dx7_r21, true},
+	{"osc1.dx7patch.op6.rate2", "oscillators", k_dx7_r22, true},
+	{"defaultParams.reverbAmount", "fx", k_dx7_r23, true},
+};
+constexpr std::span<const CableEntry> k_dx7_cables{};
+constexpr Cap k_dx7_caps[] = {
+	{"osc1.dx7patch.feedback", INT64_C(5), "5"},
+};
+constexpr std::span<const SamplePick> k_dx7_samples{};
+
+// ---- kit: Kit
+constexpr std::string_view k_kit_xml = R"deluge_xml(<?xml version="1.0" encoding="UTF-8"?>
+<firmwareVersion>c1.3.0</firmwareVersion>
+<kit>
+	<defaultParams>
+		<volume>0x3851EB64</volume>
+	</defaultParams>
+	<soundSources>
+		<sound>
+			<name>KICK</name>
+			<osc1>
+				<type>sample</type>
+				<transpose>0</transpose>
+				<cents>0</cents>
+				<loopMode>1</loopMode>
+			</osc1>
+			<polyphonic>poly</polyphonic>
+			<mode>subtractive</mode>
+			<lpfMode>24dB</lpfMode>
+			<defaultParams>
+				<oscAVolume>0x7FFFFFFF</oscAVolume>
+				<oscBVolume>0x80000000</oscBVolume>
+				<noiseVolume>0x80000000</noiseVolume>
+				<volume>0x3851EB64</volume>
+				<pan>0x00000000</pan>
+				<lpfFrequency>0x7FFFFFFF</lpfFrequency>
+				<lpfResonance>0x80000000</lpfResonance>
+				<hpfFrequency>0x80000000</hpfFrequency>
+				<reverbAmount>0x80000000</reverbAmount>
+				<envelope1>
+					<attack>0x80000000</attack>
+					<decay>0xE6666654</decay>
+					<sustain>0x7FFFFFFF</sustain>
+					<release>0x80000000</release>
+				</envelope1>
+			</defaultParams>
+		</sound>
+		<sound>
+			<name>SNARE</name>
+			<osc1>
+				<type>sample</type>
+				<transpose>0</transpose>
+				<cents>0</cents>
+				<loopMode>1</loopMode>
+			</osc1>
+			<polyphonic>poly</polyphonic>
+			<mode>subtractive</mode>
+			<lpfMode>24dB</lpfMode>
+			<defaultParams>
+				<oscAVolume>0x7FFFFFFF</oscAVolume>
+				<oscBVolume>0x80000000</oscBVolume>
+				<noiseVolume>0x80000000</noiseVolume>
+				<volume>0x3851EB64</volume>
+				<pan>0x00000000</pan>
+				<lpfFrequency>0x7FFFFFFF</lpfFrequency>
+				<lpfResonance>0x80000000</lpfResonance>
+				<hpfFrequency>0x80000000</hpfFrequency>
+				<reverbAmount>0x80000000</reverbAmount>
+				<envelope1>
+					<attack>0x80000000</attack>
+					<decay>0xE6666654</decay>
+					<sustain>0x7FFFFFFF</sustain>
+					<release>0x80000000</release>
+				</envelope1>
+			</defaultParams>
+		</sound>
+		<sound>
+			<name>HAT</name>
+			<osc1>
+				<type>sample</type>
+				<transpose>0</transpose>
+				<cents>0</cents>
+				<loopMode>1</loopMode>
+			</osc1>
+			<polyphonic>poly</polyphonic>
+			<mode>subtractive</mode>
+			<lpfMode>24dB</lpfMode>
+			<defaultParams>
+				<oscAVolume>0x7FFFFFFF</oscAVolume>
+				<oscBVolume>0x80000000</oscBVolume>
+				<noiseVolume>0x80000000</noiseVolume>
+				<volume>0x3851EB64</volume>
+				<pan>0x00000000</pan>
+				<lpfFrequency>0x7FFFFFFF</lpfFrequency>
+				<lpfResonance>0x80000000</lpfResonance>
+				<hpfFrequency>0x80000000</hpfFrequency>
+				<reverbAmount>0x80000000</reverbAmount>
+				<envelope1>
+					<attack>0x80000000</attack>
+					<decay>0xE6666654</decay>
+					<sustain>0x7FFFFFFF</sustain>
+					<release>0x80000000</release>
+				</envelope1>
+			</defaultParams>
+		</sound>
+		<sound>
+			<name>CLAP</name>
+			<osc1>
+				<type>sample</type>
+				<transpose>0</transpose>
+				<cents>0</cents>
+				<loopMode>1</loopMode>
+			</osc1>
+			<polyphonic>poly</polyphonic>
+			<mode>subtractive</mode>
+			<lpfMode>24dB</lpfMode>
+			<defaultParams>
+				<oscAVolume>0x7FFFFFFF</oscAVolume>
+				<oscBVolume>0x80000000</oscBVolume>
+				<noiseVolume>0x80000000</noiseVolume>
+				<volume>0x3851EB64</volume>
+				<pan>0x00000000</pan>
+				<lpfFrequency>0x7FFFFFFF</lpfFrequency>
+				<lpfResonance>0x80000000</lpfResonance>
+				<hpfFrequency>0x80000000</hpfFrequency>
+				<reverbAmount>0x80000000</reverbAmount>
+				<envelope1>
+					<attack>0x80000000</attack>
+					<decay>0xE6666654</decay>
+					<sustain>0x7FFFFFFF</sustain>
+					<release>0x80000000</release>
+				</envelope1>
+			</defaultParams>
+		</sound>
+		<sound>
+			<name>TOM</name>
+			<osc1>
+				<type>sample</type>
+				<transpose>0</transpose>
+				<cents>0</cents>
+				<loopMode>1</loopMode>
+			</osc1>
+			<polyphonic>poly</polyphonic>
+			<mode>subtractive</mode>
+			<lpfMode>24dB</lpfMode>
+			<defaultParams>
+				<oscAVolume>0x7FFFFFFF</oscAVolume>
+				<oscBVolume>0x80000000</oscBVolume>
+				<noiseVolume>0x80000000</noiseVolume>
+				<volume>0x3851EB64</volume>
+				<pan>0x00000000</pan>
+				<lpfFrequency>0x7FFFFFFF</lpfFrequency>
+				<lpfResonance>0x80000000</lpfResonance>
+				<hpfFrequency>0x80000000</hpfFrequency>
+				<reverbAmount>0x80000000</reverbAmount>
+				<envelope1>
+					<attack>0x80000000</attack>
+					<decay>0xE6666654</decay>
+					<sustain>0x7FFFFFFF</sustain>
+					<release>0x80000000</release>
+				</envelope1>
+			</defaultParams>
+		</sound>
+		<sound>
+			<name>PERC</name>
+			<osc1>
+				<type>sample</type>
+				<transpose>0</transpose>
+				<cents>0</cents>
+				<loopMode>1</loopMode>
+			</osc1>
+			<polyphonic>poly</polyphonic>
+			<mode>subtractive</mode>
+			<lpfMode>24dB</lpfMode>
+			<defaultParams>
+				<oscAVolume>0x7FFFFFFF</oscAVolume>
+				<oscBVolume>0x80000000</oscBVolume>
+				<noiseVolume>0x80000000</noiseVolume>
+				<volume>0x3851EB64</volume>
+				<pan>0x00000000</pan>
+				<lpfFrequency>0x7FFFFFFF</lpfFrequency>
+				<lpfResonance>0x80000000</lpfResonance>
+				<hpfFrequency>0x80000000</hpfFrequency>
+				<reverbAmount>0x80000000</reverbAmount>
+				<envelope1>
+					<attack>0x80000000</attack>
+					<decay>0xE6666654</decay>
+					<sustain>0x7FFFFFFF</sustain>
+					<release>0x80000000</release>
+				</envelope1>
+			</defaultParams>
+		</sound>
+		<sound>
+			<name>CYMBAL</name>
+			<osc1>
+				<type>sample</type>
+				<transpose>0</transpose>
+				<cents>0</cents>
+				<loopMode>1</loopMode>
+			</osc1>
+			<polyphonic>poly</polyphonic>
+			<mode>subtractive</mode>
+			<lpfMode>24dB</lpfMode>
+			<defaultParams>
+				<oscAVolume>0x7FFFFFFF</oscAVolume>
+				<oscBVolume>0x80000000</oscBVolume>
+				<noiseVolume>0x80000000</noiseVolume>
+				<volume>0x3851EB64</volume>
+				<pan>0x00000000</pan>
+				<lpfFrequency>0x7FFFFFFF</lpfFrequency>
+				<lpfResonance>0x80000000</lpfResonance>
+				<hpfFrequency>0x80000000</hpfFrequency>
+				<reverbAmount>0x80000000</reverbAmount>
+				<envelope1>
+					<attack>0x80000000</attack>
+					<decay>0xE6666654</decay>
+					<sustain>0x7FFFFFFF</sustain>
+					<release>0x80000000</release>
+				</envelope1>
+			</defaultParams>
+		</sound>
+		<sound>
+			<name>RIDE</name>
+			<osc1>
+				<type>sample</type>
+				<transpose>0</transpose>
+				<cents>0</cents>
+				<loopMode>1</loopMode>
+			</osc1>
+			<polyphonic>poly</polyphonic>
+			<mode>subtractive</mode>
+			<lpfMode>24dB</lpfMode>
+			<defaultParams>
+				<oscAVolume>0x7FFFFFFF</oscAVolume>
+				<oscBVolume>0x80000000</oscBVolume>
+				<noiseVolume>0x80000000</noiseVolume>
+				<volume>0x3851EB64</volume>
+				<pan>0x00000000</pan>
+				<lpfFrequency>0x7FFFFFFF</lpfFrequency>
+				<lpfResonance>0x80000000</lpfResonance>
+				<hpfFrequency>0x80000000</hpfFrequency>
+				<reverbAmount>0x80000000</reverbAmount>
+				<envelope1>
+					<attack>0x80000000</attack>
+					<decay>0xE6666654</decay>
+					<sustain>0x7FFFFFFF</sustain>
+					<release>0x80000000</release>
+				</envelope1>
+			</defaultParams>
+		</sound>
+		<sound>
+			<name>CRASH</name>
+			<osc1>
+				<type>sample</type>
+				<transpose>0</transpose>
+				<cents>0</cents>
+				<loopMode>1</loopMode>
+			</osc1>
+			<polyphonic>poly</polyphonic>
+			<mode>subtractive</mode>
+			<lpfMode>24dB</lpfMode>
+			<defaultParams>
+				<oscAVolume>0x7FFFFFFF</oscAVolume>
+				<oscBVolume>0x80000000</oscBVolume>
+				<noiseVolume>0x80000000</noiseVolume>
+				<volume>0x3851EB64</volume>
+				<pan>0x00000000</pan>
+				<lpfFrequency>0x7FFFFFFF</lpfFrequency>
+				<lpfResonance>0x80000000</lpfResonance>
+				<hpfFrequency>0x80000000</hpfFrequency>
+				<reverbAmount>0x80000000</reverbAmount>
+				<envelope1>
+					<attack>0x80000000</attack>
+					<decay>0xE6666654</decay>
+					<sustain>0x7FFFFFFF</sustain>
+					<release>0x80000000</release>
+				</envelope1>
+			</defaultParams>
+		</sound>
+	</soundSources>
+</kit>
+)deluge_xml";
+constexpr Choice k_kit_r0[] = {
+	{"-2", {false, INT64_C(-2), ""}, 1},
+	{"-1", {false, INT64_C(-1), ""}, 1},
+	{"0", {false, INT64_C(0), ""}, 3},
+	{"1", {false, INT64_C(1), ""}, 1},
+};
+constexpr Choice k_kit_r1[] = {
+	{"36", {false, INT64_C(944892772), ""}, 1},
+	{"37", {false, INT64_C(1030792117), ""}, 1},
+	{"38", {false, INT64_C(1116691462), ""}, 1},
+	{"39", {false, INT64_C(1202590807), ""}, 1},
+	{"40", {false, INT64_C(1288490152), ""}, 1},
+	{"41", {false, INT64_C(1374389497), ""}, 1},
+	{"42", {false, INT64_C(1460288842), ""}, 1},
+	{"43", {false, INT64_C(1546188187), ""}, 1},
+	{"44", {false, INT64_C(1632087532), ""}, 1},
+	{"45", {false, INT64_C(1717986877), ""}, 1},
+	{"46", {false, INT64_C(1803886222), ""}, 1},
+	{"47", {false, INT64_C(1889785567), ""}, 1},
+	{"48", {false, INT64_C(1975684912), ""}, 1},
+	{"49", {false, INT64_C(2061584257), ""}, 1},
+	{"50", {false, INT64_C(2147483647), ""}, 1},
+};
+constexpr Choice k_kit_r2[] = {
+	{"0", {false, INT64_C(-2147483648), ""}, 1},
+	{"1", {false, INT64_C(-2061584303), ""}, 1},
+	{"2", {false, INT64_C(-1975684958), ""}, 1},
+	{"3", {false, INT64_C(-1889785613), ""}, 1},
+	{"4", {false, INT64_C(-1803886268), ""}, 1},
+	{"5", {false, INT64_C(-1717986923), ""}, 1},
+	{"6", {false, INT64_C(-1632087578), ""}, 1},
+};
+constexpr Choice k_kit_r3[] = {
+	{"-1", {false, INT64_C(-1), ""}, 1},
+	{"0", {false, INT64_C(0), ""}, 3},
+	{"1", {false, INT64_C(1), ""}, 1},
+	{"2", {false, INT64_C(2), ""}, 1},
+};
+constexpr Choice k_kit_r4[] = {
+	{"40", {false, INT64_C(1288490152), ""}, 1},
+	{"41", {false, INT64_C(1374389497), ""}, 1},
+	{"42", {false, INT64_C(1460288842), ""}, 1},
+	{"43", {false, INT64_C(1546188187), ""}, 1},
+	{"44", {false, INT64_C(1632087532), ""}, 1},
+	{"45", {false, INT64_C(1717986877), ""}, 1},
+	{"46", {false, INT64_C(1803886222), ""}, 1},
+	{"47", {false, INT64_C(1889785567), ""}, 1},
+	{"48", {false, INT64_C(1975684912), ""}, 1},
+	{"49", {false, INT64_C(2061584257), ""}, 1},
+	{"50", {false, INT64_C(2147483647), ""}, 1},
+};
+constexpr Choice k_kit_r5[] = {
+	{"0", {false, INT64_C(-2147483648), ""}, 1},
+	{"1", {false, INT64_C(-2061584303), ""}, 1},
+	{"2", {false, INT64_C(-1975684958), ""}, 1},
+	{"3", {false, INT64_C(-1889785613), ""}, 1},
+	{"4", {false, INT64_C(-1803886268), ""}, 1},
+	{"5", {false, INT64_C(-1717986923), ""}, 1},
+	{"6", {false, INT64_C(-1632087578), ""}, 1},
+};
+constexpr Choice k_kit_r6[] = {
+	{"-1", {false, INT64_C(-1), ""}, 1},
+	{"0", {false, INT64_C(0), ""}, 3},
+	{"1", {false, INT64_C(1), ""}, 1},
+	{"2", {false, INT64_C(2), ""}, 1},
+};
+constexpr Choice k_kit_r7[] = {
+	{"46", {false, INT64_C(1803886222), ""}, 1},
+	{"47", {false, INT64_C(1889785567), ""}, 1},
+	{"48", {false, INT64_C(1975684912), ""}, 1},
+	{"49", {false, INT64_C(2061584257), ""}, 1},
+	{"50", {false, INT64_C(2147483647), ""}, 1},
+};
+constexpr Choice k_kit_r8[] = {
+	{"0", {false, INT64_C(-2147483648), ""}, 1},
+	{"1", {false, INT64_C(-2061584303), ""}, 1},
+	{"2", {false, INT64_C(-1975684958), ""}, 1},
+	{"3", {false, INT64_C(-1889785613), ""}, 1},
+	{"4", {false, INT64_C(-1803886268), ""}, 1},
+	{"5", {false, INT64_C(-1717986923), ""}, 1},
+	{"6", {false, INT64_C(-1632087578), ""}, 1},
+};
+constexpr Choice k_kit_r9[] = {
+	{"-1", {false, INT64_C(-1), ""}, 1},
+	{"0", {false, INT64_C(0), ""}, 3},
+	{"1", {false, INT64_C(1), ""}, 1},
+	{"2", {false, INT64_C(2), ""}, 1},
+};
+constexpr Choice k_kit_r10[] = {
+	{"40", {false, INT64_C(1288490152), ""}, 1},
+	{"41", {false, INT64_C(1374389497), ""}, 1},
+	{"42", {false, INT64_C(1460288842), ""}, 1},
+	{"43", {false, INT64_C(1546188187), ""}, 1},
+	{"44", {false, INT64_C(1632087532), ""}, 1},
+	{"45", {false, INT64_C(1717986877), ""}, 1},
+	{"46", {false, INT64_C(1803886222), ""}, 1},
+	{"47", {false, INT64_C(1889785567), ""}, 1},
+	{"48", {false, INT64_C(1975684912), ""}, 1},
+	{"49", {false, INT64_C(2061584257), ""}, 1},
+	{"50", {false, INT64_C(2147483647), ""}, 1},
+};
+constexpr Choice k_kit_r11[] = {
+	{"0", {false, INT64_C(-2147483648), ""}, 1},
+	{"1", {false, INT64_C(-2061584303), ""}, 1},
+	{"2", {false, INT64_C(-1975684958), ""}, 1},
+	{"3", {false, INT64_C(-1889785613), ""}, 1},
+	{"4", {false, INT64_C(-1803886268), ""}, 1},
+	{"5", {false, INT64_C(-1717986923), ""}, 1},
+	{"6", {false, INT64_C(-1632087578), ""}, 1},
+};
+constexpr Choice k_kit_r12[] = {
+	{"-3", {false, INT64_C(-3), ""}, 1},
+	{"0", {false, INT64_C(0), ""}, 2},
+	{"3", {false, INT64_C(3), ""}, 1},
+	{"5", {false, INT64_C(5), ""}, 1},
+};
+constexpr Choice k_kit_r13[] = {
+	{"40", {false, INT64_C(1288490152), ""}, 1},
+	{"41", {false, INT64_C(1374389497), ""}, 1},
+	{"42", {false, INT64_C(1460288842), ""}, 1},
+	{"43", {false, INT64_C(1546188187), ""}, 1},
+	{"44", {false, INT64_C(1632087532), ""}, 1},
+	{"45", {false, INT64_C(1717986877), ""}, 1},
+	{"46", {false, INT64_C(1803886222), ""}, 1},
+	{"47", {false, INT64_C(1889785567), ""}, 1},
+	{"48", {false, INT64_C(1975684912), ""}, 1},
+	{"49", {false, INT64_C(2061584257), ""}, 1},
+	{"50", {false, INT64_C(2147483647), ""}, 1},
+};
+constexpr Choice k_kit_r14[] = {
+	{"0", {false, INT64_C(-2147483648), ""}, 1},
+	{"1", {false, INT64_C(-2061584303), ""}, 1},
+	{"2", {false, INT64_C(-1975684958), ""}, 1},
+	{"3", {false, INT64_C(-1889785613), ""}, 1},
+	{"4", {false, INT64_C(-1803886268), ""}, 1},
+	{"5", {false, INT64_C(-1717986923), ""}, 1},
+	{"6", {false, INT64_C(-1632087578), ""}, 1},
+};
+constexpr Choice k_kit_r15[] = {
+	{"-1", {false, INT64_C(-1), ""}, 1},
+	{"0", {false, INT64_C(0), ""}, 3},
+	{"1", {false, INT64_C(1), ""}, 1},
+	{"2", {false, INT64_C(2), ""}, 1},
+};
+constexpr Choice k_kit_r16[] = {
+	{"40", {false, INT64_C(1288490152), ""}, 1},
+	{"41", {false, INT64_C(1374389497), ""}, 1},
+	{"42", {false, INT64_C(1460288842), ""}, 1},
+	{"43", {false, INT64_C(1546188187), ""}, 1},
+	{"44", {false, INT64_C(1632087532), ""}, 1},
+	{"45", {false, INT64_C(1717986877), ""}, 1},
+	{"46", {false, INT64_C(1803886222), ""}, 1},
+	{"47", {false, INT64_C(1889785567), ""}, 1},
+	{"48", {false, INT64_C(1975684912), ""}, 1},
+	{"49", {false, INT64_C(2061584257), ""}, 1},
+	{"50", {false, INT64_C(2147483647), ""}, 1},
+};
+constexpr Choice k_kit_r17[] = {
+	{"0", {false, INT64_C(-2147483648), ""}, 1},
+	{"1", {false, INT64_C(-2061584303), ""}, 1},
+	{"2", {false, INT64_C(-1975684958), ""}, 1},
+	{"3", {false, INT64_C(-1889785613), ""}, 1},
+	{"4", {false, INT64_C(-1803886268), ""}, 1},
+	{"5", {false, INT64_C(-1717986923), ""}, 1},
+	{"6", {false, INT64_C(-1632087578), ""}, 1},
+};
+constexpr Choice k_kit_r18[] = {
+	{"-1", {false, INT64_C(-1), ""}, 1},
+	{"0", {false, INT64_C(0), ""}, 3},
+	{"1", {false, INT64_C(1), ""}, 1},
+	{"2", {false, INT64_C(2), ""}, 1},
+};
+constexpr Choice k_kit_r19[] = {
+	{"46", {false, INT64_C(1803886222), ""}, 1},
+	{"47", {false, INT64_C(1889785567), ""}, 1},
+	{"48", {false, INT64_C(1975684912), ""}, 1},
+	{"49", {false, INT64_C(2061584257), ""}, 1},
+	{"50", {false, INT64_C(2147483647), ""}, 1},
+};
+constexpr Choice k_kit_r20[] = {
+	{"0", {false, INT64_C(-2147483648), ""}, 1},
+	{"1", {false, INT64_C(-2061584303), ""}, 1},
+	{"2", {false, INT64_C(-1975684958), ""}, 1},
+	{"3", {false, INT64_C(-1889785613), ""}, 1},
+	{"4", {false, INT64_C(-1803886268), ""}, 1},
+	{"5", {false, INT64_C(-1717986923), ""}, 1},
+	{"6", {false, INT64_C(-1632087578), ""}, 1},
+};
+constexpr Choice k_kit_r21[] = {
+	{"-1", {false, INT64_C(-1), ""}, 1},
+	{"0", {false, INT64_C(0), ""}, 3},
+	{"1", {false, INT64_C(1), ""}, 1},
+	{"2", {false, INT64_C(2), ""}, 1},
+};
+constexpr Choice k_kit_r22[] = {
+	{"46", {false, INT64_C(1803886222), ""}, 1},
+	{"47", {false, INT64_C(1889785567), ""}, 1},
+	{"48", {false, INT64_C(1975684912), ""}, 1},
+	{"49", {false, INT64_C(2061584257), ""}, 1},
+	{"50", {false, INT64_C(2147483647), ""}, 1},
+};
+constexpr Choice k_kit_r23[] = {
+	{"0", {false, INT64_C(-2147483648), ""}, 1},
+	{"1", {false, INT64_C(-2061584303), ""}, 1},
+	{"2", {false, INT64_C(-1975684958), ""}, 1},
+	{"3", {false, INT64_C(-1889785613), ""}, 1},
+	{"4", {false, INT64_C(-1803886268), ""}, 1},
+	{"5", {false, INT64_C(-1717986923), ""}, 1},
+	{"6", {false, INT64_C(-1632087578), ""}, 1},
+};
+constexpr Choice k_kit_r24[] = {
+	{"-1", {false, INT64_C(-1), ""}, 1},
+	{"0", {false, INT64_C(0), ""}, 3},
+	{"1", {false, INT64_C(1), ""}, 1},
+	{"2", {false, INT64_C(2), ""}, 1},
+};
+constexpr Choice k_kit_r25[] = {
+	{"46", {false, INT64_C(1803886222), ""}, 1},
+	{"47", {false, INT64_C(1889785567), ""}, 1},
+	{"48", {false, INT64_C(1975684912), ""}, 1},
+	{"49", {false, INT64_C(2061584257), ""}, 1},
+	{"50", {false, INT64_C(2147483647), ""}, 1},
+};
+constexpr Choice k_kit_r26[] = {
+	{"0", {false, INT64_C(-2147483648), ""}, 1},
+	{"1", {false, INT64_C(-2061584303), ""}, 1},
+	{"2", {false, INT64_C(-1975684958), ""}, 1},
+	{"3", {false, INT64_C(-1889785613), ""}, 1},
+	{"4", {false, INT64_C(-1803886268), ""}, 1},
+	{"5", {false, INT64_C(-1717986923), ""}, 1},
+	{"6", {false, INT64_C(-1632087578), ""}, 1},
+};
+constexpr RangeEntry k_kit_ranges[] = {
+	{"soundSources.0.osc1.transpose", "oscillators", k_kit_r0, false},
+	{"soundSources.0.defaultParams.lpfFrequency", "filter", k_kit_r1, true},
+	{"soundSources.0.defaultParams.reverbAmount", "fx", k_kit_r2, true},
+	{"soundSources.1.osc1.transpose", "oscillators", k_kit_r3, false},
+	{"soundSources.1.defaultParams.lpfFrequency", "filter", k_kit_r4, true},
+	{"soundSources.1.defaultParams.reverbAmount", "fx", k_kit_r5, true},
+	{"soundSources.2.osc1.transpose", "oscillators", k_kit_r6, false},
+	{"soundSources.2.defaultParams.lpfFrequency", "filter", k_kit_r7, true},
+	{"soundSources.2.defaultParams.reverbAmount", "fx", k_kit_r8, true},
+	{"soundSources.3.osc1.transpose", "oscillators", k_kit_r9, false},
+	{"soundSources.3.defaultParams.lpfFrequency", "filter", k_kit_r10, true},
+	{"soundSources.3.defaultParams.reverbAmount", "fx", k_kit_r11, true},
+	{"soundSources.4.osc1.transpose", "oscillators", k_kit_r12, false},
+	{"soundSources.4.defaultParams.lpfFrequency", "filter", k_kit_r13, true},
+	{"soundSources.4.defaultParams.reverbAmount", "fx", k_kit_r14, true},
+	{"soundSources.5.osc1.transpose", "oscillators", k_kit_r15, false},
+	{"soundSources.5.defaultParams.lpfFrequency", "filter", k_kit_r16, true},
+	{"soundSources.5.defaultParams.reverbAmount", "fx", k_kit_r17, true},
+	{"soundSources.6.osc1.transpose", "oscillators", k_kit_r18, false},
+	{"soundSources.6.defaultParams.lpfFrequency", "filter", k_kit_r19, true},
+	{"soundSources.6.defaultParams.reverbAmount", "fx", k_kit_r20, true},
+	{"soundSources.7.osc1.transpose", "oscillators", k_kit_r21, false},
+	{"soundSources.7.defaultParams.lpfFrequency", "filter", k_kit_r22, true},
+	{"soundSources.7.defaultParams.reverbAmount", "fx", k_kit_r23, true},
+	{"soundSources.8.osc1.transpose", "oscillators", k_kit_r24, false},
+	{"soundSources.8.defaultParams.lpfFrequency", "filter", k_kit_r25, true},
+	{"soundSources.8.defaultParams.reverbAmount", "fx", k_kit_r26, true},
+};
+constexpr std::span<const CableEntry> k_kit_cables{};
+constexpr std::span<const Cap> k_kit_caps{};
+constexpr SamplePick k_kit_samples[] = {
+	{"soundSources.0.osc1.fileName", "KICK", "oscillators"},
+	{"soundSources.1.osc1.fileName", "SNARE", "oscillators"},
+	{"soundSources.2.osc1.fileName", "HAT", "oscillators"},
+	{"soundSources.3.osc1.fileName", "CLAP", "oscillators"},
+	{"soundSources.4.osc1.fileName", "TOM", "oscillators"},
+	{"soundSources.5.osc1.fileName", "PERC", "oscillators"},
+	{"soundSources.6.osc1.fileName", "CYMBAL", "oscillators"},
+	{"soundSources.7.osc1.fileName", "RIDE", "oscillators"},
+	{"soundSources.8.osc1.fileName", "CRASH", "oscillators"},
+};
 
 constexpr Template kTemplates[] = {
-	{"bass", "Bass", k_bass_xml, k_bass_ranges, k_bass_cables, 1, 3, -28.0, 1.5, k_bass_caps},
-	{"lead", "Lead", k_lead_xml, k_lead_ranges, k_lead_cables, 0, 3, -27.0, 2.0, k_lead_caps},
-	{"pad", "Pad", k_pad_xml, k_pad_ranges, k_pad_cables, 0, 3, -26.5, 3.0, k_pad_caps},
-	{"pluck", "Pluck", k_pluck_xml, k_pluck_ranges, k_pluck_cables, 2, 3, -29.0, 2.0, k_pluck_caps},
-	{"keys", "Keys", k_keys_xml, k_keys_ranges, k_keys_cables, 0, 3, -22.0, 2.5, k_keys_caps},
-	{"bell", "Bell", k_bell_xml, k_bell_ranges, k_bell_cables, 0, 3, -22.5, 3.0, k_bell_caps},
-	{"texture", "Texture/Drone", k_texture_xml, k_texture_ranges, k_texture_cables, 1, 3, -24.0, 4.0, k_texture_caps},
-	{"fx", "FX/Noise", k_fx_xml, k_fx_ranges, k_fx_cables, 1, 3, -25.0, 2.5, k_fx_caps},
-	{"blank", "Blank", k_blank_xml, k_blank_ranges, k_blank_cables, 0, 0, -19.0, 1.0, k_blank_caps},
+	{"bass", "Bass", k_bass_xml, k_bass_ranges, k_bass_cables, 1, 3, -28.0, 1.5, k_bass_caps, "synth", k_bass_samples},
+	{"lead", "Lead", k_lead_xml, k_lead_ranges, k_lead_cables, 0, 3, -27.0, 2.0, k_lead_caps, "synth", k_lead_samples},
+	{"pad", "Pad", k_pad_xml, k_pad_ranges, k_pad_cables, 0, 3, -26.5, 3.0, k_pad_caps, "synth", k_pad_samples},
+	{"pluck", "Pluck", k_pluck_xml, k_pluck_ranges, k_pluck_cables, 2, 3, -29.0, 2.0, k_pluck_caps, "synth", k_pluck_samples},
+	{"keys", "Keys", k_keys_xml, k_keys_ranges, k_keys_cables, 0, 3, -22.0, 2.5, k_keys_caps, "synth", k_keys_samples},
+	{"bell", "Bell", k_bell_xml, k_bell_ranges, k_bell_cables, 0, 3, -22.5, 3.0, k_bell_caps, "synth", k_bell_samples},
+	{"texture", "Texture/Drone", k_texture_xml, k_texture_ranges, k_texture_cables, 1, 3, -24.0, 4.0, k_texture_caps, "synth", k_texture_samples},
+	{"fx", "FX/Noise", k_fx_xml, k_fx_ranges, k_fx_cables, 1, 3, -25.0, 2.5, k_fx_caps, "synth", k_fx_samples},
+	{"blank", "Blank", k_blank_xml, k_blank_ranges, k_blank_cables, 0, 0, -19.0, 1.0, k_blank_caps, "synth", k_blank_samples},
+	{"wavetable", "Wavetable", k_wavetable_xml, k_wavetable_ranges, k_wavetable_cables, 0, 2, -25.5, 2.0, k_wavetable_caps, "synth", k_wavetable_samples},
+	{"dx7", "DX7", k_dx7_xml, k_dx7_ranges, k_dx7_cables, 0, 0, -33.5, 2.0, k_dx7_caps, "synth", k_dx7_samples},
+	{"kit", "Kit", k_kit_xml, k_kit_ranges, k_kit_cables, 0, 0, -29.5, 2.0, k_kit_caps, "kit", k_kit_samples},
 };

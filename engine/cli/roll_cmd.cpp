@@ -138,6 +138,13 @@ std::string resultJson(const roll::Template& t, uint32_t rollNumber, const std::
 			out += "]}";
 		}
 	}
+	if (t.isKit()) {
+		out += ", \"left_out\": [";
+		for (size_t i = 0; i < r.leftOut.size(); ++i) {
+			out += (i == 0 ? "" : ", ") + jsonString(r.leftOut[i]);
+		}
+		out += "]";
+	}
 	out += ", \"settings\": [";
 	first = true;
 	for (const roll::DrawnSetting& s : r.draw.settings) {
@@ -416,6 +423,9 @@ int cmdRoll(int argc, char** argv) {
 	options.testFailRule = failRule;
 	options.area = area;
 	options.baseXml = std::move(baseXml);
+	if (!tmpl->samples.empty()) {
+		options.cardFiles = roll::cardSampleFiles(cardFolder); // spec-v2 §13.7: the card's files to pick from
+	}
 	options.onProgress = [&engine, freezeAt, stallAt] {
 		if (stallAt >= 0.0 && engine.virtualSeconds() >= stallAt) {
 			std::fprintf(stderr, "roll: --test-stall-at: stalling at %.3f s virtual\n", engine.virtualSeconds());

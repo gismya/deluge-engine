@@ -28,12 +28,13 @@ class TheRepoTemplates(unittest.TestCase):
     def test_check_passes_and_the_table_is_current(self):
         r = run_tool("--check")
         self.assertEqual(r.returncode, 0, r.stderr)
-        self.assertIn("9 ok", r.stdout)
+        self.assertIn("12 ok", r.stdout)
 
-    def test_the_nine_in_the_spec_order(self):
-        """spec-v2 §8.1's table, in its order (Templates keeps it)."""
+    def test_the_spec_order(self):
+        """spec-v2 §8.1's table, in its order (Templates keeps it), then §13.7's (E56)."""
         ids = [t["id"] for t in templates.check_all()]
-        self.assertEqual(ids, ["bass", "lead", "pad", "pluck", "keys", "bell", "texture", "fx", "blank"])
+        self.assertEqual(ids, ["bass", "lead", "pad", "pluck", "keys", "bell", "texture", "fx", "blank", "wavetable",
+                               "dx7", "kit"])
 
     def test_blank_has_no_base_file(self):
         """spec-v2 §8.2: Blank's base is the firmware's setupAsBlankSynth, so the table holds no XML for it."""
@@ -51,10 +52,13 @@ class TheRepoTemplates(unittest.TestCase):
         self.assertEqual(templates.base_value(sound, "defaultParams.envelope1.sustain"), -2**31)
 
     def test_only_built_in_waves(self):
-        """spec-v2 §8.1: sine, triangle, square, saw and their analog versions; nothing else in a base or a range."""
+        """spec-v2 §8.1: sine, triangle, square, saw and their analog versions; nothing else in a base or a range.
+        §13.7's templates (E56) are the wavetable, DX7 and Kit ones."""
         waves = {"sine", "triangle", "square", "analogSquare", "saw", "analogSaw"}
         for path in templates.template_paths():
             t = json.loads(path.read_text())
+            if t["id"] in ("wavetable", "dx7", "kit"):
+                continue
             for name in ("osc1.type", "osc2.type"):
                 if name in t["ranges"]:
                     self.assertLessEqual(set(t["ranges"][name]["choices"]), waves, f"{path.name} {name}")
@@ -66,9 +70,51 @@ class TheRepoTemplates(unittest.TestCase):
     def test_every_template_fixes_what_the_spec_fixes(self):
         for path in templates.template_paths():
             t = json.loads(path.read_text())
+            if t.get("kind") == "kit":
+                continue  # test_the_kit_template
             for name in templates.REQUIRED_FIXED:
                 self.assertIn(name, t["fixed"], path.name)
                 self.assertNotIn(name, t["ranges"], path.name)
+
+    def test_the_kit_template(self):
+        """spec-v2 §13.7: one sound drum per drum word, each picking its sample by that word; the Kit's volume and each
+        drum's volume, synth mode and polyphony fixed; no cables, no areas."""
+        t = json.loads((ROOT / "templates/kit.ranges.json").read_text())
+        kit = templates.parse_base((ROOT / "templates/kit.xml").read_text())
+        drums = templates.kit_drums(kit)
+        self.assertEqual((kit.tag, t["kind"]), ("kit", "kit"))
+        self.assertEqual(len(drums), len(templates.DRUM_WORDS))
+        self.assertEqual(t["samples"], {f"soundSources.{i}.osc1.fileName": w for i, w in enumerate(templates.DRUM_WORDS)})
+        for i, word in enumerate(templates.DRUM_WORDS):
+            self.assertEqual(templates.base_value(kit, f"soundSources.{i}.name"), word)
+            self.assertEqual(templates.base_value(kit, f"soundSources.{i}.osc1.type"), "sample")
+            for name in templates.KIT_DRUM_FIXED:
+                self.assertIn(f"soundSources.{i}.{name}", t["fixed"])
+        self.assertIn("defaultParams.volume", t["fixed"])
+        self.assertNotIn("cables", t)
+
+    def test_the_wavetable_and_dx7_templates(self):
+        """spec-v2 §13.7: the Wavetable template picks its file from the card; DX7 randomises algorithm, ratios, output
+        levels and envelope rates, with feedback capped, from a hand-written voice with key sync on and the engine mode
+        set (E20: random phases with key sync off; auto mode is decided before the patch loads)."""
+        wt = json.loads((ROOT / "templates/wavetable.ranges.json").read_text())
+        self.assertEqual(wt["samples"], {"osc1.fileName": "WAVETABLE"})
+        sound = templates.parse_base((ROOT / "templates/wavetable.xml").read_text())
+        self.assertEqual((templates.base_value(sound, "osc1.type"), templates.base_value(sound, "osc1.fileName")),
+                         ("wavetable", ""))
+        dx7 = json.loads((ROOT / "templates/dx7.ranges.json").read_text())
+        voice = templates.parse_base((ROOT / "templates/dx7.xml").read_text())
+        self.assertEqual(templates.base_value(voice, "osc1.type"), "dx7")
+        self.assertEqual(templates.base_value(voice, "osc1.dx7patch.oscKeySync"), 1)
+        self.assertEqual(templates.base_value(voice, "osc1.dx7enginemode"), 1)  # modern, never auto
+        self.assertEqual(templates.base_value(voice, "osc1.dx7patch.algorithm"), 4)  # stored from 0: algorithm 5
+        self.assertEqual(templates.base_value(voice, "osc1.dx7patch.op1.outputLevel"), 95)
+        self.assertEqual(templates.base_value(voice, "osc1.dx7patch.op6.freqCoarse"), 3)
+        for name in ("osc1.dx7enginemode", "osc1.dx7patch.oscKeySync", "osc1.dx7randomdetune"):
+            self.assertIn(name, dx7["fixed"])
+        self.assertIn("osc1.dx7patch.feedback", dx7["targets"]["caps"])
+        drawn = {n.rsplit(".", 1)[-1] for n in dx7["ranges"]}
+        self.assertLessEqual({"algorithm", "feedback", "freqCoarse", "outputLevel", "rate1", "rate2"}, drawn)
 
     def test_licence(self):
         text = (ROOT / "templates/LICENSES.md").read_text()
@@ -175,6 +221,34 @@ class TheCheckFails(unittest.TestCase):
     def test_a_base_value_above_its_cap(self):
         self.edit_pad(lambda t: t["targets"]["caps"].update({"defaultParams.lpfResonance": 3}))
         self.check("pad.xml: defaultParams.lpfResonance is 5, above its cap 3")
+
+    def test_a_drum_word_the_spec_doesnt_have(self):
+        self.edit("kit", lambda t: t["samples"].update({"soundSources.0.osc1.fileName": "COWBELL"}))
+        self.check("'COWBELL' isn't one of")
+
+    def test_a_kit_drum_the_base_doesnt_have(self):
+        self.edit("kit", lambda t: t["ranges"].update({"soundSources.9.defaultParams.lpfFrequency": {"display": [40, 50]}}))
+        self.check("the base has no sound drum 9")
+
+    def test_a_kit_setting_outside_a_drum(self):
+        self.edit("kit", lambda t: t["ranges"].update({"defaultParams.lpfFrequency": {"display": [40, 50]}}))
+        self.check("a Kit template draws only its drums' Settings")
+
+    def test_a_kit_without_its_drums_fixed(self):
+        self.edit("kit", lambda t: t["fixed"].remove("soundSources.3.polyphonic"))
+        self.check("fixed must hold ['soundSources.3.polyphonic']")
+
+    def test_a_pick_that_isnt_a_file(self):
+        self.edit("wavetable", lambda t: t["samples"].update({"osc1.transpose": "WAVETABLE"}))
+        self.check("not a file Setting")
+
+    def test_a_wavetable_pick_on_another_oscillator_type(self):
+        self.edit("wavetable", lambda t: t["samples"].update({"osc2.fileName": "WAVETABLE"}))
+        self.check("its oscillator in the base must be a wavetable (it is 'sine')")
+
+    def test_a_dx7_value_outside_its_range(self):
+        self.edit("dx7", lambda t: t["ranges"].update({"osc1.dx7patch.op1.outputLevel": {"display": [50, 60]}}))
+        self.check("dx7.xml: osc1.dx7patch.op1.outputLevel: the base's value shows as 95, outside its range [50, 60]")
 
     def test_a_stale_table(self):
         r = run_tool("--check", "--templates", self.dir, "--out", self.out)  # no table there yet
