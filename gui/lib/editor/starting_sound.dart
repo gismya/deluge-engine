@@ -1,9 +1,11 @@
 import 'dart:async';
 
+import 'package:deluge_engine_gui/backend/backend.dart';
 import 'package:deluge_engine_gui/catalogue/values.dart';
 import 'package:deluge_engine_gui/editor/controls.dart';
 import 'package:deluge_engine_gui/editor/editor_screen.dart';
 import 'package:deluge_engine_gui/model/app_model.dart';
+import 'package:deluge_engine_gui/model/samples.dart';
 import 'package:deluge_engine_gui/model/starting_sounds.dart';
 import 'package:deluge_engine_gui/proto/engine.pb.dart' as pb;
 import 'package:deluge_engine_gui/ui/ui.dart';
@@ -95,6 +97,13 @@ Future<void> openStartingSoundMenu(BuildContext button, AppModel model) async {
     if (entry != null && button.mounted) {
       await openRollEntry(button, model, entry);
     }
+  } else if (pick == 'new-kit') {
+    // New Kit from a sample (spec-v2 §13.3): the browser in its own mode.
+    model.editor.setPickerOpen(false);
+    model.editor.samples.openBrowser(
+      mode: BrowserMode.newKit,
+      folder: kSamplesFolder,
+    );
   } else if (pick == 'number') {
     final out = await showDialog<(String, int)>(
       context: button,
@@ -254,6 +263,15 @@ List<PopupMenuEntry<String>> _mainItems(BuildContext context, AppModel model) {
       icon: Icons.tag_rounded,
       text: 'Roll number…',
     ),
+    if (model.hasCapability(Capabilities.samples) &&
+        model.hasCapability(Capabilities.kits))
+      _item(
+        context,
+        key: const ValueKey('new-kit-from-sample'),
+        value: 'new-kit',
+        icon: Icons.grid_view_rounded,
+        text: 'New Kit from a sample…',
+      ),
     _item(
       context,
       key: const ValueKey('roll-history'),
