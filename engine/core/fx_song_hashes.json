@@ -1,0 +1,12 @@
+{
+  "Song::readFromFile:case 0x65766572": "af090247d38410a116431eb85e48febb9f10d81773d52ea77466e727d3f444a3",
+  "Song::readFromFile:songCompressor": "c90f9f58958bedd3f2ab6888779fad60637af35a3aafc4ceeca642b9b60128e9",
+  "Song::readFromFile:timePerTimerTick": "c1e0b2a6209cc5dbe71a7add7c0771889a365e0b0261ffeaf166a2facb2cad4f",
+  "Song::readFromFile:timerTickFraction": "eaad930367146e5a21c60b545601099418d643bc32820c5bfb371956f15b9953",
+  "Song::readFromFile:inputTickMagnitude": "f2832dfa6fe67da380f7e859e08e3b52c8c8a52caa38e994a7d55ac08bff3187",
+  "Song::readFromFile:songParams": "bcbc64f2be842147c799e30d3bdfc6edf7e050a6980cd85a7b9d74376118ead1",
+  "calculateBPM(float timePerTimerTick)": "cf6ac28ed27a2ea9d16bbc8cae1e127b192e2f9764e46b8dd61b08dc214b928f",
+  "getReverbParamsFromSong": "b4215957edf8a399f8f501b3bdb746c41a20ad348f9c93d590978dcefdc7168e",
+  "checked_at_firmware": "fc5aa8f67",
+  "note": "Song::readFromFile is hashed by part, not whole (it is long and changes often): its `case 0x65766572` (\"reve\": the reverb branch and the exitTag after it) and the songCompressor, timePerTimerTick, timerTickFraction, inputTickMagnitude and songParams branches. Not hashed: what readSongFxInto follows outside the tag loop, the (uint64_t)1 << 32 starting tempo and the model = FREEVERB fallback before it, the pre-1.2 compensateVolumeForResonance and the closing setTimePerTimerTick / setBPM(calculateBPM()) after it; and inside the loop, the unknownTag branch's firmwareVersion / earliestCompatibleFirmware (tryReadingFirmwareTagFromFile(tag, false), then exitTag) and the closing globalEffectable.readTagFromFile fallback (the host passes readAutomationUpToPos 0 where the firmware passes 2147483647, on purpose)."
+}

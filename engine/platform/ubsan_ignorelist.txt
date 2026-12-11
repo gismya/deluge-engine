@@ -1,6 +1,6 @@
 # UBSan exemptions for the sanitizer build (CMakeLists.txt, -fsanitize-ignorelist). One firmware file per entry,
 # exempt from one check only, each because the firmware relies on what both the Deluge's Cortex-A9 and arm64 do.
-# Add an entry only with its reason here and in docs/implementation-notes.md ("E1: the build").
+# Add an entry only with its reason here and in docs/implementation-notes/build.md ("Sanitizers").
 
 # freeverb.cpp:90 and on (Freeverb::update) convert INT32_MAX-scaled floats to int32: (float)INT32_MAX is 2^31, out
 # of range. ARMv7's vcvt and arm64's fcvtzs both saturate to INT32_MAX.
