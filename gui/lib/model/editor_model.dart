@@ -252,6 +252,18 @@ class EditorModel extends ChangeNotifier {
     _notify();
   }
 
+  /// Whether the detail pane's "Hidden in …" list is open (spec-v2
+  /// §11.4). It starts collapsed, and one flag holds for every module and
+  /// the whole session.
+  bool get hiddenListOpen => _hiddenListOpen;
+  bool _hiddenListOpen = false;
+
+  void setHiddenListOpen(bool open) {
+    if (_hiddenListOpen == open) return;
+    _hiddenListOpen = open;
+    _notify();
+  }
+
   void setShowHidden(bool show) {
     if (_showHidden == show) return;
     _showHidden = show;

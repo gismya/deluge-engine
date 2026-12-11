@@ -159,48 +159,139 @@ class _DetailPaneState extends State<DetailPane> {
                 ...rows,
                 if (source != null) SourcePatches(editor: e, source: source),
                 if (hidden.isNotEmpty) ...[
-                  const SizedBox(height: 20),
-                  SectionLabel('Hidden in ${modeName(e)}  ·  ${hidden.length}'),
-                  const SizedBox(height: 6),
-                  for (final s in hidden)
-                    Padding(
-                      key: ValueKey('hidden-${s.name}'),
-                      padding: const EdgeInsets.symmetric(vertical: 4),
-                      child: Row(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Padding(
-                            padding: const EdgeInsets.only(top: 2),
-                            child: Icon(
-                              Icons.visibility_off_outlined,
-                              size: 14,
-                              color: t.text3,
-                            ),
-                          ),
-                          const SizedBox(width: 8),
-                          Flexible(
-                            child: Text.rich(
-                              TextSpan(
-                                children: [
-                                  TextSpan(
-                                    text: rowLabel(s),
-                                    style: t.small.copyWith(color: t.text3),
-                                  ),
-                                  TextSpan(
-                                    text: '  ·  ${e.hidden[s.name]}',
-                                    style: t.cap,
-                                  ),
-                                ],
-                              ),
-                              maxLines: 2,
-                              overflow: TextOverflow.ellipsis,
-                            ),
-                          ),
-                        ],
+                  const SizedBox(height: 8),
+                  _HiddenListHeader(
+                    editor: e,
+                    label: 'Hidden in ${modeName(e)}  ·  ${hidden.length}',
+                  ),
+                  if (e.hiddenListOpen)
+                    for (final s in hidden)
+                      _HiddenRow(
+                        key: ValueKey('hidden-${s.name}'),
+                        editor: e,
+                        setting: s,
                       ),
-                    ),
                 ],
               ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// The header of a module's hidden Settings (spec-v2 §11.4): a chevron, the
+/// label and the count. A click, or Enter or Space while it has focus, opens
+/// and closes the list; [EditorModel.hiddenListOpen] holds for every module.
+class _HiddenListHeader extends StatefulWidget {
+  const _HiddenListHeader({required this.editor, required this.label});
+
+  final EditorModel editor;
+  final String label;
+
+  @override
+  State<_HiddenListHeader> createState() => _HiddenListHeaderState();
+}
+
+class _HiddenListHeaderState extends State<_HiddenListHeader> {
+  bool _focused = false;
+
+  void _toggle() =>
+      widget.editor.setHiddenListOpen(!widget.editor.hiddenListOpen);
+
+  @override
+  Widget build(BuildContext context) {
+    final t = AppTokens.of(context);
+    final open = widget.editor.hiddenListOpen;
+    return Semantics(
+      key: const ValueKey('editor-hidden-list'),
+      button: true,
+      expanded: open,
+      child: FocusableActionDetector(
+        actions: {
+          ActivateIntent: CallbackAction<ActivateIntent>(
+            onInvoke: (_) {
+              _toggle();
+              return null;
+            },
+          ),
+        },
+        onShowFocusHighlight: (v) => setState(() => _focused = v),
+        child: HoverBox(
+          onTap: _toggle,
+          builder: (_, hovered) => Container(
+            constraints: const BoxConstraints(minHeight: 48),
+            decoration: BoxDecoration(
+              borderRadius: BorderRadius.circular(6),
+              border: Border.all(
+                color: _focused ? t.accentLine : Colors.transparent,
+              ),
+            ),
+            child: Row(
+              children: [
+                Icon(
+                  open
+                      ? Icons.expand_more_rounded
+                      : Icons.chevron_right_rounded,
+                  size: 20,
+                  color: hovered ? t.text2 : t.text3,
+                ),
+                const SizedBox(width: 4),
+                Flexible(
+                  child: SectionLabel(
+                    widget.label,
+                    color: hovered ? t.text2 : null,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// A hidden Setting and why the sound doesn't use it.
+class _HiddenRow extends StatelessWidget {
+  const _HiddenRow({super.key, required this.editor, required this.setting});
+
+  final EditorModel editor;
+  final CatalogueSetting setting;
+
+  @override
+  Widget build(BuildContext context) {
+    final t = AppTokens.of(context);
+    final e = editor;
+    final s = setting;
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 4),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Padding(
+            padding: const EdgeInsets.only(top: 2),
+            child: Icon(
+              Icons.visibility_off_outlined,
+              size: 14,
+              color: t.text3,
+            ),
+          ),
+          const SizedBox(width: 8),
+          Flexible(
+            child: Text.rich(
+              TextSpan(
+                children: [
+                  TextSpan(
+                    text: rowLabel(s),
+                    style: t.small.copyWith(color: t.text3),
+                  ),
+                  TextSpan(text: '  ·  ${e.hidden[s.name]}', style: t.cap),
+                ],
+              ),
+              maxLines: 2,
+              overflow: TextOverflow.ellipsis,
             ),
           ),
         ],
