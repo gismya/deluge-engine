@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:deluge_engine_gui/backend/backend.dart';
+import 'package:deluge_engine_gui/backend/commands.dart';
 import 'package:deluge_engine_gui/catalogue/cables.dart' as cables_rules;
 import 'package:deluge_engine_gui/catalogue/catalogue.g.dart';
 import 'package:deluge_engine_gui/catalogue/values.dart';
@@ -837,28 +838,30 @@ class EditorModel extends ChangeNotifier {
         _answerXmlWaiters(msg.soundXml.xml);
         return;
       case pb.FromEngine_Kind.error:
-        final command = msg.error.command;
-        if (command == 'open_sound') {
-          // It answers the oldest open waiting.
-          if (_pendingOpens.isNotEmpty) _pendingOpens.removeAt(0);
-        } else if (command == 'edit') {
-          _local.clear();
-          _localSeq.clear();
-          // It answers the oldest edit waiting (the Engine answers in order).
-          if (_inFlight.isNotEmpty) _replayFailed(_inFlight.removeAt(0));
-          _pumpReplays();
-        } else if (command == 'get_sound_xml') {
-          if (_xmlWaiters.isNotEmpty) {
-            onStatus?.call(
-              "Couldn't get $_name as it is now (${msg.error.message}): kept "
-              'its last copy, which can miss the edits of the last second',
-              error: true,
-            );
-          }
-          _endXmlWaiters();
-          return;
-        } else {
-          return;
+        switch (msg.error.answers) {
+          case pb.ToEngine_Kind.openSound:
+            // It answers the oldest open waiting.
+            if (_pendingOpens.isNotEmpty) _pendingOpens.removeAt(0);
+          case pb.ToEngine_Kind.edit:
+            _local.clear();
+            _localSeq.clear();
+            // It answers the oldest edit waiting (the Engine answers in
+            // order).
+            if (_inFlight.isNotEmpty) _replayFailed(_inFlight.removeAt(0));
+            _pumpReplays();
+          case pb.ToEngine_Kind.getSoundXml:
+            if (_xmlWaiters.isNotEmpty) {
+              onStatus?.call(
+                "Couldn't get $_name as it is now (${msg.error.message}): "
+                'kept its last copy, which can miss the edits of the last '
+                'second',
+                error: true,
+              );
+            }
+            _endXmlWaiters();
+            return;
+          default:
+            return;
         }
       default:
         return;

@@ -7,6 +7,7 @@ import 'package:deluge_engine_gui/editor/controls.dart';
 import 'package:deluge_engine_gui/editor/module_list.dart';
 import 'package:deluge_engine_gui/editor/modules.dart';
 import 'package:deluge_engine_gui/editor/pads.dart';
+import 'package:deluge_engine_gui/editor/sources.dart';
 import 'package:deluge_engine_gui/model/editor_model.dart';
 import 'package:deluge_engine_gui/ui/ui.dart';
 import 'package:material_ui/material_ui.dart';
@@ -263,16 +264,16 @@ class _PadViewState extends State<PadView> {
       // A cable the firmware refuses, kept from a file, opens too: the pane
       // greys it and offers Delete (§11.5).
       if (_e.editingCable != key) _e.editCable(key);
-      _say('${sourceLabel(source)} → ${_path(s)}');
+      _say('${SourceLook.of(source).label} → ${_path(s)}');
     } else if (!_e.sourcesInto(target).contains(source)) {
       final why = _e.cableRefusal(key) ?? "the Deluge doesn't allow it";
-      _say("Can't patch ${sourceLabel(source)} to ${_path(s)}: $why.");
+      _say("Can't patch ${SourceLook.of(source).label} to ${_path(s)}: $why.");
     } else {
       unawaited(_e.makeCable(source, target));
       _made = (key, _e.soundGeneration, _e.editSeq);
       _madeAbout = _now;
       _say(
-        '${sourceLabel(source)} → ${_path(s)}: a new cable. Set its amount '
+        '${SourceLook.of(source).label} → ${_path(s)}: a new cable. Set its amount '
         'in the pane.',
       );
     }
@@ -477,7 +478,10 @@ class _PadViewState extends State<PadView> {
       on: on,
       dim: _greyed(s),
       layer: layered ? _layerOf(x) : null,
-      dots: [for (final c in e.cablesInto(s.name)) sourceColor(c.cable.source)],
+      dots: [
+        for (final c in e.cablesInto(s.name))
+          SourceLook.of(c.cable.source).color,
+      ],
       onTap: () => _tapSetting(x, y),
     );
   }
@@ -495,8 +499,8 @@ class _PadViewState extends State<PadView> {
     return _PadBox(
       key: ValueKey('pad-source-$x-$y'),
       dimKey: ValueKey('pad-source-dim-$x-$y'),
-      hue: sourceColor(source),
-      label: padSourceLabel(source),
+      hue: SourceLook.of(source).color,
+      label: SourceLook.of(source).short,
       value: feeds ? formatCableAmount(e.cableAmount(key)) : '',
       on: key != null && e.editingCable == key,
       lit: feeds,

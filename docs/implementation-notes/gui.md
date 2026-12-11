@@ -102,7 +102,7 @@ test. The protocol's generated Dart names are in [protocol-serve.md](protocol-se
 - **While the card is ready, any `CardStatus` is a same-folder refresh** (the window-active `SetCard`, or the Engine's
   after a save): it mustn't set the card to building or resend the Setup. A new card sets building before its
   `SetCard`, and a refresh ends at its `Catalog`, not its ready. (G24)
-- **A save ends only on `SoundSaved`, `ErrorReply{save_sound}` or an Engine restart** (`SoundSaving.handleSaved`,
+- **A save ends only on `SoundSaved`, `ErrorReply{save_sound}` or an Engine restart** (`SaveFlow.handleSaved`,
   `failed`, `abandon`); a refusal that reaches none of them leaves Save and Save as off. (G24)
 
 ## Engine restarts (`EngineBackend`)
@@ -137,7 +137,7 @@ test. The protocol's generated Dart names are in [protocol-serve.md](protocol-se
   `close()` and a user open change it. (G24)
 - **A save the Engine wrote but never answered isn't an own file** (it restarted before `SoundSaved`), so a later Save
   as to that name is refused. Known limit. (G24)
-- **A save ends Send to Deluge's "Sent"** (`DelugeSend.fileSaved`), including a send under way when it lands: the Deluge
+- **A save ends Send to Deluge's "Sent"** (`SendFlow.fileSaved`), including a send under way when it lands: the Deluge
   holds the version before the save. (G24)
 - **Small Setup pads have no room for Edit** beside the clear button (the header overflowed at 640 × 560): a pad shows
   it only from 150 wide (full height) or 180 (shorter), and the Audition panel's Edit covers the selected channel.

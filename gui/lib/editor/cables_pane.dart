@@ -5,6 +5,7 @@ import 'package:deluge_engine_gui/catalogue/catalogue.g.dart';
 import 'package:deluge_engine_gui/catalogue/values.dart';
 import 'package:deluge_engine_gui/editor/controls.dart';
 import 'package:deluge_engine_gui/editor/modules.dart';
+import 'package:deluge_engine_gui/editor/sources.dart';
 import 'package:deluge_engine_gui/model/editor_model.dart';
 import 'package:deluge_engine_gui/proto/engine.pb.dart' as pb;
 import 'package:deluge_engine_gui/ui/ui.dart';
@@ -29,11 +30,11 @@ String cableTitle(
   bool showDestination = true,
 }) {
   final dest = c.hasDepthOf()
-      ? '${sourceLabel(c.depthOf)} → '
+      ? '${SourceLook.of(c.depthOf).label} → '
             '${destinationLabel(c.cable.destination)} amount'
       : destinationLabel(c.cable.destination);
   return [
-    if (showSource) sourceLabel(c.cable.source),
+    if (showSource) SourceLook.of(c.cable.source).label,
     if (showDestination) dest,
   ].join('  →  ');
 }
@@ -179,8 +180,8 @@ class SourceChip extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => _Chip(
-    label: sourceLabel(source),
-    dot: sourceColor(source),
+    label: SourceLook.of(source).label,
+    dot: SourceLook.of(source).color,
     on: on,
     round: true,
     onTap: onTap,
@@ -297,7 +298,7 @@ class CableLine extends StatelessWidget {
     final key = keyOf(c);
     final on = e.editingCable == key;
     final amount = e.cableAmount(key);
-    final color = sourceColor(c.cable.source);
+    final color = SourceLook.of(c.cable.source).color;
     // A cable the firmware refuses now shows its values greyed (§11.5).
     final refused = e.cableRefusal(key) != null;
     final valueColor = refused ? t.text3 : t.text;
@@ -536,7 +537,7 @@ class SourcePatches extends StatelessWidget {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         const SizedBox(height: 16),
-        SectionLabel('${sourceLabel(source)} patches to'),
+        SectionLabel('${SourceLook.of(source).label} patches to'),
         const SizedBox(height: 4),
         for (final c in from)
           CableItem(
@@ -621,7 +622,7 @@ class PatchCablesPane extends StatelessWidget {
                   const SizedBox(height: 16),
                 ],
                 if (s != null && s.isNotEmpty) ...[
-                  SectionLabel('New cable  ·  2  ${sourceLabel(s)} to'),
+                  SectionLabel('New cable  ·  2  ${SourceLook.of(s).label} to'),
                   const SizedBox(height: 6),
                   ..._destinations(context, s),
                   const SizedBox(height: 16),
@@ -728,7 +729,7 @@ class PatchCablesPane extends StatelessWidget {
     if (out.isEmpty) {
       out.add(
         Text(
-          '${sourceLabel(source)} may patch to nothing now.',
+          '${SourceLook.of(source).label} may patch to nothing now.',
           style: t.small,
         ),
       );
