@@ -10,6 +10,7 @@ import 'package:deluge_engine_gui/editor/dx7_bank_view.dart';
 import 'package:deluge_engine_gui/editor/sample_browser.dart';
 import 'package:deluge_engine_gui/editor/save_dialog.dart';
 import 'package:deluge_engine_gui/editor/send_dialog.dart';
+import 'package:deluge_engine_gui/editor/send_dock.dart';
 import 'package:deluge_engine_gui/editor/starting_sound.dart';
 import 'package:deluge_engine_gui/editor/try_in_piece.dart';
 import 'package:deluge_engine_gui/model/app_model.dart';
@@ -86,6 +87,8 @@ class EditorScreen extends StatelessWidget {
                     const Hr(),
                     TryStrip(model: model),
                   ],
+                  // Every send, whatever sound is open (spec-v2 §13.5).
+                  SendDock(model: model),
                   Expanded(
                     child: FillOrScroll.minHeight(
                       e.isKit
@@ -107,6 +110,7 @@ class EditorScreen extends StatelessWidget {
         );
         return _UndoKeys(
           editor: e,
+          onSendKey: model.delugeSend.toggleDock,
           child: !e.pickerOpen ? main : _withPicker(context, e, main),
         );
       },
@@ -144,15 +148,21 @@ class EditorScreen extends StatelessWidget {
 }
 
 /// ⌘Z and ⇧⌘Z (spec-v2 §11.2: extras beside the Undo and Redo buttons),
-/// and in a Kit ⇧⌘D, which makes the drum column a rail and back (§13.0).
+/// in a Kit ⇧⌘D, which makes the drum column a rail and back (§13.0), and
+/// ⇧⌘U, which minimizes the send dock and brings it back (§13.5).
 ///
 /// A text field added under it later (a typed value, Save as's name) must
 /// keep ⌘Z for its text, not the sound: give it its own undo shortcuts, or
 /// skip these while it has focus.
 class _UndoKeys extends StatelessWidget {
-  const _UndoKeys({required this.editor, required this.child});
+  const _UndoKeys({
+    required this.editor,
+    required this.onSendKey,
+    required this.child,
+  });
 
   final EditorModel editor;
+  final VoidCallback onSendKey;
   final Widget child;
 
   @override
@@ -173,6 +183,8 @@ class _UndoKeys extends StatelessWidget {
       ): () {
         if (editor.isKit) editor.setDrumsCollapsed(!editor.drumsCollapsed);
       },
+      const SingleActivator(LogicalKeyboardKey.keyU, meta: true, shift: true):
+          onSendKey,
     },
     child: Focus(autofocus: true, child: child),
   );

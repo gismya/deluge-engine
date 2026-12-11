@@ -1,4 +1,5 @@
 import 'package:deluge_engine_gui/backend/backend.dart';
+import 'package:deluge_engine_gui/editor/send_dock.dart';
 import 'package:deluge_engine_gui/model/app_model.dart';
 import 'package:deluge_engine_gui/ui/ui.dart';
 import 'package:material_ui/material_ui.dart';
@@ -89,18 +90,40 @@ class TopBar extends StatelessWidget {
               ),
             ),
           ],
-          // The card folder's path gives way first when the bar is full.
+          // The card folder's path gives way first when the bar is full. A
+          // send's trigger sits beside the card item, and in its place when
+          // the bar is narrow (spec-v2 §13.5).
           Expanded(
-            child: model.cardFolder == null
-                ? const SizedBox.shrink()
-                : Align(
-                    alignment: Alignment.centerRight,
-                    child: CardPill(
-                      model: model,
-                      compact: narrow,
-                      onTap: onPickCardFolder,
-                    ),
+            child: ListenableBuilder(
+              listenable: model.delugeSend,
+              builder: (context, _) {
+                final sending = model.delugeSend.shown;
+                final card = model.cardFolder != null && !(narrow && sending);
+                return Align(
+                  alignment: Alignment.centerRight,
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      if (card)
+                        Flexible(
+                          child: CardPill(
+                            model: model,
+                            compact: narrow,
+                            onTap: onPickCardFolder,
+                          ),
+                        ),
+                      SendTrigger(
+                        model: model,
+                        onShowEditor: () {
+                          model.setMode(AppMode.editor);
+                          onModeChanged?.call(AppMode.editor);
+                        },
+                      ),
+                    ],
                   ),
+                );
+              },
+            ),
           ),
           if (model.cardFolder != null) const SizedBox(width: 4),
           EnginePill(model: model),
