@@ -932,11 +932,24 @@ void testTryUnsaved(core::Engine& engine) {
 	CHECK(engine.edit(settings({{"song.reverb.width", core::EditValue::ofText("x")}})).errors.size() == 1);
 	CHECK(errorOf(engine.edit(settings({num("clip.sequenceDirection", 1)})), "clip.sequenceDirection") != nullptr);
 
-	// Another model; the filters show for it too. (Not the Freeverb: its constructor reads members it hasn't set yet,
-	// so UBSan may stop the switch to it, whatever the old model left there. A firmware fix, not this test's.)
+	// The Freeverb hides the filters (reverb/hpf.h, lpf.h), and an edit to one is refused. Under ASan+UBSan, switching
+	// from the Mutable checks that Freeverb() reads no member it hasn't set (F11).
+	r = engine.edit(settings({num("song.reverb.model", 0)}));
+	CHECK_MSG(r.errors.empty() && changeOf(r, "song.reverb.model") != nullptr && r.hiddenChanged, describe(r));
+	for (const char* name : {"song.reverb.hpf", "song.reverb.lpf"}) {
+		const core::HiddenSetting* h = hiddenOf(r.hidden, name);
+		CHECK_MSG(h != nullptr && h->reason == "Only the Mutable and Digital reverbs", name);
+	}
+	CHECK(fxValue(engine.songFxSummary(), "audio_engine_reverb_model") == "0");
+	r = engine.edit(settings({num("song.reverb.hpf", 10)}));
+	CHECK_MSG(errorOf(r, "song.reverb.hpf") != nullptr && r.changes.empty(), describe(r));
+	// Back to another model, the Digital: the model goes first (changes_shown), so the filter it shows applies in the
+	// same edit.
 	r = engine.edit(settings({num("song.reverb.hpf", 10), num("song.reverb.model", 2)}));
-	CHECK_MSG(r.errors.empty() && changeOf(r, "song.reverb.hpf") != nullptr && changeOf(r, "song.reverb.model") != nullptr,
+	CHECK_MSG(r.errors.empty() && changeOf(r, "song.reverb.hpf") != nullptr && changeOf(r, "song.reverb.model") != nullptr
+	              && r.hiddenChanged,
 	          describe(r));
+	CHECK(hiddenOf(r.hidden, "song.reverb.hpf") == nullptr && hiddenOf(r.hidden, "song.reverb.lpf") == nullptr);
 	now = engine.songFxSummary();
 	CHECK_MSG(fxValue(now, "audio_engine_reverb_model") == "2" && fxValue(now, "audio_engine_reverb_hpf") == "0.200", now);
 	// A hidden item (the ducking's attack while its volume is Auto, sidechain/attack.h's isRelevant()) is refused.
