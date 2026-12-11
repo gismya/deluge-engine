@@ -139,15 +139,18 @@ std::vector<std::string> cardSampleFiles(const std::string& cardFolder) {
 		if (upper(name) != kSamplesFolder || !top.is_directory(ec)) {
 			continue;
 		}
-		fs::recursive_directory_iterator it(top.path(), ec), end;
+		// A folder the walk can't open is skipped, not the end of the walk (a card folder on a local disk can hold
+		// one); the type checks get their own error code, so one bad entry doesn't stop the loop either.
+		fs::recursive_directory_iterator it(top.path(), fs::directory_options::skip_permission_denied, ec), end;
 		for (; !ec && it != end; it.increment(ec)) {
+			std::error_code typeEc;
 			if (it->path().filename().string().starts_with('.')) {
-				if (it->is_directory(ec)) {
+				if (it->is_directory(typeEc)) {
 					it.disable_recursion_pending();
 				}
 				continue;
 			}
-			if (it->is_regular_file(ec)) {
+			if (it->is_regular_file(typeEc)) {
 				out.push_back(it->path().lexically_relative(fs::path(cardFolder)).generic_string());
 			}
 		}

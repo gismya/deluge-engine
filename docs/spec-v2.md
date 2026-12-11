@@ -782,7 +782,7 @@ The slicer is in (the user, 2026-12-10; #156).
     draw with the rule `file`, which draws again.
   - **A Kit** sets every drum, then removes the drums whose word found nothing (`EditKit` remove, the last first), so
     `--json`'s `settings` name the drums as the rolled Kit numbers them, and `left_out` lists the words. It plays
-    v1's Kit script (each kept drum on 36 + i, held 250 ms, 500 ms apart) with §8.4's tail. A Kit has no areas: its
+    v1's Kit script, but over every kept drum (up to 9; v1's plays the first 8): each on 36 + i, held 250 ms, 500 ms apart, with §8.4's tail. A Kit has no areas: its
     roll is always whole.
   - None found: a Kit fails with "no drum samples under SAMPLES/", the Wavetable template with "no wavetables under
     SAMPLES/".

@@ -266,6 +266,16 @@ void testPicks() {
 	}
 	CHECK((roll::cardSampleFiles(dir.string())
 	       == std::vector<std::string>{"samples/Kick/Deep/k.wav", "samples/Snare/a.wav", "samples/Snare/b.wav"}));
+	// A folder the walk can't open is skipped; the rest of the card's files still count (#281 review).
+	for (const char* locked : {"samples/A locked", "samples/Kick/locked", "samples/Z locked"}) {
+		std::filesystem::create_directories(dir / locked);
+		std::filesystem::permissions(dir / locked, std::filesystem::perms::none);
+	}
+	CHECK((roll::cardSampleFiles(dir.string())
+	       == std::vector<std::string>{"samples/Kick/Deep/k.wav", "samples/Snare/a.wav", "samples/Snare/b.wav"}));
+	for (const char* locked : {"samples/A locked", "samples/Kick/locked", "samples/Z locked"}) {
+		std::filesystem::permissions(dir / locked, std::filesystem::perms::owner_all);
+	}
 	std::filesystem::remove_all(dir);
 	CHECK(roll::cardSampleFiles(dir.string()).empty()); // no card folder: nothing to pick
 
