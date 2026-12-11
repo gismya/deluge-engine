@@ -12,7 +12,7 @@ For the agent that runs a milestone's tickets with subagents while the user is a
 | Parking rules, limits and risks | §19, and v1 §14 | §14 |
 | Epic | [#159](https://github.com/gismya/deluge-engine/issues/159) | [#1](https://github.com/gismya/deluge-engine/issues/1) |
 | Branch prefix `<m>` | `v2/` | `v1/` |
-| Reference design for G tickets | `prototype/editor/test/goldens/` on branch `prototype/editor` (06117e0) for the Editor screen; after H1, the Kits goldens H1 adds there, at the commit spec-v2 §13 names, for G31 to G35; v1's for the Piece and Setup screens | `prototype/screens/test/goldens/` on branch `prototype/screens` (a83f1bf) |
+| Reference design for G tickets | `prototype/editor/test/goldens/` on branch `prototype/editor` (06117e0) for the Editor screen; for G31 to G35, the Kits goldens `prototype/editor/test/goldens/kits/` at a73e0b1 (spec-v2 §13.0; not `kits/variants/`); v1's for the Piece and Setup screens | `prototype/screens/test/goldens/` on branch `prototype/screens` (a83f1bf) |
 | Whole-run review starts at | 4efbaee, the merge commit of the v2 spec's PR (#158) | fb02504 |
 
 - The tickets are the epic's sub-issues, wired with native blocking links.

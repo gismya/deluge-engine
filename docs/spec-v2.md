@@ -12,7 +12,7 @@ Background:
 - `research/sound-menu-catalogue.md`, `.json` and `sound_menu_catalogue.py` on branch `research/sound-menu-catalogue` (17b70e2): what the sound menu edits, and the generator §4 moves into this repo.
 - `research/deluge-file-transfer.md` on branch `research/deluge-file-transfer` (ae5e70b): the smSysex file API.
 - `research/slicer-size.md` on branch `research/slicer-size` (2df5ce7): the slicer.
-- `prototype/editor/` on branch `prototype/editor` (06117e0): the reference design for the Editor screen (§11).
+- `prototype/editor/` on branch `prototype/editor` (06117e0): the reference design for the Editor screen (§11); at a73e0b1, its Kits goldens are the reference for the Kits-and-samples screens (§13.0).
 - The decisions: [the map](https://github.com/gismya/deluge-engine/issues/141) and its closed tickets #143 to #149, #152, #154 to #157. Each decision is in a ticket's resolution comment. The spec ticket is [#150](https://github.com/gismya/deluge-engine/issues/150).
 
 ## 1. Goals and non-goals
@@ -403,7 +403,7 @@ An **area roll** draws one area of the sound again and keeps the rest. The areas
 
 ### 10.1 Version and capabilities
 
-- `protocol_version` is **2** (E41). Later additions follow v1 §7.6: a new kind of message raises it again, and the implementer writes it into this section in the same PR. **The Kits-and-samples messages of §13** (`EditKit`, `KitChanged`, `ListFolder`, `FolderListing`, `GetWaveform`, `Waveform`, `ImportSample`, `SampleImported`, `ListDx7Bank`, `Dx7Bank`, `LoadDx7Patch`, `SliceSample`) aren't in E41: E52, E53, E54 and E58 add them, each raising `protocol_version`.
+- `protocol_version` is **2** (E41). Later additions follow v1 §7.6: a new kind of message raises it again, and the implementer writes it into this section in the same PR. **The Kits-and-samples messages of §13** (`EditKit`, `KitChanged`, `ListFolder`, `FolderListing`, `GetWaveform`, `Waveform`, `ImportSample`, `SampleImported`, `ListDx7Bank`, `Dx7Bank`, `LoadDx7Patch`, `SliceSample`, and the new fields `OpenSound.kit_from_sample`, `SoundOpened.drums[]`, `Audition.start_frame` and `end_frame`) aren't in E41: E52, E53, E54 and E58 add them, each raising `protocol_version` (§13.0 says which ticket takes which).
 - New capabilities: `editor`, `save`, `send_to_deluge`, `roll`, `try_in_piece`, `try_unsaved` (§15), and `kits` (§13). The GUI hides what the Backend doesn't offer. E41 lands the schema of §10.3 to §10.6 and answers every new command with `ErrorReply` (unimplemented) until its ticket implements it.
 - A Deluge bridge (v1 §7.8) could take the edit messages too: they name Deluge things (Setting names and stored values), never Engine internals.
 
@@ -422,7 +422,7 @@ GUI to Engine:
 | Message | Fields | Effect |
 |---|---|---|
 | `SetSetup` | v1's, plus `editor_channel` | the editor channel (§5.2): 0 Auto, 1 to 16 a channel |
-| `OpenSound` | `path` or `xml`, `name`, `source_path` | open the Editor sound (§5.1). `source_path` is the file it came from, empty for a roll. Answer `SoundOpened` |
+| `OpenSound` | `path` or `xml` or `kit_from_sample` (§13.3), `name`, `source_path` | open the Editor sound (§5.1). `source_path` is the file it came from, empty for a roll or a new Kit. Answer `SoundOpened` |
 | `CloseSound` | | release and free the Editor sound |
 | `Edit` | `seq, settings[]{name, value}, cables[]{cable, depth_of?, amount, polarity}, drag` | apply (§5.4). Answer `SoundChanged` with the same `seq` |
 | `GetSoundXml` | | answer `SoundXml` now |
@@ -439,7 +439,7 @@ Engine to GUI:
 | Message | Fields |
 |---|---|
 | `SetupApplied` | v1's, plus `editor_channel` (the channel the sound listens on, 0 for none) and `editor_all_channels` (§5.2) |
-| `SoundOpened` | `ok, error, name, source_path, kind` (synth or kit), `values[]{name, value}` (every Setting), `cables[]`, `hidden[]{name, reason}`, `options[]{name, choices[]{value, label}}`, `warnings[]` (e.g. a kept cable with no protocol name, §5.3), `engine_initiated` |
+| `SoundOpened` | `ok, error, name, source_path, kind` (synth or kit), `values[]{name, value}` (every Setting), `cables[]`, `hidden[]{name, reason}`, `options[]{name, choices[]{value, label}}`, `warnings[]` (e.g. a kept cable with no protocol name, §5.3), `engine_initiated`, and for a Kit `drums[]{name, kind, sample_path}` (§13.1) |
 | `SoundChanged` | `seq, changes[]{name, old_value, new_value}, cable_changes[]{cable, depth_of?, old_amount, new_amount, old_polarity, new_polarity}`, `hidden[]` (whole list, only when it changed, with `hidden_changed`), `options[]` (only the choice Settings whose options changed), `voices_released, errors[]{name, message}` |
 | `SoundXml` | `xml`, `seq` (the last edit it holds) |
 
@@ -505,14 +505,14 @@ An XML pick's XML comes back in `RenderDone.recipe` byte for byte as sent, so th
 
 ### 11.1 The reference design
 
-The Editor screen follows the prototype on branch `prototype/editor` at 06117e0, under `prototype/editor/`. Read its `README.md` and look at `test/goldens/*.png`. **The layout is C (`c-module-list-*.png`) with B's knobs and drawn shapes in the detail pane, and A's pad grid as a second view** (#147). The prototype's code is throwaway: take its tokens, sizes and layout, and write the app's own code. v1's rules hold: dark mode, 44 dp controls in 48 dp hit areas, nothing needs a hover, a right click, a drag or a keyboard.
+The Editor screen follows the prototype on branch `prototype/editor` at 06117e0, under `prototype/editor/`. Read its `README.md` and look at `test/goldens/*.png`. **The layout is C (`c-module-list-*.png`) with B's knobs and drawn shapes in the detail pane, and A's pad grid as a second view** (#147). The prototype's code is throwaway: take its tokens, sizes and layout, and write the app's own code. v1's rules hold: dark mode, 44 dp controls in 48 dp hit areas, nothing needs a hover, a right click, a drag or a keyboard. **Kits and samples** follow the same prototype at a73e0b1 (`test/goldens/kits/`, §13.0); its shell and layout C's rows there follow the shipped Editor.
 
 ### 11.2 The Editor screen
 
-- **Top bar:** **Piece | Setup | Editor**.
+- **Top bar:** **Piece | Setup | Editor**. While a send runs, the send trigger sits beside the card item (§13.5).
 - **Preset bar:** the sound's file (or "Unsaved"), its name, Edited or Saved, and the buttons Starting sound, Save, Save as, Send to Deluge and Try in a Piece. Undo and Redo sit beside them (⌘Z and ⇧⌘Z are extras).
 - **Play strip:** the editor channel (Auto, or a channel with no Binding), the last note and velocity, a voice meter, and the audition keyboard. Black keys are 48 dp wide, with octave buttons (v1's known gap, fixed here).
-- **With no sound open,** the screen offers Open (the picker) and Starting sound.
+- **With no sound open,** the screen offers Open (the picker), Starting sound and New Kit from a sample… (§13.3).
 - **Open** uses v1's picker. A Setup pad gains **Edit**, which opens its preset as a copy.
 - **Opening another sound or closing it** with unsaved edits asks "Discard unsaved changes to <name>?". A roll doesn't ask: the roll history keeps the sound from before it (§11.9).
 
@@ -575,7 +575,7 @@ The Editor screen follows the prototype on branch `prototype/editor` at 06117e0,
 
 - Shown only when a Deluge port exists (§7.1). Enabled when the sound has a file. With unsaved edits it sends the saved file and says so.
 - A clash asks **Replace** or **Keep both**.
-- A short progress indicator, then "Sent", with "A preset the Deluge already has loaded keeps its old version until you load it again." Errors show in the status line.
+- A short progress indicator, then "Sent", with "A preset the Deluge already has loaded keeps its old version until you load it again." Errors show in the status line. **G34 replaces the indicator with the send dock and the top bar's send trigger** for every send (§13.5).
 - The app's settings gain the Deluge port (Auto, or a named port).
 
 ### 11.12 Structure and tests
@@ -600,43 +600,62 @@ The Editor screen follows the prototype on branch `prototype/editor` at 06117e0,
 
 ## 13. Kits and samples (last)
 
-This work comes last, after the Synth editor, Starting sounds and sending. **It waits for H1,** a `ready-for-human` prototype session for the Kits-and-samples screens on branch `prototype/editor` (#157). The Engine rules below are decided (#154). The message and Setting names here are the default.
+This work comes last, after the Synth editor, Starting sounds and sending. The Engine rules are #154's. **H1 (#199) decided the screens** on 2026-12-11; this section holds its decisions, and the names and defaults it took (§20).
 
-**H1 closes with a docs PR** that updates this section with what the session decided: the screens, the slicer's in or out, any change to the messages and names below, and the `prototype/editor` commit whose Kits goldens G31 to G35 follow. That PR says `Closes #<H1>`, and the orchestrator merges it after a review pass under the docs-only rule (§2). The Kits tickets stay blocked until it merges.
+### 13.0 The screens
+
+- **The reference design** is `prototype/editor/` on branch `prototype/editor` at **a73e0b1**: its `README.md` (the Kits section) and `test/goldens/kits/*.png`, the Kits goldens G31 to G35 follow. `test/goldens/kits/variants/` holds the variants the user didn't pick; G tickets don't follow them. The Editor's own rules (§11.1) hold: layout C, dark mode, 44 dp controls in 48 dp hit areas, nothing needs a hover, a right click, a drag or a keyboard.
+- **The drum list is a column** left of the module list (248 dp, 216 under 1240 dp). At 800 wide it sits beside the module list, above the detail pane. Its first entry is **Kit FX**, then each drum on its note (C1, C#1 …) with its sample and a small waveform. **It collapses to a rail** (76 dp: each drum's note and name, the selected one lit, still a tap to pick a drum; + opens the column with the add choices), by its own button or ⌘⇧D. The drum bar over the editing area shows the selected drum (name, "drum n of N", note, sample) and renames, moves (up, down) and removes it. **Add** adds a drum after the selected one: from a sample (then the browser), a copy of this drum, or a synth drum.
+- **The sample browser opens in the editing area** (the module list and pane's place); the drum list and the play strip stay usable. A Synth's browser takes the same place.
+- **A send shows in a dock** under the preset bar (§13.5), which minimizes to a **send trigger** in the top bar.
+- **Collapsed or not, the drum column and the send dock keep their state for the session** (not across quits), whatever sound is open. Their buttons are keyboard-reachable like every button (Tab, then Enter or Space); ⌘⇧D and ⌘⇧U are extras, as ⌘Z is (§11.2).
+- **A Kit's play strip** shows drum pads instead of the keyboard: MIDI note 36 + i plays drum i, a page of pads at a time, at least 48 dp each.
+- **Switching drums keeps the selected module,** so two drums' filters compare in one tap.
+- **Which ticket takes what H1 added:** E52 the Kit arpeggiator, MIDI and gate drums, `soundSources.<i>` counting every drum, and `drums[]` in `SoundOpened` and `KitChanged`; E53 the loop markers and their names, `GetWaveform`'s range, `ListFolder` over `DX7/`, multisample oscillators read-only, and `OpenSound{kit_from_sample}`; E54 `cycle_frames` and the DX7 parameter names; E58 `SliceSample`'s reply, `EditKit{set_drums}` and `Audition`'s range. G31 the drum column, its rail and the drum pads; G32 the markers and zoom, the browser in the editing area, Add sample's result, multisample read-only and New Kit from a sample; G33 the wavetable's cycles and the DX7 bank grid; G34 the send dock, the send trigger and the clash's way out; G35 the slice view and hearing a slice before slicing.
 
 ### 13.1 Kits
 
-- **A Kit opens as the Editor sound.** A drum list sits beside the editor. Each drum is a full Sound, edited with the same modules. A **Kit FX** module edits the kit-level effects (unpatched `GlobalEffectable` params).
-- **The catalogue grows:** E52 extends `tools/sound_catalogue.py` to the 5 Kit-row items and the Kit FX menu, which #145 only outlined.
-- **Names** follow §5.3: a drum's Setting is `soundSources.<i>.<name>`, the i-th `<sound>` under `<soundSources>`, and Kit FX Settings are the Kit file's own names. A drum's name is the Setting `soundSources.<i>.name`.
-- `EditKit{add_drum{after, xml?} | remove_drum{index} | move_drum{from, to}}` changes the drum list. Its reply `KitChanged` gives the new list and, for a removed drum, its XML, so undo can put it back.
+- **A Kit opens as the Editor sound.** Each drum is a full Sound, edited with the same modules. A **Kit FX** module group edits the Kit's own effects: the Kit FX menu's Master (volume, pan, pitch), Filters, EQ, Delay, Reverb send, Mod-FX, Distortion, Stutter, Compressor and Sidechain (unpatched `GlobalEffectable` params, no cables), and the **Kit arpeggiator** (`kitArpMenu`, with its randomizer), which isn't a `GlobalEffectable` param.
+- **The catalogue grows:** E52 extends `tools/sound_catalogue.py` to the 5 Kit-row items (`arpNoteModeMenuForDrums`, `arpChordSimulatorMenuKit`, `arpIncludeInKitArpMenu`, `sidechainSendMenu`, `outputMidiNoteForDrumMenu`), the Kit FX menu and the Kit arpeggiator, which #145 only outlined. Synth-only items (`not a Kit row`) hide in a drum with the reason "not in a Kit drum".
+- **Names** follow §5.3: a drum's Setting is `soundSources.<i>.<name>`, where **i counts every drum** in `<soundSources>` in file order, whatever its kind: a Kit file holds `<sound>`, `<midiOutput>` and `<gateOutput>` drums in one list (`Kit::readFromFile`), and note 36 + i follows that order. Kit FX Settings are the Kit file's own names. A drum's name is the Setting `soundSources.<i>.name`.
+- **MIDI and gate drums** are listed on their note (greyed, with their output, "MIDI ch 10 · note 56"), played as the firmware plays them (which makes no sound in the app's output), moved and removed like any drum, and saved back unchanged. They aren't edited: they have no Settings in `SoundOpened` and no modules ("Edit it on the Deluge"). Add makes only sound drums.
+- `EditKit{add_drum{after, xml?} | remove_drum{index} | move_drum{from, to} | set_drums{xml[]}}` changes the drum list. `set_drums` replaces every drum (Kit FX untouched); it is the undo of a slice (§13.6). **Its reply `KitChanged{drums[]{name, kind, sample_path}, removed_xml[]}`** gives the new list (`kind` is `sound`, `midi` or `gate`; `sample_path` is osc 1's file, empty for none) and the XML of every drum it removed, so undo can put them back. `SoundOpened` for a Kit carries the same `drums[]`. Every `EditKit` is one undo step.
 - MIDI on the editor channel plays the Kit as v1 §5 does: note 36 the first drum, 37 the second.
 - Saved Kits go under `KITS/`.
 
 ### 13.2 Samples
 
-- **The sample browser** lists the card folder's `SAMPLES` (`ListFolder{path}` → `FolderListing{path, folders[], files[]{name, size}}`, from the Backend, v1 §7.3) and auditions a file with v1's `Audition`.
-- **Assigning** a sample is an edit: `osc1.fileName` (or a drum's) set to the card path. The Engine loads it.
-- **Sample settings** are Settings from the catalogue: start, end, reverse, repeat mode, pitch and speed. They show on a waveform: `GetWaveform{path}` → `Waveform{path, frames, sample_rate, peaks}` (about 2000 min/max pairs, as `RenderDone`).
-- **Start and end** are `LoopPoint` items: the Engine sets them directly on the oscillator's `SampleHolder`, not through `setValue`. This is a fourth route in §5.4's table, named in the catalogue's `route`.
+- **The sample browser** lists a card folder (`ListFolder{path}` → `FolderListing{path, folders[], files[]{name, size}}`, from the Backend, v1 §7.3): `SAMPLES/…` for samples and wavetables, `DX7/…` for DX7 banks (§13.4). Breadcrumbs go up; folders show their file count; files their size and a small waveform. A tap highlights a file, shows its waveform and auditions it with v1's `Audition`; **Use this sample** assigns it.
+- **Assigning** a sample is an edit: `osc1.fileName` (or a drum's) set to the card path. The Engine loads it. One undo step.
+- **Sample Settings** are Settings from the catalogue: start, end, loop start, loop end, reverse, repeat mode, pitch and speed. They show on a waveform under the oscillator's Type: the file (path, rate, channels, length, size) with **Browse…**, **Add sample…** and, in a Kit, **Slice…**; then the waveform with its markers.
+- **The four markers** are the firmware's (`MarkerType` START, LOOP_START, LOOP_END, END): **Start** and **End** always, **Loop start** and **Loop end** when Repeat is Loop. Pick a marker, then tap the waveform to place it; − and + nudge it by 1 ms (one sample at ×64), with its time and sample number shown. **Whole | ×8 | ×64** zooms around the selected marker. Outside start to end is dimmed.
+- **Marker names** are the file's `zone` attributes (§5.3): `osc<n>.zone.startSamplePos`, `osc<n>.zone.endSamplePos`, `osc<n>.zone.startLoopPos`, `osc<n>.zone.endLoopPos` (a drum's under `soundSources.<i>.`), in sample frames. They are `LoopPoint` items: the Engine sets them directly on the oscillator's `SampleHolder`, not through `setValue`. This is a fourth route in §5.4's table, named in the catalogue's `route`.
+- **The waveform:** `GetWaveform{path, start_frame?, end_frame?}` → `Waveform{path, frames, sample_rate, start_frame, end_frame, peaks, cycle_frames}`: about 2000 min/max pairs over the range (the whole file when no range is given), one pair per frame when the range is shorter. Zooming asks for the range it shows, so a marker can be placed to the sample. `cycle_frames` is a wavetable's cycle length (0 for a sample).
+- **Multisample oscillators** (several `sampleRanges`) are read-only here: the oscillator shows "Multisample, N zones: edit on the Deluge", and its file and markers are `read_only` Settings (§11.3).
 
 ### 13.3 Bringing a WAV in
 
-"Add sample…" picks a WAV elsewhere on the computer. `ImportSample{host_path}` copies it into the card folder under `SAMPLES/IMPORTED/` (with " 2" … on a taken name, never overwriting), copies it into the live Engine's overlay (§6.3), refreshes the card image as a save does (§6.1 step 5), and answers `SampleImported{card_path, ok, error}`. The GUI then assigns it.
+- **Add sample…** picks a WAV elsewhere on the computer. `ImportSample{host_path}` copies it into the card folder under `SAMPLES/IMPORTED/` (with " 2" … on a taken name, never overwriting), copies it into the live Engine's overlay (§6.3), refreshes the card image as a save does (§6.1 step 5), and answers `SampleImported{card_path, ok, error}`. The GUI then assigns it, opens the browser at `SAMPLES/IMPORTED/` with the file highlighted and tagged **Added**, says it was copied and assigned, and offers **Done**.
+- **New Kit from a sample…** is in the Starting sound menu (and on the empty screen with Open and Starting sound, §11.2). It opens the browser in its own mode ("a Kit with one drum that plays it, ready to slice", **Make a Kit**). `OpenSound{kit_from_sample: card_path}` opens an unsaved Kit, named "<sample name> Kit", with one drum on C1 playing that sample: the firmware's defaults for a new sample drum, the sample assigned as above. It answers `SoundOpened{kind: kit}` like any `OpenSound` (§10.3). The GUI opens Oscillator 1, with **Slice…** as the primary button. Opening it over unsaved edits asks first, as any open does (§11.2).
 
 ### 13.4 Wavetables and DX7
 
-- A wavetable oscillator takes a file from the card (`osc1.fileName`) and the wave index Setting.
-- A DX7 oscillator loads a patch from a `.syx` bank: `ListDx7Bank{path}` → `Dx7Bank{path, names[]}` with the 32 voice names, `LoadDx7Patch{osc, path, index}` sets the oscillator's `dx7patch`. Then the editor edits what the Deluge's DX7 menu edits, named `osc<n>.dx7patch.<byte>` with the catalogue's DX7 names (E54 completes the catalogue's DX7 subtree, which #145 only summarised).
+- A wavetable oscillator takes a file from the card (`osc1.fileName`) and the wave index Setting. The GUI draws the table as its cycles, the wave-index cycle lit and drawn large beside them ("cycle 24 of 64"): `cycle_frames` (§13.2) gives the cycle length, and a `GetWaveform` range of one cycle gives its shape. **Choose…** opens the browser in wavetable mode at `SAMPLES/WAVETABLES/` (or the file's folder).
+- A DX7 oscillator loads a patch from a `.syx` bank in the card's `DX7/` folder (where the firmware's DX7 browser opens): `ListFolder{"DX7/…"}` lists the banks, `ListDx7Bank{path}` → `Dx7Bank{path, names[]}` gives the 32 voice names, and `LoadDx7Patch{osc, path, index}` sets the oscillator's `dx7patch`. **Load from a bank…** replaces the editing area: the banks on the left, the 32 voices as a grid. A tap loads the voice at once and plays C3, so the user can tap through a bank; each load is one undo step.
+- **The DX7 Settings are named by DX7 parameter, never by byte:** `osc<n>.dx7patch.<param>` for the voice (`algorithm`, `feedback`, `lfoSpeed` …) and `osc<n>.dx7patch.op<k>.<param>` for operator k (`op3.outputLevel`, `op3.rate1` …), with the firmware DX7 menu's parameter names; E54 completes the catalogue's DX7 subtree, which #145 only summarised. The GUI shows the voice (name, bank, "voice n of 32"), algorithm and feedback, six operator tiles that select an operator, its envelope drawn from its rates and levels, its settings, and the LFO.
 - Use the firmware's own `.syx` reader. If it's tied to the UI, the small-copy rule (§2) applies if the part needed is small; otherwise it's a seam found during a ticket (§4.4).
 
 ### 13.5 Sending with samples
 
 - `SendToDeluge` on a sound that names samples sends **only the samples the Deluge lacks,** judged by path and size (a `dir` of each folder), then the preset last, so a preset never lands without its samples.
-- **A sample at the same path with another size** is a different file. The send stops before writing anything and names those samples. It never replaces a sample other presets may use.
+- **A sample at the same path with another size** is a different file. The send stops before writing anything and names those samples. It never replaces a sample other presets may use. **The way out,** which the GUI says: "Add sample…" on the drum copies the file into `SAMPLES/IMPORTED/` under a free name (§13.3), then send again; or rename the sample on the Deluge.
 - Progress counts bytes over everything sent. **Cancel** (§7.2) stops between requests. Uploads run at about 37 KB/s: a 5 MB sample takes over 2 minutes.
+- **The send dock** (G34) replaces §11.11's short indicator for every send. It sits under the preset bar: a title, a progress bar over every byte, "2.3 MB of 5.5 MB · sample 6 of 6 · about 1 min 26 s left", one line for what's done ("5 sent · 3 on the Deluge already, so not sent"), the file being sent with its percent, what waits (the preset last), **Cancel**, and **Hide files**. The editor stays usable under it: a send sends the saved file, so editing meanwhile is harmless. **Send to Deluge is disabled while a send runs.** At the end it says **Sent** (bytes and time, and §11.11's "keeps its old version" note), **Cancelled** (what stays on the Deluge and that the preset wasn't sent; a later send skips those samples), or **Nothing was sent** (the clash: each sample with both sizes, and the way out). Its **Close** ends it.
+- **The send trigger:** while a send runs, and until its dock is closed, the top bar shows a send icon in a progress ring with the percentage ("Sent", "Cancelled", "Not sent" at the end), beside the card item (§11.2, v1's top bar). The dock's minimize button, the trigger or ⌘⇧U minimizes the dock; the trigger is then the send's only presence, and a tap on it (or ⌘⇧U) brings the dock back, with Cancel. The preset's own clash (Replace or Keep both, §11.11) is unchanged.
 
-### 13.6 The slicer (if H1 keeps it)
+### 13.6 The slicer
+
+The slicer is in (the user, 2026-12-10; #156).
 
 - The firmware's slicer cuts one WAV into the drums of a single-drum Kit: region mode makes 2 to 256 equal slices, manual mode up to 64 points with a transpose each. A sliced Kit is an ordinary Kit file, so Kit Parity and sending cover it unchanged (#156).
 - **The route is host code** (changed 2026-12-10, user): no firmware seam, under the small-copy rule (§2). `Slicer::doSlice` is private and tied to the sample browser, so E58 makes the same stock calls on the Editor Kit, about 60 lines, following the firmware's code exactly rather than redesigning it:
@@ -644,8 +663,9 @@ This work comes last, after the Synth editor, Starting sounds and sending. **It 
   - **Manual mode:** the manual-points block of `Slicer::buttonAction` (the firmware's own `firstDrum->killAllVoices()`, `numClips = numManualSlice`, `doSlice()`, then each drum's start, end and transpose from the points, the last end at `lengthInSamples`). Take the 64-point limit from `MAX_MANUAL_SLICES`. Keep the firmware's quirk: the fades and the ONCE or default repeat mode come from `doSlice`'s equal division into `numManualSlice` parts, not from each point's real length. Host rules for `SliceSample`'s points (the firmware's UI doesn't enforce all of these; they keep every slice non-empty): sorted ascending, each start from 0 (the first may be above 0) to below `lengthInSamples`, transposes clamped to ±24 as `verticalEncoderAction` does; two equal points are refused.
   - The host code names the firmware commit it follows in a comment.
 - **A tripwire for pin moves,** like the startup guard (v1 §3.4): a `COPIES` row in `tools/startup_guard.py` also hashes the text of `Slicer::doSlice` and `Slicer::buttonAction` in `slicer.cpp`, stored with `checked_at_firmware` in a hashes file beside the host code, and run by `check.py`'s `guards` step with `--copy NAME` under `--firmware-dir`, so a check against `generative`'s tip trips it too. A pin move that changes either function fails it; that PR brings the host code up to date, then runs `--update`.
-- `SliceSample{path, count | points[]{start, transpose}}` runs on the Editor Kit, under the firmware's rule (a Kit with one drum). The GUI's slice view shows the markers on the waveform, the count, the points' transposes, and auditions each slice through its drum.
-- If H1 rules the slicer out, E58 and G35 close as `wontfix`.
+- `SliceSample{path, count | points[]{start, transpose}}` runs on the Editor Kit, under the firmware's rule (a Kit with one drum). **Its reply is `KitChanged`** (§13.1), whose `removed_xml[]` holds the one drum it replaced. **Undo** sends `EditKit{set_drums{xml: removed_xml}}`, which puts the one drum back; redo sends the `SliceSample` again. **Re-slicing** (8 slices instead of 16) is undo, then slice: the slicer needs the one-drum Kit.
+- **The slice view** (G35): **Slice…** on a one-drum Kit's sample replaces the editing area. **Equal slices** (− and + for 2 to 256, and 4, 8, 16, 32, 64) or **Manual points** (a tap on the waveform adds a point, up to 64; each point a row with its start, its note, a transpose from −24 to +24 by − and +, and delete). Numbered markers on the waveform, "becomes 16 drums, C1 to D#2", and the Once-under-2-s rule stated. **Slice into N** slices; the pads then read Slice 1, Slice 2 … and play each slice through its drum. On a Kit with more than one drum, Slice… explains the one-drum rule instead.
+- **Hearing a slice before slicing:** a tap on a slice in the waveform (equal slices) or ▶ on a point's row (manual points) plays that slice's range of the file; a bar under the waveform has previous, **Play slice N** and next, and says what's playing ("Playing slice 6 of 16 · 1.25 s to 1.50 s"), with the slice lit and a playhead on the waveform. It is v1's `Audition` of the `.wav` with a range: **`Audition` gains `start_frame, end_frame`** (both 0, or absent: the whole file, as before; for a preset path they're ignored). A manual point's transpose is heard after slicing.
 
 ### 13.7 Starting sounds for Kits, wavetables and DX7
 
@@ -743,7 +763,7 @@ When several tickets are free, take the one earliest in this list. The dependenc
 6. **Starting sounds:** E49, E50, G25. Then G29, the end-to-end test of the whole editor flow. Then H2 is the user's.
 7. **The pad grid view:** G28.
 8. **The stretch goal:** E51, G30.
-9. **Kits and samples,** once H1's docs PR has merged: E52, G31, E53, G32, E54, G33, E55, G34, E56, E57. Then the slicer if H1 keeps it: E58, G35.
+9. **Kits and samples,** once H1's docs PR has merged: E52, G31, E53, G32, E54, G33, E55, G34, E56, E57. Then the slicer: E58, G35.
 10. **Agent access:** E59, E60. After everything else, as the user asked: E59 waits for the Kits templates and Kit Parity (E56, E57), so **agent access waits for H1 by design.**
 
 The GUI is a second track. It builds against `FakeBackend` from the day the v2 schema lands (E41), so it never waits for the Engine. Run one Engine ticket and one GUI ticket at a time when both are free.
@@ -865,9 +885,15 @@ The decisions (#143 to #157) left these open. This spec took a default for each,
 | §11.7 | 200 undo steps; a drag is one step; opening a sound clears the stack |
 | §11.8 | the recovery copy across quits (judged simple) in Application Support; Save as names with " 2", " 3" … in `SYNTHS/` |
 | §11.9 | the roll history lasts the session, plus "Before rolling"; a roll is named "<Template> <Roll number>" and auditions C3 for 1 s; past 10 it keeps more only while no entry can be dropped without losing something |
-| §13 | Kit Setting names `soundSources.<i>.…`; `EditKit` and its undo; the §13 messages; DX7 names `osc<n>.dx7patch.<byte>` |
+| §13 | Kit Setting names `soundSources.<i>.…`, i counting every drum of any kind; `EditKit` (with `set_drums`) and its undo; `KitChanged{drums[]{name, kind, sample_path}, removed_xml[]}`; the §13 messages |
+| §13.0 | (H1) the drum column, collapsible to a rail; the browser in the editing area; the send dock, minimizable to the top bar's send trigger; both states kept for the session; ⌘⇧D and ⌘⇧U; drum pads in a Kit's play strip; switching drums keeps the module |
+| §13.1 | MIDI and gate drums listed, played, moved, removed and saved, never edited; the Kit arpeggiator is part of Kit FX (E52) |
+| §13.2 | the four markers, named after the file's `zone` attributes; `GetWaveform` takes a frame range and gives `cycle_frames`; multisample oscillators read-only |
+| §13.3 | New Kit from a sample as `OpenSound{kit_from_sample}`, named "<sample name> Kit", from the firmware's new-drum defaults |
+| §13.4 | DX7 banks listed from `DX7/` with `ListFolder`; DX7 Settings `osc<n>.dx7patch.<param>` and `osc<n>.dx7patch.op<k>.<param>`, by the firmware DX7 menu's names |
 | §13.3 | imports go to `SAMPLES/IMPORTED/` with " 2" … on a taken name |
-| §13.5 | a sample at the same path with another size stops the send |
+| §13.5 | a sample at the same path with another size stops the send; the way out is a copy under a free name (Add sample…); Send is disabled while a send runs |
+| §13.6 | `SliceSample` answers `KitChanged`; undo is `EditKit{set_drums}`; re-slicing is undo then slice; slice audition is `Audition` with `start_frame, end_frame`, without the point's transpose |
 | §13.7 | the drum folder words; wavetables are WAVs under a folder whose name contains WAVETABLE |
 | §14 | the verb names; `set` takes display values, raw as `raw:N`; the skill at `skills/deluge-sound-design/` |
 | §15 | stretch values named `song.reverb.…` and `clip.…`; the reverb goes back when the sound closes |
