@@ -227,14 +227,16 @@ def find_on_card(card_root, card_path):
     return here if here.is_file() else None
 
 
-def preset_files(card_root, card_path):
-    """[(card path, local file)] for the preset and every sample it names that the card folder has."""
+def preset_files(card_root, card_path, sample_roots=()):
+    """[(card path, local file)] for the preset and every sample it names that the card folder has, or else the first
+    of `sample_roots` (other card folders, such as pack/ for the saved card's Kits, E57) that has it."""
     preset = find_on_card(card_root, card_path)
     if preset is None:
         raise FileNotFoundError(f"{card_path} is not on the card {card_root}")
     files = [(card_path, preset)]
     for ref in referenced_files(preset.read_bytes()):
-        local = find_on_card(card_root, ref)
+        local = next((f for f in (find_on_card(root, ref) for root in (card_root, *sample_roots)) if f is not None),
+                     None)
         if local is not None:
             files.append((ref, local))
     return files
