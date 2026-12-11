@@ -42,6 +42,12 @@ class ThePage(unittest.TestCase):
         r = subprocess.run([sys.executable, str(TOOL), "--check"], capture_output=True, text=True, timeout=TIMEOUT_S)
         self.assertEqual(r.returncode, 0, r.stderr + "\nrun: python3 tools/build_thesaurus.py")
 
+    def test_ids_on_the_page_are_unique(self):
+        """A repeated id breaks references: a diagram's url(#ar) went with the first entry when a filter hid it."""
+        ids = re.findall(r'\sid="([^"]+)"', (ROOT / "docs/thesaurus/index.html").read_text())
+        dupes = sorted({i for i in ids if ids.count(i) > 1})
+        self.assertEqual(dupes, [])
+
     def test_the_page_is_self_contained(self):
         """It opens from disk with no network: no external scripts, styles, images or fonts."""
         page = (ROOT / "docs/thesaurus/index.html").read_text()

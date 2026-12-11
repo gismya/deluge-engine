@@ -37,7 +37,7 @@ Picks how the two oscillators make sound. Subtractive mixes them and sends the m
 - Options: Subtractive, Fm, Ringmod. Each has its own entry under Synth modes below.
 - Shown only when both oscillators are one of Sine, Triangle, Square, Analog square, Saw, Analog saw or Wavetable. A Sample, DX7 or Input oscillator fixes the mode.
 - Changing it stops the notes that are sounding.
-- Try: two saws in Subtractive, oscillator 2 at +7 semitones. Switch to Ringmod and listen to the plain chord turn metallic.
+- Try: two saws in Subtractive with oscillator 2 at +7 semitones, then a switch to Ringmod, to hear the plain chord turn metallic.
 
 ### Oscillator 1 and Oscillator 2
 
@@ -87,7 +87,7 @@ Shifts the oscillator's pitch in semitones against the note you play. Twelve is 
 - Range: −96 to +96 semitones.
 - Its cable button patches to the oscillator's pitch, which shows as "Osc 1 · Pitch" or "Osc 2 · Pitch".
 - For a Sample oscillator it sets the transpose of the selected sample range.
-- Try: set oscillator 2 to +7 or +12 for a fifth or an octave above oscillator 1.
+- Try: oscillator 2 at +7 or +12 for a fifth or an octave above oscillator 1.
 
 #### Cents
 
@@ -98,7 +98,7 @@ Also called: fine tune, detune, fine pitch.
 Fine-tunes the oscillator in hundredths of a semitone. The Deluge shows Transpose and Cents as one menu item; the Editor splits them into two rows.
 
 - Range: −50 to +49 cents.
-- Try: detune oscillator 2 by +5 to +10 cents against oscillator 1 for a slow beating, thicker sound.
+- Try: oscillator 2 at +5 to +10 cents against oscillator 1 for a slow beating, thicker sound.
 
 #### Wave-index
 
@@ -110,7 +110,7 @@ Where in the wavetable the oscillator reads. A wavetable is a row of single-cycl
 
 - Range: 0 to 50.
 - Shown for a Wavetable oscillator with a file loaded, and never in FM. The app can't load a wavetable file yet, so you only meet this row on a preset that already has one.
-- Try: patch LFO 2 to it for a moving, vowel-like tone.
+- Try: a cable from LFO 2 for a moving, vowel-like tone.
 
 #### Pulse Width
 
@@ -118,13 +118,13 @@ Where in the wavetable the oscillator reads. A wavetable is a row of single-cycl
 
 Also called: PW, PWM, duty cycle, pulse width modulation.
 
-On a Square oscillator, this is true pulse width: 0 is an even square, and higher values make the pulse thinner and more nasal. On Sine, Triangle, Saw and Analog saw it plays the cycle faster and restarts it, which adds bright harmonics without changing the pitch. On Analog square it stretches the cycle and cuts it at the restart, which widens one half like a pulse width.
+On a Square oscillator, this is true pulse width: 0 is an even square, and higher values make the pulse thinner and more nasal. On Sine, Triangle, Saw, Analog saw and Wavetable it plays the cycle faster and restarts it, which adds bright harmonics without changing the pitch. On Analog square it stretches the cycle and cuts it at the restart, which widens one half like a pulse width.
 
 - Range: 0 to 50.
 - Hidden in FM, and for Sample and Input oscillators. A Wavetable needs a file loaded.
 - On every wave except Square it does nothing while Oscillator sync is on.
 - On a DX7 oscillator the firmware passes this value to the DX7 engine as amplitude modulation, which acts on the operators whose amp-mod sensitivity is above 0.
-- Try: Square wave, then patch LFO 1 to Pulse Width at about +15.00 for the classic slow pulse-width sweep.
+- Try: a Square wave with a cable from LFO 1 at about +15.00 for the classic slow pulse-width sweep.
 
 #### Feedback
 
@@ -138,7 +138,7 @@ In FM, this feeds the oscillator's own output back into its phase, so the sine m
 - Shown in FM, or when the oscillator is a Dx7.
 - On a DX7 oscillator the firmware shows the row, but its DX7 renderer doesn't read the value: the line that would use it is commented out in `voice.cpp`. The DX7 voice's own feedback lives inside DX7 parameters.
 - The Deluge uses "Feedback" for four different things. Here it is FM self-feedback. In FM modulator 1 and 2 it is the same thing for the modulators. In Mod-FX it is the effect's resonance. The delay's feedback is called Amount.
-- Try: FM mode, carrier Feedback around 10 to 20 for a reedy tone.
+- Try: carrier Feedback around 10 to 20 in FM for a reedy tone.
 
 #### Retrigger phase
 
@@ -151,7 +151,7 @@ Where in its cycle the oscillator starts when a note begins. Off lets the oscill
 - Range: Off, or 0 to 360 degrees.
 - Shown for every oscillator except a Sample, unless the mode is FM. A Wavetable needs a file loaded.
 - Many synths call this "oscillator reset" or "key sync". On the Deluge, Off means random start phase per voice, not "keep the last phase", except for a reused voice.
-- Try: on a bass or kick-like sound, set 0 so every note starts with the same punch. Leave it Off on pads, where the random phase sounds wider.
+- Try: 0 on a bass or kick-like sound so every note starts with the same punch, and Off on pads, where the random phase sounds wider.
 
 #### Reverse
 
@@ -243,7 +243,7 @@ The modulator's pitch against the note, in semitones. The ratio between modulato
 
 - Range: −96 to +96 semitones.
 - Its cable button patches to "FM mod 1 · Pitch" or "FM mod 2 · Pitch".
-- Try: modulator at +24 with a short envelope on its level for an electric-piano attack.
+- Try: a modulator at +24 with a short envelope on its level for an electric-piano attack.
 
 #### Cents
 
@@ -321,7 +321,7 @@ How strongly modulator 1 modulates. This is FM's brightness control. At 0 the ca
 
 - Range: 0 to 50.
 - FM only.
-- Try: patch Env 2 to it with a fast decay. The note starts bright and turns mellow, the basic recipe for FM keys and bells.
+- Try: a cable from Env 2 with a fast decay for notes that start bright and turn mellow, the basic recipe for FM keys and bells.
 
 #### FM Mod2 level
 
@@ -344,7 +344,7 @@ Restarts oscillator 2's cycle every time oscillator 1 starts a cycle. Oscillator
 
 - Options: Off, On.
 - Hidden in FM, and when either oscillator is a Sample. It is heard only when Osc2 level is above 0, or in Ringmod.
-- Try: sync on, oscillator 2 a saw, then patch Env 2 to "Osc 2 · Pitch" with a falling envelope for the classic sync lead.
+- Try: sync on, oscillator 2 a saw, and a falling Env 2 on "Osc 2 · Pitch" for the classic sync lead.
 
 #### Noise level
 
@@ -357,7 +357,7 @@ Adds white noise to the oscillators before the filters.
 - Range: 0 to 50.
 - Hidden in FM.
 - In the Deluge's own menu this sits under FX. The Editor shows it in the Mixer.
-- Try: a little noise with a short Env 1 decay on a pluck adds a breathy attack.
+- Try: a little noise with a short Env 1 decay on a pluck for a breathy attack.
 
 ## Filters
 
@@ -384,7 +384,7 @@ Also called: cutoff, cutoff frequency, brightness, filter frequency, fc.
 The cutoff. For the low-pass, lower values take away more of the top end. For the high-pass, higher values take away more of the bottom end. The menu shows 0 to 50 with no unit, and I couldn't find the Hz each step stands for.
 
 - Range: 0 to 50.
-- Try: patch Env 2 to Lpf Frequency at +20.00, with Env 2 decaying, for a filter that opens on each note and closes again.
+- Try: a cable from a decaying Env 2 to Lpf Frequency at +20.00 for a filter that opens on each note and closes again.
 - Not confirmed: the Hz each step of 0 to 50 stands for.
 
 #### Resonance
@@ -396,7 +396,7 @@ Also called: Q, emphasis, peak, resonant peak, regeneration.
 Boosts the frequencies right at the cutoff. Low values add a peak, and high values ring or whistle.
 
 - Range: 0 to 50.
-- Try: low-pass at 20, Resonance 30 to 40, then sweep Frequency slowly.
+- Try: a low-pass at 20 with Resonance 30 to 40, and a slow sweep of Frequency, to hear the peak move.
 - Not confirmed: what the resonance models, and how far it goes at 50.
 
 #### LPF morph
@@ -411,7 +411,7 @@ A third control whose job depends on the low-pass mode. The Deluge renames the r
 - On SVF Bandpass it moves the filter from low-pass at 0 through band-pass at 25 to high-pass at 50.
 - On SVF Notch it blends from low-pass at 0 through a notch at 25, an equal mix of low and high, to high-pass at 50.
 - Range: 0 to 50.
-- Try: SVF Bandpass, Resonance around 25, and LFO 2 on LPF morph for a wah-like sweep.
+- Try: SVF Bandpass with Resonance around 25 and LFO 2 on LPF morph for a wah-like sweep.
 
 #### HPF Morph
 
@@ -432,7 +432,7 @@ Also called: filter order, filter routing, series, parallel filters.
 The order of the two filters. Hpf > Lpf sends the sound through the high-pass, then the low-pass; this is the default. Lpf > Hpf does the reverse. Parallel runs both on the same input and adds their outputs.
 
 - Options: Hpf > Lpf, Lpf > Hpf, Parallel.
-- Try: Parallel with a low-pass and a high-pass at different cutoffs gives a scooped, hollow tone.
+- Try: Parallel with a low-pass and a high-pass at different cutoffs for a scooped, hollow tone.
 
 ## Modulation
 
@@ -524,7 +524,7 @@ Also called: LFO speed, LFO frequency, modulation rate.
 The LFO's speed when Sync is Off.
 
 - Range: 0 to 50. No unit is shown.
-- Try: LFO 1 at a slow rate on Pan gives a gentle auto-pan.
+- Try: LFO 1 at a slow rate on Pan for a gentle auto-pan.
 - Not confirmed: the real rate behind each step of 0 to 50.
 
 ### Patch cables
@@ -586,7 +586,7 @@ Also called: pitch modulation, LFO to pitch, wobble, mod wheel vibrato.
 A shortcut row for one patch cable, LFO 1 to the sound's pitch. Its value is the cable's amount. The same cable also shows in Patch cables.
 
 - Range: −50.00 to +50.00. 0 deletes the cable.
-- Try: +2.00 to +5.00 with LFO 1 on Sine at a medium rate. Above that it turns into a siren.
+- Try: +2.00 to +5.00 with LFO 1 on Sine at a medium rate for a natural vibrato. Above that it turns into a siren.
 
 ### Voice and unison
 
@@ -656,7 +656,7 @@ Also called: unison detune, spread detune, thickness, chorus.
 How far apart the unison copies are tuned. One step is about one cent, and the copies spread evenly from half the value below the note to half above it. At 50 they cover −25 to +25 cents. With an odd Number the middle copy stays exactly in tune. With an even Number no copy sits on the note, which the firmware docs leave out.
 
 - Range: 0 to 50.
-- Try: Number 5, Detune 15 to 25 on a saw for a supersaw.
+- Try: Number 5 and Detune 15 to 25 on a saw for a supersaw.
 
 #### Spread
 
@@ -771,7 +771,7 @@ Also called: arp rhythm, rests, step pattern.
 Leaves some steps silent. Each step of 0 to 50 is a named pattern, where 0 plays a note and − rests: `0--`, `00-`, `0-0` and so on.
 
 - Range: 0 to 50, shown as the pattern. 0 is None, every step plays.
-- Try: Rhythm `0-00` with Sequence Length 0 on a held chord.
+- Try: Rhythm `0-00` with Sequence Length 0 on a held chord for a syncopated pattern.
 - Not confirmed: how the arpeggiator plays a pattern, which comes from the arpeggiator docs.
 
 #### Sequence Length
@@ -839,7 +839,7 @@ Also called: velocity randomness, humanize, random velocity.
 Randomly raises or lowers each note's velocity.
 
 - Range: 0 to 50.
-- Try: 10 to 15 with a Velocity cable to the filter, so the repeats don't all sound the same.
+- Try: 10 to 15 with a Velocity cable to the filter for repeats that don't all sound the same.
 - Not confirmed: the behaviour described here, which comes from the community firmware's arpeggiator docs, not the code.
 
 #### Ratchet Amount
@@ -1870,7 +1870,7 @@ Also called: key velocity, note velocity.
 
 How hard the note was played, fixed for the length of the note. It's centred on velocity 64: softer notes give negative values and harder notes positive ones on a bipolar cable.
 
-- Try: Velocity to Lpf Frequency at +10.00 so harder notes sound brighter.
+- Try: a Velocity cable to Lpf Frequency at +10.00 for harder notes that sound brighter.
 
 #### Aftertouch
 
@@ -1888,7 +1888,7 @@ Also called: key tracking, keyboard tracking, note number.
 
 The pitch of the note, centred on MIDI note 64. Higher notes give higher values.
 
-- Try: Note to Lpf Frequency at a small positive amount so high notes aren't duller than low ones.
+- Try: a Note cable to Lpf Frequency at a small positive amount for high notes that aren't duller than low ones.
 
 #### Random
 
@@ -1898,7 +1898,7 @@ Also called: random per note, random value.
 
 A new random value at each note-on, held for that note.
 
-- Try: Random to Pan at a small amount so each note lands in a slightly different place.
+- Try: a Random cable to Pan at a small amount for notes that each land in a slightly different place.
 
 #### MPE X
 

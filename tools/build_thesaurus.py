@@ -12,6 +12,7 @@ The source is docs/editor-thesaurus.md. Its shape, which parse() relies on:
   module's intro. `## How to read a value` and `## What I couldn't confirm` are prose sections, not modules.
 - An entry's first paragraph, when it is only backticked words, is its key line: catalogue keys or file values
   joined by ` · `, a pair written `key` = `value`.
+- An intro paragraph that names `docs/thesaurus/index.html` is about the page itself: it stays out of the page.
 - Paragraphs or bullets starting `Also called:` give search synonyms, `Try:` a tip, and `Not confirmed:` what the
   entry couldn't confirm in the firmware's code (the page marks and filters those).
 
@@ -140,7 +141,8 @@ def parse(text=None):
         nonlocal buf
         kind, obj = target
         if kind == "intro":
-            doc["intro"] = _blocks(buf)
+            # A paragraph that points at the page itself is for Markdown readers only.
+            doc["intro"] = [blk for blk in _blocks(buf) if "docs/thesaurus/index.html" not in str(blk[1])]
         elif kind == "prose":
             doc["prose"][obj] = _blocks(buf)
         elif kind == "group":
@@ -250,7 +252,7 @@ def trace(fn, x0, y0, w, h, n=120, cycles=2.0):
     """fn(phase 0..1) in -1..1, drawn over `cycles` cycles in the box (x0, y0, w, h)."""
     pts = []
     for i in range(n + 1):
-        t = i / n * cycles
+        t = min(i / n * cycles, cycles - 1e-9)
         pts.append((x0 + i / n * w, y0 + h / 2 - fn(t % 1.0, t) * h / 2 * 0.9))
     return pts
 
@@ -372,8 +374,7 @@ def shifted(fn, k):
 
 def blocks_diagram(boxes, arrows, title, w=340, h=120):
     """boxes: {name: (x, y, w, h, label, cls)}; arrows: [(from, to, label)]."""
-    body = '<defs><marker id="ar" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="7" markerHeight="7" ' \
-           'orient="auto-start-reverse"><path class="arh" d="M0 0 L8 4 L0 8 z"/></marker></defs>'
+    body = ""  # the arrowhead is the sprite's one #ar marker, so a hidden diagram can't take it along
     for name, (x, y, bw, bh, text, cls) in boxes.items():
         body += f'<rect class="bx {cls}" x="{x}" y="{y}" width="{bw}" height="{bh}" rx="8"/>'
         body += label(x + bw / 2, y + bh / 2 + 4, text, "t")
@@ -730,10 +731,11 @@ def diagrams():
     figs = {k: figure(*v) for k, v in waves.items()}
 
     pw = row([(panel(pulse(0.5), "Square, even", w=104, h=64), "even square"),
-              (panel(pulse(0.3), "Narrower pulse", w=104, h=64), "higher"),
-              (panel(pulse(0.12), "Thin pulse", w=104, h=64), "higher still")])
+              (panel(pulse(0.7), "Narrower pulse", w=104, h=64), "higher"),
+              (panel(pulse(0.88), "Thin pulse", w=104, h=64), "higher still")])
     figs["defaultParams.oscAPulseWidth"] = (f'<figure class="fig">{pw}<figcaption>On a Square oscillator, Pulse Width '
-                                            "thins the pulse. The steps aren't drawn to scale.</figcaption></figure>")
+                                            "narrows the low part of the wave. The steps aren't drawn to "
+                                            "scale.</figcaption></figure>")
 
     for stage in ("attack", "decay", "sustain", "release"):
         figs[f"defaultParams.envelope1.{stage}"] = figure(
@@ -1049,7 +1051,7 @@ svg.dg .bx { fill: var(--bg1); stroke: var(--line-strong); stroke-width: 1.2; }
 svg.dg .bx.m { stroke: var(--accent); }
 svg.dg .bx.c { stroke: var(--ok); }
 svg.dg .aw { stroke: var(--text2); stroke-width: 1.5; fill: none; }
-svg.dg .arh { fill: var(--text2); }
+.arh { fill: var(--text2); }
 svg.dg .nt { fill: var(--accent); }
 svg.dg .rest { fill: none; stroke: var(--line-strong); stroke-dasharray: 3 3; }
 svg.dg .grid { fill: none; stroke: var(--line); }
@@ -1186,7 +1188,7 @@ JS = r"""
   document.getElementById('showall').addEventListener('click', () => { moduleFilter = null; apply(); });
 
   document.addEventListener('keydown', e => {
-    const typing = e.target.closest('input, textarea, [contenteditable]');
+    const typing = e.target.matches('input[type="search"], input[type="text"], textarea, [contenteditable]');
     if (e.key === '/' && !typing && !e.metaKey && !e.ctrlKey && !e.altKey) { e.preventDefault(); q.focus(); q.select(); }
     else if (e.key === 'Escape' && e.target === q) { if (q.value) { q.value = ''; apply(); } else q.blur(); }
   });
@@ -1275,6 +1277,8 @@ SPRITE = ('<svg width="0" height="0" style="position:absolute" aria-hidden="true
           + _symbol("try", '<path d="M9 18h6M10 22h4M12 2a7 7 0 0 0-4 12.7V16h8v-1.3A7 7 0 0 0 12 2z"/>')
           + _symbol("warn", '<path d="M12 3 2 20h20L12 3z"/><path d="M12 10v4M12 17h.01"/>')
           + _symbol("filter", '<path d="M3 5h18l-7 8v6l-4-2v-4L3 5z"/>')
+          + '<defs><marker id="ar" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="7" markerHeight="7" '
+            'orient="auto-start-reverse"><path class="arh" d="M0 0 L8 4 L0 8 z"/></marker></defs>'
           + "</svg>")
 
 
