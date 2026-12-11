@@ -1,0 +1,478 @@
+// Kits in the editor (E52, spec-v2 §13.1) through the Engine API: a Kit opens as the Editor sound, its drums' and
+// Kit FX's Settings are named and edited, EditKit adds, removes and moves drums, notes 36 + i play drum i, and the
+// writer writes it back byte for byte.
+//
+//   test_kit --unit-pure                the Kit XML helpers (engine/edit/kit_xml.cpp), no firmware
+//   test_kit --engine CARD TMP          the behaviour checks (exit 1 on a failure)
+//
+// CARD: a CC0 card (tools/cc0_card.py with --extra tests/fixtures/cc0-kit). No audio leaves the process.
+#include "core/engine.h"
+#include "edit/kit_xml.h"
+
+#include <algorithm>
+#include <cstdio>
+#include <cstring>
+#include <string>
+#include <vector>
+
+namespace core = deluge::engine::core;
+namespace edit = deluge::engine::edit;
+
+namespace {
+
+int gFailures = 0;
+
+void check(bool cond, const char* expr, int line, const std::string& detail = {}) {
+	if (!cond) {
+		++gFailures;
+		std::fprintf(stderr, "FAIL line %d: %s%s%s%s\n", line, expr, detail.empty() ? "" : " (", detail.c_str(),
+		             detail.empty() ? "" : ")");
+	}
+}
+
+#define CHECK(expr) check((expr), #expr, __LINE__)
+#define CHECK_MSG(expr, msg) check((expr), #expr, __LINE__, (msg))
+
+constexpr const char* kKit = "KITS/E52 CC0 KIT.XML";
+constexpr const char* kSine = "SYNTHS/GENERATIVE/GEN Sine Sub.XML";
+
+// ---- The Kit XML helpers.
+
+void testKitXml() {
+	const std::string xml = "<?xml version=\"1.0\"?>\n<kit a=\"1\">\n\t<soundSources>\n\t\t<sound name=\"A>B\">\n"
+	                        "\t\t\t<osc1 type=\"sample\" />\n\t\t</sound>\n\t\t<!-- a comment -->\n"
+	                        "\t\t<midiOutput channel=\"9\" note=\"56\"/>\n\t\t<gateOutput>\n\t\t\t<channel>1</channel>\n"
+	                        "\t\t</gateOutput>\n\t</soundSources>\n\t<selectedDrumIndex>0</selectedDrumIndex>\n</kit>\n";
+	edit::KitXml kit;
+	std::string error;
+	CHECK_MSG(edit::splitKitXml(xml, &kit, &error), error);
+	CHECK(kit.drums.size() == 3);
+	if (kit.drums.size() == 3) {
+		CHECK(kit.drums[0].starts_with("<sound name=\"A>B\">") && kit.drums[0].ends_with("</sound>"));
+		CHECK(kit.drums[1] == "<midiOutput channel=\"9\" note=\"56\"/>");
+		CHECK(kit.drums[2].starts_with("<gateOutput>") && kit.drums[2].ends_with("</gateOutput>"));
+		CHECK(edit::drumKind(kit.drums[0]) == "sound");
+		CHECK(edit::drumKind(kit.drums[1]) == "midi");
+		CHECK(edit::drumKind(kit.drums[2]) == "gate");
+	}
+	CHECK(kit.head.ends_with("<soundSources>"));
+	CHECK(kit.tail.starts_with("</soundSources>"));
+	// Joined again, split again: the same drums.
+	edit::KitXml again;
+	CHECK(edit::splitKitXml(edit::joinKitXml(kit), &again, &error));
+	CHECK(again.drums == kit.drums && again.head == kit.head && again.tail == kit.tail);
+
+	CHECK(!edit::splitKitXml("<kit></kit>", &kit, &error) && error == "the Kit has no <soundSources> list");
+	CHECK(!edit::splitKitXml("<kit><soundSources><sound><name>x</name></soundSources></kit>", &kit, &error));
+
+	std::string element;
+	CHECK(edit::drumElement("<?xml version=\"1.0\"?>\n <sound><name>x</name></sound>\n", &element, &error));
+	CHECK(element == "<sound><name>x</name></sound>");
+	CHECK(edit::drumElement("<gateOutput/>", &element, &error) && element == "<gateOutput/>");
+	CHECK(edit::drumElement("<synth></synth>", &element, &error));
+	CHECK(!edit::drumElement("<kit><soundSources/></kit>", &element, &error) && error.starts_with("not a drum"));
+	CHECK(!edit::drumElement("<sound></sound><sound></sound>", &element, &error) && error.starts_with("not a drum"));
+	CHECK(!edit::drumElement("<sound><name>x</name>", &element, &error));
+	CHECK(!edit::drumElement("", &element, &error));
+	CHECK(edit::drumKind("<kit>").empty());
+}
+
+// ---- The Engine.
+
+template <typename Done>
+void renderUntil(core::Engine& engine, double seconds, Done done) {
+	const size_t step = core::kSampleRate / 1000; // 1 ms
+	for (size_t f = 0; f < static_cast<size_t>(seconds * core::kSampleRate) && !done(); f += step) {
+		engine.render(nullptr, step);
+	}
+}
+
+void renderSeconds(core::Engine& engine, double seconds) {
+	renderUntil(engine, seconds, [] { return false; });
+}
+
+const core::SettingValue* valueOf(const core::SoundState& s, const std::string& name) {
+	for (const auto& v : s.values) {
+		if (v.name == name) {
+			return &v;
+		}
+	}
+	return nullptr;
+}
+
+bool hasValuesUnder(const core::SoundState& s, const std::string& prefix) {
+	return std::any_of(s.values.begin(), s.values.end(), [&](const auto& v) { return v.name.starts_with(prefix); });
+}
+
+const core::HiddenSetting* hiddenOf(const core::SoundState& s, const std::string& name) {
+	for (const auto& h : s.hidden) {
+		if (h.name == name) {
+			return &h;
+		}
+	}
+	return nullptr;
+}
+
+const core::SettingChange* changeOf(const core::EditResult& r, const std::string& name) {
+	for (const auto& c : r.changes) {
+		if (c.name == name) {
+			return &c;
+		}
+	}
+	return nullptr;
+}
+
+const core::EditError* errorOf(const core::EditResult& r, const std::string& name) {
+	for (const auto& e : r.errors) {
+		if (e.name == name) {
+			return &e;
+		}
+	}
+	return nullptr;
+}
+
+std::string describe(const core::EditResult& r) {
+	std::string s = r.error;
+	for (const auto& c : r.changes) {
+		s += " " + c.name;
+	}
+	for (const auto& e : r.errors) {
+		s += " ERR " + e.name + ": " + e.message;
+	}
+	return s;
+}
+
+std::string drumNames(const core::SoundState& s) {
+	std::string out;
+	for (const auto& d : s.drums) {
+		out += (out.empty() ? "" : ",") + d.name + ":" + d.kind;
+	}
+	return out;
+}
+
+core::SoundState openKit(core::Engine& engine) {
+	core::OpenSoundRequest r;
+	r.path = kKit;
+	r.name = "E52 CC0 KIT";
+	r.sourcePath = kKit;
+	return engine.openSound(r);
+}
+
+core::EditRequest edit1(core::SettingValue v, bool drag = true) {
+	core::EditRequest r;
+	r.settings.push_back(std::move(v));
+	r.drag = drag;
+	return r;
+}
+
+core::SettingValue num(const std::string& name, int64_t v) {
+	return {name, core::EditValue::ofNumber(v)};
+}
+
+core::SettingValue txt(const std::string& name, const std::string& v) {
+	return {name, core::EditValue::ofText(v)};
+}
+
+std::string written(core::Engine& engine) {
+	std::string xml;
+	std::string error;
+	CHECK_MSG(engine.writeSound("_ENGINE/TEST KIT.XML", &xml, &error), error);
+	return xml;
+}
+
+// Opening: the drums in file order, a drum's Settings under soundSources.<i>. (i counting the MIDI drum too), Kit
+// FX's under the Kit file's own names, none for the MIDI drum.
+void testOpen(core::Engine& engine) {
+	const core::SoundState s = openKit(engine);
+	CHECK_MSG(s.ok, s.error);
+	CHECK(s.kind == "kit");
+	CHECK_MSG(drumNames(s) == "CLAP:sound,RIDE:sound,MIDI:midi,WOOD:sound", drumNames(s));
+	if (s.drums.size() == 4) {
+		CHECK(s.drums[0].samplePath == "SAMPLES/DRUMS/Clap/GEN Clap 1.wav");
+		CHECK(s.drums[2].samplePath.empty());
+	}
+	const core::SettingValue* name0 = valueOf(s, "soundSources.0.name");
+	CHECK(name0 != nullptr && name0->value.isText && name0->value.text == "CLAP");
+	CHECK(valueOf(s, "soundSources.3.name") != nullptr && valueOf(s, "soundSources.3.name")->value.text == "WOOD");
+	CHECK(!hasValuesUnder(s, "soundSources.2."));
+	CHECK(valueOf(s, "soundSources.1.defaultParams.lpfFrequency") != nullptr);
+	CHECK(valueOf(s, "soundSources.0.osc1.type") != nullptr && valueOf(s, "soundSources.0.osc1.type")->value.text == "sample");
+	// The Kit-row items: a drum's own.
+	CHECK(valueOf(s, "soundSources.0.arpeggiator.kitArp") != nullptr);
+	CHECK(valueOf(s, "soundSources.0.arpeggiator.chordType") != nullptr);
+	CHECK(valueOf(s, "soundSources.0.sideChainSend") != nullptr);
+	CHECK(valueOf(s, "soundSources.0.midiOutput.noteForDrum") != nullptr);
+	CHECK(valueOf(s, "soundSources.0.arpeggiator.noteMode") != nullptr);
+	// Kit FX: the Kit's own params by the Kit file's names; none of a Kit's values are the Song's or clip's.
+	const core::SettingValue* volume = valueOf(s, "defaultParams.volume");
+	CHECK(volume != nullptr && !volume->value.isText && volume->value.number == 0x3851EB64);
+	CHECK(valueOf(s, "defaultParams.lpf.frequency") != nullptr);
+	CHECK(valueOf(s, "modFXType") != nullptr);
+	CHECK(valueOf(s, "defaultParams.arpeggiatorRate") != nullptr);
+	CHECK(!hasValuesUnder(s, "song.") && !hasValuesUnder(s, "clip."));
+	CHECK(!hasValuesUnder(s, "soundSources.0.song.") && !hasValuesUnder(s, "soundSources.0.clip."));
+	// What only a Synth shows hides in a drum, with the catalogue's reason.
+	const core::HiddenSetting* chord = hiddenOf(s, "soundSources.0.defaultParams.chordPolyphony");
+	CHECK(chord != nullptr && chord->reason == "Not in a Kit drum");
+	// A drum's Note mode offers the drum modes only.
+	bool drumModes = false;
+	for (const auto& o : s.options) {
+		if (o.name == "soundSources.0.arpeggiator.noteMode") {
+			drumModes = o.choices.size() == 7;
+		}
+	}
+	CHECK(drumModes);
+	// Cables are a drum's, under its names (the fixture's RIDE has velocity -> volume).
+	bool drumCable = false;
+	for (const auto& c : s.cables) {
+		CHECK_MSG(c.cable.destination.starts_with("soundSources."), c.cable.destination);
+		drumCable = drumCable
+		            || (c.cable.source == "velocity" && c.cable.destination == "soundSources.1.defaultParams.volume");
+	}
+	CHECK(drumCable);
+	CHECK(engine.soundClipIsCurrent());
+}
+
+// Edits: a drum's param, menu item and name, a Kit-row item, a Kit FX param and menu item, a drum's cable.
+void testEdits(core::Engine& engine) {
+	core::EditRequest r;
+	r.seq = 1;
+	r.drag = true;
+	r.settings = {num("soundSources.1.defaultParams.lpfFrequency", 0x10000000), txt("soundSources.0.lpfMode", "12dB"),
+	              txt("soundSources.3.name", "BLOCK"), num("soundSources.0.arpeggiator.chordType", 3),
+	              num("defaultParams.lpf.frequency", 0x20000000), txt("modFXType", "flanger"),
+	              num("soundSources.2.defaultParams.volume", 0), num("soundSources.01.name", 0),
+	              txt("song.reverb.model", "0")};
+	core::CableValue cable;
+	cable.cable = {"lfo1", "soundSources.3.defaultParams.lpfFrequency", ""};
+	cable.amount = 100000000;
+	r.cables.push_back(cable);
+	core::CableValue fxCable;
+	fxCable.cable = {"lfo1", "defaultParams.lpf.frequency", ""};
+	fxCable.amount = 100000000;
+	r.cables.push_back(fxCable);
+	const core::EditResult e = engine.edit(r);
+	CHECK_MSG(e.ok, e.error);
+	for (const char* name : {"soundSources.1.defaultParams.lpfFrequency", "soundSources.0.lpfMode", "soundSources.3.name",
+	                         "soundSources.0.arpeggiator.chordType", "defaultParams.lpf.frequency", "modFXType"}) {
+		CHECK_MSG(changeOf(e, name) != nullptr, std::string(name) + ":" + describe(e));
+	}
+	const core::SettingChange* renamed = changeOf(e, "soundSources.3.name");
+	CHECK(renamed != nullptr && renamed->oldValue.text == "WOOD" && renamed->newValue.text == "BLOCK");
+	CHECK_MSG(errorOf(e, "soundSources.2.defaultParams.volume") != nullptr, describe(e)); // the MIDI drum
+	CHECK_MSG(errorOf(e, "soundSources.01.name") != nullptr, describe(e));
+	CHECK_MSG(errorOf(e, "song.reverb.model") != nullptr, describe(e)); // a Kit tries none of §15's values
+	CHECK_MSG(errorOf(e, "lfo1->defaultParams.lpf.frequency") != nullptr, describe(e)); // Kit FX has no cables
+	bool made = false;
+	for (const auto& c : e.cableChanges) {
+		made = made
+		       || (c.cable.source == "lfo1" && c.cable.destination == "soundSources.3.defaultParams.lpfFrequency"
+		           && c.oldAmount == 0 && c.newAmount != 0);
+	}
+	CHECK_MSG(made, describe(e));
+	// The errors in the edit's order.
+	if (e.errors.size() >= 3) {
+		CHECK(e.errors[0].name == "soundSources.2.defaultParams.volume");
+		CHECK(e.errors[1].name == "soundSources.01.name");
+		CHECK(e.errors[2].name == "song.reverb.model");
+	}
+	const core::SoundState s = engine.soundState();
+	CHECK(s.drums.size() == 4 && s.drums[3].name == "BLOCK");
+	core::EditValue v;
+	CHECK(engine.liveSettingValue("soundSources.1.defaultParams.lpfFrequency", &v) && v.number == 0x10000000);
+	CHECK(engine.liveSettingValue("defaultParams.lpf.frequency", &v) && v.number == 0x20000000);
+
+	// An empty name is refused.
+	const core::EditResult empty = engine.edit(edit1(txt("soundSources.0.name", "")));
+	CHECK(errorOf(empty, "soundSources.0.name") != nullptr);
+	// Hidden in a drum: refused like any hidden Setting.
+	const core::EditResult hidden = engine.edit(edit1(num("soundSources.0.defaultParams.chordPolyphony", 5)));
+	CHECK_MSG(errorOf(hidden, "soundSources.0.defaultParams.chordPolyphony") != nullptr, describe(hidden));
+	// A whole hidden list comes back when a drum's changes (the filter off hides its params).
+	const core::EditResult off = engine.edit(edit1(txt("soundSources.1.lpfMode", "Off")));
+	CHECK_MSG(off.hiddenChanged, describe(off));
+	bool lpfHidden = false;
+	bool otherDrum = false;
+	for (const auto& h : off.hidden) {
+		lpfHidden = lpfHidden || h.name == "soundSources.1.defaultParams.lpfFrequency";
+		otherDrum = otherDrum || h.name.starts_with("soundSources.0.");
+	}
+	CHECK(lpfHidden && otherDrum);
+	CHECK(engine.edit(edit1(txt("soundSources.1.lpfMode", "24dB"))).ok);
+}
+
+core::KitChangeResult remove(core::Engine& engine, int32_t index) {
+	core::EditKitRequest r;
+	r.op = core::EditKitRequest::Op::RemoveDrum;
+	r.index = index;
+	return engine.editKit(r);
+}
+
+core::KitChangeResult add(core::Engine& engine, int32_t after, const std::string* xml) {
+	core::EditKitRequest r;
+	r.op = core::EditKitRequest::Op::AddDrum;
+	r.after = after;
+	if (xml != nullptr) {
+		r.hasXml = true;
+		r.xml = *xml;
+	}
+	return engine.editKit(r);
+}
+
+core::KitChangeResult move(core::Engine& engine, int32_t from, int32_t to) {
+	core::EditKitRequest r;
+	r.op = core::EditKitRequest::Op::MoveDrum;
+	r.from = from;
+	r.to = to;
+	return engine.editKit(r);
+}
+
+// EditKit: remove gives the drum's XML and renames the drums after it; adding it back puts the Kit back as it was,
+// byte for byte; moves; the firmware's new drum; the whole refusals.
+void testEditKit(core::Engine& engine) {
+	const std::string before = written(engine);
+	const core::SoundState was = engine.soundState();
+
+	core::KitChangeResult r = remove(engine, 0);
+	CHECK_MSG(r.ok, r.error);
+	CHECK(r.removedXml.size() == 1 && r.removedXml[0].starts_with("<sound") && r.removedXml[0].ends_with("</sound>"));
+	CHECK(r.removedXml.size() == 1 && r.removedXml[0].find("CLAP") != std::string::npos);
+	CHECK_MSG(drumNames(r.state) == "RIDE:sound,MIDI:midi,BLOCK:sound", drumNames(r.state));
+	CHECK(r.state.kind == "kit" && r.state.name == "E52 CC0 KIT" && r.state.sourcePath == kKit);
+	CHECK(valueOf(r.state, "soundSources.0.name") != nullptr && valueOf(r.state, "soundSources.0.name")->value.text == "RIDE");
+	CHECK(!hasValuesUnder(r.state, "soundSources.1.")); // the MIDI drum is 1 now
+	CHECK(!hasValuesUnder(r.state, "soundSources.3."));
+	const core::SettingValue* ride = valueOf(r.state, "soundSources.0.defaultParams.lpfFrequency");
+	CHECK(ride != nullptr && ride->value.number == 0x10000000); // edits survive a list change
+
+	if (r.removedXml.size() == 1) {
+		const core::KitChangeResult back = add(engine, -1, &r.removedXml[0]);
+		CHECK_MSG(back.ok, back.error);
+		CHECK_MSG(drumNames(back.state) == drumNames(was), drumNames(back.state));
+		CHECK(back.removedXml.empty());
+		CHECK_MSG(written(engine) == before, "adding the removed drum back gives the Kit it was");
+		CHECK(back.state.values.size() == was.values.size());
+	}
+
+	const core::KitChangeResult moved = move(engine, 0, 3);
+	CHECK_MSG(moved.ok, moved.error);
+	CHECK_MSG(drumNames(moved.state) == "RIDE:sound,MIDI:midi,BLOCK:sound,CLAP:sound", drumNames(moved.state));
+	const core::KitChangeResult movedBack = move(engine, 3, 0);
+	CHECK(movedBack.ok && drumNames(movedBack.state) == drumNames(was));
+	CHECK_MSG(written(engine) == before, "a move and its undo give the Kit it was");
+
+	// The firmware's new drum: a sample drum with no sample, named U<n>.
+	const core::KitChangeResult made = add(engine, 1, nullptr);
+	CHECK_MSG(made.ok, made.error);
+	CHECK(made.state.drums.size() == 5);
+	if (made.state.drums.size() == 5) {
+		CHECK_MSG(made.state.drums[2].name == "U1" && made.state.drums[2].kind == "sound", made.state.drums[2].name);
+		CHECK(made.state.drums[2].samplePath.empty());
+		CHECK(valueOf(made.state, "soundSources.2.osc1.type") != nullptr
+		      && valueOf(made.state, "soundSources.2.osc1.type")->value.text == "sample");
+	}
+	CHECK(remove(engine, 2).ok);
+	CHECK_MSG(written(engine) == before, "removing the new drum gives the Kit it was");
+
+	// Refused as a whole; nothing changes.
+	CHECK(!remove(engine, 4).ok);
+	CHECK(!remove(engine, -1).ok);
+	CHECK(!move(engine, 0, 4).ok);
+	CHECK(!add(engine, 4, nullptr).ok);
+	CHECK(!add(engine, -2, nullptr).ok);
+	const std::string notADrum = "<kit><soundSources></soundSources></kit>";
+	const core::KitChangeResult refused = add(engine, 0, &notADrum);
+	CHECK(!refused.ok && refused.error.starts_with("not a drum"));
+	CHECK_MSG(written(engine) == before, "a refused EditKit changes nothing");
+}
+
+// Notes on the editor channel (Auto, an empty Setup: every channel plays it): 36 the first drum, 37 the second.
+void testNotes(core::Engine& engine) {
+	CHECK(engine.editorNote(true, 36, 100));
+	renderSeconds(engine, 0.05);
+	CHECK_MSG(engine.kitDrumVoiceCount(0) > 0, std::to_string(engine.kitDrumVoiceCount(0)));
+	CHECK_MSG(engine.kitDrumVoiceCount(1) == 0, std::to_string(engine.kitDrumVoiceCount(1)));
+	engine.editorNote(false, 36, 0);
+	renderUntil(engine, 10.0, [&] { return engine.soundVoiceCount() == 0; });
+	CHECK(engine.editorNote(true, 37, 100));
+	renderSeconds(engine, 0.05);
+	CHECK_MSG(engine.kitDrumVoiceCount(1) > 0, std::to_string(engine.kitDrumVoiceCount(1)));
+	CHECK_MSG(engine.kitDrumVoiceCount(0) == 0, std::to_string(engine.kitDrumVoiceCount(0)));
+	engine.editorNote(false, 37, 0);
+	renderUntil(engine, 10.0, [&] { return engine.soundVoiceCount() == 0; });
+	// The drum after the MIDI drum plays on 39.
+	CHECK(engine.editorNote(true, 39, 100));
+	renderSeconds(engine, 0.05);
+	CHECK_MSG(engine.kitDrumVoiceCount(3) > 0, std::to_string(engine.kitDrumVoiceCount(3)));
+	engine.editorNote(false, 39, 0);
+	renderUntil(engine, 10.0, [&] { return engine.soundVoiceCount() == 0; });
+}
+
+// The writer writes the Kit; that file, opened, writes the same bytes again (spec-v2 §12).
+void testRewrite(core::Engine& engine) {
+	const std::string first = written(engine);
+	CHECK(first.find("<kit") != std::string::npos && first.ends_with("</kit>\n"));
+	core::OpenSoundRequest r;
+	r.xml = first;
+	r.name = "again";
+	const core::SoundState s = engine.openSound(r);
+	CHECK_MSG(s.ok, s.error);
+	CHECK_MSG(written(engine) == first, "a written Kit re-writes byte for byte");
+}
+
+// EditKit on a Synth, or with nothing open, is refused.
+void testRefusals(core::Engine& engine) {
+	core::OpenSoundRequest r;
+	r.path = kSine;
+	r.name = "Sine";
+	CHECK(engine.openSound(r).ok);
+	const core::KitChangeResult synth = remove(engine, 0);
+	CHECK(!synth.ok && synth.error == "the open sound isn't a Kit");
+	CHECK(engine.soundState().kind == "synth");
+	CHECK(engine.closeSound());
+	const core::KitChangeResult none = remove(engine, 0);
+	CHECK(!none.ok && none.error == core::kNoSoundOpen);
+}
+
+int runEngineTests(const std::string& card, const std::string& tmp) {
+	core::Engine engine;
+	core::Config cfg;
+	cfg.cardFolder = card;
+	cfg.cardCacheDir = tmp + "/cache";
+	std::string err;
+	if (!engine.boot(cfg, &err)) {
+		std::fprintf(stderr, "boot failed: %s\n", err.c_str());
+		return 2;
+	}
+	const uint64_t overrunsAtBoot = engine.dmaOverruns();
+	testOpen(engine);
+	testEdits(engine);
+	testEditKit(engine);
+	testNotes(engine);
+	testRewrite(engine);
+	testRefusals(engine);
+	renderUntil(engine, 10.0, [&] { return engine.voiceCount() == 0; });
+	CHECK(engine.voiceCount() == 0);
+	CHECK(engine.dmaOverruns() == overrunsAtBoot);
+	std::fprintf(stderr, "kit tests: %d failure(s)\n", gFailures);
+	return gFailures == 0 ? 0 : 1;
+}
+
+} // namespace
+
+int main(int argc, char** argv) {
+	int status = 2;
+	if (argc == 2 && std::strcmp(argv[1], "--unit-pure") == 0) {
+		testKitXml();
+		std::fprintf(stderr, "kit xml tests: %d failure(s)\n", gFailures);
+		status = gFailures == 0 ? 0 : 1;
+	}
+	else if (argc == 4 && std::strcmp(argv[1], "--engine") == 0) {
+		status = runEngineTests(argv[2], argv[3]);
+	}
+	else {
+		std::fprintf(stderr, "usage: test_kit --unit-pure | --engine CARD TMP\n");
+	}
+	std::fflush(nullptr);
+	std::_Exit(status);
+}

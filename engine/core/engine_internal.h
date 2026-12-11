@@ -46,7 +46,7 @@ InstrumentClip* editorClip();
 // Loads `path` (a card path, the overlay's _ENGINE/OPEN.XML) as the Editor sound beside the Setup, entering Setup
 // mode; an open one is released and freed once silent. Its clip becomes the current clip. The caller holds a
 // SetupBusy (the load yields to the scheduler). False with why; the old sound stays then.
-bool loadEditorInstrument(Engine& engine, const std::string& path, std::string* error);
+bool loadEditorInstrument(Engine& engine, const std::string& path, bool kit, std::string* error);
 // As loadEditorInstrument, with the firmware's own new synth (Sound::setupAsBlankSynth) instead of a file (E50).
 bool loadBlankEditorInstrument(Engine& engine, std::string* error);
 // Releases the Editor sound's notes; it is freed once silent.

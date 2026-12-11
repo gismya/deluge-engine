@@ -368,7 +368,8 @@ void testVoiceKilling(core::Engine& engine) {
 	CHECK_MSG(engine.voiceCount() == 0, std::to_string(engine.voiceCount()));
 }
 
-// A Kit is refused before the open sound is let go of (carry-over from E42's review).
+// A sound that doesn't load is refused before the open sound is let go of (carry-over from E42's review). Since E52
+// the editor opens Kits; this one the firmware's reader refuses (FILE_CORRUPTED).
 void testKitKeepsTheOpenSound(core::Engine& engine) {
 	CHECK(openSine(engine));
 	core::OpenSoundRequest kit;
@@ -376,7 +377,7 @@ void testKitKeepsTheOpenSound(core::Engine& engine) {
 	          "<osc1><type>sine</type></osc1>\n</sound>\n</soundSources>\n</kit>\n";
 	kit.name = "A kit";
 	const core::SoundState s = engine.openSound(kit);
-	CHECK_MSG(!s.ok && s.error == "the editor opens Synths only", s.error);
+	CHECK_MSG(!s.ok && s.error.starts_with("failed to load preset"), s.error);
 	CHECK(engine.soundOpen());
 	CHECK(engine.soundState().name == "Sine Sub");
 	CHECK(engine.soundClipIsCurrent());

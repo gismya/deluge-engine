@@ -22,6 +22,8 @@
 #include "gui/ui/ui.h"
 #include "gui/views/instrument_clip_view.h"
 #include "model/clip/instrument_clip.h"
+#include "model/drum/drum.h"
+#include "model/instrument/kit.h"
 #include "model/mod_controllable/filters/filter_config.h"
 #include "model/song/song.h"
 #include "model/sync.h"
@@ -51,9 +53,13 @@ struct Ctx {
 	InstrumentClip* clip;
 	int32_t source;
 	std::string_view name;
+	ModControllableAudio* mca; // the effects' owner: the sound, or the Kit (Kit FX, E52)
+	ArpeggiatorSettings* arpSettings;
+	const MenuTarget* target;
 
 	Source& src() const { return sound->sources[source]; }
-	ArpeggiatorSettings& arp() const { return clip->arpSettings; } // the writer takes the clip's (edit-findings §3)
+	// A Synth's writer takes the clip's (edit-findings §3); a drum's are its own (E52).
+	ArpeggiatorSettings& arp() const { return *arpSettings; }
 };
 
 // The item's value for a wanted stored value, or why there is none.
@@ -357,19 +363,19 @@ struct CompressorCodec {
 	}
 };
 CODEC(mi::audio_compressor::Attack) : CompressorCodec<mi::audio_compressor::Attack> {
-	static EditValue read(const Ctx& c) { return EditValue::ofNumber(c.sound->compressor.getAttack()); }
+	static EditValue read(const Ctx& c) { return EditValue::ofNumber(c.mca->compressor.getAttack()); }
 };
 CODEC(mi::audio_compressor::Release) : CompressorCodec<mi::audio_compressor::Release> {
-	static EditValue read(const Ctx& c) { return EditValue::ofNumber(c.sound->compressor.getRelease()); }
+	static EditValue read(const Ctx& c) { return EditValue::ofNumber(c.mca->compressor.getRelease()); }
 };
 CODEC(mi::audio_compressor::Ratio) : CompressorCodec<mi::audio_compressor::Ratio> {
-	static EditValue read(const Ctx& c) { return EditValue::ofNumber(c.sound->compressor.getRatio()); }
+	static EditValue read(const Ctx& c) { return EditValue::ofNumber(c.mca->compressor.getRatio()); }
 };
 CODEC(mi::audio_compressor::SideHPF) : CompressorCodec<mi::audio_compressor::SideHPF> {
-	static EditValue read(const Ctx& c) { return EditValue::ofNumber(c.sound->compressor.getSidechain()); }
+	static EditValue read(const Ctx& c) { return EditValue::ofNumber(c.mca->compressor.getSidechain()); }
 };
 CODEC(mi::audio_compressor::Blend) : CompressorCodec<mi::audio_compressor::Blend> {
-	static EditValue read(const Ctx& c) { return EditValue::ofNumber(c.sound->compressor.getBlend()); }
+	static EditValue read(const Ctx& c) { return EditValue::ofNumber(c.mca->compressor.getBlend()); }
 };
 
 // Filter modes: the LPF menu lists the LPF modes then Off; the HPF menu the modes from SVF band on (filter/info.h's
@@ -392,7 +398,7 @@ int32_t filterIndex(FilterMode m, const Ctx& c) {
 CODEC(mi::filter::FilterModeSelection) {
 	KNOWN;
 	static EditValue read(const Ctx& c) {
-		return EditValue::ofText(lpfTypeToString(isHpf(c) ? c.sound->hpfMode : c.sound->lpfMode));
+		return EditValue::ofText(lpfTypeToString(isHpf(c) ? c.mca->hpfMode : c.mca->lpfMode));
 	}
 	static MenuValue toMenu(const Ctx& c, mi::filter::FilterModeSelection& item, const EditValue& want) {
 		return textOption<FilterMode>(want, stringToLPFType, lpfTypeToString, item.size(), filterIndex, c);
@@ -411,7 +417,7 @@ CODEC(mi::filter::FilterModeSelection) {
 
 CODEC(mi::FilterRouting) {
 	KNOWN;
-	static EditValue read(const Ctx& c) { return EditValue::ofText(filterRouteToString(c.sound->filterRoute)); }
+	static EditValue read(const Ctx& c) { return EditValue::ofText(filterRouteToString(c.mca->filterRoute)); }
 	static MenuValue toMenu(const Ctx& c, mi::FilterRouting& item, const EditValue& want) {
 		return textOption<FilterRoute>(want, stringToFilterRoute, filterRouteToString, item.size(), sameIndex, c);
 	}
@@ -423,7 +429,7 @@ CODEC(mi::FilterRouting) {
 // FX.
 CODEC(mi::delay::PingPong) {
 	KNOWN;
-	static EditValue read(const Ctx& c) { return EditValue::ofNumber(c.sound->delay.pingPong ? 1 : 0); }
+	static EditValue read(const Ctx& c) { return EditValue::ofNumber(c.mca->delay.pingPong ? 1 : 0); }
 	static MenuValue toMenu(const Ctx&, mi::delay::PingPong& item, const EditValue& want) {
 		return indexOption(want, item.size());
 	}
@@ -432,7 +438,7 @@ CODEC(mi::delay::PingPong) {
 
 CODEC(mi::delay::Analog) {
 	KNOWN;
-	static EditValue read(const Ctx& c) { return EditValue::ofNumber(c.sound->delay.analog ? 1 : 0); }
+	static EditValue read(const Ctx& c) { return EditValue::ofNumber(c.mca->delay.analog ? 1 : 0); }
 	static MenuValue toMenu(const Ctx&, mi::delay::Analog& item, const EditValue& want) {
 		return indexOption(want, item.size());
 	}
@@ -441,7 +447,7 @@ CODEC(mi::delay::Analog) {
 
 CODEC(mi::delay::Sync) {
 	KNOWN;
-	static EditValue read(const Ctx& c) { return syncText(c.sound->delay.syncType, c.sound->delay.syncLevel); }
+	static EditValue read(const Ctx& c) { return syncText(c.mca->delay.syncType, c.mca->delay.syncLevel); }
 	static MenuValue toMenu(const Ctx&, mi::delay::Sync& item, const EditValue& want) { return syncOption(item, want); }
 	static EditValue fromMenu(const Ctx&, int32_t i) { return syncFromMenu(i); }
 };
@@ -451,7 +457,7 @@ CODEC(mi::delay::Sync) {
 CODEC(mi::stutter::StutterDirection) {
 	KNOWN;
 	static EditValue read(const Ctx& c) {
-		return EditValue::ofText(pairText(c.sound->stutterConfig.reversed ? 1 : 0, c.sound->stutterConfig.pingPong ? 1 : 0));
+		return EditValue::ofText(pairText(c.mca->stutterConfig.reversed ? 1 : 0, c.mca->stutterConfig.pingPong ? 1 : 0));
 	}
 	static MenuValue toMenu(const Ctx&, mi::stutter::StutterDirection& item, const EditValue& want) {
 		int32_t reversed = 0;
@@ -477,7 +483,7 @@ CODEC(mi::stutter::StutterDirection) {
 CODEC(mi::stutter::QuantizedStutter) {
 	KNOWN;
 	static constexpr bool toggle = true;
-	static EditValue read(const Ctx& c) { return EditValue::ofNumber(c.sound->stutterConfig.quantized ? 1 : 0); }
+	static EditValue read(const Ctx& c) { return EditValue::ofNumber(c.mca->stutterConfig.quantized ? 1 : 0); }
 	static MenuValue toMenu(const Ctx&, mi::stutter::QuantizedStutter&, const EditValue& want) {
 		return indexOption(want, 2);
 	}
@@ -485,7 +491,7 @@ CODEC(mi::stutter::QuantizedStutter) {
 
 CODEC(mi::mod_fx::Type) {
 	KNOWN;
-	static EditValue read(const Ctx& c) { return EditValue::ofText(fxTypeToString(c.sound->modFXType_)); }
+	static EditValue read(const Ctx& c) { return EditValue::ofText(fxTypeToString(c.mca->modFXType_)); }
 	static MenuValue toMenu(const Ctx& c, mi::mod_fx::Type& item, const EditValue& want) {
 		return textOption<ModFXType>(want, stringToFXType, fxTypeToString, item.size(), sameIndex, c);
 	}
@@ -496,7 +502,7 @@ CODEC(mi::mod_fx::Type) {
 
 CODEC(mi::fx::Clipping) {
 	KNOWN;
-	static EditValue read(const Ctx& c) { return EditValue::ofNumber(c.sound->clippingAmount); }
+	static EditValue read(const Ctx& c) { return EditValue::ofNumber(c.mca->clippingAmount); }
 	static MenuValue toMenu(const Ctx&, mi::fx::Clipping&, const EditValue& want) {
 		return want.isText ? needNumber(want) : menuValue(clamp32(want.number, 0, 15));
 	}
@@ -506,7 +512,7 @@ CODEC(mi::fx::Clipping) {
 // table index nearest it (getLookupIndexFromValue, as readCurrentValue does).
 CODEC(mi::sidechain::Attack) {
 	KNOWN;
-	static EditValue read(const Ctx& c) { return EditValue::ofNumber(c.sound->sidechain.attack); }
+	static EditValue read(const Ctx& c) { return EditValue::ofNumber(c.mca->sidechain.attack); }
 	static MenuValue toMenu(const Ctx&, mi::sidechain::Attack&, const EditValue& want) {
 		if (want.isText) {
 			return needNumber(want);
@@ -517,7 +523,7 @@ CODEC(mi::sidechain::Attack) {
 
 CODEC(mi::sidechain::Release) {
 	KNOWN;
-	static EditValue read(const Ctx& c) { return EditValue::ofNumber(c.sound->sidechain.release); }
+	static EditValue read(const Ctx& c) { return EditValue::ofNumber(c.mca->sidechain.release); }
 	static MenuValue toMenu(const Ctx&, mi::sidechain::Release&, const EditValue& want) {
 		if (want.isText) {
 			return needNumber(want);
@@ -528,7 +534,7 @@ CODEC(mi::sidechain::Release) {
 
 CODEC(mi::sidechain::Sync) {
 	KNOWN;
-	static EditValue read(const Ctx& c) { return syncText(c.sound->sidechain.syncType, c.sound->sidechain.syncLevel); }
+	static EditValue read(const Ctx& c) { return syncText(c.mca->sidechain.syncType, c.mca->sidechain.syncLevel); }
 	static MenuValue toMenu(const Ctx&, mi::sidechain::Sync& item, const EditValue& want) {
 		return syncOption(item, want);
 	}
@@ -755,6 +761,70 @@ CODEC(mi::midi::sound::OutputMidiChannel) {
 	}
 };
 
+// ---- The Kit-row items (E52, spec-v2 §13.1): a drum's own. Each item reads soundEditor's drum, which the session sets
+// to the target's (Kit::selectedDrum).
+
+// A drum's Note mode: the drum modes only (Up to Walk3), the option index being the enum's value.
+CODEC(mi::arpeggiator::NoteModeForDrums) {
+	KNOWN;
+	static EditValue read(const Ctx& c) { return EditValue::ofText(arpNoteModeToString(c.arp().noteMode)); }
+	static MenuValue toMenu(const Ctx& c, mi::arpeggiator::NoteModeForDrums& item, const EditValue& want) {
+		return textOption<ArpNoteMode>(want, stringToArpNoteMode, arpNoteModeToString, item.size(), sameIndex, c);
+	}
+	static EditValue fromMenu(const Ctx&, int32_t i) {
+		return EditValue::ofText(arpNoteModeToString(static_cast<ArpNoteMode>(i)));
+	}
+};
+
+// The chord simulator: the file stores the chord type's index, the option's.
+CODEC(mi::arpeggiator::ChordType) {
+	KNOWN;
+	static EditValue read(const Ctx& c) { return EditValue::ofNumber(c.arp().chordTypeIndex); }
+	static MenuValue toMenu(const Ctx&, mi::arpeggiator::ChordType& item, const EditValue& want) {
+		return indexOption(want, item.size());
+	}
+	static EditValue fromMenu(const Ctx&, int32_t i) { return EditValue::ofNumber(i); }
+};
+
+CODEC(mi::arpeggiator::IncludeInKitArp) {
+	KNOWN;
+	static EditValue read(const Ctx& c) { return EditValue::ofNumber(c.arp().includeInKitArp ? 1 : 0); }
+	static MenuValue toMenu(const Ctx&, mi::arpeggiator::IncludeInKitArp& item, const EditValue& want) {
+		return indexOption(want, item.size());
+	}
+	static EditValue fromMenu(const Ctx&, int32_t i) { return EditValue::ofNumber(i); }
+};
+
+// Send to sidechain: stored 0..INT32_MAX; the menu shows (stored * 50 + 2^30) >> 31 (sidechain/send.h's
+// readCurrentValue) and writes its 50 as INT32_MAX.
+CODEC(mi::sidechain::Send) {
+	KNOWN;
+	static EditValue read(const Ctx& c) { return EditValue::ofNumber(c.sound->sideChainSendLevel); }
+	static MenuValue toMenu(const Ctx&, mi::sidechain::Send&, const EditValue& want) {
+		if (want.isText) {
+			return needNumber(want);
+		}
+		const auto v = static_cast<uint64_t>(clamp32(want.number, 0, INT32_MAX));
+		return menuValue(static_cast<int32_t>((v * kMaxMenuValue + 1073741824) >> 31));
+	}
+};
+
+// A drum's MIDI-out note: stored 0..127, or 255 (MIDI_NOTE_NONE), which the menu shows as 60 (kNoteForDrum) and can't
+// write.
+CODEC(mi::midi::sound::OutputMidiNoteForDrum) {
+	KNOWN;
+	static EditValue read(const Ctx& c) { return EditValue::ofNumber(c.sound->outputMidiNoteForDrum); }
+	static MenuValue toMenu(const Ctx&, mi::midi::sound::OutputMidiNoteForDrum&, const EditValue& want) {
+		if (want.isText) {
+			return needNumber(want);
+		}
+		if (want.number == MIDI_NOTE_NONE) {
+			return refuse("the menu has no \"none\": a note from 0 to 127");
+		}
+		return menuValue(clamp32(want.number, 0, kMaxMIDIValue));
+	}
+};
+
 #undef CODEC
 #undef KNOWN
 
@@ -795,6 +865,34 @@ private:
 	bool swapped_ = false;
 };
 
+// The firmware's own selection while an item runs on a Kit (E52): SoundEditor::setup edits the Kit's selectedDrum,
+// or the Kit itself when setupKitGlobalFXMenu is set (Kit FX), and the items' isRelevant()s read the same two
+// (editingKitRow(), editingKitAffectEntire()). Both go back after.
+class KitSelection {
+public:
+	explicit KitSelection(const MenuTarget& t) : kit_(t.kit) {
+		if (kit_ != nullptr) {
+			oldDrum_ = kit_->selectedDrum;
+			oldFx_ = soundEditor.setupKitGlobalFXMenu;
+			kit_->selectedDrum = t.drum;
+			soundEditor.setupKitGlobalFXMenu = t.drum == nullptr;
+		}
+	}
+	~KitSelection() {
+		if (kit_ != nullptr) {
+			kit_->selectedDrum = oldDrum_;
+			soundEditor.setupKitGlobalFXMenu = oldFx_;
+		}
+	}
+	KitSelection(const KitSelection&) = delete;
+	KitSelection& operator=(const KitSelection&) = delete;
+
+private:
+	Kit* kit_;
+	Drum* oldDrum_ = nullptr;
+	bool oldFx_ = false;
+};
+
 template <class C, C* Item>
 bool readOp(const Ctx& c, EditValue* out) {
 	*out = Codec<C>::read(c);
@@ -804,6 +902,7 @@ bool readOp(const Ctx& c, EditValue* out) {
 template <class C, C* Item>
 std::string applyOp(const Ctx& c, const EditValue& want) {
 	ClipRootUi root;
+	KitSelection selection(*c.target);
 	if (!soundEditor.setup(c.clip, Item, c.source)) {
 		return "hidden: the menu doesn't show this Setting now";
 	}
@@ -862,6 +961,7 @@ void listOptions(const Ctx& c, EditValue (*fromMenu)(const Ctx&, int32_t), std::
 template <class C, C* Item>
 bool optionsOp(const Ctx& c, std::vector<OptionChoice>* out) {
 	ClipRootUi root;
+	KitSelection selection(*c.target);
 	if (!soundEditor.setup(c.clip, Item, c.source)) {
 		return false; // hidden: no options now
 	}
@@ -943,8 +1043,9 @@ struct RouteRow {
 };
 
 // The catalogue's routes for the rows that aren't params or cables. Only the menu route has codecs; a LoopPoint row
-// (E53) and the DX7 rows (E54) are read-only until their tickets add their own branch here.
-enum class MenuRoute : uint8_t { Menu, LoopPoint, Dx7 };
+// (E53) and the DX7 rows (E54) are read-only until their tickets add their own branch here. A drum's name (E52) is
+// the editor's own (editor.cpp), not a menu item's.
+enum class MenuRoute : uint8_t { Menu, LoopPoint, Dx7, DrumName };
 
 template <class C, C* Item>
 constexpr RouteRow menuRow(std::string_view name, MenuRoute route, bool readOnly) {
@@ -975,13 +1076,17 @@ constexpr RouteRow menuRow(std::string_view name, MenuRoute route, bool readOnly
 #define CATALOGUE_ROUTE_MENU MenuRoute::Menu
 #define CATALOGUE_ROUTE_LOOP_POINT MenuRoute::LoopPoint
 #define CATALOGUE_ROUTE_DX7 MenuRoute::Dx7
+#define CATALOGUE_ROUTE_DRUM_NAME MenuRoute::DrumName
 #define CATALOGUE_SOURCE_BIT(s) 0u
+// The Sound rows, then the Kit's (E52): one index space, as editor.cpp's table.
 #define CATALOGUE_PATCHED(name, param, item, cls, lo, hi) {&(item), nullptr, nullptr, nullptr},
 #define CATALOGUE_UNPATCHED(name, param, item, cls, lo, hi) {&(item), nullptr, nullptr, nullptr},
 #define CATALOGUE_CABLE(name, source, destination, item, cls, lo, hi) {&(item), nullptr, nullptr, nullptr},
 #define CATALOGUE_MENU(name, route, item, cls, read_only) menuRow<cls, &(item)>(name, route, read_only),
 #define CATALOGUE_ITEM(name, item, cls, source, changes_shown, cuts_voices, not_in_preset, hidden_reason, via)
 #define CATALOGUE_CABLE_DESTINATION(name, param, patch_cable_name, sources)
+#define CATALOGUE_KIT_UNPATCHED(scope, name, param, item, cls, lo, hi) {&(item), nullptr, nullptr, nullptr},
+#define CATALOGUE_KIT_MENU(scope, name, route, item, cls, read_only) menuRow<cls, &(item)>(name, route, read_only),
 const RouteRow kRoutes[] = {
 #include "edit/catalogue.g.inc"
 };
@@ -990,23 +1095,44 @@ const RouteRow kRoutes[] = {
 #undef CATALOGUE_CABLE
 #undef CATALOGUE_MENU
 #undef CATALOGUE_ITEM
+#undef CATALOGUE_KIT_UNPATCHED
+#undef CATALOGUE_KIT_MENU
 
+#define CATALOGUE_SCOPE_KIT_ROW MenuScope::KitRow
+#define CATALOGUE_SCOPE_KIT_FX MenuScope::KitFx
 #define CATALOGUE_PATCHED(name, param, item, cls, lo, hi)
 #define CATALOGUE_UNPATCHED(name, param, item, cls, lo, hi)
 #define CATALOGUE_CABLE(name, source, destination, item, cls, lo, hi)
 #define CATALOGUE_MENU(name, route, item, cls, read_only)
 #define CATALOGUE_ITEM(name, item, cls, source, changes_shown, cuts_voices, not_in_preset, hidden_reason, via)     \
-	{name, source, changes_shown, cuts_voices, not_in_preset, hidden_reason, false, false},
+	{name,  source, changes_shown, cuts_voices, not_in_preset, hidden_reason, false, false,                     \
+	 MenuScope::Sound, false, false, false},
+#define CATALOGUE_KIT_ITEM(scope, name, item, cls, source, changes_shown, cuts_voices, not_in_preset, replaces,     \
+                           hidden_reason)                                                                         \
+	{name, source, changes_shown, cuts_voices, not_in_preset, hidden_reason, false, false, scope, replaces, false, false},
 MenuSettingInfo kInfo[] = {
 #include "edit/catalogue.g.inc"
 };
 #undef CATALOGUE_ITEM
+#undef CATALOGUE_KIT_ITEM
+
+// The Sound Settings a Kit drum hides (only a Synth shows them).
+#define CATALOGUE_ITEM(name, item, cls, source, changes_shown, cuts_voices, not_in_preset, hidden_reason, via)
+#define CATALOGUE_NOT_IN_KIT_DRUM(name) name,
+const char* const kNotInKitDrum[] = {
+#include "edit/catalogue.g.inc"
+};
+#undef CATALOGUE_ITEM
+#undef CATALOGUE_NOT_IN_KIT_DRUM
 
 // The item whose select press opens each Setting's menu, for the items reached that way (the DX7 items, through the
 // oscillator type: osc/type.h's selectButtonPress opens dxMenu only for a DX7 oscillator). isRelevant() alone doesn't
 // hide them.
 #define CATALOGUE_ITEM(name, item, cls, source, changes_shown, cuts_voices, not_in_preset, hidden_reason, via)     \
 	static_cast<MenuItem*>(via),
+#define CATALOGUE_KIT_ITEM(scope, name, item, cls, source, changes_shown, cuts_voices, not_in_preset, replaces,     \
+                           hidden_reason)                                                                         \
+	nullptr,
 MenuItem* const kEnteredThrough[] = {
 #include "edit/catalogue.g.inc"
 };
@@ -1015,38 +1141,74 @@ MenuItem* const kEnteredThrough[] = {
 #undef CATALOGUE_CABLE
 #undef CATALOGUE_MENU
 #undef CATALOGUE_ITEM
+#undef CATALOGUE_KIT_ITEM
 #undef CATALOGUE_CABLE_DESTINATION
+#undef CATALOGUE_SCOPE_KIT_ROW
+#undef CATALOGUE_SCOPE_KIT_FX
 
 static_assert(std::size(kRoutes) == std::size(kInfo), "every Setting has one CATALOGUE_ITEM row");
+static_assert(std::size(kEnteredThrough) == std::size(kInfo), "every Setting has one CATALOGUE_ITEM row");
 
 struct InfoInit {
 	InfoInit() {
 		for (size_t i = 0; i < std::size(kInfo); ++i) {
-			kInfo[i].tryUnsaved = kInfo[i].notInPreset && core::isTryUnsavedSetting(kInfo[i].name);
+			// Only a Synth tries the Song's and clip's values (spec-v2 §15); a Kit offers none of them.
+			kInfo[i].tryUnsaved = kInfo[i].scope == MenuScope::Sound && kInfo[i].notInPreset
+			                      && core::isTryUnsavedSetting(kInfo[i].name);
 			kInfo[i].menuRoute = kRoutes[i].apply != nullptr && (!kInfo[i].notInPreset || kInfo[i].tryUnsaved);
+			if (kInfo[i].scope != MenuScope::Sound) {
+				continue;
+			}
+			const std::string_view name = kInfo[i].name;
+			for (const char* n : kNotInKitDrum) {
+				kInfo[i].notInKitDrum = kInfo[i].notInKitDrum || name == n;
+			}
+			for (const MenuSettingInfo& k : kInfo) {
+				kInfo[i].replacedInDrum = kInfo[i].replacedInDrum
+				                          || (k.scope == MenuScope::KitRow && k.replaces && name == k.name);
+			}
 		}
 	}
 };
 const InfoInit kInfoInit;
 
 Ctx ctxFor(const MenuTarget& t, size_t i) {
-	return {t.sound, t.clip, kInfo[i].source, kInfo[i].name};
+	return {t.sound, t.clip, kInfo[i].source, kInfo[i].name, t.mca, t.arp, &t};
 }
 
-// Volume: an item that always shows, so a session on it opens for any Synth.
-size_t anchorIndex() {
-	static const size_t anchor = [] {
+// Volume: an item that always shows, so a session on it opens for any Synth or drum; the Kit's own Volume for Kit FX.
+size_t anchorIndex(MenuScope scope) {
+	auto find = [](MenuScope sc) {
 		size_t i = 0;
-		while (i < std::size(kInfo) && std::string_view(kInfo[i].name) != "defaultParams.volume") {
+		while (i < std::size(kInfo)
+		       && (kInfo[i].scope != sc || std::string_view(kInfo[i].name) != "defaultParams.volume")) {
 			++i;
 		}
 		return i;
-	}();
-	return anchor;
+	};
+	static const size_t sound = find(MenuScope::Sound);
+	static const size_t kitFx = find(MenuScope::KitFx);
+	return scope == MenuScope::KitFx ? kitFx : sound;
+}
+
+size_t anchorIndex() {
+	return anchorIndex(MenuScope::Sound);
 }
 
 bool tryUnsavedSession(const Ctx& c) {
 	return anchorIndex() < std::size(kInfo) && soundEditor.setup(c.clip, kRoutes[anchorIndex()].item, 0);
+}
+
+// Whether Setting i belongs to the target: a Synth's are the Sound rows, a drum's the Sound and KitRow rows, Kit
+// FX's the KitFx rows.
+bool inTarget(const MenuTarget& t, size_t i) {
+	if (t.kit == nullptr) {
+		return kInfo[i].scope == MenuScope::Sound;
+	}
+	if (t.drum == nullptr) {
+		return kInfo[i].scope == MenuScope::KitFx;
+	}
+	return kInfo[i].scope != MenuScope::KitFx;
 }
 
 } // namespace
@@ -1081,12 +1243,17 @@ std::vector<bool> menuRelevance(const MenuTarget& target) {
 	// One session for all: the few isRelevant()s that read soundEditor (the stutter's useSongStutter, the arp's Kit
 	// rows) see the Editor sound. Volume always shows.
 	ClipRootUi root;
-	const size_t anchor = anchorIndex();
+	KitSelection selection(target);
+	const size_t anchor = anchorIndex(target.kit != nullptr && target.drum == nullptr ? MenuScope::KitFx
+	                                                                                   : MenuScope::Sound);
 	if (anchor == std::size(kInfo) || !soundEditor.setup(target.clip, kRoutes[anchor].item, 0)) {
 		return shown;
 	}
 	for (size_t i = 0; i < std::size(kInfo); ++i) {
-		shown[i] = kRoutes[i].item->isRelevant(target.sound, kInfo[i].source)
+		if (!inTarget(target, i)) {
+			continue;
+		}
+		shown[i] = kRoutes[i].item->isRelevant(target.mca, kInfo[i].source)
 		           && (kEnteredThrough[i] == nullptr || kEnteredThrough[i]->selectButtonPress() != nullptr);
 		// The per-finger bend range is relevant at navigationDepth 1: a Synth's menu shows it inside its Bend range
 		// submenu, always (bend_range/per_finger.h). A session opened here is at depth 0. The catalogue hashes that

@@ -60,6 +60,10 @@ COPIES = {
                                            "inputTickMagnitude", "songParams")],
                             ("src/deluge/model/song/song.h", "calculateBPM(float timePerTimerTick)"),
                             ("src/deluge/processing/engines/audio_engine.cpp", "getReverbParamsFromSong")]},
+    # A Kit's new drum (E52): add_drum with no XML.
+    "new-drum": {"host": "engine/edit/editor.cpp (newDrumXml)", "hashes": "engine/edit/new_drum_hashes.json",
+                 "follows": [("src/deluge/gui/views/instrument_clip_view.cpp",
+                              "InstrumentClipView::enterDrumCreator")]},
     # The Editor's save (E44's overlay writer, E45's naming).
     "save-preset": {"host": "engine/edit/editor.cpp (Engine::writeSound, Engine::nameSound)",
                     "hashes": "engine/edit/save_preset_hashes.json",

@@ -360,18 +360,48 @@ constexpr bool isTryUnsavedSetting(std::string_view name) {
 	return name.starts_with("song.reverb.") || name.starts_with("clip.bendRange");
 }
 
+// A Kit's drum as SoundOpened and KitChanged list it (E52, spec-v2 §13.1), in file order: drum i plays on MIDI note
+// 36 + i, and its Settings are named `soundSources.<i>.<name>`.
+struct DrumInfo {
+	std::string name;
+	std::string kind;       // "sound", "midi" or "gate"
+	std::string samplePath; // osc 1's file; empty for none (and for a MIDI or gate drum)
+};
+
 // The Editor sound as the Engine reads it (SoundOpened, spec-v2 §10.3).
 struct SoundState {
 	bool ok = false; // false: no sound open, or the open failed (error says why)
 	std::string error;
 	std::string name;
 	std::string sourcePath;
-	std::string kind;                 // "synth"
+	std::string kind;                 // "synth" or "kit"
 	std::vector<SettingValue> values; // every Setting the preset stores, and the values §15 lets the user try
 	std::vector<CableValue> cables;   // every cable that has a protocol name
 	std::vector<HiddenSetting> hidden;   // the Settings the menu hides now
 	std::vector<SettingOptions> options; // every choice Setting's options now
 	std::vector<std::string> warnings; // e.g. a kept cable with no protocol name, once per open
+	std::vector<DrumInfo> drums;       // a Kit's drums (E52); empty for a Synth
+};
+
+// A change to the Editor Kit's drum list (E52, spec-v2 §13.1). Indices count every drum, in file order.
+struct EditKitRequest {
+	enum class Op : uint8_t { AddDrum, RemoveDrum, MoveDrum };
+	Op op = Op::AddDrum;
+	int32_t after = -1;  // AddDrum: the new drum goes after this one; -1 puts it first
+	bool hasXml = false; // AddDrum: the drum's XML (a removed drum's, to put it back); without: the firmware's new drum
+	std::string xml;
+	int32_t index = 0;   // RemoveDrum
+	int32_t from = 0;    // MoveDrum
+	int32_t to = 0;
+};
+
+// The reply (KitChanged): the whole Kit as SoundOpened gives it, under the new names, and the XML of every drum the
+// change removed.
+struct KitChangeResult {
+	bool ok = false; // false: refused as a whole, nothing changed (error says why)
+	std::string error;
+	SoundState state;
+	std::vector<std::string> removedXml;
 };
 
 // "1=SYNTHS/A.XML,10=KITS/B.XML": CHANNEL=PATH items separated by commas. A comma starts a new item only when a
@@ -472,9 +502,14 @@ public:
 	// Opens the Editor sound: the preset's bytes (read from the card image, or given) are written into the overlay at
 	// _ENGINE/OPEN.XML and loaded from there, so it never shares an instrument with a binding. It plays beside the
 	// Setup on the editor channel (starting Setup mode as setSetup does), and its clip becomes the song's current
-	// clip. An open sound is released (its tails play on) and freed once silent. Synths only. On failure the old one
-	// stays open.
+	// clip. An open sound is released (its tails play on) and freed once silent. Synths and Kits (E52). On failure the
+	// old one stays open.
 	SoundState openSound(const OpenSoundRequest& request);
+	// Changes the Editor Kit's drum list (E52, spec-v2 §13.1): writes the Kit with the firmware's writer, changes the
+	// drum elements of its <soundSources> list, and opens the result as openSound does (the name and source path
+	// stay). The Kit's held notes are released. Refused as a whole, changing nothing, when no Kit is open or an index
+	// or the XML is wrong.
+	KitChangeResult editKit(const EditKitRequest& request);
 	// Opens the Deluge's own new synth as the Editor sound (E50, spec-v2 §8.2: Blank's base): the firmware's
 	// Sound::setupAsBlankSynth, made as its UI makes a new synth, never read from a file. Otherwise as openSound.
 	SoundState openBlankSynth(const std::string& name);
@@ -511,6 +546,8 @@ public:
 	// Whether the Editor sound is open, and whether a ramp is still stepping.
 	bool soundOpen() const;
 	bool rampsRunning() const;
+	// A Kit's drum i's voices now (0 for no such sound drum; tests).
+	int32_t kitDrumVoiceCount(int32_t drum) const;
 	// The Editor sound's voices now (0 with none open), and whether its clip is the song's current clip (tests).
 	int32_t soundVoiceCount() const;
 	bool soundClipIsCurrent() const;
