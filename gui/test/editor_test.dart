@@ -255,17 +255,19 @@ void main() {
     expect(_key('editor-module-gone-FM mod 1'), findsNothing);
   });
 
-  testWidgets('a read_only Setting is greyed: Not editable in the app yet', (
+  testWidgets('a DX7 oscillator shows its engine version, editable (E54)', (
     tester,
   ) async {
     final env = await pumpEditor(tester, open: _nightBass);
     env.model.editor.selectModule('Oscillator 1');
     await env.settle();
     await env.tap(_key('choice-osc1.type:dx7'));
-    const patch = 'osc1.dx7patch'; // E54 sets it; E53 made the sample markers editable
-    expect(_key('setting-$patch'), findsOneWidget);
-    final note = tester.widget<Text>(_key('setting-note-$patch'));
-    expect(note.data, 'Not editable in the app yet');
+    // The catalogue has no read-only row left: E53 made the markers editable,
+    // E54 the DX7 voice, whose parameters G33's DX7 view shows.
+    const mode = 'osc1.dx7enginemode';
+    expect(_key('setting-$mode'), findsOneWidget);
+    expect(_key('setting-note-$mode'), findsNothing);
+    expect(_key('setting-osc1.dx7patch.algorithm'), findsNothing);
   });
 
   testWidgets('the discard prompt asks before closing an edited sound', (

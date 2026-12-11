@@ -68,6 +68,17 @@ Part of the [implementation notes](../implementation-notes.md): the settings cat
   old file, which resets them again: a reply listing only what changed can't undo it. Any change of a `fileName`
   reading carries them unchanged, and the GUI's `UndoStep` keeps a change whose old and new values match instead of
   dropping it. (E53)
+- **A DX7 oscillator's patch outlives its type:** `Source::setOscType` never frees `dxPatch`, and `ensureDxPatch`
+  makes the init voice only when there is none, so the DX7 Settings read the patch, or the init voice without one,
+  whatever the type; reading 0 for a non-DX7 oscillator would make every type change list 150 changes its undo
+  can't set (they hide). (E54)
+- **`DX7Cartridge::unpackProgram` misreads two fields of a bank voice:** its first loop stops before byte 10 (an
+  operator's right depth keeps the old patch's value), and it unpacks byte 116 as 1+4+2 bits where the DX7 packs
+  1+3+3 (an odd pitch-mod sensitivity lands in the LFO wave, up to 15). The Engine follows the firmware: a test
+  mustn't expect a bank voice's right depth, LFO wave or sensitivity, and the route takes an LFO wave up to 15 so an
+  undo of a load puts one back. (E54)
+- **Each open of a preset that stores no arpeggiator note pattern draws a new one** (`notePattern`): a test that
+  compares written bytes compares writes of the same open. (E54)
 
 ## Starting sounds (`engine/roll/`, `templates/`)
 

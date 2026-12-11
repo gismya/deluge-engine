@@ -349,7 +349,7 @@ void testSeveralRanges(core::Engine& engine) {
 	const std::string wavetable = written(engine);
 	CHECK_MSG(wavetable.find("<wavetableRange") != wavetable.rfind("<wavetableRange"), "two ranges were kept");
 	const core::KitChangeResult r = sliceRegion(engine, kRiser3, 4);
-	CHECK_MSG(!r.ok && r.error.find(" ranges: edit on the Deluge") != std::string::npos, r.error);
+	CHECK_MSG(!r.ok && r.error.find("Multi-wavetable") != std::string::npos, r.error);
 	CHECK(written(engine) == wavetable);
 	// A saw keeps the Wavetable's two ranges in memory.
 	core::EditRequest saw;

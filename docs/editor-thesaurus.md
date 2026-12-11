@@ -55,25 +55,118 @@ The waveform or sound source of the oscillator. See Oscillator types below for e
 - In Ringmod the list stops at Wavetable. In FM the row is hidden, because FM's carriers are always sine waves.
 - A change to or from Sample, Wavetable, DX7 or Input stops the sounding notes.
 
-#### DX7 parameters
+#### DX7 algorithm
 
-`osc1.dx7patch` · `osc2.dx7patch`
+`osc1.dx7patch.algorithm`
 
-Also called: DX7 voice, DX7 patch, operators.
+Also called: DX7 voice, DX7 patch, operator routing.
 
-The whole DX7 voice, all 156 bytes of it, stored with the preset. The Editor shows it greyed with "Not editable in the app yet". On the Deluge you edit it through the DX7 menus.
+Which of the DX7's 32 ways of connecting its six operators the voice uses: which operators are carriers you hear and which modulate others. The file stores 0 to 31; the menu shows 1 to 32. The DX7 voice's other rows below are stored in the same 156 bytes (`dx7patch`) of the preset. The Editor's DX7 view shows them; they aren't module rows.
 
-- Shown when the oscillator type is Dx7. Oscillator 2's menu doesn't offer Dx7, so its rows appear only when a file puts a DX7 there.
+- Shown when the oscillator type is Dx7. Only oscillator 1 can be DX7.
+
+#### DX7 feedback
+
+`osc1.dx7patch.feedback`
+
+Also called: operator feedback, DX7 FB.
+
+How much the algorithm's feedback operator feeds back into itself, 0 to 7. More feedback makes a sine operator brighter, towards a saw or noise.
+
+- Shown when the oscillator type is Dx7.
+
+#### DX7 oscillator key sync
+
+`osc1.dx7patch.oscKeySync`
+
+Also called: osc sync, key sync, phase reset.
+
+On: every note starts its operators at the same phase. Off: they run freely, so each note starts slightly differently.
+
+- Options: Off, On. Shown when the oscillator type is Dx7.
+
+#### Operator envelope
+
+`osc1.dx7patch.op1.rate1` · `osc1.dx7patch.op1.rate2` · `osc1.dx7patch.op1.rate3` · `osc1.dx7patch.op1.rate4` · `osc1.dx7patch.op1.level1` · `osc1.dx7patch.op1.level2` · `osc1.dx7patch.op1.level3` · `osc1.dx7patch.op1.level4` · `osc1.dx7patch.op2.rate1` · `osc1.dx7patch.op2.rate2` · `osc1.dx7patch.op2.rate3` · `osc1.dx7patch.op2.rate4` · `osc1.dx7patch.op2.level1` · `osc1.dx7patch.op2.level2` · `osc1.dx7patch.op2.level3` · `osc1.dx7patch.op2.level4` · `osc1.dx7patch.op3.rate1` · `osc1.dx7patch.op3.rate2` · `osc1.dx7patch.op3.rate3` · `osc1.dx7patch.op3.rate4` · `osc1.dx7patch.op3.level1` · `osc1.dx7patch.op3.level2` · `osc1.dx7patch.op3.level3` · `osc1.dx7patch.op3.level4` · `osc1.dx7patch.op4.rate1` · `osc1.dx7patch.op4.rate2` · `osc1.dx7patch.op4.rate3` · `osc1.dx7patch.op4.rate4` · `osc1.dx7patch.op4.level1` · `osc1.dx7patch.op4.level2` · `osc1.dx7patch.op4.level3` · `osc1.dx7patch.op4.level4` · `osc1.dx7patch.op5.rate1` · `osc1.dx7patch.op5.rate2` · `osc1.dx7patch.op5.rate3` · `osc1.dx7patch.op5.rate4` · `osc1.dx7patch.op5.level1` · `osc1.dx7patch.op5.level2` · `osc1.dx7patch.op5.level3` · `osc1.dx7patch.op5.level4` · `osc1.dx7patch.op6.rate1` · `osc1.dx7patch.op6.rate2` · `osc1.dx7patch.op6.rate3` · `osc1.dx7patch.op6.rate4` · `osc1.dx7patch.op6.level1` · `osc1.dx7patch.op6.level2` · `osc1.dx7patch.op6.level3` · `osc1.dx7patch.op6.level4`
+
+Also called: EG rates, EG levels, operator envelope, env rate, env level.
+
+Each operator's own envelope: four rates (how fast it moves) and four levels (where it moves to), 0 to 99. Level 4 is where a note rests before and after it plays; rate 4 is its release.
+
+- Shown when the oscillator type is Dx7.
+
+#### Operator level and tuning
+
+`osc1.dx7patch.op1.outputLevel` · `osc1.dx7patch.op1.oscMode` · `osc1.dx7patch.op1.freqCoarse` · `osc1.dx7patch.op1.freqFine` · `osc1.dx7patch.op1.detune` · `osc1.dx7patch.op2.outputLevel` · `osc1.dx7patch.op2.oscMode` · `osc1.dx7patch.op2.freqCoarse` · `osc1.dx7patch.op2.freqFine` · `osc1.dx7patch.op2.detune` · `osc1.dx7patch.op3.outputLevel` · `osc1.dx7patch.op3.oscMode` · `osc1.dx7patch.op3.freqCoarse` · `osc1.dx7patch.op3.freqFine` · `osc1.dx7patch.op3.detune` · `osc1.dx7patch.op4.outputLevel` · `osc1.dx7patch.op4.oscMode` · `osc1.dx7patch.op4.freqCoarse` · `osc1.dx7patch.op4.freqFine` · `osc1.dx7patch.op4.detune` · `osc1.dx7patch.op5.outputLevel` · `osc1.dx7patch.op5.oscMode` · `osc1.dx7patch.op5.freqCoarse` · `osc1.dx7patch.op5.freqFine` · `osc1.dx7patch.op5.detune` · `osc1.dx7patch.op6.outputLevel` · `osc1.dx7patch.op6.oscMode` · `osc1.dx7patch.op6.freqCoarse` · `osc1.dx7patch.op6.freqFine` · `osc1.dx7patch.op6.detune`
+
+Also called: output level, operator volume, ratio, fixed frequency, coarse, fine, detune.
+
+How loud each operator is (0 to 99), and its pitch: in ratio mode a multiple of the note (coarse 0 is 0.5, 1 to 31 the ratio, fine adds to it); in fixed mode a frequency that doesn't follow the keyboard. Detune nudges it, 0 to 14 stored, shown as -7 to 7.
+
+- Options for the mode: ratio, fixed. Shown when the oscillator type is Dx7.
+
+#### Operator keyboard scaling
+
+`osc1.dx7patch.op1.breakPoint` · `osc1.dx7patch.op1.leftDepth` · `osc1.dx7patch.op1.rightDepth` · `osc1.dx7patch.op1.leftCurve` · `osc1.dx7patch.op1.rightCurve` · `osc1.dx7patch.op1.rateScaling` · `osc1.dx7patch.op2.breakPoint` · `osc1.dx7patch.op2.leftDepth` · `osc1.dx7patch.op2.rightDepth` · `osc1.dx7patch.op2.leftCurve` · `osc1.dx7patch.op2.rightCurve` · `osc1.dx7patch.op2.rateScaling` · `osc1.dx7patch.op3.breakPoint` · `osc1.dx7patch.op3.leftDepth` · `osc1.dx7patch.op3.rightDepth` · `osc1.dx7patch.op3.leftCurve` · `osc1.dx7patch.op3.rightCurve` · `osc1.dx7patch.op3.rateScaling` · `osc1.dx7patch.op4.breakPoint` · `osc1.dx7patch.op4.leftDepth` · `osc1.dx7patch.op4.rightDepth` · `osc1.dx7patch.op4.leftCurve` · `osc1.dx7patch.op4.rightCurve` · `osc1.dx7patch.op4.rateScaling` · `osc1.dx7patch.op5.breakPoint` · `osc1.dx7patch.op5.leftDepth` · `osc1.dx7patch.op5.rightDepth` · `osc1.dx7patch.op5.leftCurve` · `osc1.dx7patch.op5.rightCurve` · `osc1.dx7patch.op5.rateScaling` · `osc1.dx7patch.op6.breakPoint` · `osc1.dx7patch.op6.leftDepth` · `osc1.dx7patch.op6.rightDepth` · `osc1.dx7patch.op6.leftCurve` · `osc1.dx7patch.op6.rightCurve` · `osc1.dx7patch.op6.rateScaling`
+
+Also called: level scaling, break point, curves, rate scaling, keyboard tracking.
+
+How an operator's level changes across the keyboard, away from the break point note: depth (0 to 99) and curve (lin-, exp-, exp+, lin+) on each side. Rate scaling (0 to 7) makes its envelope faster on higher notes.
+
+- Shown when the oscillator type is Dx7.
+- A voice loaded from a bank keeps the right depth it had before: the firmware's bank reader doesn't read that byte.
+
+#### Operator sensitivity
+
+`osc1.dx7patch.op1.ampModSensitivity` · `osc1.dx7patch.op1.velocitySensitivity` · `osc1.dx7patch.op2.ampModSensitivity` · `osc1.dx7patch.op2.velocitySensitivity` · `osc1.dx7patch.op3.ampModSensitivity` · `osc1.dx7patch.op3.velocitySensitivity` · `osc1.dx7patch.op4.ampModSensitivity` · `osc1.dx7patch.op4.velocitySensitivity` · `osc1.dx7patch.op5.ampModSensitivity` · `osc1.dx7patch.op5.velocitySensitivity` · `osc1.dx7patch.op6.ampModSensitivity` · `osc1.dx7patch.op6.velocitySensitivity`
+
+Also called: amp mod sensitivity, AMS, velocity sensitivity, key velocity.
+
+How much the LFO's amplitude modulation reaches the operator (0 to 3), and how much playing harder raises its level (0 to 7).
+
+- Shown when the oscillator type is Dx7.
+
+#### DX7 pitch envelope
+
+`osc1.dx7patch.pitchRate1` · `osc1.dx7patch.pitchRate2` · `osc1.dx7patch.pitchRate3` · `osc1.dx7patch.pitchRate4` · `osc1.dx7patch.pitchLevel1` · `osc1.dx7patch.pitchLevel2` · `osc1.dx7patch.pitchLevel3` · `osc1.dx7patch.pitchLevel4`
+
+Also called: pitch EG, PEG.
+
+An envelope on the voice's pitch: four rates and four levels, 0 to 99. Level 50 is no change.
+
+- Shown when the oscillator type is Dx7.
+
+#### DX7 LFO
+
+`osc1.dx7patch.lfoSpeed` · `osc1.dx7patch.lfoDelay` · `osc1.dx7patch.lfoPitchModDepth` · `osc1.dx7patch.lfoAmpModDepth` · `osc1.dx7patch.lfoKeySync` · `osc1.dx7patch.lfoWaveform` · `osc1.dx7patch.pitchModSensitivity`
+
+Also called: DX7 LFO rate, vibrato, tremolo, PMD, AMD, pitch mod sensitivity.
+
+The DX7 voice's own LFO: its speed and delay (0 to 99), how much it moves the pitch and the operators' level (0 to 99 each), whether a note restarts it, its wave, and how far the pitch modulation reaches (0 to 7).
+
+- Options for the wave: tri, saw down, saw up, square, sin, s-hold. The Deluge's menu stops at sin; a bank voice may hold s-hold.
+- Shown when the oscillator type is Dx7.
+- The firmware's bank reader reads the LFO wave and pitch mod sensitivity byte differently from the DX7's layout, so a bank voice's wave and sensitivity can load wrong.
+
+#### DX7 voice name, transpose and random detune
+
+`osc1.dx7patch.name` · `osc1.dx7patch.transpose` · `osc1.dx7randomdetune`
+
+Also called: patch name, voice name, DX7 transpose, random detune.
+
+The voice's 10-character name and its transpose (24 is C3), which a bank load sets and the Deluge's menu doesn't edit (its DX7 engine doesn't read the transpose); and a random detune (0 to 99), a Deluge extra that detunes each note a little at random.
+
+- Shown when the oscillator type is Dx7.
 
 #### engine version
 
-`osc1.dx7enginemode` · `osc2.dx7enginemode`
+`osc1.dx7enginemode`
 
 Also called: DX7 engine, modern, vintage.
 
 Which DX7 engine renders the voice. The firmware docs say "modern" gives more voices, "vintage" models a DX7 more closely but gives fewer voices, and "auto" uses modern except for algorithms 4 and 6 with feedback on, which modern doesn't render properly.
 
-- Options: auto, modern, vintage. Greyed in the app: not editable yet.
+- Options: auto, modern, vintage.
 - Shown when the oscillator type is Dx7.
 
 #### Transpose

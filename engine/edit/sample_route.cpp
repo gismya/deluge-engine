@@ -1,7 +1,9 @@
 // The sample routes (E53): see sample_route.h. The two host copies follow firmware b48f32701 (the pin E53 took):
-// - sampleFileApply: SampleBrowser::claimCurrentFile's Instrument branch, as a Sample (claimCurrentFile(1, 1, 0):
-//   mayDoWaveTable 0, so a file never loads as a wavetable here), with claimAudioFileForInstrument,
-//   autoDetectSideChainSending, audioFileIsNowSet and the name Browser::setEnteredTextFromCurrentFilename gives;
+// - sampleFileApply: SampleBrowser::claimCurrentFile's Instrument branch, with claimAudioFileForInstrument,
+//   autoDetectSideChainSending, audioFileIsNowSet and the name Browser::setEnteredTextFromCurrentFilename gives. Into a
+//   Wavetable oscillator (E54) it is the browser's own call, claimCurrentFile(1, 1, 1), whose wavetable branch a
+//   Wavetable takes (loadAsWaveTable); into any other, claimCurrentFile(1, 1, 0) (mayDoWaveTable 0, so a file never
+//   turns an oscillator into a Wavetable here: loadAsSample);
 // - markersApply: SampleMarkerEditor::writeValue, with the clamp selectEncoderAction applies first
 //   (shouldAllowExtraScrollRight decides whether the end may pass the file's end).
 // tools/startup_guard.py hashes each function they follow (`sample-file`, `sample-markers`): a pin move that changes
@@ -59,6 +61,11 @@ MultisampleRange* singleSampleRange(Sound& sound, int32_t osc) {
 	return static_cast<MultisampleRange*>(source.ranges.getElement(0));
 }
 
+// Whether the oscillator's one range has no file (neither loaded nor named).
+bool holderEmpty(Source& source) {
+	AudioFileHolder* holder = source.ranges.getElement(0)->getAudioFileHolder();
+	return holder->audioFile == nullptr && holder->filePath.isEmpty();
+}
 
 // The name the sample browser gives a drum for a file: its display name without the extension (the OLED Deluge's
 // whole entered text).
@@ -68,12 +75,64 @@ std::string drumNameFor(const std::string& path) {
 	return dot == std::string::npos ? name : name.substr(0, dot);
 }
 
+// audioFileIsNowSet: the oscillator's volume back up if it isn't automated and was at 0.
+void audioFileIsNowSet() {
+	char modelStackMemory[MODEL_STACK_MAX_SIZE];
+	ModelStackWithThreeMainThings* modelStack = soundEditor.getCurrentModelStack(modelStackMemory);
+	ParamCollectionSummary* summary = modelStack->paramManager->getPatchedParamSetSummary();
+	auto* paramSet = static_cast<PatchedParamSet*>(summary->paramCollection);
+	const int32_t paramId = params::LOCAL_OSC_A_VOLUME + soundEditor.currentSourceIndex;
+	ModelStackWithAutoParam* modelStackWithParam =
+	    modelStack->addParam(paramSet, summary, paramId, &paramSet->params[paramId]);
+	if (!modelStackWithParam->autoParam->containsSomething(-2147483648)) {
+		modelStackWithParam->autoParam->setCurrentValueWithNoReversionOrRecording(modelStackWithParam, 2147483647);
+	}
+}
+
+// claimAudioFileForInstrument: the file into the session's range.
+Error claimAudioFileForInstrument(const std::string& path, bool makeWaveTableWorkAtAllCosts) {
+	soundEditor.cutSound();
+	AudioFileHolder* holder = soundEditor.getCurrentAudioFileHolder();
+	holder->setAudioFile(nullptr);
+	Error error = holder->filePath.set(path.c_str());
+	if (error != Error::NONE) {
+		return error;
+	}
+	return holder->loadFile(soundEditor.currentSource->sampleControls.isCurrentlyReversed(), true, true,
+	                        CLUSTER_ENQUEUE, nullptr, makeWaveTableWorkAtAllCosts);
+}
+
+// SampleBrowser::claimCurrentFile(1, 1, 1)'s Instrument branch into a Wavetable oscillator (E54): its wavetable
+// branch, which a Wavetable takes with mayDoWaveTable 1. The oscillator is a Wavetable already, so its gold knobs
+// stay as they are. A file that doesn't load as a wavetable was refused before (sampleFileApply), where the browser
+// would try it as a sample. Display calls left out as in loadAsSample.
+std::string loadAsWaveTable(const std::string& path) {
+	soundEditor.currentSound->killAllVoices();
+	const bool makeWaveTableWorkAtAllCosts = soundEditor.currentSound->getSynthMode() == SynthMode::RINGMOD;
+	soundEditor.currentSource->setOscType(OscType::WAVETABLE);
+	// As in loadAsSample: the range the session edits, which nothing else sets here (a host addition).
+	soundEditor.currentMultiRange = soundEditor.currentSource->getOrCreateFirstRange();
+	const Error error = claimAudioFileForInstrument(path, makeWaveTableWorkAtAllCosts);
+	if (error != Error::NONE) {
+		return "the file didn't load as a wavetable (firmware error " + std::to_string(static_cast<int>(error)) + ")";
+	}
+	audioFileIsNowSet();
+	getCurrentInstrument()->beenEdited();
+	return {};
+}
+
 } // namespace
 
 std::string multisampleError(Source& source) {
 	const std::string count = std::to_string(source.ranges.getNumElements());
-	return source.oscType == OscType::SAMPLE ? "read only: Multisample, " + count + " zones: edit on the Deluge"
-	                                         : "read only: " + count + " ranges: edit on the Deluge";
+	switch (source.oscType) {
+	case OscType::SAMPLE:
+		return "read only: Multisample, " + count + " zones: edit on the Deluge";
+	case OscType::WAVETABLE:
+		return "read only: Multi-wavetable, " + count + " zones: edit on the Deluge";
+	default:
+		return "read only: " + count + " ranges: edit on the Deluge";
+	}
 }
 
 std::string claimAsSample(const std::string& path) {
@@ -83,15 +142,8 @@ std::string claimAsSample(const std::string& path) {
 	// setOscType re-points currentMultiRange from currentMultiRangeIndex, which the range menu sets on a Deluge and
 	// nothing sets here; changing the ranges' type reallocates them. A host addition: the one range it made.
 	soundEditor.currentMultiRange = soundEditor.currentSource->ranges.getElement(0);
-	// claimAudioFileForInstrument (makeWaveTableWorkAtAllCosts false: not Ringmod, which offers no Sample).
-	soundEditor.cutSound();
-	AudioFileHolder* holder = soundEditor.getCurrentAudioFileHolder();
-	holder->setAudioFile(nullptr);
-	Error error = holder->filePath.set(path.c_str());
-	if (error == Error::NONE) {
-		error = holder->loadFile(soundEditor.currentSource->sampleControls.isCurrentlyReversed(), true, true,
-		                         CLUSTER_ENQUEUE, nullptr, false);
-	}
+	// makeWaveTableWorkAtAllCosts false: not Ringmod, which offers no Sample.
+	Error error = claimAudioFileForInstrument(path, false);
 	if (error != Error::NONE) {
 		return "the file didn't load as a sample (firmware error " + std::to_string(static_cast<int>(error)) + ")";
 	}
@@ -107,8 +159,7 @@ std::string loadAsSample(Kit* kit, const std::string& path) {
 	if (std::string error = claimAsSample(path); !error.empty()) {
 		return error;
 	}
-	AudioFileHolder* holder = soundEditor.getCurrentAudioFileHolder();
-	Sample* sample = static_cast<Sample*>(holder->audioFile);
+	auto* sample = static_cast<Sample*>(soundEditor.getCurrentAudioFileHolder()->audioFile);
 	bool doingSingleCycleNow = false;
 	const int32_t mSec = static_cast<int32_t>(sample->getLengthInMSec());
 
@@ -179,18 +230,7 @@ std::string loadAsSample(Kit* kit, const std::string& path) {
 		getCurrentOutput()->modKnobMode = 1;
 	}
 
-	// audioFileIsNowSet: the oscillator's volume back up if it isn't automated and was at 0.
-	char modelStackMemory[MODEL_STACK_MAX_SIZE];
-	ModelStackWithThreeMainThings* modelStack = soundEditor.getCurrentModelStack(modelStackMemory);
-	ParamCollectionSummary* summary = modelStack->paramManager->getPatchedParamSetSummary();
-	auto* paramSet = static_cast<PatchedParamSet*>(summary->paramCollection);
-	const int32_t paramId = params::LOCAL_OSC_A_VOLUME + soundEditor.currentSourceIndex;
-	ModelStackWithAutoParam* modelStackWithParam =
-	    modelStack->addParam(paramSet, summary, paramId, &paramSet->params[paramId]);
-	if (!modelStackWithParam->autoParam->containsSomething(-2147483648)) {
-		modelStackWithParam->autoParam->setCurrentValueWithNoReversionOrRecording(modelStackWithParam, 2147483647);
-	}
-
+	audioFileIsNowSet();
 	getCurrentInstrument()->beenEdited();
 	return {};
 }
@@ -303,9 +343,7 @@ std::string sampleFileApply(const MenuTarget& target, size_t i, const std::strin
 	if (source.ranges.getNumElements() > 1) {
 		return multisampleError(source);
 	}
-	if (source.oscType == OscType::WAVETABLE) {
-		return "not yet: a Wavetable oscillator's file comes with the wavetable browser (E54)";
-	}
+	const bool waveTable = source.oscType == OscType::WAVETABLE;
 	AudioFile* loaded = nullptr;
 	if (!path.empty()) {
 		FILINFO info;
@@ -316,16 +354,52 @@ std::string sampleFileApply(const MenuTarget& target, size_t i, const std::strin
 		// (claimCurrentFile's own load comes after setOscType and cutSound, with the old file gone). The firmware's
 		// load, as AudioFileHolder::loadFile calls it, puts it in memory, where loadAsSample's loadFile finds it; the
 		// reason held here keeps it there until the holder takes its own.
+		// E54: into a Wavetable, as a wavetable (makeWaveTableWorkAtAllCosts only in Ringmod, as the browser's
+		// claimCurrentFile(1, 1, 1) has it). One that won't load as one is refused, where the browser would load it as
+		// a sample: an edit never changes the oscillator's type that way.
 		String filePath;
 		Error error = filePath.set(path.c_str());
 		if (error == Error::NONE) {
-			loaded = audioFileManager.getAudioFileFromFilename(filePath, true, &error, nullptr, AudioFileType::SAMPLE);
+			loaded = audioFileManager.getAudioFileFromFilename(
+			    filePath, true, &error, nullptr, waveTable ? AudioFileType::WAVETABLE : AudioFileType::SAMPLE,
+			    waveTable && target.sound->getSynthMode() == SynthMode::RINGMOD);
 		}
 		if (loaded == nullptr) {
-			return "wrong value: the file didn't load as a sample (firmware error "
+			if (error == Error::FILE_NOT_LOADABLE_AS_WAVETABLE_BECAUSE_STEREO) {
+				return "wrong value: a wavetable is mono, and this file is stereo (set osc" + std::to_string(
+				           menuSetting(i).source + 1) + ".type to sample to load it as a sample)";
+			}
+			if (error == Error::FILE_NOT_LOADABLE_AS_WAVETABLE) {
+				return "wrong value: the file isn't a wavetable (no clm chunk, and its length isn't a multiple of "
+				       "2048 frames; set osc" + std::to_string(menuSetting(i).source + 1)
+				       + ".type to sample to load it as a sample)";
+			}
+			return std::string("wrong value: the file didn't load as a ") + (waveTable ? "wavetable" : "sample")
+			       + " (firmware error "
 			       + std::to_string(static_cast<int>(error == Error::NONE ? Error::FILE_UNSUPPORTED : error)) + ")";
 		}
 		loaded->addReason();
+	}
+	if (path.empty() && waveTable) {
+		// E54: a Wavetable keeps its one range, with no file, as choosing Wavetable as the type leaves it (setOscType
+		// makes the range; the writer writes fileName=""), so the undo of an assignment puts its bytes back. As
+		// claimAudioFileForInstrument starts: the voices cut, then the file let go. A host addition: the browser
+		// never empties a file.
+		if (source.ranges.getNumElements() == 1 && !holderEmpty(source)) {
+			const bool opened = withItemSession(target, i, [&] {
+				soundEditor.currentSound->killAllVoices();
+				soundEditor.currentMultiRange = soundEditor.currentSource->ranges.getElement(0);
+				soundEditor.cutSound();
+				AudioFileHolder* holder = soundEditor.getCurrentAudioFileHolder();
+				holder->setAudioFile(nullptr);
+				holder->filePath.clear();
+				getCurrentInstrument()->beenEdited();
+			});
+			if (!opened) {
+				return "hidden: the menu doesn't show this Setting now";
+			}
+		}
+		return {};
 	}
 	if (path.empty()) {
 		// No file: the oscillator keeps its type and loses its range, as a new sample drum has none (the writer then
@@ -339,7 +413,7 @@ std::string sampleFileApply(const MenuTarget& target, size_t i, const std::strin
 	}
 	std::string error;
 	const bool opened = withItemSession(target, i, [&] {
-		error = loadAsSample(target.kit, path);
+		error = waveTable ? loadAsWaveTable(path) : loadAsSample(target.kit, path);
 	});
 	loaded->removeReason("E53");
 	return opened ? error : "hidden: the menu doesn't show this Setting now";

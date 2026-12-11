@@ -407,7 +407,7 @@ void testRefusals(core::Engine& engine) {
 	CHECK_MSG(r.errors.empty(), describe(r));
 	r = edit(engine, {txt("osc1.fileName", kRide)});
 	const core::EditError* wt = errorOf(r, "osc1.fileName");
-	CHECK_MSG(wt != nullptr && wt->message.find("E54") != std::string::npos, describe(r));
+	CHECK_MSG(wt != nullptr && wt->message.find("isn't a wavetable") != std::string::npos, describe(r)); // E54: refused, not loaded as a sample
 
 	// FM loads no file: hidden.
 	r = edit(engine, {txt("mode", "fm")});

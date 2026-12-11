@@ -195,6 +195,7 @@ List<EditorModule> _modulesOf(List<CatalogueSetting> settings) => [
         for (final s in settings)
           if (!s.notInPreset &&
               !isOnTheWaveform(s) &&
+              !isInTheDx7View(s) &&
               r.test(s) &&
               _firstRule(s) == r)
             s,
@@ -209,6 +210,13 @@ bool isOnTheWaveform(CatalogueSetting s) =>
     s.route == 'sample_file' ||
     s.name.endsWith('.zone.startLoopPos') ||
     s.name.endsWith('.zone.endLoopPos');
+
+/// E54's DX7 voice: its 147 parameter Settings (`osc1.dx7patch.*`, the
+/// random detune) are no rows. G33 shows them in the DX7 view: the voice,
+/// the algorithm, six operator tiles and the LFO (spec-v2 §13.4). The engine
+/// version stays a row.
+bool isInTheDx7View(CatalogueSetting s) =>
+    s.route == 'dx7' && !s.name.endsWith('.dx7enginemode');
 
 /// Kit FX's groups (spec-v2 §13.1, the prototype's kit-fx).
 const List<String> kitFxGroups = ['Kit', 'Filters', 'FX'];

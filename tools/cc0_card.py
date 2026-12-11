@@ -32,6 +32,31 @@ KIT_FIXTURE = ROOT / "tests/fixtures/cc0-kit"
 ROW = re.compile(r"^\|\s*`([^`]+)`\s*\|")
 
 
+def wavetable_wav(cycles=8, cycle_frames=2048, clm=True, channels=1):
+    """A CC0 wavetable written here (E54; spec-v2 §13.7: pack/ has none): 16-bit 44.1 kHz WAV, `cycles` single cycles of
+    `cycle_frames` frames each, morphing from a sine (the first) to a saw (the last). With `clm`, the Serum chunk
+    (`clm ` holding `<!>2048`) that the firmware reads as a file's own claim to be a wavetable with that cycle length
+    (AudioFile::loadFile); without it, the firmware takes a mono file whose length is a multiple of 2048 frames."""
+    import math
+    import struct
+    frames = []
+    for c in range(cycles):
+        mix = c / max(1, cycles - 1)
+        for i in range(cycle_frames):
+            t = i / cycle_frames
+            v = (1 - mix) * math.sin(2 * math.pi * t) + mix * (2 * t - 1 if t < 1 else 0)
+            frames.append(int(max(-1.0, min(1.0, 0.8 * v)) * 32767))
+    data = b"".join(struct.pack("<h", v) * channels for v in frames)
+    fmt = struct.pack("<HHIIHH", 1, channels, 44100, 44100 * 2 * channels, 2 * channels, 16)
+    chunks = b"fmt " + struct.pack("<I", len(fmt)) + fmt
+    if clm:
+        body = f"<!>{cycle_frames} 00000000 wavetable (CC0, deluge-engine)".encode()
+        body += b"\0" * (len(body) % 2)
+        chunks += b"clm " + struct.pack("<I", len(body)) + body
+    chunks += b"data" + struct.pack("<I", len(data)) + data
+    return b"RIFF" + struct.pack("<I", 4 + len(chunks)) + b"WAVE" + chunks
+
+
 def cc0_files(licenses_text):
     """The paths the "Generated files" section of LICENSES.md lists, in order."""
     paths, inside = [], False

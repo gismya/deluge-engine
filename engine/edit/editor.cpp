@@ -27,6 +27,7 @@
 #include "core/engine.h"
 #include "core/engine_internal.h"
 #include "core/sound_diff.h"
+#include "edit/dx7_route.h"
 #include "edit/kit_xml.h"
 #include "edit/menu_route.h"
 #include "edit/sample_route.h"
@@ -83,8 +84,8 @@ namespace {
 
 // ---- The catalogue's names (engine/edit/catalogue.g.inc, E40).
 
-// LoopPoint and SampleFile (E53): sample_route.h.
-enum class Route : uint8_t { Patched, Unpatched, Cable, Menu, DrumName, LoopPoint, SampleFile };
+// LoopPoint and SampleFile (E53): sample_route.h. Dx7 (E54): dx7_route.h.
+enum class Route : uint8_t { Patched, Unpatched, Cable, Menu, DrumName, LoopPoint, SampleFile, Dx7 };
 using edit::MenuScope;
 
 struct SettingEntry {
@@ -108,7 +109,7 @@ struct DestinationEntry {
 #define CATALOGUE_ROUTE_MENU Route::Menu
 #define CATALOGUE_ROUTE_LOOP_POINT Route::LoopPoint
 #define CATALOGUE_ROUTE_SAMPLE_FILE Route::SampleFile
-#define CATALOGUE_ROUTE_DX7 Route::Menu // read-only until E54
+#define CATALOGUE_ROUTE_DX7 Route::Dx7
 #define CATALOGUE_ROUTE_DRUM_NAME Route::DrumName
 #define CATALOGUE_SCOPE_KIT_ROW MenuScope::KitRow
 #define CATALOGUE_SCOPE_KIT_FX MenuScope::KitFx
@@ -487,6 +488,8 @@ bool settingValue(const SettingEntry& e, EditValue* out) {
 	case Route::LoopPoint:
 	case Route::SampleFile:
 		return edit::sampleRead(menuTarget(), indexOf(e), out);
+	case Route::Dx7:
+		return edit::dx7Read(menuTarget(), indexOf(e), out);
 	case Route::DrumName:
 		if (gTarget < 0) {
 			return false;
@@ -829,6 +832,13 @@ std::string applySetting(const SettingEntry* e, const SettingValue& want, bool d
 			return {}; // already there: nothing loads (it would kill the voices for nothing)
 		}
 		return edit::sampleFileApply(menuTarget(), indexOf(*e), want.value.text);
+	}
+	case Route::Dx7: {
+		EditValue now;
+		if (settingValue(*e, &now) && now == want.value) {
+			return {};
+		}
+		return edit::dx7Apply(menuTarget(), indexOf(*e), want.value);
 	}
 	case Route::LoopPoint: {
 		if (want.value.isText) {
@@ -1995,6 +2005,66 @@ EditResult Engine::edit(const EditRequest& request) {
 		detail::markSongReverbTried();
 	}
 	return result;
+}
+
+EditResult Engine::loadDx7Patch(const Dx7LoadRequest& request) {
+	EditResult result;
+	result.seq = request.seq;
+	if (!gEditor.open || detail::editorInstrument() == nullptr) {
+		result.error = kNoSoundOpen;
+		return result;
+	}
+	if (detail::setupBusy()) {
+		result.error = "busy: a Setup change or audition is running";
+		return result;
+	}
+	int32_t target = kTargetSynth;
+	if (isKit()) {
+		if (request.drum < 0 || request.drum >= drumCount() || !isSoundDrum(request.drum)) {
+			result.error = "wrong drum: a Kit's DX7 voice loads into one of its sound drums (soundSources.<i>)";
+			return result;
+		}
+		target = request.drum;
+	}
+	const TargetScope scope(target);
+	const SettingEntry* algorithm = rowNamed("osc1.dx7patch.algorithm", target);
+	if (algorithm == nullptr) {
+		result.error = "the catalogue has no DX7 voice";
+		return result;
+	}
+	if (!edit::menuRelevance(menuTarget())[indexOf(*algorithm)]) {
+		result.error = "oscillator 1 isn't DX7: set osc1.type to dx7 first";
+		return result;
+	}
+	// The reader runs before anything changes, so a refused file leaves the sound (and its voices) as they were.
+	std::vector<std::string> names;
+	if (!dx7BankNames(request.bank, &names, &result.error)) {
+		return result;
+	}
+	if (request.index < 0 || static_cast<size_t>(request.index) >= names.size()) {
+		result.error = "wrong value: the file has " + std::to_string(names.size()) + " voice(s)";
+		return result;
+	}
+	const Snapshot before = snapshot();
+	result.voicesReleased = releaseVoicesFirst();
+	const auto* bytes = reinterpret_cast<const std::byte*>(request.bank.data());
+	result.error = edit::dx7LoadPatch(menuTarget(), indexOf(*algorithm), {bytes, request.bank.size()}, request.index);
+	if (!result.error.empty()) {
+		return result;
+	}
+	result.ok = true;
+	const Snapshot after = snapshot();
+	diff(before, after, &result);
+	if (isKit()) {
+		result.hiddenChanged = false; // a voice changes no Setting that shows or hides another
+		result.hidden.clear();
+	}
+	return result;
+}
+
+bool Engine::dx7BankNames(std::string_view bank, std::vector<std::string>* names, std::string* error) {
+	const auto* bytes = reinterpret_cast<const std::byte*>(bank.data());
+	return edit::dx7BankNames({bytes, bank.size()}, names, error);
 }
 
 bool Engine::writeSound(std::string_view overlayPath, std::string* xml, std::string* error) {

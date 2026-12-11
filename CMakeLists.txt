@@ -229,7 +229,7 @@ target_compile_options(engine_platform PRIVATE ${ENGINE_WARNINGS})
 add_library(engine_core_obj OBJECT engine/core/engine.cpp engine/core/perform_state.cpp
   engine/core/piece_notes.cpp engine/core/setup.cpp
   engine/core/fx_song.cpp engine/edit/editor.cpp engine/edit/menu_route.cpp
-  engine/edit/sample_route.cpp engine/edit/slicer.cpp)
+  engine/edit/sample_route.cpp engine/edit/dx7_route.cpp engine/edit/slicer.cpp)
 set_target_properties(engine_core_obj PROPERTIES CXX_STANDARD 23 CXX_EXTENSIONS ON)
 target_include_directories(engine_core_obj PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/engine")
 target_link_libraries(engine_core_obj PRIVATE engine_platform firmware firmware_ranges)
@@ -431,6 +431,13 @@ set_target_properties(test_slice PROPERTIES CXX_STANDARD 23)
 target_compile_options(test_slice PRIVATE ${ENGINE_WARNINGS} ${SAN_FLAGS})
 target_link_libraries(test_slice PRIVATE engine_core)
 target_link_options(test_slice PRIVATE -Wl,-dead_strip ${SAN_FLAGS})
+
+# Wavetable and DX7 oscillators (E54): a Wavetable's file, the DX7 voice's Settings, a voice from a .syx bank.
+add_executable(test_wavetable_dx7 tests/edit/test_wavetable_dx7.cpp)
+set_target_properties(test_wavetable_dx7 PROPERTIES CXX_STANDARD 23)
+target_compile_options(test_wavetable_dx7 PRIVATE ${ENGINE_WARNINGS} ${SAN_FLAGS})
+target_link_libraries(test_wavetable_dx7 PRIVATE engine_core)
+target_link_options(test_wavetable_dx7 PRIVATE -Wl,-dead_strip ${SAN_FLAGS})
 
 # The menu route (E43): Settings that aren't params, the first pass, hidden Settings and options from the firmware.
 add_executable(test_menu_route tests/edit/test_menu_route.cpp)

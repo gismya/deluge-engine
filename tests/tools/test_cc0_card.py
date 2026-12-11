@@ -37,6 +37,22 @@ class Cc0CardTest(unittest.TestCase):
         (pack / "LICENSES.md").write_text(licenses)
         return pack
 
+    def test_the_wavetable_is_a_mono_wav_with_its_clm_claim(self):
+        # E54: the firmware's wavetable signs (AudioFile::loadFile): a `clm ` chunk with `<!>` and the cycle length,
+        # or a mono file whose length is a multiple of 2048 frames.
+        import struct
+        w = cc0_card.wavetable_wav(cycles=8)
+        self.assertEqual((w[:4], w[8:12]), (b"RIFF", b"WAVE"))
+        self.assertEqual(struct.unpack("<I", w[4:8])[0], len(w) - 8)
+        self.assertIn(b"clm ", w)
+        self.assertEqual(w[w.index(b"clm ") + 8:w.index(b"clm ") + 15], b"<!>2048")
+        data = w.index(b"data")
+        self.assertEqual(struct.unpack("<I", w[data + 4:data + 8])[0], 8 * 2048 * 2)
+        self.assertEqual(struct.unpack("<H", w[22:24])[0], 1)  # mono
+        plain = cc0_card.wavetable_wav(cycles=4, clm=False)
+        self.assertNotIn(b"clm ", plain)
+        self.assertEqual(struct.unpack("<H", cc0_card.wavetable_wav(cycles=1, channels=2)[22:24])[0], 2)
+
     def test_only_the_generated_files_are_listed(self):
         self.assertEqual(cc0_card.cc0_files(LICENSES), ["SYNTHS/GEN A.XML", "SAMPLES/DRUMS/GEN B.wav"])
 

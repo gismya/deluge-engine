@@ -11,6 +11,8 @@
 // CARD: a copy of firmware/pack/ (CC0). No audio leaves the process: renders are discarded.
 #include "core/engine.h"
 
+#include <algorithm>
+
 #include <cstdio>
 #include <cstring>
 #include <fstream>
@@ -49,8 +51,14 @@ void renderSeconds(core::Engine& engine, double seconds) {
 	renderUntil(engine, seconds, [] { return false; });
 }
 
+// A value as the walk prints it: one word (a DX7 voice name's spaces print as '_', so the line splits on spaces).
 std::string text(const core::EditValue& v) {
-	return v.isText ? "T:" + v.text : "N:" + std::to_string(v.number);
+	if (!v.isText) {
+		return "N:" + std::to_string(v.number);
+	}
+	std::string t = v.text;
+	std::replace(t.begin(), t.end(), ' ', '_');
+	return "T:" + t;
 }
 
 core::EditValue parseValue(const std::string& s) {
@@ -422,7 +430,8 @@ int runEngineTests(const std::string& card, const std::string& tmp) {
 // ---- The walk: every Setting of the plan, in each synth mode where it shows, set and set back.
 //
 // PLAN: one Setting per line, `name<TAB>value<TAB>value...` (values `N:<number>` or `T:<text>`), or `name<TAB>options`
-// for a choice: try the options the Engine reports. Prints, per mode:
+// for a choice: try the options the Engine reports. The modes are the three synth modes, then `dx7`: subtractive with a
+// DX7 oscillator 1 (E54). Prints, per mode:
 //   MODE <mode>
 //   HIDDEN <name>
 //   SET <name> <from> <to> -> <now> [ERR <message>]
@@ -449,13 +458,15 @@ int runWalk(const std::string& card, const std::string& tmp, const std::string& 
 		return 2;
 	}
 	engine.editorNote(true, 60, 100); // a held note through it all: no edit may leave a voice stuck
-	for (const char* mode : {"subtractive", "fm", "ringmod"}) {
+	for (const char* mode : {"subtractive", "fm", "ringmod", "dx7"}) {
 		// The mode, and the states that show the most: the arp on (the randomizer), a Mod-FX type with depth,
 		// feedback, offset and rate (Grain), polyphonic voices (Max Voices), and a stutter direction chosen in the menu
-		// (it clears useSongStutter, which hides Quantize).
-		core::EditResult m = engine.edit(settings({txt("mode", mode), txt("arpeggiator.arpMode", "arp"),
+		// (it clears useSongStutter, which hides Quantize). The last pass is subtractive with a DX7 oscillator 1, whose
+		// voice's Settings show only then (E54).
+		const bool dx7 = std::strcmp(mode, "dx7") == 0;
+		core::EditResult m = engine.edit(settings({txt("mode", dx7 ? "subtractive" : mode), txt("arpeggiator.arpMode", "arp"),
 		                                           txt("modFXType", "grainFX"), txt("polyphonic", "poly"),
-		                                           txt("stutter.direction", "1:0")}));
+		                                           txt("stutter.direction", "1:0"), txt("osc1.type", dx7 ? "dx7" : "sine")}));
 		std::string errors;
 		for (const auto& e : m.errors) {
 			errors += " ERR " + e.name + ": " + e.message;
