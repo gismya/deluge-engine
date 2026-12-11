@@ -306,7 +306,7 @@ void testFormatTrace() {
 	msg.mutable_hello()->set_engine_version("v2");
 	std::string text = srv::formatTrace(msg);
 	CHECK(text.find("hello") != std::string::npos);
-	CHECK(text.find("protocol_version: 4") != std::string::npos);
+	CHECK(text.find("protocol_version: 5") != std::string::npos);
 	CHECK(text.find('\n') == std::string::npos);
 }
 
