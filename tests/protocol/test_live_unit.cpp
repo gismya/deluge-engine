@@ -1797,6 +1797,25 @@ void testLateFiles() {
 	}
 	CHECK(countRan(rig.firmware.ran(), "put ") == puts);
 	fs::remove(card.dir.parent_path() / (card.dir.filename().string() + "-outside.XML"));
+
+	// E53: an Edit that assigns a sample (an `osc<n>.fileName`, a drum's too) copies the file in before it runs.
+	rig.openSound("SYNTHS/Old.XML");
+	CHECK(rig.sender.waitFor(epb::FromEngine::kSoundOpened, &msg, &at));
+	writeFile(card.dir / "SAMPLES/Late.wav", "RIFF late");
+	epb::ToEngine assign;
+	assign.mutable_edit()->set_seq(7);
+	auto* file = assign.mutable_edit()->add_settings();
+	file->set_name("soundSources.2.osc1.fileName");
+	file->mutable_value()->set_text("SAMPLES/Late.wav");
+	auto* other = assign.mutable_edit()->add_settings();
+	other->set_name("name");
+	other->mutable_value()->set_text("SAMPLES/Other.wav"); // not a file Setting: nothing copied
+	writeFile(card.dir / "SAMPLES/Other.wav", "RIFF other");
+	rig.send(assign);
+	CHECK(rig.sender.waitFor(epb::FromEngine::kSoundChanged, &msg, &at));
+	ran = rig.firmware.ran();
+	CHECK(ran.size() >= 2 && ran[ran.size() - 2] == "put SAMPLES/Late.wav RIFF late" && ran.back() == "edit 7");
+	CHECK(countRan(ran, "put SAMPLES/Other.wav RIFF other") == 0);
 }
 
 } // namespace

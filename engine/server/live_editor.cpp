@@ -229,6 +229,14 @@ void LiveEditor::runEdit(const core::EditRequest& request) {
 		send(makeErrorReply("edit", "a Piece plays live: stop it to edit the sound"));
 		return;
 	}
+	// A sample the edit assigns (spec-v2 §6.3, E53): a late file goes into the overlay first. One that can't is
+	// logged, and the Engine then answers from the image (an unknown path: "no such file on the card").
+	for (const core::SettingValue& v : request.settings) {
+		if (v.value.isText && !v.value.text.empty() && std::string_view(v.name).ends_with(".fileName")
+		    && !live_.bringInLateFile(v.value.text)) {
+			return; // shutting down
+		}
+	}
 	auto outcome = std::make_shared<Outcome<core::EditResult>>();
 	firmware_.edit(request, [outcome](core::EditResult r) { outcome->set(std::move(r)); });
 	if (!await(outcome)) {

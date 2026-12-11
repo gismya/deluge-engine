@@ -54,8 +54,15 @@ std::vector<std::string> names(const std::vector<pump::MidiInputDevice>& inputs)
 	return out;
 }
 
-// A late file bigger than this isn't copied (presets and songs are far smaller).
+// A late file bigger than this isn't copied (presets and songs are far smaller); a sample (E53) may be bigger. The
+// overlay holds it in memory.
 constexpr size_t kLateFileLimit = 16u << 20;
+constexpr size_t kLateSampleLimit = 128u << 20;
+
+bool isSamplePath(const std::string& path) {
+	const std::string folded = card_folder::foldCase(path);
+	return folded.ends_with(".WAV") || folded.ends_with(".AIF") || folded.ends_with(".AIFF"); // foldCase: upper
+}
 
 } // namespace
 
@@ -647,7 +654,8 @@ std::optional<std::string> LiveHandler::bringInLateFile(const std::string& cardP
 	}
 	std::string bytes;
 	std::string error;
-	if (!card_folder::readFile(liveCard_, r.path, kLateFileLimit, &bytes, &error)) {
+	if (!card_folder::readFile(liveCard_, r.path, isSamplePath(r.path) ? kLateSampleLimit : kLateFileLimit, &bytes,
+	                           &error)) {
 		std::fprintf(stderr, "serve: late file %s: %s\n", r.path.c_str(), error.c_str());
 		return "the card folder's " + r.path + " couldn't be read: " + error;
 	}

@@ -10,6 +10,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <functional>
 #include <string>
 #include <vector>
 
@@ -76,5 +77,10 @@ std::vector<bool> menuRelevance(const MenuTarget& target);
 // The options Setting i's item offers now (getOptions(), or a sync's levels), as stored values with the firmware's
 // labels. False for a Setting that isn't a choice.
 bool menuOptions(const MenuTarget& target, size_t i, std::vector<core::OptionChoice>* out);
+// Runs `fn` in a soundEditor session on Setting i's item (E53's sample routes): the clip view as the root UI, the Kit's
+// selection (KitSelection), then SoundEditor::setup(clip, item, source), so `fn` sees soundEditor.currentSound,
+// currentSource, currentSourceIndex and currentMultiRange as the item's own code does. False, with `fn` not run,
+// when the menu won't open the item now.
+bool withItemSession(const MenuTarget& target, size_t i, const std::function<void()>& fn);
 
 } // namespace deluge::engine::edit

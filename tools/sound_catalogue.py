@@ -77,8 +77,10 @@ catalogue/sound-menu.json, the schema (schema 1):
     SoundEditor::setup()'s source index); `entered_through`: the item whose select press opens this one's menu, for
     the items reached only that way (the DX7 items, through the oscillator type).
   - `changes_shown`: another Setting's `shown_if` reads it, so an edit applies it first (spec-v2 §5.4's first pass).
-  - `route`: `patched`, `unpatched`, `cable`, `menu`, `loop_point` (E53) or `dx7` (E54); `read_only` and
-    `read_only_reason` for a Setting no route sets yet.
+  - `route`: `patched`, `unpatched`, `cable`, `menu`, `loop_point` (E53: a sample marker, set on the oscillator's
+    SampleHolder as the marker editor does), `sample_file` (E53: the oscillator's file, loaded as the sample browser
+    loads it; also its read-only range count) or `dx7` (E54); `read_only` and `read_only_reason` for a Setting no
+    route sets (yet). `per_name` in CLASSES: what differs for one of a class's names.
   - `roll_area`: `oscillators`, `filter`, `envelopes`, `modulation`, `fx` (§8.5), or null: no area roll draws it.
     The null ones are what §8.2 fixes (volume, synth mode, voice mode and polyphony, the arp), the rest of Master,
     Voice, Arpeggiator, Randomizer and MIDI, and the items not in the preset. `modulation` is the LFOs and every
@@ -352,8 +354,20 @@ CLASSES: dict[str, dict] = {
                       note="Ringmod offers Sine..Wavetable only; else also Sample, DX7 and Input. A change to or from "
                            "Sample, Wavetable, DX7 or Input kills the voices. With no input plugged in the menu shows one Input "
                            "option for the three"),
-    "FileSelector": dict(kind="action", not_setting="the file browser: an action (the sample or wavetable file is "
-                                                    "loaded with it)"),
+    "FileSelector": dict(kind="source", names=["osc{n}.fileName", "osc{n}.sampleRanges"], route="sample_file",
+                         value_type="text", display="text", cuts_voices=True,
+                         shown="Subtractive; Ringmod with a Wavetable oscillator",
+                         hidden="FM loads no file (Ringmod only a Wavetable's)",
+                         note="the file's card path; setting it loads the file as the sample browser does (E53: "
+                              "the oscillator becomes a Sample, its markers the whole file, its repeat mode and "
+                              "pitch the browser's). Empty: no file. Reads empty when the oscillator holds no "
+                              "single sample (another type, or a multisample)",
+                         per_name={"osc{n}.sampleRanges": dict(
+                             value_type="number", display="int", range=[0, INT32_MAX], cuts_voices=False, pad=None,
+                             read_only="the number of sample ranges: a multisample (more than 1) is edited on the "
+                                       "Deluge, and its file and markers are read-only",
+                             note="a Sample oscillator's sample ranges (sampleRanges in the file when more than "
+                                  "1), 0 for another type")}),
     "sample::Transpose": dict(kind="source", names=["osc{n}.transpose", "osc{n}.cents"], display="cents",
                               shown="always; a Sample or Wavetable needs a file loaded",
                               hidden="A Sample or Wavetable oscillator needs a file",
@@ -388,14 +402,18 @@ CLASSES: dict[str, dict] = {
                                   hidden="Only a Sample or Input oscillator",
                                   note="the file writes linearInterpolation=\"1\" for Linear and leaves it out for "
                                        "Sinc: 0 means the attribute is absent"),
-    "sample::Start": dict(kind="source", names=["osc{n}.zone.startSamplePos"], route="loop_point", display="int",
-                          read_only="a LoopPoint item: the Engine sets it on the SampleHolder (E53)",
+    "sample::Start": dict(kind="source", names=["osc{n}.zone.startSamplePos", "osc{n}.zone.startLoopPos"],
+                          route="loop_point", display="int", range=[0, INT32_MAX],
                           shown="Subtractive, a Sample with a file loaded", hidden="Only a Sample oscillator",
-                          note="the waveform editor also sets the loop start (zone.startLoopPos)"),
-    "sample::End": dict(kind="source", names=["osc{n}.zone.endSamplePos"], route="loop_point", display="int",
-                        read_only="a LoopPoint item: the Engine sets it on the SampleHolder (E53)",
+                          note="a marker in sample frames (MarkerType START, LOOP_START: the marker editor this item "
+                               "opens sets both). The Engine sets it on the SampleHolder as the marker editor does "
+                               "(E53); a loop point of 0 is none"),
+    "sample::End": dict(kind="source", names=["osc{n}.zone.endSamplePos", "osc{n}.zone.endLoopPos"],
+                        route="loop_point", display="int", range=[0, INT32_MAX],
                         shown="Subtractive, a Sample with a file loaded", hidden="Only a Sample oscillator",
-                        note="the waveform editor also sets the loop end (zone.endLoopPos)"),
+                        note="a marker in sample frames (MarkerType END, LOOP_END: the marker editor this item "
+                             "opens sets both). The Engine sets it on the SampleHolder as the marker editor does "
+                             "(E53); a loop point of 0 is none"),
     "modulator::Transpose": dict(kind="sound", names=["modulator{n}.transpose", "modulator{n}.cents"], display="cents",
                                  shown="FM only", hidden="Only FM uses the modulators",
                                  note="two Settings, transpose and cents; patching it cables to cable.modulator{n}Pitch"),
@@ -509,6 +527,7 @@ SHOWN_IF = {
     "sample::Interpolation": f"mode == 'subtractive' and ((osc == 'sample' and file) or osc in {_INPUTS})",
     "sample::Start": _SAMPLE_SHOWN,
     "sample::End": _SAMPLE_SHOWN,
+    "FileSelector": "mode == 'subtractive' or (mode == 'ringmod' and osc == 'wavetable')",
     "modulator::Transpose": "mode == 'fm'",
     "source::patched_param::ModulatorFeedback": "mode == 'fm'",
     "source::patched_param::ModulatorLevel": "mode == 'fm'",
@@ -522,7 +541,7 @@ SHOWN_IF = {
 # The state names a "shown when" may read, and the Settings each stands for.
 SHOWN_IF_STATE = {"mode": ["mode"], "osc1": ["osc1.type"], "osc2": ["osc2.type"], "osc": ["osc1.type", "osc2.type"],
                   "lpfMode": ["lpfMode"], "hpfMode": ["hpfMode"], "modFXType": ["modFXType"],
-                  "arpMode": ["arpeggiator.arpMode"], "polyphonic": ["polyphonic"], "file": [], "name": [],
+                  "arpMode": ["arpeggiator.arpMode"], "polyphonic": ["polyphonic"], "file": ["osc1.fileName", "osc2.fileName"], "name": [],
                   "useSongStutter": ["stutter.direction"]}
 # The same for a Kit FX Setting (E52): the Kit's own state; the Kit arpeggiator's mode is the clip's.
 KIT_FX_SHOWN_IF_STATE = {"lpfMode": ["lpfMode"], "hpfMode": ["hpfMode"], "modFXType": ["modFXType"],
@@ -801,8 +820,8 @@ def parse_decls(fw: Firmware, rel: str) -> dict[str, dict]:
             end = balanced(text, brace)
         except ValueError:
             continue
-        parts = var.split("::")
-        ns = MENU_NS + "::" + "::".join(parts[:-1]) if len(parts) > 1 else ""
+        parts = var.removeprefix(MENU_NS + "::").split("::")  # g_menus.inc qualifies each var in full
+        ns = MENU_NS + ("::" + "::".join(parts[:-1]) if len(parts) > 1 else "") if "::" in var else ""
         decls[parts[-1]] = dict(cls=cls, var=parts[-1], ns=ns, args=" ".join(text[brace + 1:end - 1].split()),
                                 file=rel, line=text.count("\n", 0, m.start()) + 1)
     return decls
@@ -1533,6 +1552,7 @@ class Builder:
                         name = "clip." + name
                     e = dict(base, name=name, stored_in=kind, value_type=spec.get("value_type", "number"),
                              display=spec["display"])
+                    e.update(spec.get("per_name", {}).get(tmpl, {}))  # what differs for this name (E53)
                     if spec.get("stores"):
                         e["stores"] = [s.replace("{n}", str(idx)) for s in spec["stores"]]
                     if spec["display"] == "cents":
@@ -1542,7 +1562,10 @@ class Builder:
             for e in entries:
                 e.setdefault("route", spec.get("route") or {P: "patched", U: "unpatched", "cable": "cable"}.get(
                     e["stored_in"], "menu"))
-                if spec.get("read_only"):
+                if isinstance(e.get("read_only"), str):  # a per_name reason
+                    e["read_only_reason"] = e["read_only"]
+                    e["read_only"] = True
+                elif spec.get("read_only"):
                     e["read_only"] = True
                     e["read_only_reason"] = spec["read_only"]
                 if spec.get("display") in ("enum", "toggle", "std50_named") and "options" not in e:
@@ -1556,6 +1579,8 @@ class Builder:
                     table = self.rate_table(cls)
                     e["range"], e["display_range"], e["display_table"] = [min(table), max(table)], [0, 50], table
                 self.fill_range(e)
+                if "note" in e and "{n}" in e["note"]:
+                    e["note"] = e["note"].replace("{n}", str(idx))
                 if spec.get("note") and "note" not in e:
                     note = spec["note"].replace("{n}", str(idx))
                     e["note"] = note.replace("{A}", "AB"[idx - 1]) if "{A}" in note else note
@@ -1574,8 +1599,9 @@ class Builder:
                         e["range"] = [e["options"][0]["value"], e["options"][-1]["value"]]
                     if e["value_type"] == "number":
                         e["display_range"] = e["range"]
-                e["cuts_voices"] = bool(spec.get("cuts_voices"))
-                e["pad"] = pads.get(var) if walk_scope == "sound" else None  # Kit FX has a grid of its own
+                e["cuts_voices"] = bool(e.get("cuts_voices", spec.get("cuts_voices")))
+                if "pad" not in e:  # (a per_name entry may have none)
+                    e["pad"] = pads.get(var) if walk_scope == "sound" else None  # Kit FX has a grid of its own
                 e["roll_area"] = self.roll_area(e) if into is settings else None
                 if e["stored_in"] not in (P, U, "cable") and not e["not_in_preset"]:
                     # Every tag on the path and the attribute must be a string the writer writes.
@@ -2222,7 +2248,7 @@ def render_inc(cat: dict) -> str:
         "//     CATALOGUE_PATCHED(name, param, menu_item, class, min, max)       min, max: the stored value's range",
         "//     CATALOGUE_UNPATCHED(name, param, menu_item, class, min, max)",
         "//     CATALOGUE_CABLE(name, source, destination, menu_item, class, min, max)   a cable shown as a row",
-        "//     CATALOGUE_MENU(name, route, menu_item, class, read_only)         route: CATALOGUE_ROUTE_MENU, _LOOP_POINT, _DX7",
+        "//     CATALOGUE_MENU(name, route, menu_item, class, read_only)         route: CATALOGUE_ROUTE_MENU, _LOOP_POINT, _SAMPLE_FILE, _DX7",
         "//     CATALOGUE_ITEM(name, menu_item, class, source, changes_shown, cuts_voices, not_in_preset, hidden_reason,",
         "//                    entered_through)",
         "//         every Setting again (E43): source is isRelevant()'s whichThing and SoundEditor::setup()'s source",

@@ -1,0 +1,8 @@
+{
+  "SampleBrowser::claimCurrentFile": "9b7f5873910f5eda1d9a2d8dd2e1d5a7be4eb59925412b16d4cdc21673e28df6",
+  "SampleBrowser::claimAudioFileForInstrument": "62a83000615f6cb031522c5755f2d208aaf28f9de0b83338851ac4271826db34",
+  "SampleBrowser::audioFileIsNowSet": "80b0185cb6793815405c91b7fcda9525805f7ee374c9e80a300550698448af56",
+  "SampleBrowser::autoDetectSideChainSending": "bba7e046f7cfa576f54fc638ab6e5aeaba57e4de04f6c9dca61e6cf52dfe32e9",
+  "Browser::setEnteredTextFromCurrentFilename": "a013aec93e28efacfd6a369ae28d52d195792e04cc09da6dc8e698f5f5a43d08",
+  "checked_at_firmware": "b48f32701"
+}

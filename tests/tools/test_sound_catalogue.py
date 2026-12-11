@@ -89,8 +89,7 @@ class Rules(unittest.TestCase):
     def test_the_arp_preset_and_the_actions_are_not_settings(self):
         setting_vars = {e["menu_item"]["var"] for e in catalogue()["settings"]}
         not_settings = {e["var"] for e in catalogue()["not_settings"]}
-        actions = {"audioOutputNameEditMenu", "audioClipNameEditMenu", "sample0RecorderMenu", "sample1RecorderMenu",
-                   "file0SelectorMenu", "file1SelectorMenu"}
+        actions = {"audioOutputNameEditMenu", "audioClipNameEditMenu", "sample0RecorderMenu", "sample1RecorderMenu"}
         for var in actions | {"arpPresetModeMenu"}:
             self.assertNotIn(var, setting_vars)
             self.assertIn(var, not_settings)
@@ -244,9 +243,9 @@ class Rules(unittest.TestCase):
                   if p["file_name"] and p["patch_cable_name"] != p["file_name"].split(".")[-1]]
         self.assertEqual(len(differ), 27)  # spec-v2 §5.3
 
-    def test_cuts_voices_is_synth_mode_and_oscillator_type(self):
+    def test_cuts_voices_is_synth_mode_oscillator_type_and_file(self):
         cuts = sorted(e["name"] for e in catalogue()["settings"] if e["cuts_voices"])
-        self.assertEqual(cuts, ["mode", "osc1.type", "osc2.type"])
+        self.assertEqual(cuts, ["mode", "osc1.fileName", "osc1.type", "osc2.fileName", "osc2.type"])
 
     def test_shown_if_is_a_checked_expression(self):
         """E43: "shown when" as an expression tests/edit/test_menu_route.py holds against isRelevant()."""
@@ -263,6 +262,7 @@ class Rules(unittest.TestCase):
     def test_changes_shown_is_every_setting_a_shown_if_reads(self):
         first = sorted(e["name"] for e in catalogue()["settings"] if e["changes_shown"])
         self.assertEqual(first, sorted(["mode", "osc1.type", "osc2.type", "lpfMode", "hpfMode", "modFXType",
+                                        "osc1.fileName", "osc2.fileName",  # `file` (E53)
                                         "arpeggiator.arpMode", "polyphonic", "stutter.direction",
                                         # the Song reverb's own isRelevant()s (§15)
                                         "song.reverb.model", "song.reverb.compressor.volume"]))
@@ -303,12 +303,44 @@ class Rules(unittest.TestCase):
 
     def test_every_setting_has_a_route_and_menu_item(self):
         for e in catalogue()["settings"]:
-            self.assertIn(e["route"], {"patched", "unpatched", "cable", "menu", "loop_point", "dx7"}, e["name"])
+            self.assertIn(e["route"], {"patched", "unpatched", "cable", "menu", "loop_point", "sample_file",
+                                       "dx7"}, e["name"])
             self.assertTrue(e["menu_item"]["var"] and e["menu_item"]["class"], e["name"])
             if e["route"] in ("patched", "unpatched"):
                 self.assertTrue(e["param"], e["name"])
             if e["shown"] != "always":
                 self.assertTrue(e["hidden_reason"], e["name"])
+
+
+class Samples(unittest.TestCase):
+    """E53, spec-v2 §13.2: the four markers (LoopPoint items), the file and its range count."""
+
+    def test_the_four_markers_are_loop_point_settings(self):
+        for n in (1, 2):
+            for name, var in (("startSamplePos", "Start"), ("startLoopPos", "Start"), ("endSamplePos", "End"),
+                              ("endLoopPos", "End")):
+                e = setting(f"osc{n}.zone.{name}")
+                self.assertEqual((e["route"], e["value_type"], e["read_only"]), ("loop_point", "number", False))
+                self.assertEqual(e["menu_item"]["var"], f"sample{n - 1}{var}Menu")
+                self.assertEqual(e["range"], [0, sound_catalogue.INT32_MAX])
+                self.assertEqual(e["shown_if"], "mode == 'subtractive' and osc == 'sample' and file")
+
+    def test_the_file_is_a_setting_and_its_range_count_read_only(self):
+        for n in (1, 2):
+            f = setting(f"osc{n}.fileName")
+            self.assertEqual((f["route"], f["value_type"], f["read_only"], f["cuts_voices"], f["changes_shown"]),
+                             ("sample_file", "text", False, True, True))
+            self.assertEqual(f["menu_item"]["var"], f"file{n - 1}SelectorMenu")
+            r = setting(f"osc{n}.sampleRanges")
+            self.assertEqual((r["route"], r["value_type"], r["read_only"], r["cuts_voices"], r["pad"]),
+                             ("sample_file", "number", True, False, None))
+            self.assertIn("multisample", r["read_only_reason"])
+        self.assertIn('CATALOGUE_MENU("osc1.fileName", CATALOGUE_ROUTE_SAMPLE_FILE, '
+                      'deluge::gui::menu_item::file0SelectorMenu,', (ROOT / sound_catalogue.OUT_INC).read_text())
+
+    def test_a_drum_has_the_sample_settings(self):
+        for name in ("osc1.fileName", "osc1.zone.startLoopPos", "osc1.sampleRanges"):
+            self.assertNotEqual(setting(name).get("in_kit_drum"), False, name)
 
 
 class Gaps(unittest.TestCase):
