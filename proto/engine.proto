@@ -463,6 +463,9 @@ message SoundOpened {
   repeated HiddenSetting hidden = 8;
   repeated SettingOptions options = 9;
   repeated string warnings = 10;
+  // True when it answers no OpenSound: the Engine dropped the open sound (it didn't load again after a live Piece,
+  // spec-v2 §10.3). Every reply to an OpenSound has it false.
+  bool engine_initiated = 11;
 }
 
 message SettingChange {

@@ -439,9 +439,13 @@ Engine to GUI:
 | Message | Fields |
 |---|---|
 | `SetupApplied` | v1's, plus `editor_channel` (the channel the sound listens on, 0 for none) and `editor_all_channels` (§5.2) |
-| `SoundOpened` | `ok, error, name, source_path, kind` (synth or kit), `values[]{name, value}` (every Setting), `cables[]`, `hidden[]{name, reason}`, `options[]{name, choices[]{value, label}}`, `warnings[]` (e.g. a kept cable with no protocol name, §5.3) |
+| `SoundOpened` | `ok, error, name, source_path, kind` (synth or kit), `values[]{name, value}` (every Setting), `cables[]`, `hidden[]{name, reason}`, `options[]{name, choices[]{value, label}}`, `warnings[]` (e.g. a kept cable with no protocol name, §5.3), `engine_initiated` |
 | `SoundChanged` | `seq, changes[]{name, old_value, new_value}, cable_changes[]{cable, depth_of?, old_amount, new_amount, old_polarity, new_polarity}`, `hidden[]` (whole list, only when it changed, with `hidden_changed`), `options[]` (only the choice Settings whose options changed), `voices_released, errors[]{name, message}` |
 | `SoundXml` | `xml`, `seq` (the last edit it holds) |
+
+**Every `OpenSound` gets exactly one reply,** `SoundOpened` with `engine_initiated` false or `ErrorReply{open_sound}`, in the order the opens came; the GUI matches replies by that order, never by name or path. **An Engine-initiated `SoundOpened` has `engine_initiated` true and answers no `OpenSound`** (E62), as seq 0 marks an Engine-initiated `SoundChanged`: it is `ok` false, and says the Engine dropped the open sound (it didn't load again after a live Piece, §5.8), with that sound's name and source path. The GUI then shows no sound; an open still waiting goes on. It comes in queue order, so after a `StopPiece` it comes before the reply to any `OpenSound` sent after it, even one of the same file.
+
+**The GUI sends no `Edit` while an `OpenSound` waits for its reply** (E62): the Engine would apply it to the sound opening, before that sound's undo stack starts. Edits, drags and area edits made then do nothing, as undo and redo do. A `SoundChanged` whose seq is from before the open sound's `SoundOpened` makes no undo step and doesn't mark the sound Edited, as seq 0 doesn't.
 
 ### 10.4 Messages: saving and sending
 
