@@ -161,7 +161,7 @@ class Rolls(unittest.TestCase):
                 self.assertEqual(out.read_bytes(), first)
 
     def test_rolls_re_save_byte_identically(self):
-        """spec-v2 §12's gate on Roll numbers 1 to 3 of each template (the arp's random notePattern masked, as E46)."""
+        """spec-v2 §12's gate on Roll numbers 1 to 3 of each template: byte-identical, nothing masked."""
         card = self.dir / "resave-card"
         cc0_card.make_card(FIRMWARE / "pack", card)
         paths = []
@@ -231,8 +231,6 @@ class Rolls(unittest.TestCase):
                     self.assertEqual((result["ok"], result["area"]), (True, area))
                     rolled = attributes(out.read_text())
                     changed = {k for k in set(base) | set(rolled) if base.get(k) != rolled.get(k)}
-                    # The arp's random notePattern differs on every load (E46's gate masks it).
-                    changed.discard("arpeggiator.notePattern")
                     cables = {k for k in changed if ".patchCables." in k}
                     self.assertEqual(changed - cables, {k for k in changed - cables if area_of.get(k) == area},
                                      f"outside {area}: {sorted(k for k in changed - cables if area_of.get(k) != area)}")

@@ -100,7 +100,8 @@ class ResaveGateTest(unittest.TestCase):
         self.assertRegex(r.stdout, rf"every CC0 pack/ synth: {len(self.synths)} of {len(self.synths)} pass")
         n = len(saved.fixture_paths())
         self.assertIn(f"the saved card (tests/fixtures/saved-card): {n} of {n} pass", r.stdout)
-        self.assertIn("notePattern", (self.dir / "report" / "report.md").read_text())
+        self.assertNotIn("| Preset |", (self.dir / "report" / "report.md").read_text(),
+                         "every save byte-identical, with no mask (F10, #237)")
 
 
 class EditedSoundAgainstItsSavedFileTest(unittest.TestCase):

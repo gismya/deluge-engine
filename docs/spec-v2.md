@@ -63,7 +63,7 @@ v1 §2 holds, with these changes and additions:
 | §7.4 Messages | `SetSetup` gains the editor channel; `SetDevices` and `Devices` gain the Deluge port; the Catalog refreshes after a save | §10 |
 | §8 GUI | a third screen, Editor; reference design `prototype/editor` | §11 |
 | §9 Parity | saved files | §12 |
-| §10 Host behaviour | card writes are no longer all dropped: saves, imports and agents' files reach the card folder | §6 |
+| §10 Host behaviour | card writes are no longer all dropped: saves, imports and agents' files reach the card folder; the Engine ignores the firmware's MIDI routing file (`GENERATIVE/MIDI OUT.XML`), so every Part plays as sound | §6, §20 |
 | §11 CI | the catalogue check, the editor, roll, send and agent tests | §17 |
 | §12 Packaging | the templates are built into the `deluge-engine` binary, so the bundle still holds one file | §8.2 |
 | §13 Order and tickets | v2's | §18 |
@@ -482,7 +482,7 @@ A refusal of the whole save (no card, a Piece playing live, no sound open) is `E
 
 **Every `Roll` gets exactly one `RollDone` or `RollFailed` with its `id`,** never `ErrorReply` (which has no id): a Roll before a card (`"no card: send SetCard first"`), for an unknown template (`"unknown template 'ID'"`), with an area that isn't one (`"unknown area 'A': oscillators, filter, envelopes, modulation or fx"`) or one the template draws nothing in (`"the template 'ID' draws nothing in the A area"`) answers `RollFailed` at once. An area roll with no Editor sound open answers `RollFailed{"no sound is open in the editor"}` (E50: when its turn comes, below). A Roll without `roll_number` gets one drawn by serve, reported in `RollDone`. `Templates` goes out right after `Genres`, every time the card's lists do (a `SetCard`, a save's refresh); its `areas` are the areas the template's ranges draw in, in §8.5's order. The worker is `deluge-engine roll --card FOLDER --template ID --roll N --frames ID`: its `RollDone` or `RollFailed` comes as a frame, with `Heartbeat` frames while it works so serve's 60 s stall limit doesn't take a long roll for a hang (they aren't passed on). It waits while the `list` helper builds the card, as renders do (E49). An area roll's worker also gets `--area A --base FILE`, the Editor sound's XML in a temporary file serve removes once the worker has gone (E50).
 
-**An area roll (E50) waits its turn behind the editor's commands,** as Try in a Piece's render does (§9): it rolls the Editor sound as every `Edit` sent before it left it (while a Piece plays, the bytes the sound left with). Any newer `Roll` answers one still waiting `RollFailed{"cancelled"}` at once. A waiting area roll cancels a running whole roll only when its own turn comes, so a whole roll that finishes before then still gets its `RollDone`. `RollDone.area_edit` is a non-drag `Edit` with no `seq` (the GUI sets its own); applied to the Editor sound it was rolled from, `GetSoundXml` then gives `RollDone.xml` (the arp's random `notePattern` aside, E46).
+**An area roll (E50) waits its turn behind the editor's commands,** as Try in a Piece's render does (§9): it rolls the Editor sound as every `Edit` sent before it left it (while a Piece plays, the bytes the sound left with). Any newer `Roll` answers one still waiting `RollFailed{"cancelled"}` at once. A waiting area roll cancels a running whole roll only when its own turn comes, so a whole roll that finishes before then still gets its `RollDone`. `RollDone.area_edit` is a non-drag `Edit` with no `seq` (the GUI sets its own); applied to the Editor sound it was rolled from, `GetSoundXml` then gives `RollDone.xml`.
 
 What the GUI can rely on (E49):
 
@@ -824,6 +824,7 @@ The decisions (#143 to #157) left these open. This spec took a default for each,
 
 | Where | Default |
 |---|---|
+| §3 | v1 §10: the Engine ignores `GENERATIVE/MIDI OUT.XML` (firmware #588); every Part plays as sound |
 | §4.2 | compound menu items: two Settings for a transpose, one text Setting for a sync; the arp Preset item and the actions aren't Settings |
 | §4.2 | catalogue columns `menu_item`, `route`, `read_only`, `roll_area`, `cuts_voices`, `pad`, `hidden_reason`; pad places parsed from the firmware, not hand-kept |
 | §4.3 | the "shown when" column is checked against `isRelevant()` by a test (E43); the app's visibility comes from the firmware at run time |

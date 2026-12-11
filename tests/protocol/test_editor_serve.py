@@ -58,13 +58,6 @@ def open_xml(xml, name="Sound", source_path=""):
     return pb.ToEngine(open_sound=pb.OpenSound(xml=xml, name=name, source_path=source_path))
 
 
-def without_note_pattern(xml):
-    """The XML without the arp's notePattern: a clip's arp settings start with a random one, and loading a preset
-    doesn't take the file's (ArpeggiatorSettings::cloneFrom leaves it out), so each load writes another. No Setting
-    holds it (docs/implementation-notes.md, E44)."""
-    return re.sub(r'notePattern="[0-9A-F]*"', 'notePattern=""', xml)
-
-
 def is_edit_reply(m):
     """A reply to an Edit; a SoundChanged with seq 0 answers none (spec-v2 §10.3, E51)."""
     return ((kind(m) == "sound_changed" and m.sound_changed.seq != 0)
@@ -231,7 +224,7 @@ class EditorServeTests(unittest.TestCase):
             self.assertEqual(live.sound_xml().xml, before_piece)  # the bytes it left with
             live.send(pb.ToEngine(stop_piece=pb.StopPiece()))
             live.recv_until(lambda m: kind(m) == "setup_applied")
-            self.assertEqual(without_note_pattern(live.sound_xml().xml), without_note_pattern(before_piece))
+            self.assertEqual(live.sound_xml().xml, before_piece)
             live.send(edit(31, [("defaultParams.lpfFrequency", number(0x20000000))]))
             after = live.changed(31)
             self.assertEqual([(c.name, value(c.old_value)) for c in after.changes],
