@@ -58,7 +58,7 @@ class EditorScreen extends StatelessWidget {
                     // A fixed height: FillOrScroll asks the column for its
                     // intrinsic height (G8).
                     SizedBox(
-                      height: narrow
+                      height: PresetBar.twoRows(box.maxWidth)
                           ? PresetBar.narrowHeight
                           : PresetBar.height,
                       child: PresetBar(model: model, width: box.maxWidth),
@@ -332,9 +332,20 @@ class PresetBar extends StatelessWidget {
   /// The screen's width, which picks one row or two.
   final double width;
 
-  /// Its height in one row, and in two under [kEditorNarrow].
+  /// Its height in one row, and in two under [oneRowFrom].
   static const double height = 72;
   static const double narrowHeight = 112;
+
+  /// The narrowest screen that fits the bar in one row: its buttons with
+  /// their short labels, about 830 wide, and [_nameMin] (G36).
+  static const double oneRowFrom = 1080;
+
+  /// Whether a screen [width] wide has the bar in two rows.
+  static bool twoRows(double width) => width < oneRowFrom;
+
+  /// The least the file and name keep in one row: a few letters of each
+  /// and the Edited tag. They give up the rest to the buttons.
+  static const double _nameMin = 200;
 
   @override
   Widget build(BuildContext context) {
@@ -345,7 +356,7 @@ class PresetBar extends StatelessWidget {
     return Builder(
       builder: (context) {
         final w = width;
-        final narrow = w < kEditorNarrow;
+        final narrow = twoRows(w);
         final short = w < 1300;
         final name = Row(
           children: [
@@ -356,12 +367,22 @@ class PresetBar extends StatelessWidget {
                 mainAxisSize: MainAxisSize.min,
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Text(
-                    e.sourcePath.isEmpty ? 'Unsaved' : e.sourcePath,
-                    key: const ValueKey('editor-file'),
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: t.cap,
+                  // Sent beside the file it sent, so the name keeps its room
+                  // in a narrow bar (G36).
+                  Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Flexible(
+                        child: Text(
+                          e.sourcePath.isEmpty ? 'Unsaved' : e.sourcePath,
+                          key: const ValueKey('editor-file'),
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: t.cap,
+                        ),
+                      ),
+                      SentTag(model: model),
+                    ],
                   ),
                   const SizedBox(height: 2),
                   Text(
@@ -381,7 +402,7 @@ class PresetBar extends StatelessWidget {
               Tag('Saved', key: const ValueKey('editor-saved'), color: t.ok),
           ],
         );
-        final actions = <Widget>[
+        final file = <Widget>[
           AppIconButton(
             Icons.folder_open_outlined,
             key: const ValueKey('editor-open-another'),
@@ -394,7 +415,9 @@ class PresetBar extends StatelessWidget {
             tooltip: 'Close the sound',
             onTap: () => unawaited(closeInEditor(context, e)),
           ),
-          const SizedBox(width: 4),
+        ];
+        final actions = <Widget>[
+          if (!narrow) ...[...file, const SizedBox(width: 4)],
           if (has(Capabilities.roll)) ...[
             StartingSoundButton(model: model, short: short),
             const SizedBox(width: 8),
@@ -455,7 +478,18 @@ class PresetBar extends StatelessWidget {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                SizedBox(height: 52, child: name),
+                // Open and Close beside the name, so the second row holds
+                // the rest at 800 wide (G36).
+                SizedBox(
+                  height: 52,
+                  child: Row(
+                    children: [
+                      Expanded(child: name),
+                      const SizedBox(width: 12),
+                      ...file,
+                    ],
+                  ),
+                ),
                 buttons,
               ],
             ),
@@ -469,7 +503,7 @@ class PresetBar extends StatelessWidget {
               Expanded(child: name),
               const SizedBox(width: 12),
               ConstrainedBox(
-                constraints: BoxConstraints(maxWidth: w * 0.72),
+                constraints: BoxConstraints(maxWidth: w - 32 - 12 - _nameMin),
                 child: buttons,
               ),
             ],

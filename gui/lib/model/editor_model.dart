@@ -73,13 +73,18 @@ class EditorModel extends ChangeNotifier {
   final Map<String, int> _localSeq = {};
   int _seq = 0;
 
+  /// [_seq] when the open sound opened: a `SoundChanged` with a seq up to it
+  /// answers an edit made before, so it is no undo step of this sound's.
+  int _openedAtSeq = 0;
+
   // ---- The recovery copy (spec-v2 §5.7, §11.8) ----
   EditorRecovery? _recovery;
 
   /// The opens waiting for their `SoundOpened` (or `ErrorReply{open_sound}`),
-  /// oldest first: the Engine answers them in order.
+  /// oldest first: the Engine answers them in order (spec-v2 §10.3). Only a
+  /// restart ([reset]) empties it; [close] cancels what waits.
   final List<_Opening> _pendingOpens = [];
-  bool get _opening => _pendingOpens.isNotEmpty;
+  bool get _opening => _pendingOpens.any((o) => !o.cancelled);
 
   /// When the app last sent the recovery copy to the Engine.
   DateTime? _recoveryOpenedAt;
@@ -317,26 +322,28 @@ class EditorModel extends ChangeNotifier {
     } else {
       request.xml = xml ?? '';
     }
-    _pendingOpens.add(
-      _Opening(
-        request.name,
-        request.sourcePath,
-        xml: path == null ? request.xml : null,
-        template: template,
-        rollNumber: rollNumber,
-        fromBinding: fromBinding,
-        edited: edited,
-        onOpened: onOpened,
-      ),
+    final opening = _Opening(
+      request.name,
+      request.sourcePath,
+      xml: path == null ? request.xml : null,
+      template: template,
+      rollNumber: rollNumber,
+      fromBinding: fromBinding,
+      edited: edited,
+      onOpened: onOpened,
     );
-    _notify();
-    await _send(() => backend.openSound(request), 'open the sound');
+    await _sendOpen(opening, request, 'open the sound');
   }
 
   /// Releases and frees the sound, and deletes its recovery copy.
   Future<void> close() async {
     _soundGeneration++;
     _selected = null;
+    // The Engine answers the opens still waiting before it closes: their
+    // replies open nothing.
+    for (final o in _pendingOpens) {
+      o.cancelled = true;
+    }
     _clear();
     _fromBinding = null;
     _undo.clear();
@@ -376,17 +383,28 @@ class EditorModel extends ChangeNotifier {
       _setRecovery(null);
       return;
     }
-    _pendingOpens.add(
-      _Opening(
-        request.name,
-        request.sourcePath,
-        restore: r,
-        lostEdits: lostEdits,
-      ),
+    final opening = _Opening(
+      request.name,
+      request.sourcePath,
+      restore: r,
+      lostEdits: lostEdits,
     );
     _recoveryOpenedAt = _now();
+    await _sendOpen(opening, request, 'reopen the sound');
+  }
+
+  /// Queues [opening] and sends [request]. An open that didn't go out
+  /// (no Engine running, a failed send) gets no reply, so it leaves the
+  /// queue at once.
+  Future<void> _sendOpen(
+    _Opening opening,
+    pb.OpenSound request,
+    String what,
+  ) async {
+    _pendingOpens.add(opening);
     _notify();
-    await _send(() => backend.openSound(request), 'reopen the sound');
+    if (await _send(() => backend.openSound(request), what)) return;
+    if (_pendingOpens.remove(opening)) _notify();
   }
 
   /// The Engine failed (froze, crashed or exited; not a planned restart).
@@ -408,6 +426,7 @@ class EditorModel extends ChangeNotifier {
 
   /// Sets Setting [name] to [v] in one non-drag `Edit`.
   Future<void> setValue(String name, pb.Value v) async {
+    if (_opening) return;
     _flushDrag();
     final edit = _newEdit(drag: false);
     _addTo(edit, name, v);
@@ -419,7 +438,7 @@ class EditorModel extends ChangeNotifier {
   /// seq: an area roll's `RollDone.area_edit` (spec-v2 §8.5). Its reply is
   /// one undo step.
   Future<void> applyEdit(pb.Edit edit) async {
-    if (!_open) return;
+    if (!_open || _opening) return;
     _flushDrag();
     final out = _newEdit(drag: false);
     for (final sv in edit.settings) {
@@ -440,8 +459,9 @@ class EditorModel extends ChangeNotifier {
   /// for the first `SoundXml` that comes once every edit sent before it has
   /// its reply (`SoundChanged` or `ErrorReply{edit}`): the Engine answers in
   /// order, and its own copy comes only about 1 s after an edit, so the
-  /// recovery copy can be older. (The Engine numbers each sound's edits from
-  /// 0, so a `SoundXml`'s seq can't be compared with [editSeq].) Edits sent
+  /// recovery copy can be older. (The Engine echoes each `Edit`'s seq, but a
+  /// `SoundXml`'s seq is 0 right after an open and doesn't move on an
+  /// `ErrorReply{edit}`, so it can't be compared with [editSeq].) Edits sent
   /// while it waits are asked for again, up to 3 rounds; after that it
   /// returns the last reply and says it may miss the newest edits. Without
   /// edits it is the XML the sound opened from (null for a file, which
@@ -513,6 +533,7 @@ class EditorModel extends ChangeNotifier {
   /// went out in the last [dragInterval], else combined with the next steps
   /// and sent when it ends (spec-v2 §5.6).
   void dragValue(String name, pb.Value v) {
+    if (_opening) return;
     final drag = _drag ??= _DragGroup();
     if (_pendingGroup != drag &&
         (_dragPending.isNotEmpty || _dragCables.isNotEmpty)) {
@@ -673,9 +694,11 @@ class EditorModel extends ChangeNotifier {
   }
 
   /// Sends [edit] and waits in [_inFlight] for its reply. [replay] is set
-  /// for an undo or a redo.
+  /// for an undo or a redo. While a sound opens no edit goes: the Engine
+  /// would apply it to the sound opening, and that sound's undo stack starts
+  /// when it has opened.
   Future<void> _sendEdit(pb.Edit edit, {_Replay? replay}) async {
-    if (_disposed || backend.status != BackendStatus.running) {
+    if (_disposed || _opening || backend.status != BackendStatus.running) {
       if (replay != null) _undo.putBack(replay.step, back: replay.back);
       return;
     }
@@ -711,13 +734,16 @@ class EditorModel extends ChangeNotifier {
     );
   }
 
-  Future<void> _send(Future<void> Function() send, String what) async {
-    if (_disposed || backend.status != BackendStatus.running) return;
+  /// Sends with [send]; whether it went out.
+  Future<bool> _send(Future<void> Function() send, String what) async {
+    if (_disposed || backend.status != BackendStatus.running) return false;
     try {
       await send();
+      return true;
     } catch (e) {
-      if (_disposed) return;
+      if (_disposed) return false;
       onStatus?.call('Failed to $what: $e', error: true);
+      return false;
     }
   }
 
@@ -775,6 +801,7 @@ class EditorModel extends ChangeNotifier {
 
   /// Sets cable [key]'s polarity, keeping its amount.
   Future<void> setCablePolarity(String key, String polarity) async {
+    if (_opening) return;
     _flushDrag();
     final edit = _newEdit(drag: false);
     edit.cables.add(_cableEdit(key, cableAmount(key), polarity: polarity));
@@ -840,12 +867,15 @@ class EditorModel extends ChangeNotifier {
   }
 
   void _onOpened(pb.SoundOpened o) {
-    final opening = _pendingOpens.firstOrNull;
-    if (!o.ok && _isDropped(o, opening)) {
+    // The Engine dropping the open sound answers no open (spec-v2 §10.3).
+    if (o.engineInitiated) {
       _onDropped(o);
       return;
     }
+    final opening = _pendingOpens.firstOrNull;
     if (opening != null) _pendingOpens.removeAt(0);
+    // Closed before its reply came: the Engine closes it next.
+    if (opening != null && opening.cancelled) return;
     final restore = opening?.restore;
     if (!o.ok) {
       onStatus?.call(
@@ -858,6 +888,7 @@ class EditorModel extends ChangeNotifier {
       return;
     }
     _clear();
+    _openedAtSeq = _seq;
     if (restore == null) {
       // A sound the user opened: a new stack, and a new recovery copy. A
       // reopened recovery copy keeps the Binding it came from.
@@ -910,20 +941,6 @@ class EditorModel extends ChangeNotifier {
     opening?.onOpened?.call();
   }
 
-  /// Whether failed [o] is the Engine dropping the open sound (E44: it
-  /// didn't load again after a live Piece), not the reply to [opening], the
-  /// oldest open waiting. The Engine answers each OpenSound once, in order,
-  /// echoing its name and source path:
-  /// a failure with no open waiting is the Engine's own, and so is one that
-  /// names the open sound rather than the one asked for (a StopPiece sent
-  /// just before the OpenSound reloads first). One that names both answers
-  /// the open, as before.
-  bool _isDropped(pb.SoundOpened o, _Opening? opening) {
-    if (opening == null) return true;
-    if (opening.answeredBy(o)) return false;
-    return _open && o.name == _name && o.sourcePath == _sourcePath;
-  }
-
   /// The Engine no longer has the sound: the editor shows none, as after
   /// [close], and nothing reopens it after a restart. The last recovery copy
   /// stays on disk (the next open replaces it), so its edits can be found.
@@ -931,17 +948,15 @@ class EditorModel extends ChangeNotifier {
   void _onDropped(pb.SoundOpened o) {
     if (!_open) {
       onStatus?.call(
-        "Couldn't open ${o.name.isEmpty ? 'the sound' : o.name}: ${o.error}",
+        "${o.name.isEmpty ? 'The sound' : o.name} is closed: ${o.error}",
         error: true,
       );
       return;
     }
     final name = _name;
-    final pending = List.of(_pendingOpens);
     _soundGeneration++;
     _selected = null;
     _clear();
-    _pendingOpens.addAll(pending);
     _fromBinding = null;
     _undo.clear();
     _recoveryOpenedAt = null;
@@ -966,8 +981,10 @@ class EditorModel extends ChangeNotifier {
     // The Not saved values (spec-v2 §15) don't make the sound Edited and are
     // no undo step: the file never holds them. Nor does a change the Engine
     // sends by itself (seq 0, spec-v2 §10.3, e.g. the reload after a Piece):
-    // no edit of the user's made it, so it only updates what shows.
-    if (seq != 0) {
+    // no edit of the user's made it, so it only updates what shows. A seq
+    // from before this sound opened is treated so too: its edit was made on
+    // the sound before.
+    if (seq > _openedAtSeq) {
       final saved = _withoutNotSaved(c);
       final changed = saved.changes.isNotEmpty || saved.cableChanges.isNotEmpty;
       if (changed) {
@@ -1090,7 +1107,8 @@ class EditorModel extends ChangeNotifier {
   /// Forgets the sound, as an Engine restart does (spec-v2 §5.1). The undo
   /// stack, the recovery copy and the Binding the sound came from stay.
   void reset() {
-    if (!_open && !_opening) return;
+    if (!_open && _pendingOpens.isEmpty) return;
+    _pendingOpens.clear();
     _clear();
     _notify();
   }
@@ -1109,7 +1127,6 @@ class EditorModel extends ChangeNotifier {
     _inFlight.clear();
     _dropQueuedReplays();
     _open = false;
-    _pendingOpens.clear();
     _name = '';
     _sourcePath = '';
     _kind = '';
@@ -1154,7 +1171,7 @@ class _DragGroup {
 
 /// What an [EditorModel.open] or [EditorModel.reopenRecovery] waits for.
 class _Opening {
-  const _Opening(
+  _Opening(
     this.name,
     this.sourcePath, {
     this.xml,
@@ -1176,13 +1193,12 @@ class _Opening {
   /// The Setup Binding the sound is opened from (Edit on a Setup pad).
   final BindingOrigin? fromBinding;
 
+  /// [EditorModel.close] came after it: its reply opens nothing.
+  bool cancelled = false;
+
   /// The OpenSound's name and source path, which its `SoundOpened` echoes.
   final String name;
   final String sourcePath;
-
-  /// Whether [o] names the sound this open asked for.
-  bool answeredBy(pb.SoundOpened o) =>
-      o.name == name && o.sourcePath == sourcePath;
 
   /// A recovery reopened from its file: the edits made since have no
   /// `SoundXml` yet and are lost.

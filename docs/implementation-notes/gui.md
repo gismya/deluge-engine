@@ -37,9 +37,12 @@ test. The protocol's generated Dart names are in [protocol-serve.md](protocol-se
   (#238)
 - **An enabled preset bar button moves the Editor's goldens at every size.** After a merge of main, regenerate the
   Editor goldens rather than merging the PNGs. (G27)
-- **The preset bar's buttons fill it near 1280 dp and scroll sideways below that,** so a button added at their end is
-  off screen in smaller windows. Status the user must see after an action goes in its own row under the bar, as
-  `TryStrip` does. (G26)
+- **The preset bar fits all its buttons only from 800 dp wide:** in one row from `PresetBar.oneRowFrom` (1080) and in
+  two below it, and its scrolling row hides the last buttons in narrower windows. A button added to the bar needs
+  `oneRowFrom` checked again; `editor_test.dart`'s "every preset bar button shows whole" (in the Sent, sending and
+  rolling states too) fails when they no longer fit. A button's temporary label must stay no wider than its usual
+  one, and status goes outside the button row: in its own row under the bar, as `TryStrip`, or beside the file, as
+  `SentTag`. (G26, G36)
 
 ## Widget-test traps
 
@@ -68,6 +71,9 @@ test. The protocol's generated Dart names are in [protocol-serve.md](protocol-se
   Engine's agree. (G4)
 - **`FakeBackend` delivers lifecycle events synchronously and messages a microtask later;** the real Backend delivers
   the reply before the socket close. Code that reacts to both must accept either order. (G7)
+- **So a test of what happens while a reply is pending can't `await` in between:** `await editor.setValue(…)`
+  after an unawaited `open(…)` lets the `SoundOpened` land first. Call the steps back to back, collect their futures,
+  and await them after the checks. (E62)
 - **The fake editor is a hand reading:** `FakeEditor._hidden` approximates the firmware's `isRelevant()`, and its
   `SoundXml` isn't the firmware's file format. Don't test the Engine against it. (G20, G23)
 - **The Editor's goldens show Send because `FakeBackend` lists a Deluge port by default;** pass `delugePorts: const
@@ -137,8 +143,8 @@ test. The protocol's generated Dart names are in [protocol-serve.md](protocol-se
   it only from 150 wide (full height) or 180 (shorter), and the Audition panel's Edit covers the selected channel.
   (G24)
 - **A failed `SoundOpened` can be the Engine's own** (the sound didn't load again after a live Piece) and can arrive
-  while a user's open waits (StopPiece, then OpenSound). `_onOpened` tells them apart by the echoed name and source
-  path, not by whether an open is pending. (#228)
+  while a user's open waits (StopPiece, then OpenSound), naming the same file. `_onOpened` tells them apart by
+  `engine_initiated`, not by the echoed name and source path or by whether an open is pending. (#228, E62)
 - **The Not saved modules (`notSavedModules`) aren't in `editorModules`,** so the hidden count and the cable lists skip
   them; `moduleFor` and `moduleNamed` find both. Code that must reach a stretch Setting can't loop over `editorModules`.
   (G30)
