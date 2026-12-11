@@ -2292,6 +2292,7 @@ const Waveform$json = {
       '10': 'peaks'
     },
     {'1': 'cycle_frames', '3': 7, '4': 1, '5': 13, '10': 'cycleFrames'},
+    {'1': 'channels', '3': 8, '4': 1, '5': 13, '10': 'channels'},
   ],
 };
 
@@ -2301,7 +2302,7 @@ final $typed_data.Uint8List waveformDescriptor = $convert.base64Decode(
     '8KC3NhbXBsZV9yYXRlGAMgASgNUgpzYW1wbGVSYXRlEh8KC3N0YXJ0X2ZyYW1lGAQgASgEUgpz'
     'dGFydEZyYW1lEhsKCWVuZF9mcmFtZRgFIAEoBFIIZW5kRnJhbWUSMwoFcGVha3MYBiADKAsyHS'
     '5kZWx1Z2UuZW5naW5lLnByb3RvLlBlYWtQYWlyUgVwZWFrcxIhCgxjeWNsZV9mcmFtZXMYByAB'
-    'KA1SC2N5Y2xlRnJhbWVz');
+    'KA1SC2N5Y2xlRnJhbWVzEhoKCGNoYW5uZWxzGAggASgNUghjaGFubmVscw==');
 
 @$core.Deprecated('Use importSampleDescriptor instead')
 const ImportSample$json = {

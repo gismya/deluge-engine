@@ -16,6 +16,7 @@ abstract final class Capabilities {
   static const String tryInPiece = 'try_in_piece';
   static const String tryUnsaved = 'try_unsaved';
   static const String kits = 'kits';
+  static const String samples = 'samples';
 }
 
 /// Lifecycle state of a [Backend] connection (spec §7.2, §7.7).
@@ -255,6 +256,19 @@ extension BackendCommands on Backend {
       send(pb.ToEngine(closeSound: pb.CloseSound()));
 
   Future<void> editSound(pb.Edit edit) => send(pb.ToEngine(edit: edit));
+
+  Future<void> listFolder(String path) =>
+      send(pb.ToEngine(listFolder: pb.ListFolder(path: path)));
+
+  Future<void> getWaveform(String path, {int? start, int? end}) {
+    final req = pb.GetWaveform(path: path);
+    if (start != null) req.startFrame = Int64(start);
+    if (end != null) req.endFrame = Int64(end);
+    return send(pb.ToEngine(getWaveform: req));
+  }
+
+  Future<void> importSample(String hostPath) =>
+      send(pb.ToEngine(importSample: pb.ImportSample(hostPath: hostPath)));
 
   Future<void> getSoundXml() =>
       send(pb.ToEngine(getSoundXml: pb.GetSoundXml()));

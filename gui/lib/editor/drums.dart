@@ -1,6 +1,8 @@
 import 'dart:async';
 
+import 'package:deluge_engine_gui/editor/waveform.dart';
 import 'package:deluge_engine_gui/model/editor_model.dart';
+import 'package:deluge_engine_gui/model/samples.dart';
 import 'package:deluge_engine_gui/ui/ui.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -17,7 +19,6 @@ const double kDrumBarHeight = 60;
 const double _headerHeight = 52;
 
 /// A drum's sample as the list shows it: the file's name.
-String sampleFileName(String path) => path.split('/').last;
 
 /// What drum [i] of [e] says under its name: its sample, or what it sends.
 /// A MIDI or gate drum says its output, `MIDI ch 10 · note 56` (spec-v2
@@ -194,6 +195,17 @@ class _DrumRow extends StatelessWidget {
           if (output) ...[
             const SizedBox(width: 6),
             Icon(Icons.settings_input_svideo_rounded, size: 16, color: t.text3),
+          ] else if (e.drumAt(index).samplePath case final path
+              when path.isNotEmpty) ...[
+            const SizedBox(width: 6),
+            MiniWaveform(
+              key: ValueKey('drum-wave-$index'),
+              samples: e.samples,
+              path: path,
+              width: 46,
+              height: 24,
+              on: on,
+            ),
           ],
         ],
       ),
@@ -765,19 +777,13 @@ class OutputDrumPanel extends StatelessWidget {
               ),
             ],
           ),
-          if (output != null) ...[
-            const SizedBox(height: 6),
-            Text(
-              output,
-              key: const ValueKey('drum-output'),
-              style: t.bodyM.copyWith(color: t.text2),
-            ),
-          ],
           const SizedBox(height: 8),
           Text(
-            'It sends ${gate ? 'a gate' : 'MIDI'} instead of making a sound. '
-            'The app keeps it in the Kit, on its note, and saves it as it '
-            'was. Edit it on the Deluge.',
+            // The output in the sentence once the Kit's XML has given it.
+            'It sends ${output ?? (gate ? 'a gate' : 'MIDI')} instead of '
+            'making a sound. The app keeps it in the Kit, on its note, and '
+            'saves it as it was. Edit it on the Deluge.',
+            key: const ValueKey('drum-output'),
             style: t.small,
           ),
         ],

@@ -7,6 +7,7 @@ import 'package:deluge_engine_gui/backend/backend.dart';
 import 'package:deluge_engine_gui/backend/fake_data.dart';
 import 'package:deluge_engine_gui/backend/fake_deluge.dart';
 import 'package:deluge_engine_gui/backend/fake_editor.dart';
+import 'package:deluge_engine_gui/backend/fake_samples.dart';
 import 'package:deluge_engine_gui/backend/restart_policy.dart';
 import 'package:deluge_engine_gui/model/own_files.dart';
 import 'package:deluge_engine_gui/model/sound_paths.dart';
@@ -167,8 +168,27 @@ class FakeBackend extends Backend {
 
   /// The Editor sound (spec-v2 §11.12), answering editor commands when the
   /// fake offers [Capabilities.editor].
-  late final FakeEditor editor = FakeEditor()
+  late final FakeEditor editor = FakeEditor(samples: samples)
     ..tryUnsaved = _capabilities.contains(Capabilities.tryUnsaved);
+
+  /// The card's `SAMPLES` (spec-v2 §13.2), offered with
+  /// [Capabilities.samples]: generated waveforms, no audio.
+  final FakeSamples samples = FakeSamples();
+
+  /// `GetWaveform` replies wait until [releaseWaveforms] while set, as
+  /// behind a long file on serve's sample thread.
+  bool holdWaveforms = false;
+  final List<pb.FromEngine> _heldWaveforms = [];
+
+  /// How many `GetWaveform` replies wait.
+  int get heldWaveformCount => _heldWaveforms.length;
+
+  /// Sends the held `GetWaveform` replies, in order.
+  void releaseWaveforms() {
+    final held = List.of(_heldWaveforms);
+    _heldWaveforms.clear();
+    held.forEach(_emit);
+  }
 
   /// The Deluge that `SendToDeluge` reaches when the fake offers
   /// [Capabilities.sendToDeluge] (spec-v2 §11.12).
@@ -691,14 +711,27 @@ class FakeBackend extends Backend {
       // Kits (spec-v2 §13.1): offered with `kits`.
       case pb.ToEngine_Kind.editKit:
         _editorCommand(message, 'edit_kit', Capabilities.kits);
-      // Samples (E53): the fake has none yet (G32), and doesn't offer
-      // `samples`.
+      // Samples (spec-v2 §13.2, §13.3): offered with `samples`.
       case pb.ToEngine_Kind.listFolder:
-        _emitUnimplemented('list_folder');
+        if (!hasCapability(Capabilities.samples)) {
+          _emitUnimplemented('list_folder');
+        } else {
+          _emit(samples.list(message.listFolder));
+        }
       case pb.ToEngine_Kind.getWaveform:
-        _emitUnimplemented('get_waveform');
+        if (!hasCapability(Capabilities.samples)) {
+          _emitUnimplemented('get_waveform');
+        } else if (holdWaveforms) {
+          _heldWaveforms.add(samples.waveform(message.getWaveform));
+        } else {
+          _emit(samples.waveform(message.getWaveform));
+        }
       case pb.ToEngine_Kind.importSample:
-        _emitUnimplemented('import_sample');
+        if (!hasCapability(Capabilities.samples)) {
+          _emitUnimplemented('import_sample');
+        } else {
+          _emit(samples.import(message.importSample));
+        }
       // The slicer (E58): the fake has none yet (G35).
       case pb.ToEngine_Kind.sliceSample:
         _emitUnimplemented('slice_sample');
