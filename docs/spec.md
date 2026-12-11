@@ -290,7 +290,7 @@ How it works (E19):
 - `PlayPiece` unloads the Setup (its presets stop at once and are freed), sends `reset recipe`, then the `next recipe` lines and the entry from Song view (the lines of `engine/cli/piece_entry.txt` from its `#@ song-view` marker: Setup mode is in Song view already), and presses PLAY once `gen_perform_entered` and `gen_next_recipe taken` have come. The firmware's own pace sets the timing, as on the Deluge. A Piece already playing leaves first.
 - A `PlayPiece` that plays gets no reply. One that doesn't gets `ErrorReply{play_piece}`, and the Setup loads again.
 - `StopPiece` leaves Perform the way `perform_leave.txt` does (hold BACK, the last option before CANCEL, `gen_left`), then loads the Setup again and answers `SetupApplied`. `StopPiece` with no Piece playing does nothing. A leave that fails answers `ErrorReply{stop_piece}`, and the Setup stays unloaded until a later `StopPiece` leaves.
-- While a Piece plays, a `SetSetup` only sets the Setup that comes back (its `SetupApplied` comes after `StopPiece`), and an `Audition` of a preset gets `ErrorReply{audition}`. `Note` and MIDI in still go to the firmware.
+- While a Piece plays, a `SetSetup` only sets the Setup that comes back (its `SetupApplied` comes after `StopPiece`), and an `Audition` of a preset gets `ErrorReply{audition}`. A `SetSetup` refused as a whole (§7.4) that comes back when the Piece ends answers its refusal, and the last Setup applied loads again with no reply of its own. `Note` and MIDI in still go to the firmware.
 - The GUI stops the live Piece before it plays a Render.
 
 ## 7. The protocol

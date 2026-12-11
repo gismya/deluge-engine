@@ -27,6 +27,7 @@
 #include <condition_variable>
 #include <cstdint>
 #include <deque>
+#include <functional>
 #include <list>
 #include <memory>
 #include <mutex>
@@ -80,6 +81,11 @@ private:
 	void startQueuedLocked(MessageSender& sender);
 	void runRender(std::shared_ptr<RenderJob> job, MessageSender* sender);
 	void runList(std::shared_ptr<Child> child, MessageSender* sender);
+	// A worker's thread: passes the worker's frames to `onFrame` until its stdout closes, or until it sends nothing for
+	// stallTimeout (then kills it), and waits for it to exit without reaping it. Returns whether it stalled.
+	bool readWorker(Child& child, const std::function<void(proto::FromEngine&)>& onFrame);
+	// Reaps the worker readWorker() waited for and returns its wait status. Holds mutex_.
+	int reapWorkerLocked(Child& child);
 	void joinFinished();
 
 	PiecesConfig config_;

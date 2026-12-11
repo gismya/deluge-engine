@@ -924,7 +924,7 @@ bool Engine::closeSound(std::string* error) {
 		return false;
 	};
 	if (!gEditor.open || detail::editorInstrument() == nullptr) {
-		return refuse("no sound is open");
+		return refuse(kNoSoundOpen);
 	}
 	if (detail::setupBusy()) {
 		return refuse("busy: a Setup change or audition is running");
@@ -939,7 +939,7 @@ EditResult Engine::edit(const EditRequest& request) {
 	EditResult result;
 	result.seq = request.seq;
 	if (!gEditor.open || detail::editorInstrument() == nullptr) {
-		result.error = "no sound is open";
+		result.error = kNoSoundOpen;
 		return result;
 	}
 	if (detail::setupBusy()) {
@@ -1028,7 +1028,7 @@ bool Engine::writeSound(std::string_view overlayPath, std::string* xml, std::str
 		return false;
 	};
 	if (!gEditor.open || detail::editorInstrument() == nullptr) {
-		return refuse("no sound is open");
+		return refuse(kNoSoundOpen);
 	}
 	if (detail::setupBusy()) {
 		return refuse("busy: a Setup change or audition is running");
@@ -1068,7 +1068,7 @@ bool Engine::writeSound(std::string_view overlayPath, std::string* xml, std::str
 bool Engine::nameSound(std::string_view name, std::string_view sourcePath, std::string* error) {
 	if (!gEditor.open || detail::editorInstrument() == nullptr) {
 		if (error != nullptr) {
-			*error = "no sound is open";
+			*error = kNoSoundOpen;
 		}
 		return false;
 	}
@@ -1132,7 +1132,7 @@ bool Engine::writeCardFile(std::string_view cardPath, std::string_view bytes, st
 SoundState Engine::soundState() const {
 	if (!gEditor.open || detail::editorInstrument() == nullptr) {
 		SoundState s;
-		s.error = "no sound is open";
+		s.error = kNoSoundOpen;
 		return s;
 	}
 	return stateNow(false);

@@ -33,23 +33,23 @@ bool rollWorkerArgs(const proto::Roll& msg, uint32_t rollNumber, const RollWorke
 	if (!error->empty()) {
 		return false;
 	}
-	if (setup.cardFolder.empty()) {
+	if (setup.worker.cardFolder.empty()) {
 		*error = "no card: send SetCard first";
 		return false;
 	}
 	if (msg.has_area() && setup.basePath.empty()) {
-		*error = kNoEditorSound;
+		*error = core::kNoSoundOpen;
 		return false;
 	}
-	*args = {"roll", "--card", setup.cardFolder, "--template", msg.template_id(), "--roll", std::to_string(rollNumber),
+	*args = {"roll", "--card", setup.worker.cardFolder, "--template", msg.template_id(), "--roll", std::to_string(rollNumber),
 	         "--frames", msg.id()};
 	if (msg.has_area()) {
 		args->insert(args->end(), {"--area", msg.area(), "--base", setup.basePath});
 	}
-	if (!setup.cardCacheDir.empty()) {
-		args->insert(args->end(), {"--card-cache", setup.cardCacheDir});
+	if (!setup.worker.cardCacheDir.empty()) {
+		args->insert(args->end(), {"--card-cache", setup.worker.cardCacheDir});
 	}
-	args->insert(args->end(), setup.extraArgs.begin(), setup.extraArgs.end());
+	args->insert(args->end(), setup.worker.extraArgs.begin(), setup.worker.extraArgs.end());
 	return true;
 }
 

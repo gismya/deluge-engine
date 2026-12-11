@@ -880,7 +880,7 @@ class FakeEditor {
           'area',
         );
       }
-      if (!_open) return failed('no sound is open in the editor');
+      if (!_open) return failed('no sound is open');
     }
     final number = roll.hasRollNumber() ? roll.rollNumber : _rollNumber++;
     final done = pb.RollDone(

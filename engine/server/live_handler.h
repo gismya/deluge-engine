@@ -26,8 +26,7 @@
 //   loads the Setup again: SetupApplied with what loaded. StopPiece with no Piece playing does nothing. While a Piece
 //   plays, a SetSetup only changes the Setup that comes back (its SetupApplied comes then), and a preset Audition
 //   answers ErrorReply{audition}: both would load presets into the Piece's song. Notes and MIDI in go to the firmware.
-//   A Setup refused as a whole (#227: a channel given twice, a binding on the editor's channel) changes nothing, the
-//   Setup a Piece's end loads included; one that comes back refused after a Piece answers its refusal, and the last
+//   A Setup refused as a whole (spec §7.4) changes nothing, the Setup a Piece's end loads included; one that comes back refused after a Piece answers its refusal, and the last
 //   Setup applied loads again with no SetupApplied of its own (the refusal's editor fields say where it put the editor).
 // - The editor (E44, spec-v2 §5, §10.3), capability `editor`. OpenSound, CloseSound, Edit and GetSoundXml are live-thread
 //   jobs in the same queue, so each runs after every command that came before it. **Every Edit gets exactly one reply,
@@ -57,15 +56,14 @@
 // - Try in a Piece (E47, spec-v2 §9), capability `try_in_piece`: a RenderPiece with an `editor` pick is a live-thread
 //   job in the same queue, so it holds every Edit before it. Its editor picks become `xml{name, xml}` with the Editor
 //   sound's name and the overlay writer's bytes (while a Piece plays, the bytes the sound left with), and it goes on to
-//   `next` (the PiecesHandler) as an XML pick. With no sound open it answers RenderFailed{"no sound is open in the
-//   editor"}; a CancelRender that finds it still queued answers RenderFailed{cancelled} at once, and its job then ends
+//   `next` (the PiecesHandler) as an XML pick. With no sound open it answers RenderFailed{"no sound is open"}; a CancelRender that finds it still queued answers RenderFailed{cancelled} at once, and its job then ends
 //   with no reply. A second one with the id of one still queued is ErrorReply{render_piece}. Other RenderPieces and
 //   CancelRenders go straight on. PlayPiece takes XML picks and refuses an editor pick
 //   (ErrorReply{play_piece}): the Editor sound leaves while a Piece plays.
 // - Area rolls (E50, spec-v2 §8.5): a Roll with an `area` is a live-thread job in the same queue, so it rolls the sound
 //   every Edit before it made. Its turn writes the Editor sound with the overlay writer (while a Piece plays, the bytes
 //   the sound left with) and hands the bytes to `roll` (the PiecesHandler), which runs the worker on them; with no
-//   sound open it hands on none, and the PiecesHandler answers RollFailed{"no sound is open in the editor"}. Any newer
+//   sound open it hands on none, and the PiecesHandler answers RollFailed{"no sound is open"}. Any newer
 //   Roll answers one still queued RollFailed{cancelled} at once (the newest wins, as in the PiecesHandler), and its job
 //   then ends with no reply. A Roll whose template or area is wrong, and every whole roll, go straight on to `next`.
 // - Late files (E45, spec-v2 §6.3): before a command that names a card path reads it (OpenSound by path, SetSetup's
@@ -305,6 +303,10 @@ private:
 		std::string error;
 	};
 	std::optional<Written> writeEditorXml();
+	// Live thread: the sound as it is now (spec-v2 §5.8). While a Piece plays, the bytes it left with; else the overlay
+	// writer's. Not ok with no error when no sound is open (the caller says core::kNoSoundOpen); not ok with the
+	// writer's why when it failed. Empty optional when shutting down.
+	std::optional<Written> currentSoundXml();
 	// Live thread, at a Piece's start: keeps the open Editor sound's bytes for after it. False (with why) when it can't.
 	bool keepSoundForPiece(std::string* error);
 	// Live thread, once the Setup is back after a Piece: opens the kept sound again.

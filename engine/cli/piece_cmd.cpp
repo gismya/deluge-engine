@@ -2,22 +2,20 @@
 // result (the Recipe as played, Sections, peaks, warnings, peak voices) as JSON beside it.
 #include "cli/piece_cmd.h"
 
+#include "cli/worker_frames.h"
 #include "core/engine.h"
 #include "core/piece_render.h"
 #include "core/wav.h"
-#include "server/framing.h"
 #include "server/render_messages.h"
 
 #include <algorithm>
 #include <cerrno>
 #include <chrono>
 #include <cmath>
-#include <csignal>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
 #include <fcntl.h>
-#include <mutex>
 #include <string>
 #include <thread>
 #include <unistd.h>
@@ -62,57 +60,22 @@ struct PartFiles {
 };
 PartFiles gPartFiles;
 
-// Worker mode (`--frames ID`, spec §6.4): the progress and the result as protocol frames on stdout. The firmware's
-// own prints would corrupt them, so fd 1 goes to stderr and the frames to a private copy of the old stdout.
-class FrameOut {
-public:
-	bool open(const std::string& id) {
-		id_ = id;
-		// serve gone (SIGKILLed) closes the pipe: a write then fails with EPIPE, which send() handles, rather than
-		// SIGPIPE killing the worker with its .part file left behind.
-		std::signal(SIGPIPE, SIG_IGN);
-		fd_ = claimStdoutForFrames();
-		return fd_ >= 0;
+// Nobody reads the frames: serve is gone, and so is whoever wanted this render. Leave no file behind (the finished WAV
+// too, when its RenderDone can't be delivered).
+void removeRenderFiles(const deluge::engine::proto::FromEngine& unsent) {
+	gPartFiles.removeAll();
+	if (unsent.has_render_done()) {
+		::unlink(unsent.render_done().wav_path().c_str());
 	}
-	bool active() const { return fd_ >= 0; }
-	void send(const deluge::engine::proto::FromEngine& msg) {
-		if (fd_ < 0) {
-			return;
-		}
-		std::lock_guard<std::mutex> lock(mutex_);
-		if (!server::writeProtoFrame(fd_, msg)) {
-			// Nobody reads the frames: serve is gone, and so is whoever wanted this render. Leave no file behind
-			// (the finished WAV too, when its RenderDone can't be delivered) and stop.
-			gPartFiles.removeAll();
-			if (msg.has_render_done()) {
-				::unlink(msg.render_done().wav_path().c_str());
-			}
-			std::fprintf(stderr, "render: serve is gone (a frame write failed): stopping\n");
-			std::_Exit(1);
-		}
-	}
-	// Every 0.1 s of wall time at most, and always when `force`.
-	void progress(double done, double total, bool force = false) {
-		const auto now = std::chrono::steady_clock::now();
-		if (!force && now - last_ < std::chrono::milliseconds(100)) {
-			return;
-		}
-		last_ = now;
-		send(server::renderProgressMessage(id_, done, total));
-	}
-	void failed(const std::string& error, const std::string& freezeCode = "") {
-		send(server::renderFailedMessage(id_, error, freezeCode));
-	}
-	const std::string& id() const { return id_; }
+}
 
-private:
-	std::string id_;
-	int fd_ = -1;
-	std::mutex mutex_;
-	std::chrono::steady_clock::time_point last_{};
-};
+// Worker mode (`--frames ID`, spec §6.4): the progress and the result as protocol frames on stdout.
+WorkerFrames gFrames("render", server::renderFailedMessage, removeRenderFiles);
 
-FrameOut gFrames;
+// RenderProgress every 0.1 s of wall time at most, and always when `force`.
+void progress(double done, double total, bool force = false) {
+	gFrames.throttled([&] { return server::renderProgressMessage(gFrames.id(), done, total); }, force);
+}
 
 std::string resultPathFor(const std::string& wav) {
 	const size_t slash = wav.find_last_of('/');
@@ -276,8 +239,8 @@ int cmdRenderPiece(int argc, char** argv) {
 	if (frames) {
 		// A card image build can take a while: each file it copies counts as progress, so serve doesn't take it for
 		// a hang.
-		cfg.onCardProgress = [&](uint32_t, uint32_t) { gFrames.progress(0.0, request.seconds); };
-		gFrames.progress(0.0, request.seconds, true);
+		cfg.onCardProgress = [&](uint32_t, uint32_t) { progress(0.0, request.seconds); };
+		progress(0.0, request.seconds, true);
 	}
 	std::string bootErr;
 	if (!engine.boot(cfg, &bootErr)) {
@@ -304,7 +267,7 @@ int cmdRenderPiece(int argc, char** argv) {
 	uint64_t written = 0;
 	callbacks.onAudio = [&](const int32_t* audio, size_t n) {
 		written += n;
-		gFrames.progress(static_cast<double>(written) / core::kSampleRate, request.seconds);
+		progress(static_cast<double>(written) / core::kSampleRate, request.seconds);
 		return wav.append(audio, n, &err);
 	};
 	callbacks.onLog = [](std::string_view line) {
@@ -319,7 +282,7 @@ int cmdRenderPiece(int argc, char** argv) {
 	if (freezeAt >= 0.0 || stallAt >= 0.0 || frames) {
 		// A worker shows it is alive during the entry too, before any audio (serve stops a silent one as a hang).
 		callbacks.onTick = [freezeAt, stallAt, &written, &request](double virtualSeconds) {
-			gFrames.progress(static_cast<double>(written) / core::kSampleRate, request.seconds);
+			progress(static_cast<double>(written) / core::kSampleRate, request.seconds);
 			if (freezeAt >= 0.0 && virtualSeconds >= freezeAt) {
 				core::Engine::freeze("TEST");
 			}
@@ -359,7 +322,7 @@ int cmdRenderPiece(int argc, char** argv) {
 		gPartFiles.paths[1].clear();
 	}
 	if (frames) {
-		gFrames.progress(static_cast<double>(result.frames) / core::kSampleRate, request.seconds, true);
+		progress(static_cast<double>(result.frames) / core::kSampleRate, request.seconds, true);
 		if (stallBeforeDone) {
 			std::fprintf(stderr, "render: --test-stall-before-done: %s is in place; stalling\n", outPath.c_str());
 			for (;;) {
