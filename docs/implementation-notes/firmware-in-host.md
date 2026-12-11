@@ -39,6 +39,9 @@ the sound editor in [editor.md](editor.md).
 - **A Kit row's `<loopMode>1</loopMode>` is ONCE:** it ignores the note-off (0 CUT, 1 ONCE, 2 LOOP, 3 STRETCH). A test
   that wants a drum to end at its note-off needs CUT. (E13)
 - **Kit notes start at 36** (row `note - 36`); notes outside the rows play nothing. (E13)
+- **A zone in milliseconds is ignored in a file from 2.1 on:** `SampleHolderForVoice` converts `startMilliseconds`
+  and `endMilliseconds` only when the file's firmware version is older, so a hand-written Kit with
+  `<firmwareVersion>c1.3.0</firmwareVersion>` needs `startSamplePos`/`endSamplePos`. (E57)
 - **The firmware plays a sample half a frame in,** so a render matches `(s[i] + s[i+1]) / 2` of the file, not its
   frames (correlation 0.99999 against 0.40). (E13)
 

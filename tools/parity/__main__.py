@@ -5,13 +5,14 @@
     python3 -m tools.parity speed [--card FOLDER]
     python3 -m tools.parity check (--preset PATH ... | --card FOLDER --all) [--name NAME]
     python3 -m tools.parity smoke [--local]
-    python3 -m tools.parity store [--dx7] [--accept-worse PRESET ...]
+    python3 -m tools.parity store [--dx7 | --saved [--only PRESET ...]] [--accept-worse PRESET ...]
     python3 -m tools.parity pieces [--genre NAME ...] [--seed N ...] [--seconds S] [--jobs N]
     python3 -m tools.parity songfx [--presets-only | --pieces-only | --fx-only] [--store [--accept-worse PRESET ...]]
     python3 -m tools.parity resave [--card FOLDER [--preset PATH ...] [--save-card DIR]]
-    python3 -m tools.parity saved-sound [--preset PATH ...] [--repo-report] [--no-listen]
+    python3 -m tools.parity saved-sound [--kits] [--preset PATH ...] [--repo-report] [--no-listen]
     python3 -m tools.parity saved-fixture
     python3 -m tools.parity roll-fixtures
+    python3 -m tools.parity kit-fixtures
 
 render   renders each preset's script (spec §9.1) in delugemu (the Reference, cached by firmware commit, preset hash
          and script hash in ~/.cache/deluge-engine/references/) and in the Engine (`deluge-engine render --script`),
@@ -29,7 +30,8 @@ smoke    the smoke tier. By default (CI): every pack/ synth's Engine renders aga
          it, or a named one now larger than listed there. A known failure stays failed in the report. The DX7 test
          card's synths (tests/fixtures/dx7-card, tools/dx7_card.py) go the same way against
          parity/references/dx7/ and parity/dx7-known-failures.json (report and results.json in --out's dx7/), and
-         the saved card's (tests/fixtures/saved-card, E46) against parity/references/saved/ (in --out's saved/).
+         the saved card's (tests/fixtures/saved-card, E46; its Kits, E57, take their samples from pack/) against
+         parity/references/saved/ (in --out's saved/).
          --local: `check` on every pack/ synth, the DX7 test card's, and about 12 factory presets, one per sound
          type (report in ~/.cache/deluge-engine/parity/smoke/).
 store    `check` on every pack/ synth, then writes their References as numbers (with the Engine's worst values) to
@@ -38,8 +40,10 @@ store    `check` on every pack/ synth, then writes their References as numbers (
          worse than it is (the gate's rule) unless --accept-worse names it (card path or file name without .XML;
          repeatable); each acceptance is printed. --dx7: the DX7 test card's synths instead, to
          parity/references/dx7/, parity/dx7-known-failures.json and parity/dx7-report.md. --saved: the saved card's
-         synths (tests/fixtures/saved-card, E46), to parity/references/saved/, parity/saved-known-failures.json and
-         parity/saved-smoke-report.md.
+         synths and Kits (tests/fixtures/saved-card, E46, E57), to parity/references/saved/,
+         parity/saved-known-failures.json and parity/saved-smoke-report.md. --saved --only PRESET (repeatable, E57):
+         only those presets, each other stored Reference and known failure kept as it was (stored at an older
+         firmware commit, it stays there); their report goes in its own section of saved-smoke-report.md.
 
 pieces   Piece Parity (spec §9.3, tools/parity/piece.py): every genre the firmware lists (or --genre), Seeds 7 and
          12345 (or --seed), 60 s, rolled picks, on the plain factory card. The Reference and its calibration twin
@@ -62,14 +66,16 @@ songfx   song FX Parity (E18, E37, tools/parity/songfx.py). Presets with a rever
          parity/references/songfx-fx/, with parity/songfx-known-failures.json, parity/songfx-fx-known-failures.json
          and parity/songfx-report.md; the smoke tier gates both in CI). --fx-only runs or stores only the FX-song set.
 
-resave   the re-save gate (spec-v2 §12, E46, tools/parity/saved.py), Engine only: per synth, open, save, open the saved
-         file, save again, and compare the two saves' bytes: any byte that differs fails. By default (the check): every
-         CC0 pack/ synth, the same with the scripted edit session (saved.SESSION) before the first save, and the saved
-         card's synths (tests/fixtures/saved-card). Exits 1 if any differs or fails. --card FOLDER: every synth on that
-         card folder instead (or --preset, card paths on it), such as the factory card, locally; --save-card DIR also
-         clones the card folder to DIR (outside the repo) with each synth replaced by its first save, for `check --card
-         DIR --all --synths-only` (the full tier on saved files). The report (names, counts and line numbers only) in
-         ~/.cache/deluge-engine/parity/NAME/.
+resave   the re-save gate (spec-v2 §12, E46, tools/parity/saved.py), Engine only: per synth or Kit, open, save, open
+         the saved file, save again, and compare the two saves' bytes: any byte that differs fails. By default (the
+         check): every CC0 pack/ synth, the same with the scripted edit session (saved.SESSION) before the first save,
+         every CC0 Kit (E57, spec-v2 §13.8: tests/fixtures/cc0-kit and tools/parity/kits.py's generated Kits on pack/'s
+         CC0 drum samples), the same with the Kit edit session (kits.SESSION), and the saved card's synths and Kits
+         (tests/fixtures/saved-card). Exits 1 if any differs or fails. --card FOLDER: every synth, then every Kit, on
+         that card folder instead (or --preset, card paths on it), such as the factory card, locally; --save-card DIR
+         also clones the card folder to DIR (outside the repo) with each preset replaced by its first save, for `check
+         --card DIR --all --synths-only` or `--kits-only` (the full tier on saved files). The report (names, counts and
+         line numbers only) in ~/.cache/deluge-engine/parity/NAME/.
 saved-sound
          the edited sound against its saved file (spec-v2 §12), Engine against Engine: per synth (default: every CC0
          pack/ synth whose samples are on pack/), the live-edited Editor sound against the saved file reloaded, under
@@ -78,6 +84,8 @@ saved-sound
          fails on a verdict (the re-save is the gate); exits 1 only if a synth couldn't be rendered. Report and
          results.json in ~/.cache/deluge-engine/parity/saved-sound/, the blind pairs in
          ~/.cache/deluge-engine/listening/saved-sound/; --repo-report also writes parity/saved-report.md (CC0 only).
+         --kits: the CC0 Kits instead (E57: the resave set, the Kit edit session, the §9.1 Kit script), in
+         saved-kit-sound/ and parity/saved-kit-report.md.
 saved-fixture
          (re)writes the smoke tier's saved, edited pack/ synth (tests/fixtures/saved-card/SYNTHS/SAVED/): GEN House
          Stab opened, edited by the session and saved by the Engine. Then `store --saved` stores its Reference.
@@ -85,6 +93,10 @@ roll-fixtures
          (re)writes the smoke tier's rolls (E50, spec-v2 §12): each Starting-sound template at Roll number 1, rolled by
          `deluge-engine roll`, in tests/fixtures/saved-card/SYNTHS/ROLLED/. Then `store --saved --accept-worse ...`
          stores their References (a new Reference that fails or listens needs --accept-worse, E18).
+kit-fixtures
+         (re)writes the smoke tier's saved, edited CC0 Kits (E57, spec-v2 §13.8) in tests/fixtures/saved-card/KITS/
+         SAVED/: generated CC0 Kits (saved.KIT_FIXTURE_SOURCES) opened, edited by the Kit session and saved by the
+         Engine. Then `store --saved --accept-worse ...` stores their References.
 
 Local only: delugemu and the factory card never run in CI. Never commit or upload what this writes from the factory
 card (spec §2). The Engine always runs with --audio null.
@@ -96,7 +108,7 @@ import sys
 import tempfile
 from pathlib import Path
 
-from tools.parity import driver, firmware, piece, saved, songfx, tier
+from tools.parity import driver, firmware, kits, piece, saved, songfx, tier
 
 FACTORY_CARD = Path.home() / "source" / "delugemu-sd" / "sdcard"
 
@@ -150,9 +162,13 @@ def parser():
     common(t)
     t.add_argument("--accept-worse", action="append", default=[], metavar="PRESET",
                    help="store this preset even though it is worse than stored (repeatable)")
+    t.add_argument("--only", action="append", default=[], metavar="PRESET",
+                   help="with --saved: render and store only this preset (card path or name; repeatable), keeping "
+                        "every other stored Reference and known failure as it is")
     which = t.add_mutually_exclusive_group()
     which.add_argument("--dx7", action="store_true", help="the DX7 test card's synths (tests/fixtures/dx7-card) instead")
-    which.add_argument("--saved", action="store_true", help="the saved card's synths (tests/fixtures/saved-card) instead")
+    which.add_argument("--saved", action="store_true",
+                       help="the saved card's synths and Kits (tests/fixtures/saved-card) instead")
     q = sub.add_parser("pieces", help="Piece Parity (spec §9.3): every genre, Seeds 7 and 12345, 60 s")
     common(q)
     q.add_argument("--genre", action="append", default=[], help="only this genre (repeatable)")
@@ -191,30 +207,38 @@ def parser():
 
     v = sub.add_parser("resave", help="the re-save gate (spec-v2 §12): load, save, load the saved file, save again")
     engine_only(v)
-    v.add_argument("--card", help="every synth on this card folder (the factory card, locally) instead of the CC0 set")
+    v.add_argument("--card", help="every synth and Kit on this card folder (the factory card, locally) instead of the "
+                                  "CC0 sets")
     v.add_argument("--preset", action="append", default=[], help="with --card: only this card path (repeatable)")
-    v.add_argument("--save-card", help="with --card: clone the card folder here with each synth's first save")
+    v.add_argument("--save-card", help="with --card: clone the card folder here with each preset's first save")
     v.add_argument("--name", help="the report's folder under ~/.cache/deluge-engine/parity/ (default: resave, or "
                                   "resave-card with --card)")
     v.add_argument("--out", help="the report's folder (default: from --name)")
 
     w = sub.add_parser("saved-sound", help="the edited sound against its saved file (spec-v2 §12), Engine only")
     engine_only(w)
-    w.add_argument("--preset", action="append", default=[], help="a CC0 pack/ synth's card path (repeatable)")
-    w.add_argument("--name", default=saved.SOUND_NAME, help="the report's folder under ~/.cache/deluge-engine/parity/")
+    w.add_argument("--preset", action="append", default=[], help="a CC0 pack/ synth's card path, or with --kits a "
+                                                                   "CC0 Kit's (repeatable)")
+    w.add_argument("--kits", action="store_true", help="the CC0 Kits instead of the synths (E57)")
+    w.add_argument("--name", help="the report's folder under ~/.cache/deluge-engine/parity/ (default: saved-sound, "
+                                  "or saved-kit-sound with --kits)")
     w.add_argument("--no-listen", action="store_true", help="skip the listening pack")
     w.add_argument("--repo-report", action="store_true",
-                   help=f"also write {saved.SAVED_REPORT.relative_to(driver.ROOT)} (CC0 synths only)")
+                   help=f"also write {saved.SAVED_REPORT.relative_to(driver.ROOT)}, or with --kits "
+                        f"{saved.SAVED_KIT_REPORT.relative_to(driver.ROOT)} (CC0 only)")
 
     x = sub.add_parser("saved-fixture", help="(re)write the smoke tier's saved, edited pack/ synth")
     engine_only(x)
     y = sub.add_parser("roll-fixtures", help="(re)write the smoke tier's rolls, one per template (E50)")
     engine_only(y)
+    z = sub.add_parser("kit-fixtures", help="(re)write the smoke tier's saved, edited CC0 Kits (E57)")
+    engine_only(z)
     return p
 
 
 def run_resave(args):
-    """`resave`: the gate on the CC0 set (default) or on --card's synths. 1 if any save differs or failed."""
+    """`resave`: the gate on the CC0 sets (default) or on --card's synths and Kits. 1 if any save differs or
+    failed."""
     if not args.card and (args.preset or args.save_card):
         raise SystemExit("--preset and --save-card go with --card")
     if args.card and args.out and Path(args.out).resolve().is_relative_to(driver.ROOT.resolve()):
@@ -224,16 +248,26 @@ def run_resave(args):
         cache = args.card_cache or str(Path(tmp) / "cards")
         if args.card:
             card = Path(args.card)
-            presets = args.preset or saved.card_synths(card)
-            runs = [(f"Re-save, {len(presets)} synths on {card.name}", card, presets, ())]
+            if args.preset:
+                runs = [(f"Re-save, {len(args.preset)} presets on {card.name}", card, args.preset, ())]
+            else:
+                synths, kit_paths = saved.card_synths(card), saved.card_kits(card)
+                runs = [(f"Re-save, {len(synths)} synths on {card.name}", card, synths, ()),
+                        (f"Re-save, {len(kit_paths)} Kits on {card.name}", card, kit_paths, ())]
             name = args.name or "resave-card"
         else:
             cc0 = saved.make_cc0_card(Path(tmp) / "cc0")
             synths = saved.cc0_synths()
+            kit_card = kits.make_card(Path(tmp) / "kits")
+            cc0_kits = kits.cc0_kits()
+            # The saved card's Kits play pack/'s samples: on a CC0 card with the saved card on it (E57).
+            saved_card = saved.make_saved_card(Path(tmp) / "saved")
             runs = [("Re-save, every CC0 pack/ synth", cc0, synths, ()),
                     ("Re-save after the scripted edit session, every CC0 pack/ synth", cc0, synths, saved.SESSION),
-                    ("Re-save, the saved card (tests/fixtures/saved-card)", tier.SAVED_CARD,
-                     saved.card_synths(tier.SAVED_CARD), ())]
+                    ("Re-save, every CC0 Kit", kit_card, cc0_kits, ()),
+                    ("Re-save after the Kit edit session, every CC0 Kit", kit_card, cc0_kits, kits.SESSION),
+                    ("Re-save, the saved card (tests/fixtures/saved-card)", saved_card,
+                     saved.card_synths(tier.SAVED_CARD) + saved.card_kits(tier.SAVED_CARD), ())]
             name = args.name or "resave"
         lines, failed, every = ["# The re-save gate (spec-v2 §12)", "", saved.RESAVE_NOTE, ""], 0, []
         for title, card, presets, session in runs:
@@ -246,7 +280,7 @@ def run_resave(args):
                   + ", ".join(f"{n} {s}" for s, n in saved.resave_counts(results).items()) + ")")
         if args.save_card:
             written = saved.save_card(args.card, args.save_card, every)
-            print(f"{written} saved synths in a clone of {args.card} at {args.save_card}")
+            print(f"{written} saved presets in a clone of {args.card} at {args.save_card}")
     path = (Path(args.out) if args.out else tier.REPORT_ROOT / name) / "report.md"
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text("\n".join(lines))
@@ -255,7 +289,10 @@ def run_resave(args):
 
 
 def run_saved_sound(args):
-    """`saved-sound`: the report; never fails on a verdict, only when a synth couldn't be rendered."""
+    """`saved-sound`: the report; never fails on a verdict, only when a synth or Kit couldn't be rendered."""
+    if args.kits:
+        return run_saved_kit_sound(args)
+    args.name = args.name or saved.SOUND_NAME
     presets = args.preset or saved.sound_synths()
     unknown = [p for p in presets if p not in saved.cc0_synths()]
     if unknown:
@@ -276,6 +313,42 @@ def run_saved_sound(args):
     counts = {s: sum(1 for r in results if r.status == s) for s in saved.VERDICTS + ("not run",)}
     print("saved sound: " + ", ".join(f"{n} {s}" for s, n in counts.items()) + " (not a gate: the re-save is)")
     return 1 if counts["not run"] else 0
+
+
+def run_saved_kit_sound(args):
+    """`saved-sound --kits` (E57): the edited Kit against its saved file on the CC0 Kits."""
+    name = args.name or saved.KIT_SOUND_NAME
+    presets = args.preset or kits.cc0_kits()
+    unknown = [p for p in presets if p not in kits.cc0_kits()]
+    if unknown:
+        raise SystemExit(f"not a CC0 Kit (spec §2: CC0 only): {', '.join(unknown)}")
+    folder = tier.REPORT_ROOT / name
+    title = "The edited Kit against its saved file"
+    with tempfile.TemporaryDirectory(prefix="deluge-saved-kit-sound-") as tmp:
+        card = kits.make_card(Path(tmp) / "cc0")
+        results = saved.sound_check(args.engine, card, presets, folder / "renders",
+                                    card_cache=args.card_cache or str(Path(tmp) / "cards"))
+    path = saved.write_sound_report(results, folder / "report.md", title=title, session=kits.SESSION)
+    tier.write_results(results, folder / "results.json")
+    print(f"report: {path}")
+    if args.repo_report:
+        repo = saved.write_sound_report(results, saved.SAVED_KIT_REPORT, title=title, session=kits.SESSION)
+        print(f"repo report: {repo}")
+    if not args.no_listen:
+        pairs = saved.sound_listening_pack(results, tier.LISTEN_ROOT / name)
+        print(f"listening pack: {pairs} blind pairs in {tier.LISTEN_ROOT / name} (key.json says which is which)")
+    counts = {s: sum(1 for r in results if r.status == s) for s in saved.VERDICTS + ("not run",)}
+    print("saved Kit sound: " + ", ".join(f"{n} {s}" for s, n in counts.items()) + " (not a gate: the re-save is)")
+    return 1 if counts["not run"] else 0
+
+
+def run_kit_fixtures(args):
+    with tempfile.TemporaryDirectory(prefix="deluge-kit-fixtures-") as tmp:
+        paths = saved.write_kit_fixtures(args.engine, tier.SAVED_CARD,
+                                         card_cache=args.card_cache or str(Path(tmp) / "c"))
+    print("wrote " + ", ".join(str(p) for p in paths) + "; store their References with python3 -m tools.parity "
+          "store --saved")
+    return 0
 
 
 def run_roll_fixtures(args):
@@ -451,16 +524,20 @@ def dx7_synths():
     return [driver.make_preset(p, tier.DX7_CARD) for p in driver.card_presets(tier.DX7_CARD, ("SYNTHS",))]
 
 
-def saved_synths():
-    return [driver.make_preset(p, tier.SAVED_CARD) for p in driver.card_presets(tier.SAVED_CARD, ("SYNTHS",))]
+def saved_presets():
+    """The saved card's synths and Kits. Its Kits play pack/'s CC0 drum samples, which it doesn't hold (E57)."""
+    pack = firmware.firmware_dir() / "pack"
+    return [driver.make_preset(p, tier.SAVED_CARD, sample_roots=(pack,)) for p in driver.card_presets(tier.SAVED_CARD)]
+
+
+SAVED_TITLE = "saved, edited pack/ synths (E46), one roll per template (E50) and saved, edited CC0 Kits (E57)"
 
 
 # The stored sets the smoke tier gates in CI: (name, presets, References folder, known failures, report title).
 def stored_sets():
     return [("pack", pack_synths(), tier.PACK_REFS, tier.KNOWN_FAILURES, "pack/ synths"),
             ("dx7", dx7_synths(), tier.DX7_REFS, tier.DX7_KNOWN, "DX7 test card synths"),
-            ("saved", saved_synths(), tier.SAVED_REFS, tier.SAVED_KNOWN,
-             "saved, edited pack/ synths (E46) and one roll per template (E50)"),
+            ("saved", saved_presets(), tier.SAVED_REFS, tier.SAVED_KNOWN, SAVED_TITLE),
             ("songfx", songfx.pack_presets(), tier.SONGFX_REFS, tier.SONGFX_KNOWN,
              "pack/ synths with a send, 4 s tail (song FX)"),
             ("songfx-fx", songfx.fx_pack_presets(), tier.SONGFX_FX_REFS, tier.SONGFX_FX_KNOWN,
@@ -492,12 +569,39 @@ def smoke_stored(args):
     return 1 if worse else 0
 
 
-def store_set(args, presets, folder, known_path, report_path, name):
+ONLY_BEGIN = "<!-- store --only: begin -->"
+ONLY_END = "<!-- store --only: end -->"
+
+
+def store_saved_only(args, presets):
+    """`store --saved --only PRESET ...` (E57): renders and stores only the named presets of the saved set; the rest
+    keep their stored References and known-failure entries (stored at an older firmware commit, they stay there).
+    Their report goes in its own section of parity/saved-smoke-report.md, replaced by the next --only run and gone
+    after a full `store --saved`."""
+    chosen = [p for p in presets if any(tier._matches(o, p.card_path) for o in args.only)]
+    unknown = [o for o in args.only if not any(tier._matches(o, p.card_path) for p in presets)]
+    if unknown:
+        raise SystemExit(f"not on the saved card: {', '.join(unknown)}")
+    stored = store_set(args, chosen, tier.SAVED_REFS, tier.SAVED_KNOWN, tier.SAVED_REPORT, "saved-only",
+                       keep_others=True)
+    if stored is None:
+        return 1
+    results, meta, written = stored
+    tier.guard_repo_paths([tier.SAVED_REPORT], chosen)
+    lines = tier.report_lines(results, title="Stored alone (store --saved --only)", presets=chosen,
+                              meta={"firmware": meta["firmware_commit"]}, notes=[tier.REPEATABILITY_NOTE], level=2)
+    tier.update_section(tier.SAVED_REPORT, ONLY_BEGIN, ONLY_END, "Stored alone", lines[2:])
+    print(f"stored {len(written)} of {len(results)} References in {tier.SAVED_REFS} (the rest as they were); "
+          f"report section in {tier.SAVED_REPORT}")
+    return 1 if len(written) < len(results) else 0
+
+
+def store_set(args, presets, folder, known_path, report_path, name, keep_others=False):
     results, meta = run_check(presets, args, name, listen=True, notes=[tier.REPEATABILITY_NOTE],
                               known=tier.load_known(known_path), known_path=known_path)
     try:
         written = tier.store(results, presets, meta["firmware_commit"], folder=folder, known_path=known_path,
-                             accept=args.accept_worse)
+                             accept=args.accept_worse, keep_others=keep_others)
     except tier.StoreRefused as refused:
         for preset, reasons in refused.refused:
             print(f"REFUSED {preset}: " + "; ".join(reasons))
@@ -547,6 +651,8 @@ def main(argv=None):
         return run_saved_fixture(args)
     if args.command == "roll-fixtures":
         return run_roll_fixtures(args)
+    if args.command == "kit-fixtures":
+        return run_kit_fixtures(args)
     if args.command == "pieces":
         return run_pieces(args)
     if args.command == "songfx":
@@ -574,13 +680,17 @@ def main(argv=None):
                                notes=notes + [tier.REPEATABILITY_NOTE], known=tier.load_known())
         return verdict(results)
     if args.command == "store":
+        if args.only and not args.saved:
+            raise SystemExit("--only goes with --saved")
         if args.saved:
-            presets = saved_synths()
+            presets = saved_presets()
+            if args.only:
+                return store_saved_only(args, presets)
             stored = store_set(args, presets, tier.SAVED_REFS, tier.SAVED_KNOWN, tier.SAVED_REPORT, "saved")
             if stored is None:
                 return 1
             results, meta, written = stored
-            tier.report(results, title="saved, edited pack/ synths (E46) and one roll per template (E50)",
+            tier.report(results, title=SAVED_TITLE,
                         path=tier.SAVED_REPORT, presets=presets,
                         meta={"firmware": meta["firmware_commit"]}, known=tier.load_known(tier.SAVED_KNOWN),
                         known_path=tier.SAVED_KNOWN, notes=[tier.REPEATABILITY_NOTE, saved.SMOKE_NOTE])
