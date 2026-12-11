@@ -1,9 +1,13 @@
 """The failure groups of a Parity run (tools/parity/groups.py) on synthetic results: each failed preset in exactly
 one group, by E7's rule, so a run's counts can be rebuilt."""
 
+import sys
 import unittest
+from pathlib import Path
 
-from tools.parity import groups, metrics, script
+ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(ROOT))  # run as a script too: `tests` and `tools` import from the repo root
+from tools.parity import groups, metrics, script  # noqa: E402
 
 CLEAN = {m: 0.0 for m in metrics.METRICS}
 LINES = script.build("synth", "SYNTHS/X.XML")

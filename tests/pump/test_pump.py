@@ -7,22 +7,21 @@ matches no device, which fails at the lookup before anything is opened.
 """
 
 import math
-import os
 import subprocess
+import sys
 import tempfile
 import unittest
 import wave
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(ROOT))  # run as a script too: `tests` and `tools` import from the repo root
+from tests.helpers import build_dir  # noqa: E402
+
 TIMEOUT_S = 60
 SAMPLE_RATE = 44100
 FULL_SCALE_24 = (1 << 23) - 1
 NO_SUCH_OUTPUT = "deluge-engine test: no such output"
-
-
-def build_dir():
-    return Path(os.environ.get("DELUGE_ENGINE_BUILD", ROOT / "build/release"))
 
 
 def run(binary, *args, timeout=TIMEOUT_S):

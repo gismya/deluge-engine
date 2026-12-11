@@ -1,11 +1,14 @@
 """tools/dx7_card.py and the CC0 DX7 test card it writes (E20)."""
 
 import re
+import sys
 import tempfile
 import unittest
 from pathlib import Path
 
-from tools import dx7_card
+ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(ROOT))  # run as a script too: `tests` and `tools` import from the repo root
+from tools import dx7_card  # noqa: E402
 
 
 class Dx7CardTests(unittest.TestCase):

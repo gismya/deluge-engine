@@ -16,10 +16,12 @@ import unittest
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(ROOT))  # run as a script too: `tests` and `tools` import from the repo root
 sys.path.insert(0, str(ROOT / "tools"))
 
 import engine_client  # noqa: E402
 from proto_gen import engine_pb2 as pb  # noqa: E402
+from tests.helpers import build_dir  # noqa: E402
 
 FIRMWARE = Path(os.environ.get("DELUGE_FIRMWARE_DIR", ROOT / "firmware"))  # tools/check.py --firmware-dir
 PACK = FIRMWARE / "pack"
@@ -43,10 +45,6 @@ PICKS = [
     ("lane", 12, "SYNTHS/GENERATIVE/FX/GEN Fall.XML"),
     ("lane", 13, "SYNTHS/GENERATIVE/FX/GEN Impact Boom.XML"),
 ]
-
-
-def build_dir():
-    return Path(os.environ.get("DELUGE_ENGINE_BUILD", ROOT / "build/release"))
 
 
 def engine_binary():

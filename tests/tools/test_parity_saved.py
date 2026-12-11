@@ -3,15 +3,17 @@ comparison, the edited-sound verdicts, the padding for loads at other moments, a
 bytes and CC0 pack/ paths only."""
 
 import os
+import sys
 import tempfile
 import unittest
 from pathlib import Path
 from unittest import mock
 
-from tools.parity import __main__ as cli
-from tools.parity import metrics, saved
-
 ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(ROOT))  # run as a script too: `tests` and `tools` import from the repo root
+from tools.parity import __main__ as cli  # noqa: E402
+from tools.parity import metrics, saved  # noqa: E402
+
 FIRMWARE = Path(os.environ.get("DELUGE_FIRMWARE_DIR", ROOT / "firmware"))
 
 SAVE = (b'<?xml version="1.0" encoding="UTF-8"?>\n<sound\n\tfirmwareVersion="c1.3.0"\n\tpolyphonic="auto">\n'

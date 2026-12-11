@@ -3,18 +3,21 @@
     DELUGE_ENGINE_BUILD=build/release python3 -m unittest tests/platform/test_platform.py
 """
 
-import os
 import subprocess
+import sys
 import unittest
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(ROOT))  # run as a script too: `tests` and `tools` import from the repo root
+from tests.helpers import build_dir  # noqa: E402
+
 TIMEOUT_S = 60
 FREEZE_TIMEOUT_S = 20  # a freeze must exit immediately, never busy-wait
 
 
 def binary():
-    return Path(os.environ.get("DELUGE_ENGINE_BUILD", ROOT / "build/release")) / "test_platform"
+    return build_dir() / "test_platform"
 
 
 def run_tool(*args, timeout=TIMEOUT_S):

@@ -11,7 +11,6 @@ Catalog, and late files (one copied in after boot, one changed after boot) openi
 Every Engine run has a timeout, plays to no speaker, and writes only inside the test's temporary folder.
 """
 
-import os
 import sys
 import tempfile
 import time
@@ -19,35 +18,29 @@ import unittest
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(ROOT))  # run as a script too: `tests` and `tools` import from the repo root
 sys.path.insert(0, str(ROOT / "tools"))
 sys.path.insert(0, str(ROOT / "tests/protocol"))
 
 import cc0_card  # noqa: E402
+import engine_client  # noqa: E402
 import test_pieces  # noqa: E402  (its CC0 picks and render requests)
-from tests.protocol.test_editor_serve import EditorLive, edit, number, open_path, value  # noqa: E402
-from tests.protocol.test_live import DUB, PACK, RENDER_TIMEOUT_S, SINE, STEP_TIMEOUT_S, kind, note  # noqa: E402
-from proto_gen import engine_pb2 as pb  # noqa: E402
+from tests.protocol.test_editor_serve import EditorLive, value  # noqa: E402
+from tests.protocol.test_live import DUB, PACK, RENDER_TIMEOUT_S, SINE, kind, note  # noqa: E402
+from tests.helpers import files_under  # noqa: E402
 
 LEFTOVER = "SYNTHS/._engine-save-deadbeef00c0ffee"  # a temporary file a crash left behind
 CATALOG_TIMEOUT_S = 120  # the refresh boots the list helper (a limit, not a speed)
-
-
-def save(path, overwrite=False):
-    return pb.ToEngine(save_sound=pb.SaveSound(path=path, overwrite=overwrite))
 
 
 def catalog_paths(catalog):
     return [e.path for e in list(catalog.synths) + list(catalog.kits) + list(catalog.songs)]
 
 
-def files_under(folder):
-    return {str(p.relative_to(folder)): p.read_bytes() for p in Path(folder).rglob("*") if p.is_file()}
-
-
 class SaveLive(EditorLive):
     def save(self, path, overwrite=False):
         """SaveSound; returns (SoundSaved, its index in `seen`)."""
-        self.send(save(path, overwrite))
+        self.send(engine_client.save_sound_message(path, overwrite))
         msg = self.recv_until(lambda m: kind(m) == "sound_saved" or (
             kind(m) == "error" and m.error.command == "save_sound"))
         return msg, len(self.seen) - 1
@@ -84,9 +77,9 @@ class SaveServeTests(unittest.TestCase):
             msg, _ = live.save("SYNTHS/Nothing.XML")
             self.assertEqual((kind(msg), msg.error.message), ("error", "no sound is open"))
 
-            opened = live.open(open_path(DUB, name="GEN Dub Sub"))
+            opened = live.open(engine_client.open_sound_message(path=DUB, name="GEN Dub Sub", source_path=DUB))
             self.assertTrue(opened.ok, opened.error)
-            live.send(edit(1, [("defaultParams.lpfFrequency", number(0x30000000))]))
+            live.send(engine_client.edit_message(1, [("defaultParams.lpfFrequency", 0x30000000)]))
             self.assertEqual(live.edit_replies(1), [1])
 
             # A file that isn't the user's: `exists` without overwrite, in any case, and the card doesn't change.
@@ -116,7 +109,7 @@ class SaveServeTests(unittest.TestCase):
             self.assertEqual({k: v for k, v in files_under(self.card).items() if k != mine}, before)
 
             # The sound now carries the file's name and path: GetSoundXml and later edits still answer in order.
-            live.send(edit(2, [("defaultParams.lpfFrequency", number(0x28000000))]))
+            live.send(engine_client.edit_message(2, [("defaultParams.lpfFrequency", 0x28000000)]))
             self.assertEqual(live.edit_replies(1), [2])
 
             # Overwrite with another case: the file keeps its name, and the folder still has one file.
@@ -150,7 +143,7 @@ class SaveServeTests(unittest.TestCase):
             # silences the sound) is tests/edit/test_editor.cpp's testSaveAndLateFiles: serve plays to no output here.
             applied = live.setup_applied((1, mine))
             self.assertEqual([(r.channel, r.ok) for r in applied.results], [(1, True)], applied)
-            live.send(edit(3, [("defaultParams.lpfFrequency", number(0x20000000))]))
+            live.send(engine_client.edit_message(3, [("defaultParams.lpfFrequency", 0x20000000)]))
             self.assertEqual(live.edit_replies(1), [3])
             msg, at = live.save(mine, overwrite=True)
             self.assertTrue(msg.sound_saved.ok, msg.sound_saved.error)
@@ -173,7 +166,7 @@ class SaveServeTests(unittest.TestCase):
             late = "SYNTHS/LATE/Copied Sine.XML"
             (self.card / late).parent.mkdir(parents=True)
             (self.card / late).write_text(sine.replace("<lpfFrequency>0x7FFFFFFF", "<lpfFrequency>0x40000000"))
-            opened = live.open(open_path(late))
+            opened = live.open(engine_client.open_sound_message(path=late, name="Sound", source_path=late))
             self.assertTrue(opened.ok, opened.error)
             values = {v.name: value(v.value) for v in opened.values}
             self.assertEqual(values["defaultParams.lpfFrequency"], ("number", 0x40000000))
@@ -181,7 +174,7 @@ class SaveServeTests(unittest.TestCase):
             # A file changed after boot (same size, a later mtime) opens with its new content.
             time.sleep(0.01)
             (self.card / SINE).write_text(sine.replace("<lpfFrequency>0x7FFFFFFF", "<lpfFrequency>0x20000000"))
-            opened = live.open(open_path(SINE))
+            opened = live.open(engine_client.open_sound_message(path=SINE, name="Sound", source_path=SINE))
             self.assertTrue(opened.ok, opened.error)
             values = {v.name: value(v.value) for v in opened.values}
             self.assertEqual(values["defaultParams.lpfFrequency"], ("number", 0x20000000))

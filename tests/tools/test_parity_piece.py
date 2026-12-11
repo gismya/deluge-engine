@@ -14,7 +14,9 @@ import wave
 from pathlib import Path
 from unittest import mock
 
-from tools.parity import piece, piece_reference
+ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(ROOT))  # run as a script too: `tests` and `tools` import from the repo root
+from tools.parity import piece, piece_reference  # noqa: E402
 
 RATE = piece.RATE
 
