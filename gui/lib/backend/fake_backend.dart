@@ -902,7 +902,7 @@ class FakeBackend extends Backend {
             renderFailed: pb.RenderFailed(
               id: req.id,
               error: xml == null
-                  ? 'no sound is open in the editor'
+                  ? 'no sound is open'
                   : 'unimplemented: try_in_piece',
             ),
           ),

@@ -1,6 +1,7 @@
 // `serve`'s card and Piece commands (E15). See pieces_handler.h.
 #include "server/pieces_handler.h"
 
+#include "platform/host_platform.h"
 #include "server/framing.h"
 #include "server/render_messages.h"
 #include "server/roll_messages.h"
@@ -13,6 +14,7 @@
 #include <cstdlib>
 #include <cstring>
 #include <fcntl.h>
+#include <optional>
 #include <poll.h>
 #include <random>
 #include <spawn.h>
@@ -199,6 +201,31 @@ std::string describeExit(int status) {
 	return "ended";
 }
 
+// What a worker's job reports when the worker is gone without a terminal message of its own to pass on.
+struct WorkerFailure {
+	std::string text;
+	std::string freezeCode;
+};
+
+// None when the worker's own RenderDone/RenderFailed or RollDone/RollFailed goes out: not cancelled, not stalled, and
+// it sent one. `worker` names it in the text ("render worker").
+std::optional<WorkerFailure> workerFailure(const std::string& worker, bool cancelled, bool stalled, bool sentTerminal,
+                                           int status, std::chrono::milliseconds stallTimeout) {
+	if (cancelled) {
+		return WorkerFailure{"cancelled", ""};
+	}
+	if (stalled) {
+		return WorkerFailure{"the " + worker + " made no progress for " + std::to_string(stallTimeout.count() / 1000)
+		                         + " s and was stopped",
+		                     "HANG"};
+	}
+	if (sentTerminal) {
+		return std::nullopt;
+	}
+	const bool froze = WIFEXITED(status) && WEXITSTATUS(status) == platform::kFreezeExitCode;
+	return WorkerFailure{"the " + worker + " " + describeExit(status), froze ? "UNKNOWN" : ""};
+}
+
 proto::FromEngine cardError(const std::string& text) {
 	proto::FromEngine msg;
 	msg.mutable_card_status()->mutable_error()->set_text(text);
@@ -364,9 +391,26 @@ void PiecesHandler::startQueuedLocked(MessageSender& sender) {
 	}
 }
 
+bool PiecesHandler::readWorker(Child& child, const std::function<void(proto::FromEngine&)>& onFrame) {
+	const bool stalled = readFrames(child.fd, config_.stallTimeout, onFrame) == ReadEnd::Stalled;
+	if (stalled) {
+		std::lock_guard<std::mutex> lock(mutex_);
+		::kill(child.pid, SIGKILL);
+	}
+	::close(child.fd);
+	waitExit(child.pid);
+	return stalled;
+}
+
+int PiecesHandler::reapWorkerLocked(Child& child) {
+	const int status = reap(child.pid);
+	child.pid = -1;
+	return status;
+}
+
 void PiecesHandler::runRender(std::shared_ptr<RenderJob> job, MessageSender* sender) {
 	proto::FromEngine terminal;
-	const ReadEnd end = readFrames(job->child.fd, config_.stallTimeout, [&](proto::FromEngine& m) {
+	const bool stalled = readWorker(job->child, [&](proto::FromEngine& m) {
 		if (m.has_render_progress() && m.render_progress().id() == job->id) {
 			std::lock_guard<std::mutex> lock(mutex_);
 			if (!job->cancelled && !stopping_) {
@@ -381,17 +425,9 @@ void PiecesHandler::runRender(std::shared_ptr<RenderJob> job, MessageSender* sen
 			}
 		}
 	});
-	const bool stalled = end == ReadEnd::Stalled;
-	if (stalled) {
-		std::lock_guard<std::mutex> lock(mutex_);
-		::kill(job->child.pid, SIGKILL);
-	}
-	::close(job->child.fd);
-	waitExit(job->child.pid);
 
 	std::lock_guard<std::mutex> lock(mutex_);
-	const int status = reap(job->child.pid);
-	job->child.pid = -1;
+	const int status = reapWorkerLocked(job->child);
 	::unlink((job->wavPath + ".part").c_str()); // the worker is gone: its .part file is never needed
 	running_.remove(job);
 	// A WAV is a Render only once its RenderDone is sent. A worker killed (cancelled, hung, shut down) or failed after
@@ -401,24 +437,10 @@ void PiecesHandler::runRender(std::shared_ptr<RenderJob> job, MessageSender* sen
 		::unlink(job->wavPath.c_str());
 	}
 	if (!stopping_) {
-		if (job->cancelled) {
-			sender->send(renderFailedMessage(job->id, "cancelled", ""));
-		}
-		else if (stalled) {
-			sender->send(renderFailedMessage(
-			    job->id,
-			    "the render worker made no progress for " + std::to_string(config_.stallTimeout.count() / 1000)
-			        + " s and was stopped",
-			    "HANG"));
-		}
-		else if (terminal.has_render_done() || terminal.has_render_failed()) {
-			sender->send(terminal);
-		}
-		else {
-			const bool froze = WIFEXITED(status) && WEXITSTATUS(status) == 70;
-			sender->send(renderFailedMessage(job->id, "the render worker " + describeExit(status),
-			                                 froze ? "UNKNOWN" : ""));
-		}
+		const auto failure =
+		    workerFailure("render worker", job->cancelled, stalled,
+		                  terminal.has_render_done() || terminal.has_render_failed(), status, config_.stallTimeout);
+		sender->send(failure ? renderFailedMessage(job->id, failure->text, failure->freezeCode) : terminal);
 		startQueuedLocked(*sender);
 	}
 	finished_.push_back(std::this_thread::get_id());
@@ -469,7 +491,7 @@ void PiecesHandler::roll(const proto::Roll& msg, const std::string& baseXml, Mes
 		sender.send(rollFailedMessage(msg.id(), "the sound's XML couldn't be passed on: " + error, ""));
 		return;
 	}
-	RollWorkerSetup setup{cardFolder_, config_.cardCacheDir, config_.rollExtraArgs, job->basePath};
+	RollWorkerSetup setup{{cardFolder_, config_.cardCacheDir, config_.rollExtraArgs}, job->basePath};
 	if (!rollWorkerArgs(msg, job->rollNumber, setup, &job->args, &error)) {
 		removeFile(job->basePath);
 		sender.send(rollFailedMessage(msg.id(), error, ""));
@@ -498,45 +520,25 @@ void PiecesHandler::startRollLocked(MessageSender& sender) {
 
 void PiecesHandler::runRoll(std::shared_ptr<RollJob> job, MessageSender* sender) {
 	proto::FromEngine terminal;
-	const ReadEnd end = readFrames(job->child.fd, config_.stallTimeout, [&](proto::FromEngine& m) {
+	const bool stalled = readWorker(job->child, [&](proto::FromEngine& m) {
 		if ((m.has_roll_done() && m.roll_done().id() == job->id)
 		    || (m.has_roll_failed() && m.roll_failed().id() == job->id)) {
 			terminal = std::move(m);
 		}
 		// Heartbeats only show the worker is alive: never passed on.
 	});
-	const bool stalled = end == ReadEnd::Stalled;
-	if (stalled) {
-		std::lock_guard<std::mutex> lock(mutex_);
-		::kill(job->child.pid, SIGKILL);
-	}
-	::close(job->child.fd);
-	waitExit(job->child.pid);
 	removeFile(job->basePath); // the worker is gone: its base is never needed
 
 	std::lock_guard<std::mutex> lock(mutex_);
-	const int status = reap(job->child.pid);
-	job->child.pid = -1;
+	const int status = reapWorkerLocked(job->child);
 	if (roll_ == job) {
 		roll_.reset();
 	}
 	if (!stopping_) {
-		if (job->cancelled) {
-			sender->send(rollFailedMessage(job->id, "cancelled", ""));
-		}
-		else if (stalled) {
-			sender->send(rollFailedMessage(job->id,
-			                               "the roll worker made no progress for "
-			                                   + std::to_string(config_.stallTimeout.count() / 1000) + " s and was stopped",
-			                               "HANG"));
-		}
-		else if (terminal.has_roll_done() || terminal.has_roll_failed()) {
-			sender->send(terminal);
-		}
-		else {
-			const bool froze = WIFEXITED(status) && WEXITSTATUS(status) == 70;
-			sender->send(rollFailedMessage(job->id, "the roll worker " + describeExit(status), froze ? "UNKNOWN" : ""));
-		}
+		const auto failure =
+		    workerFailure("roll worker", job->cancelled, stalled,
+		                  terminal.has_roll_done() || terminal.has_roll_failed(), status, config_.stallTimeout);
+		sender->send(failure ? rollFailedMessage(job->id, failure->text, failure->freezeCode) : terminal);
 	}
 	finished_.push_back(std::this_thread::get_id());
 }

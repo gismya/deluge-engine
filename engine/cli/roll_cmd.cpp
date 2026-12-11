@@ -2,17 +2,16 @@
 #include "cli/roll_cmd.h"
 
 #include "cli/piece_cmd.h"
+#include "cli/worker_frames.h"
 #include "core/engine.h"
 #include "roll/roll.h"
-#include "server/framing.h"
+#include "server/card_folder.h"
 #include "server/roll_messages.h"
 
-#include <cctype>
 #include <cerrno>
 #include <chrono>
 #include <cinttypes>
 #include <cmath>
-#include <csignal>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -32,49 +31,11 @@ namespace deluge::engine::cli {
 namespace {
 
 // Worker mode (`--frames ID`): RollDone or RollFailed as a protocol frame on stdout, and a Heartbeat now and then so
-// serve doesn't take a long roll for a hang. The firmware's prints go to stderr (claimStdoutForFrames).
-class RollFrames {
-public:
-	bool open(const std::string& id) {
-		id_ = id;
-		std::signal(SIGPIPE, SIG_IGN); // serve gone: a write fails with EPIPE and the worker stops
-		fd_ = claimStdoutForFrames();
-		return fd_ >= 0;
-	}
-	bool active() const { return fd_ >= 0; }
-	void send(const proto::FromEngine& msg) {
-		if (fd_ >= 0 && !server::writeProtoFrame(fd_, msg)) {
-			std::fprintf(stderr, "roll: serve is gone (a frame write failed): stopping\n");
-			std::_Exit(1);
-		}
-	}
-	void alive() {
-		const auto now = std::chrono::steady_clock::now();
-		if (fd_ >= 0 && now - last_ >= std::chrono::milliseconds(100)) {
-			last_ = now;
-			send(server::rollAliveMessage());
-		}
-	}
-	void failed(const std::string& error, const std::string& freezeCode = "") {
-		send(server::rollFailedMessage(id_, error, freezeCode));
-	}
-	const std::string& id() const { return id_; }
+// serve doesn't take a long roll for a hang.
+WorkerFrames gFrames("roll", server::rollFailedMessage);
 
-private:
-	std::string id_;
-	int fd_ = -1;
-	std::chrono::steady_clock::time_point last_{};
-};
-
-RollFrames gFrames;
-
-// ASCII case folding, as the card folder's file system compares names (APFS and FAT are case-insensitive).
-std::string fold(const std::string& s) {
-	std::string out = s;
-	for (char& c : out) {
-		c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
-	}
-	return out;
+void alive() {
+	gFrames.throttled(server::rollAliveMessage);
 }
 
 // Whether `path` is `folder` or inside it, symlinks resolved as far as the path exists. False with `error` set when
@@ -97,7 +58,8 @@ bool insideFolder(const std::string& folder, const std::string& path, std::strin
 		if (fi->empty() && std::next(fi) == f.end()) {
 			break; // a trailing separator
 		}
-		if (pi == p.end() || fold(fi->string()) != fold(pi->string())) {
+		if (pi == p.end()
+		    || server::card_folder::foldCase(fi->string()) != server::card_folder::foldCase(pi->string())) {
 			return false;
 		}
 	}
@@ -440,7 +402,7 @@ int cmdRoll(int argc, char** argv) {
 	cfg.callbacks.onError = [](std::string_view msg) {
 		std::fprintf(stderr, "roll: %.*s\n", static_cast<int>(msg.size()), msg.data());
 	};
-	cfg.onCardProgress = [](uint32_t, uint32_t) { gFrames.alive(); };
+	cfg.onCardProgress = [](uint32_t, uint32_t) { alive(); };
 	std::string bootError;
 	if (!engine.boot(cfg, &bootError)) {
 		std::fprintf(stderr, "roll: %s\n", bootError.c_str());
@@ -461,7 +423,7 @@ int cmdRoll(int argc, char** argv) {
 				std::this_thread::sleep_for(std::chrono::seconds(1));
 			}
 		}
-		gFrames.alive();
+		alive();
 		if (freezeAt >= 0.0 && engine.virtualSeconds() >= freezeAt) {
 			core::Engine::freeze("TEST");
 		}
