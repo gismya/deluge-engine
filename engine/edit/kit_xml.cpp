@@ -2,7 +2,10 @@
 #include "edit/kit_xml.h"
 
 #include <cctype>
+#include <charconv>
 #include <cstddef>
+#include <system_error>
+#include <utility>
 
 namespace deluge::engine::edit {
 
@@ -215,6 +218,83 @@ std::string drumKind(std::string_view element) {
 		return "gate";
 	}
 	return isDrumTag(t.name) ? "sound" : std::string{};
+}
+
+namespace {
+
+constexpr std::string_view kSelectedOpen = "<selectedDrumIndex>";
+constexpr std::string_view kSelectedClose = "</selectedDrumIndex>";
+
+// Where the tail's <selectedDrumIndex> element starts and ends (past its closing tag); npos when it has none.
+std::pair<size_t, size_t> selectedElement(std::string_view tail) {
+	const size_t at = tail.find(kSelectedOpen);
+	if (at == std::string_view::npos) {
+		return {std::string_view::npos, std::string_view::npos};
+	}
+	const size_t close = tail.find(kSelectedClose, at);
+	return {at, close == std::string_view::npos ? std::string_view::npos : close + kSelectedClose.size()};
+}
+
+} // namespace
+
+int32_t selectedDrumIndex(std::string_view tail) {
+	const auto [at, end] = selectedElement(tail);
+	if (at == std::string_view::npos || end == std::string_view::npos) {
+		return -1;
+	}
+	const size_t from = at + kSelectedOpen.size();
+	const std::string_view text = tail.substr(from, end - kSelectedClose.size() - from);
+	int32_t value = 0;
+	const auto r = std::from_chars(text.data(), text.data() + text.size(), value);
+	return r.ec == std::errc{} && r.ptr == text.data() + text.size() && value >= 0 ? value : -1;
+}
+
+std::string withSelectedDrumIndex(std::string_view tail, int32_t index) {
+	const auto [at, end] = selectedElement(tail);
+	std::string out(tail);
+	if (at != std::string_view::npos && end != std::string_view::npos) {
+		// The whole line the writer gave it: its indent and the line break before it.
+		size_t from = at;
+		while (from > 0 && (tail[from - 1] == '\t' || tail[from - 1] == ' ')) {
+			--from;
+		}
+		if (from > 0 && tail[from - 1] == '\n') {
+			--from;
+		}
+		out.erase(from, end - from);
+	}
+	if (index < 0) {
+		return out;
+	}
+	const size_t after = out.find('>');
+	const std::string element =
+	    "\n\t" + std::string(kSelectedOpen) + std::to_string(index) + std::string(kSelectedClose);
+	out.insert(after == std::string::npos ? out.size() : after + 1, element);
+	return out;
+}
+
+int32_t selectionAfterAdd(int32_t selected, int32_t at) {
+	return selected >= at ? selected + 1 : selected;
+}
+
+int32_t selectionAfterRemove(int32_t selected, int32_t at) {
+	return selected == at ? -1 : selected > at ? selected - 1 : selected;
+}
+
+int32_t selectionAfterMove(int32_t selected, int32_t from, int32_t to) {
+	if (selected < 0) {
+		return selected;
+	}
+	if (selected == from) {
+		return to;
+	}
+	if (from < selected && selected <= to) {
+		return selected - 1;
+	}
+	if (to <= selected && selected < from) {
+		return selected + 1;
+	}
+	return selected;
 }
 
 } // namespace deluge::engine::edit

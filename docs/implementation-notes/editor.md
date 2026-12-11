@@ -50,6 +50,9 @@ Part of the [implementation notes](../implementation-notes.md): the settings cat
 - **A drum with no `<patchCables>` reads with none**, unlike a Synth, which gets the default aftertouch and y cables.
   (E52)
 - **A drum's arp settings are its own** (`Drum::arpSettings`); a Synth's, and Kit FX's, are the clip's. (E52)
+- **A Kit file's `<selectedDrumIndex>` comes after `</soundSources>`**, and `Kit::getDrumFromIndex` reads an index past
+  the end as the first drum: a drum-list rewrite must move the index with its drum, or undo isn't byte-exact.
+  (E52)
 
 ## Starting sounds (`engine/roll/`, `templates/`)
 

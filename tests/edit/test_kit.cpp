@@ -77,6 +77,32 @@ void testKitXml() {
 	CHECK(!edit::drumElement("<sound><name>x</name>", &element, &error));
 	CHECK(!edit::drumElement("", &element, &error));
 	CHECK(edit::drumKind("<kit>").empty());
+
+	// The selected drum's index (the writer's <selectedDrumIndex>, after </soundSources>) follows its drum.
+	CHECK(edit::selectedDrumIndex(kit.tail) == 0);
+	CHECK(edit::selectedDrumIndex("</soundSources>\n</kit>\n") == -1);
+	const std::string moved = edit::withSelectedDrumIndex(kit.tail, 3);
+	CHECK_MSG(moved == "</soundSources>\n\t<selectedDrumIndex>3</selectedDrumIndex>\n</kit>\n", moved);
+	const std::string none = edit::withSelectedDrumIndex(kit.tail, -1);
+	CHECK_MSG(none == "</soundSources>\n</kit>\n", none);
+	CHECK(edit::withSelectedDrumIndex(none, 2) == edit::withSelectedDrumIndex(kit.tail, 2));
+	CHECK(edit::withSelectedDrumIndex(none, -1) == none);
+	// Adding at 1 (after drum 0) moves a selection at 1 or later on; removing it takes a selection on it away.
+	CHECK(edit::selectionAfterAdd(-1, 1) == -1 && edit::selectionAfterAdd(0, 1) == 0);
+	CHECK(edit::selectionAfterAdd(1, 1) == 2 && edit::selectionAfterAdd(3, 0) == 4);
+	CHECK(edit::selectionAfterRemove(-1, 1) == -1 && edit::selectionAfterRemove(0, 1) == 0);
+	CHECK(edit::selectionAfterRemove(1, 1) == -1 && edit::selectionAfterRemove(3, 1) == 2);
+	// Moving: the moved drum's selection goes with it; the drums between shift by one.
+	CHECK(edit::selectionAfterMove(3, 3, 0) == 0 && edit::selectionAfterMove(0, 3, 0) == 1);
+	CHECK(edit::selectionAfterMove(2, 0, 3) == 1 && edit::selectionAfterMove(0, 0, 3) == 3);
+	CHECK(edit::selectionAfterMove(1, 2, 3) == 1 && edit::selectionAfterMove(-1, 0, 3) == -1);
+	for (int32_t sel = -1; sel < 4; ++sel) {
+		for (int32_t f = 0; f < 4; ++f) {
+			for (int32_t to = 0; to < 4; ++to) {
+				CHECK(edit::selectionAfterMove(edit::selectionAfterMove(sel, f, to), to, f) == sel);
+			}
+		}
+	}
 }
 
 // ---- The Engine.
@@ -287,9 +313,20 @@ void testEdits(core::Engine& engine) {
 	// An empty name is refused.
 	const core::EditResult empty = engine.edit(edit1(txt("soundSources.0.name", "")));
 	CHECK(errorOf(empty, "soundSources.0.name") != nullptr);
-	// Hidden in a drum: refused like any hidden Setting.
+	// Another drum's name, in any case, is refused (RenameDrumUI::trySetName); the drum's own is fine.
+	const core::EditResult dup = engine.edit(edit1(txt("soundSources.0.name", "ride")));
+	const core::EditError* dupError = errorOf(dup, "soundSources.0.name");
+	CHECK_MSG(dupError != nullptr && dupError->message.find("another drum has this name") != std::string::npos,
+	          describe(dup));
+	CHECK(engine.soundState().drums[0].name == "CLAP");
+	const core::EditResult own = engine.edit(edit1(txt("soundSources.0.name", "clap")));
+	CHECK_MSG(own.errors.empty(), describe(own));
+	CHECK(engine.edit(edit1(txt("soundSources.0.name", "CLAP"))).errors.empty());
+	// Hidden in a drum: refused like any hidden Setting, with the drum's reason.
 	const core::EditResult hidden = engine.edit(edit1(num("soundSources.0.defaultParams.chordPolyphony", 5)));
-	CHECK_MSG(errorOf(hidden, "soundSources.0.defaultParams.chordPolyphony") != nullptr, describe(hidden));
+	const core::EditError* hiddenError = errorOf(hidden, "soundSources.0.defaultParams.chordPolyphony");
+	CHECK_MSG(hiddenError != nullptr && hiddenError->message.find("(Not in a Kit drum)") != std::string::npos,
+	          describe(hidden));
 	// A whole hidden list comes back when a drum's changes (the filter off hides its params).
 	const core::EditResult off = engine.edit(edit1(txt("soundSources.1.lpfMode", "Off")));
 	CHECK_MSG(off.hiddenChanged, describe(off));
@@ -422,6 +459,58 @@ void testRewrite(core::Engine& engine) {
 	CHECK_MSG(written(engine) == first, "a written Kit re-writes byte for byte");
 }
 
+// The writer's <selectedDrumIndex> in a written Kit, -1 for none.
+int32_t selectedIn(const std::string& xml) {
+	edit::KitXml k;
+	std::string error;
+	return edit::splitKitXml(xml, &k, &error) ? edit::selectedDrumIndex(k.tail) : -2;
+}
+
+// The selected drum follows its drum through EditKit, so each change's undo gives the Kit back byte for byte: here
+// with the last drum selected (an index past the end reads as the first drum, Kit::getDrumFromIndex).
+void testSelectedDrum(core::Engine& engine) {
+	std::string xml = written(engine);
+	const size_t list = xml.find("</soundSources>");
+	CHECK(list != std::string::npos && selectedIn(xml) == -1);
+	if (list == std::string::npos) {
+		return;
+	}
+	xml.insert(list + std::strlen("</soundSources>"), "\n\t<selectedDrumIndex>3</selectedDrumIndex>");
+	core::OpenSoundRequest r;
+	r.xml = xml;
+	r.name = "selected";
+	CHECK_MSG(engine.openSound(r).ok, "the Kit with drum 3 selected opens");
+	const std::string start = written(engine);
+	CHECK_MSG(selectedIn(start) == 3, std::to_string(selectedIn(start)));
+
+	// Remove a drum before it, and undo.
+	core::KitChangeResult rm = remove(engine, 0);
+	CHECK_MSG(rm.ok, rm.error);
+	CHECK_MSG(selectedIn(written(engine)) == 2, std::to_string(selectedIn(written(engine))));
+	if (rm.removedXml.size() == 1) {
+		CHECK(add(engine, -1, &rm.removedXml[0]).ok);
+		CHECK_MSG(written(engine) == start, "remove 0 and its undo give the Kit it was");
+	}
+	// Remove the selected drum: none is selected (Kit::removeDrum); its undo selects it again.
+	rm = remove(engine, 3);
+	CHECK_MSG(rm.ok, rm.error);
+	CHECK_MSG(selectedIn(written(engine)) == -1, std::to_string(selectedIn(written(engine))));
+	if (rm.removedXml.size() == 1) {
+		const core::KitChangeResult back = add(engine, 2, &rm.removedXml[0]);
+		CHECK_MSG(back.ok, back.error);
+		CHECK_MSG(written(engine) == start, "removing the selected drum and its undo give the Kit it was");
+	}
+	// Move the selected drum, and back; move another drum past it, and back.
+	CHECK(move(engine, 3, 0).ok);
+	CHECK_MSG(selectedIn(written(engine)) == 0, std::to_string(selectedIn(written(engine))));
+	CHECK(move(engine, 0, 3).ok);
+	CHECK_MSG(written(engine) == start, "a move of the selected drum and its undo give the Kit it was");
+	CHECK(move(engine, 0, 3).ok);
+	CHECK_MSG(selectedIn(written(engine)) == 2, std::to_string(selectedIn(written(engine))));
+	CHECK(move(engine, 3, 0).ok);
+	CHECK_MSG(written(engine) == start, "a move past the selected drum and its undo give the Kit it was");
+}
+
 // EditKit on a Synth, or with nothing open, is refused.
 void testRefusals(core::Engine& engine) {
 	core::OpenSoundRequest r;
@@ -531,6 +620,7 @@ int runEngineTests(const std::string& card, const std::string& tmp) {
 	testEditKit(engine);
 	testNotes(engine);
 	testRewrite(engine);
+	testSelectedDrum(engine);
 	testRefusals(engine);
 	renderUntil(engine, 10.0, [&] { return engine.voiceCount() == 0; });
 	CHECK(engine.voiceCount() == 0);

@@ -60,11 +60,11 @@ class FreezeInfo {
   String get summary => loaded.isEmpty ? code : '$code ($loaded)';
 
   Map<String, dynamic> toJson() => {
-    'code': code,
-    'message': message,
-    'loaded': loaded,
-    'timestamp': timestamp.toIso8601String(),
-  };
+        'code': code,
+        'message': message,
+        'loaded': loaded,
+        'timestamp': timestamp.toIso8601String(),
+      };
 }
 
 /// Emitted whenever a [Backend] changes lifecycle state.
@@ -119,8 +119,9 @@ abstract class Backend {
   String? get errorMessage;
 
   /// Capabilities advertised in `Hello.capabilities` (spec §7.2).
-  Set<String> get capabilities =>
-      Set<String>.unmodifiable(hello?.capabilities ?? const <String>[]);
+  Set<String> get capabilities => Set<String>.unmodifiable(
+        hello?.capabilities ?? const <String>[],
+      );
 
   /// Whether the connected Backend advertised [capability].
   bool hasCapability(String capability) =>
@@ -176,36 +177,49 @@ extension BackendCommands on Backend {
     int note = 60,
     int velocity = 100,
     int ms = 600,
-  }) => send(
-    pb.ToEngine(
-      audition: pb.Audition(path: path, note: note, velocity: velocity, ms: ms),
-    ),
-  );
+  }) =>
+      send(
+        pb.ToEngine(
+          audition: pb.Audition(
+            path: path,
+            note: note,
+            velocity: velocity,
+            ms: ms,
+          ),
+        ),
+      );
 
   Future<void> sendNote({
     required int channel,
     required int note,
     int velocity = 100,
     required bool on,
-  }) => send(
-    pb.ToEngine(
-      note: pb.Note(channel: channel, note: note, velocity: velocity, on: on),
-    ),
-  );
+  }) =>
+      send(
+        pb.ToEngine(
+          note: pb.Note(
+            channel: channel,
+            note: note,
+            velocity: velocity,
+            on: on,
+          ),
+        ),
+      );
 
   Future<void> setDevices({
     String audioOutput = '',
     List<String> midiInputs = const [],
     String delugePort = '',
-  }) => send(
-    pb.ToEngine(
-      setDevices: pb.SetDevices(
-        audioOutput: audioOutput,
-        midiInputs: midiInputs,
-        delugePort: delugePort,
-      ),
-    ),
-  );
+  }) =>
+      send(
+        pb.ToEngine(
+          setDevices: pb.SetDevices(
+            audioOutput: audioOutput,
+            midiInputs: midiInputs,
+            delugePort: delugePort,
+          ),
+        ),
+      );
 
   Future<void> renderPiece(pb.RenderPiece request) =>
       send(pb.ToEngine(renderPiece: request));
@@ -214,10 +228,8 @@ extension BackendCommands on Backend {
       send(pb.ToEngine(cancelRender: pb.CancelRender(id: id)));
 
   Future<void> play(String wavPath, double positionS) => send(
-    pb.ToEngine(
-      play: pb.Play(wavPath: wavPath, positionS: positionS),
-    ),
-  );
+        pb.ToEngine(play: pb.Play(wavPath: wavPath, positionS: positionS)),
+      );
 
   Future<void> seek(double positionS) =>
       send(pb.ToEngine(seek: pb.Seek(positionS: positionS)));
@@ -232,7 +244,8 @@ extension BackendCommands on Backend {
   Future<void> openSound(pb.OpenSound request) =>
       send(pb.ToEngine(openSound: request));
 
-  Future<void> closeSound() => send(pb.ToEngine(closeSound: pb.CloseSound()));
+  Future<void> closeSound() =>
+      send(pb.ToEngine(closeSound: pb.CloseSound()));
 
   Future<void> editSound(pb.Edit edit) => send(pb.ToEngine(edit: edit));
 
@@ -243,28 +256,28 @@ extension BackendCommands on Backend {
   /// [xml] (one drum element, such as a `KitChanged.removed_xml`) or, without,
   /// the firmware's new drum. One reply: KitChanged or ErrorReply{edit_kit}.
   Future<void> addDrum({int after = -1, String? xml}) => send(
-    pb.ToEngine(
-      editKit: pb.EditKit(
-        addDrum: xml == null
-            ? pb.AddDrum(after: after)
-            : pb.AddDrum(after: after, xml: xml),
-      ),
-    ),
-  );
+        pb.ToEngine(
+          editKit: pb.EditKit(
+            addDrum: xml == null
+                ? pb.AddDrum(after: after)
+                : pb.AddDrum(after: after, xml: xml),
+          ),
+        ),
+      );
 
   Future<void> removeDrum(int index) => send(
-    pb.ToEngine(
-      editKit: pb.EditKit(removeDrum: pb.RemoveDrum(index: index)),
-    ),
-  );
+        pb.ToEngine(
+          editKit: pb.EditKit(removeDrum: pb.RemoveDrum(index: index)),
+        ),
+      );
 
   Future<void> moveDrum({required int from, required int to}) => send(
-    pb.ToEngine(
-      editKit: pb.EditKit(
-        moveDrum: pb.MoveDrum(fromIndex: from, toIndex: to),
-      ),
-    ),
-  );
+        pb.ToEngine(
+          editKit: pb.EditKit(
+            moveDrum: pb.MoveDrum(fromIndex: from, toIndex: to),
+          ),
+        ),
+      );
 
   Future<void> saveSound({required String path, bool overwrite = false}) =>
       send(
@@ -277,11 +290,16 @@ extension BackendCommands on Backend {
     required String id,
     required String path,
     pb.SendToDeluge_OnClash onClash = pb.SendToDeluge_OnClash.ASK,
-  }) => send(
-    pb.ToEngine(
-      sendToDeluge: pb.SendToDeluge(id: id, path: path, onClash: onClash),
-    ),
-  );
+  }) =>
+      send(
+        pb.ToEngine(
+          sendToDeluge: pb.SendToDeluge(
+            id: id,
+            path: path,
+            onClash: onClash,
+          ),
+        ),
+      );
 
   Future<void> cancelSend(String id) =>
       send(pb.ToEngine(cancelSend: pb.CancelSend(id: id)));

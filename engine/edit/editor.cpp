@@ -267,6 +267,9 @@ struct EditorSound {
 	std::vector<Ramp> ramps;
 	// A Kit's hidden lists by target (Kit FX, then each drum), so an Edit to one reports the whole list (E52).
 	std::vector<std::vector<HiddenSetting>> kitHidden;
+	// The element of the selected drum a remove_drum took (the Kit has none selected since, as Kit::removeDrum
+	// leaves it): an add_drum of the same bytes, its undo, selects it again, so the file comes back byte for byte.
+	std::string removedSelectedDrum;
 };
 
 EditorSound gEditor;
@@ -812,7 +815,14 @@ std::string applySetting(const SettingEntry* e, const SettingValue& want, bool d
 		if (want.value.text.empty()) {
 			return "wrong value: a drum's name isn't empty";
 		}
-		drumRow(gTarget)->drum->drumName = want.value.text;
+		// RenameDrumUI::trySetName refuses another drum's name, whatever its case: the Deluge matches NoteRows to
+		// drums by name when a clip changes Kit.
+		Drum* drum = drumRow(gTarget)->drum;
+		const Drum* other = kit()->getDrumFromName(want.value.text);
+		if (other != nullptr && other != drum) {
+			return "wrong value: another drum has this name (Duplicate names)";
+		}
+		drum->drumName = want.value.text;
 		return {};
 	}
 	}
@@ -820,7 +830,8 @@ std::string applySetting(const SettingEntry* e, const SettingValue& want, bool d
 }
 
 std::string hiddenError(size_t i) {
-	const char* reason = edit::menuSetting(i).hiddenReason;
+	const edit::MenuSettingInfo& info = edit::menuSetting(i);
+	const char* reason = gTarget >= 0 && info.notInKitDrum ? kNotInKitDrum : info.hiddenReason; // as hiddenNow
 	return std::string("hidden: the menu doesn't show this Setting now")
 	       + (reason != nullptr ? std::string(" (") + reason + ")" : "");
 }
@@ -1375,6 +1386,9 @@ KitChangeResult Engine::editKit(const EditKitRequest& request) {
 	}
 	std::vector<std::string>& drums = kitXml.drums;
 	const auto n = static_cast<int32_t>(drums.size());
+	// The selected drum's index moves with its drum (the writer writes it after the list; kit_xml.h).
+	int32_t selected = edit::selectedDrumIndex(kitXml.tail);
+	std::string removedSelected = gEditor.removedSelectedDrum;
 	auto inRange = [n](int32_t i) { return i >= 0 && i < n; };
 	switch (request.op) {
 	case EditKitRequest::Op::AddDrum: {
@@ -1388,7 +1402,13 @@ KitChangeResult Engine::editKit(const EditKitRequest& request) {
 		if (!made) {
 			return result;
 		}
-		drums.insert(drums.begin() + request.after + 1, std::move(element));
+		const int32_t at = request.after + 1;
+		selected = edit::selectionAfterAdd(selected, at);
+		if (selected < 0 && !removedSelected.empty() && element == removedSelected) {
+			selected = at;
+			removedSelected.clear();
+		}
+		drums.insert(drums.begin() + at, std::move(element));
 		break;
 	}
 	case EditKitRequest::Op::RemoveDrum:
@@ -1401,6 +1421,10 @@ KitChangeResult Engine::editKit(const EditKitRequest& request) {
 			return result;
 		}
 		result.removedXml.push_back(drums[request.index]);
+		if (selected == request.index) {
+			removedSelected = drums[request.index];
+		}
+		selected = edit::selectionAfterRemove(selected, request.index);
 		drums.erase(drums.begin() + request.index);
 		break;
 	case EditKitRequest::Op::MoveDrum: {
@@ -1411,9 +1435,11 @@ KitChangeResult Engine::editKit(const EditKitRequest& request) {
 		std::string moving = std::move(drums[request.from]);
 		drums.erase(drums.begin() + request.from);
 		drums.insert(drums.begin() + request.to, std::move(moving));
+		selected = edit::selectionAfterMove(selected, request.from, request.to);
 		break;
 	}
 	}
+	kitXml.tail = edit::withSelectedDrumIndex(kitXml.tail, selected);
 	detail::SetupBusy busy;
 	if (!openBytes(*this, edit::joinKitXml(kitXml), &result.error)) {
 		result.removedXml.clear();
@@ -1425,6 +1451,7 @@ KitChangeResult Engine::editKit(const EditKitRequest& request) {
 	gEditor.open = true;
 	gEditor.name = name;
 	gEditor.sourcePath = sourcePath;
+	gEditor.removedSelectedDrum = std::move(removedSelected);
 	result.ok = true;
 	result.state = stateNow(false);
 	return result;
