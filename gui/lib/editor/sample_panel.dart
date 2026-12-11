@@ -261,13 +261,18 @@ class _MarkerEditor extends StatelessWidget {
     final e = editor;
     final s = e.samples;
     final whole = s.waveform(path);
-    if (whole == null) {
+    if (whole == null || whole.frames == 0) {
+      // An empty file has no markers to place: x8 and x64 would divide by
+      // its zero frames.
       return Container(
+        key: ValueKey('sample-no-wave-$osc'),
         height: kSampleWaveHeight,
         alignment: Alignment.center,
         decoration: _waveBox(t),
         child: Text(
-          s.waveformError(path) ?? 'Reading the waveform…',
+          whole != null
+              ? 'No waveform: the file holds no audio'
+              : s.waveformError(path) ?? 'Reading the waveform…',
           style: t.small,
         ),
       );

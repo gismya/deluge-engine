@@ -7,6 +7,7 @@ import 'package:deluge_engine_gui/catalogue/catalogue.g.dart';
 import 'package:deluge_engine_gui/catalogue/values.dart';
 import 'package:deluge_engine_gui/model/kit_xml.dart';
 import 'package:deluge_engine_gui/model/recovery_copy.dart';
+import 'package:deluge_engine_gui/model/dx7.dart';
 import 'package:deluge_engine_gui/model/samples.dart';
 import 'package:deluge_engine_gui/model/sound_paths.dart';
 import 'package:deluge_engine_gui/model/undo_stack.dart';
@@ -67,6 +68,17 @@ class EditorModel extends ChangeNotifier {
   /// The card's samples, the sample browser and Add sample… (spec-v2
   /// §13.2, §13.3).
   late final SamplesModel samples = SamplesModel(this);
+
+  /// The DX7 voice's banks, the bank picker and the operator shown
+  /// (spec-v2 §13.4).
+  late final Dx7Model dx7 = Dx7Model(this);
+
+  /// Closes what chooses for the shown sound: the sample browser (not New
+  /// Kit's) and the DX7 bank picker.
+  void _closeChoosers() {
+    samples.closeAssigning();
+    dx7.closePicker();
+  }
 
   // ---- The sound ----
   bool _open = false;
@@ -254,7 +266,7 @@ class EditorModel extends ChangeNotifier {
     _clearSelection();
     // The browser follows the shown drum; Kit FX and an output drum have
     // no sample to choose.
-    if (i == kKitFx || isOutputDrum(i)) samples.closeAssigning();
+    if (i == kKitFx || isOutputDrum(i)) _closeChoosers();
     _notify();
   }
 
@@ -569,7 +581,8 @@ class EditorModel extends ChangeNotifier {
 
   /// Releases and frees the sound, and deletes its recovery copy.
   Future<void> close() async {
-    samples.closeAssigning();
+    _closeChoosers();
+    dx7.soundOpened();
     _soundGeneration++;
     _selected = null;
     // The Engine answers the opens still waiting before it closes: their
@@ -657,13 +670,20 @@ class EditorModel extends ChangeNotifier {
     _setRecovery(r.copyWith(froze: true));
   }
 
-  /// Sets Setting [name] to [v] in one non-drag `Edit`.
-  Future<void> setValue(String name, pb.Value v) async {
+  /// Sets Setting [name] to [v] in one non-drag `Edit`. [then] runs with
+  /// its `SoundChanged` when that comes (never when nothing was sent, or
+  /// the Edit was refused as a whole).
+  Future<void> setValue(
+    String name,
+    pb.Value v, {
+    void Function(pb.SoundChanged reply)? then,
+  }) async {
     if (_opening || kitPending) return;
     _flushDrag();
     final edit = _newEdit(drag: false);
     _addTo(edit, _full(name), v);
     _notify();
+    if (then != null) _afterReply[edit.seq.toInt()] = then;
     await _sendEdit(edit);
   }
 
@@ -686,6 +706,46 @@ class EditorModel extends ChangeNotifier {
     _notify();
     await _sendEdit(out);
   }
+
+  /// Loads voice [index] of DX7 bank [path] into oscillator 1 (in a Kit,
+  /// the shown drum's): `LoadDx7Patch`, an edit in the editor's queue whose
+  /// `SoundChanged` is one undo step (spec-v2 §13.4). [then] runs when that
+  /// reply comes; a refusal says why in the status line.
+  Future<void> loadDx7Patch(
+    String path,
+    int index, {
+    void Function(pb.SoundChanged reply)? then,
+  }) async {
+    if (!_open || _opening || kitPending || kitFx) return;
+    final d = drum;
+    if (d != null && isOutputDrum(d)) return;
+    _flushDrag();
+    final seq = ++_seq;
+    if (_disposed || backend.status != BackendStatus.running) return;
+    final sent = _Sent(seq, null);
+    _inFlight.add(sent);
+    if (then != null) _afterReply[seq] = then;
+    final load = pb.LoadDx7Patch(
+      seq: Int64(seq),
+      osc: 1,
+      path: path,
+      index: index,
+    );
+    if (d != null) load.drum = d;
+    try {
+      await backend.loadDx7Patch(load);
+    } catch (e) {
+      if (_disposed) return;
+      _inFlight.remove(sent);
+      _afterReply.remove(seq);
+      onStatus?.call('Failed to load the voice: $e', error: true);
+      _pumpReplays();
+    }
+  }
+
+  /// What runs when the reply of an edit or a `LoadDx7Patch` comes, by
+  /// its seq.
+  final Map<int, void Function(pb.SoundChanged reply)> _afterReply = {};
 
   /// The sound's XML as the Engine holds it now, to keep it (the roll
   /// history, spec-v2 §11.9). With edits it asks for `GetSoundXml` and waits
@@ -978,6 +1038,7 @@ class EditorModel extends ChangeNotifier {
   Future<void> _sendEdit(pb.Edit edit, {_Replay? replay}) async {
     if (_disposed || _opening || backend.status != BackendStatus.running) {
       if (replay != null) _undo.putBack(replay.step, back: replay.back);
+      _afterReply.remove(edit.seq.toInt());
       return;
     }
     final sent = _Sent(edit.seq.toInt(), replay);
@@ -987,6 +1048,7 @@ class EditorModel extends ChangeNotifier {
     } catch (e) {
       if (_disposed) return;
       if (_inFlight.remove(sent)) _replayFailed(sent);
+      _afterReply.remove(sent.seq);
       onStatus?.call('Failed to send the edit: $e', error: true);
       _pumpReplays();
     }
@@ -1468,6 +1530,7 @@ class EditorModel extends ChangeNotifier {
         final seq = msg.soundChanged.seq.toInt();
         _inFlight.removeWhere((x) => x.seq <= seq);
         _onChanged(msg.soundChanged);
+        _runAfterReply(msg.soundChanged);
         _pumpReplays();
       case pb.FromEngine_Kind.kitChanged:
         final i = _inFlight.indexWhere((x) => x.kit != null);
@@ -1478,6 +1541,9 @@ class EditorModel extends ChangeNotifier {
       case pb.FromEngine_Kind.waveform:
       case pb.FromEngine_Kind.sampleImported:
         samples.handleEvent(msg);
+        return;
+      case pb.FromEngine_Kind.dx7Bank:
+        dx7.handleEvent(msg);
         return;
       case pb.FromEngine_Kind.soundXml:
         // The recovery copy (spec-v2 §11.8); one for a sound since closed
@@ -1494,12 +1560,23 @@ class EditorModel extends ChangeNotifier {
             // It answers the oldest open waiting.
             if (_pendingOpens.isNotEmpty) _pendingOpens.removeAt(0);
           case pb.ToEngine_Kind.edit:
+          case pb.ToEngine_Kind.loadDx7Patch:
             _local.clear();
             _localSeq.clear();
             // It answers the oldest edit waiting (the Engine answers in
-            // order).
+            // order); a load refused changed nothing.
             final i = _inFlight.indexWhere((x) => x.kit == null);
-            if (i >= 0) _replayFailed(_inFlight.removeAt(i));
+            if (i >= 0) {
+              final sent = _inFlight.removeAt(i);
+              _afterReply.remove(sent.seq);
+              _replayFailed(sent);
+            }
+            if (msg.error.answers == pb.ToEngine_Kind.loadDx7Patch) {
+              onStatus?.call(
+                "Couldn't load the voice: ${msg.error.message}",
+                error: true,
+              );
+            }
             _pumpReplays();
           case pb.ToEngine_Kind.editKit:
             // The oldest list change waiting: refused, it changed nothing.
@@ -1513,6 +1590,9 @@ class EditorModel extends ChangeNotifier {
           case pb.ToEngine_Kind.getWaveform:
           case pb.ToEngine_Kind.importSample:
             samples.handleEvent(msg);
+            return;
+          case pb.ToEngine_Kind.listDx7Bank:
+            dx7.handleEvent(msg);
             return;
           default:
             return;
@@ -1549,7 +1629,8 @@ class EditorModel extends ChangeNotifier {
     if (restore == null) {
       // A sound the user opened: a new stack, and a new recovery copy. A
       // reopened recovery copy keeps the Binding it came from.
-      samples.closeAssigning();
+      _closeChoosers();
+      dx7.soundOpened();
       _fromBinding = opening?.fromBinding;
       _soundGeneration++;
       _selected = null;
@@ -1697,6 +1778,19 @@ class EditorModel extends ChangeNotifier {
     return c.deepCopy()..changes.removeWhere((ch) => isNotSavedName(ch.name));
   }
 
+  /// Runs what waits for reply [c] (and any older reply missed).
+  void _runAfterReply(pb.SoundChanged c) {
+    if (_afterReply.isEmpty) return;
+    final seq = c.seq.toInt();
+    final done = [
+      for (final s in _afterReply.keys)
+        if (s <= seq) s,
+    ]..sort();
+    for (final s in done) {
+      _afterReply.remove(s)?.call(c);
+    }
+  }
+
   /// Makes [c] an undo step, or adds it to its drag's step. An undo's or a
   /// redo's reply isn't a step.
   void _recordStep(pb.SoundChanged c) {
@@ -1784,6 +1878,7 @@ class EditorModel extends ChangeNotifier {
     // The Engine that had the asks is gone.
     _xmlAsks.clear();
     samples.reset();
+    dx7.reset();
     if (!_open && _pendingOpens.isEmpty) return;
     _pendingOpens.clear();
     _clear();
@@ -1802,6 +1897,7 @@ class EditorModel extends ChangeNotifier {
     _seqGroup.clear();
     _replaySeqs.clear();
     _inFlight.clear();
+    _afterReply.clear();
     _dropQueuedReplays();
     _open = false;
     _name = '';
@@ -1845,6 +1941,7 @@ class EditorModel extends ChangeNotifier {
     _disposed = true;
     _dragTimer?.cancel();
     samples.dispose();
+    dx7.dispose();
     super.dispose();
   }
 }

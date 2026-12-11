@@ -164,12 +164,42 @@ class FakeEditor {
             soundXml: pb.SoundXml(xml: _xml(), seq: Int64(_lastSeq)),
           ),
         ];
+      case pb.ToEngine_Kind.loadDx7Patch:
+        final load = msg.loadDx7Patch;
+        if (_kit case final kit?) return [kit.loadDx7Patch(load)];
+        if (!_open) return [_error('load_dx7_patch', 'no sound is open')];
+        final error = dx7LoadError(load);
+        if (error != null) return [_error('load_dx7_patch', error)];
+        return [pb.FromEngine(soundChanged: _edit(dx7LoadEdit(load)))];
       case pb.ToEngine_Kind.roll:
         return [roll(msg.roll)];
       default:
         return const [];
     }
   }
+
+  /// Why [load] is refused before anything changes (E54), or null.
+  String? dx7LoadError(pb.LoadDx7Patch load) {
+    if (load.osc != 1) return 'only oscillator 1 can be DX7';
+    if (_text('osc1.type') != 'dx7') return 'oscillator 1 isn\'t DX7';
+    final bank = FakeSamples.dx7Bank(load.path);
+    if (bank == null) return "${load.path} isn't a DX7 bank";
+    if (load.index >= bank.names.length) {
+      return 'no voice ${load.index} in ${load.path}';
+    }
+    return null;
+  }
+
+  /// [load] as the `Edit` of the DX7 Settings its voice sets, with its seq:
+  /// the fake's reply lists what the voice changed, as E54's does.
+  static pb.Edit dx7LoadEdit(pb.LoadDx7Patch load, {String prefix = ''}) =>
+      pb.Edit(
+        seq: load.seq,
+        settings: [
+          for (final e in fakeDx7Voice(load.path, load.index).entries)
+            pb.SettingValue(name: '$prefix${e.key}', value: e.value),
+        ],
+      );
 
   pb.FromEngine _error(String command, String message) => pb.FromEngine(
     error: pb.ErrorReply(command: command, message: message),
@@ -416,7 +446,8 @@ class FakeEditor {
         if (type != 'dx7') {
           hide.addAll(['defaultParams.carrier${n}Feedback', ...dx7]);
         }
-        if (type != 'wavetable') {
+        // A Wavetable's wave index needs its file (E54).
+        if (type != 'wavetable' || _text('osc$n.fileName').isEmpty) {
           hide.add('defaultParams.osc${ab}WavetablePosition');
         }
         if (sample || input) hide.add('defaultParams.osc${ab}PulseWidth');
@@ -437,7 +468,9 @@ class FakeEditor {
         ]);
         if (fm || !input) hide.add('osc$n.linearInterpolation');
       }
-      if (sample && !loaded) {
+      // A Sample or a Wavetable needs a file for its transpose.
+      final needsFile = sample || type == 'wavetable';
+      if (needsFile && _text('osc$n.fileName').isEmpty) {
         hide.addAll(['osc$n.transpose', 'osc$n.cents']);
       }
       // The File browser: Subtractive, or Ringmod's Wavetable.
@@ -850,7 +883,10 @@ class FakeEditor {
     }
     if (path.isEmpty) {
       _values[name] = pb.Value(text: '');
-      _values['osc$n.sampleRanges'] = numberValue(0);
+      // A Wavetable keeps its one range (E54).
+      _values['osc$n.sampleRanges'] = numberValue(
+        _text('osc$n.type') == 'wavetable' ? 1 : 0,
+      );
       for (final m in kMarkerNames) {
         _values['osc$n.zone.$m'] = numberValue(0);
       }
@@ -858,6 +894,7 @@ class FakeEditor {
     }
     final file = samples.file(path);
     if (file == null) return "the card hasn't got $path";
+    if (_text('osc$n.type') == 'wavetable') return _loadWavetable(n, file);
     _values['osc$n.type'] = pb.Value(text: 'sample');
     _values[name] = pb.Value(text: path);
     _values['osc$n.sampleRanges'] = numberValue(1);
@@ -872,6 +909,23 @@ class FakeEditor {
     }
     _values['osc$n.transpose'] = numberValue(0);
     _values['osc$n.cents'] = numberValue(0);
+    final volume = 'defaultParams.osc${n == 1 ? 'A' : 'B'}Volume';
+    if ((_values[volume]?.number ?? Int64.ZERO) == Int64(-2147483648)) {
+      _values[volume] = numberValue(2147483647);
+    }
+    return null;
+  }
+
+  /// Loads [file] into Wavetable oscillator [n] as E54 does: the type
+  /// stays, and a file that isn't a wavetable (stereo, or not whole cycles)
+  /// is refused.
+  String? _loadWavetable(int n, FakeSampleFile file) {
+    if (file.cycles == 0 || file.channels != 1) {
+      return "${file.name} isn't a wavetable: it needs one channel and a "
+          'clm chunk or whole 2048-frame cycles';
+    }
+    _values['osc$n.fileName'] = pb.Value(text: file.path);
+    _values['osc$n.sampleRanges'] = numberValue(1);
     final volume = 'defaultParams.osc${n == 1 ? 'A' : 'B'}Volume';
     if ((_values[volume]?.number ?? Int64.ZERO) == Int64(-2147483648)) {
       _values[volume] = numberValue(2147483647);
@@ -1249,4 +1303,37 @@ class FakeEditor {
     h = (h * 1103515245 + 12345) & 0x7fffffff;
     return lo + h % (hi - lo + 1);
   }
+}
+
+/// Voice [index] of fake bank [path] as `osc1.dx7patch.*` values: invented
+/// from the two numbers, the same each time, named as the bank lists it
+/// (ten characters, padded with spaces, as E54's `name`).
+Map<String, pb.Value> fakeDx7Voice(String path, int index) {
+  final bank = FakeSamples.dx7Bank(path);
+  final seed = (path.length * 31 + index * 17) & 0x7fffffff;
+  int pick(int salt, int lo, int hi) =>
+      lo + ((seed * 2654435761 + salt * 40503) & 0xffff) % (hi - lo + 1);
+  final name = (bank == null ? 'INIT VOICE' : bank.names[index]).padRight(10);
+  const p = 'osc1.dx7patch';
+  return {
+    '$p.algorithm': numberValue(pick(1, 0, 31)),
+    '$p.feedback': numberValue(pick(2, 0, 7)),
+    '$p.lfoSpeed': numberValue(pick(3, 10, 60)),
+    '$p.lfoPitchModDepth': numberValue(pick(4, 0, 20)),
+    '$p.transpose': numberValue(24),
+    '$p.name': pb.Value(text: name.substring(0, 10)),
+    for (var k = 1; k <= 6; k++) ...{
+      '$p.op$k.outputLevel': numberValue(k == 1 ? 99 : pick(10 + k, 50, 99)),
+      '$p.op$k.freqCoarse': numberValue(pick(20 + k, 0, 7)),
+      '$p.op$k.freqFine': numberValue(0),
+      '$p.op$k.rate1': numberValue(pick(30 + k, 60, 99)),
+      '$p.op$k.rate2': numberValue(pick(40 + k, 20, 80)),
+      '$p.op$k.rate3': numberValue(pick(50 + k, 10, 70)),
+      '$p.op$k.rate4': numberValue(pick(60 + k, 30, 80)),
+      '$p.op$k.level1': numberValue(99),
+      '$p.op$k.level2': numberValue(pick(70 + k, 60, 95)),
+      '$p.op$k.level3': numberValue(pick(80 + k, 0, 80)),
+      '$p.op$k.level4': numberValue(0),
+    },
+  };
 }

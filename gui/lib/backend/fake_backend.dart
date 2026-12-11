@@ -735,11 +735,15 @@ class FakeBackend extends Backend {
       // The slicer (E58): the fake has none yet (G35).
       case pb.ToEngine_Kind.sliceSample:
         _emitUnimplemented('slice_sample');
-      // DX7 banks (E54): the fake has none yet (G33), and doesn't offer `dx7_banks`.
+      // DX7 banks (spec-v2 §13.4): offered with `dx7_banks`.
       case pb.ToEngine_Kind.listDx7Bank:
-        _emitUnimplemented('list_dx7_bank');
+        if (!hasCapability(Capabilities.dx7Banks)) {
+          _emitUnimplemented('list_dx7_bank');
+        } else {
+          _emit(samples.listDx7Bank(message.listDx7Bank));
+        }
       case pb.ToEngine_Kind.loadDx7Patch:
-        _emitUnimplemented('load_dx7_patch');
+        _editorCommand(message, 'load_dx7_patch', Capabilities.dx7Banks);
       case pb.ToEngine_Kind.notSet:
         _emit(
           pb.FromEngine(

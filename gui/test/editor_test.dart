@@ -266,9 +266,28 @@ void main() {
     // The catalogue has no read-only row left: E53 made the markers editable,
     // E54 the DX7 voice, whose parameters G33's DX7 view shows.
     const mode = 'osc1.dx7enginemode';
+    // It comes after G33's DX7 view, further down the pane.
+    await tester.scrollUntilVisible(
+      _key('setting-$mode'),
+      400,
+      scrollable: find
+          .descendant(
+            of: find.byType(DetailPane),
+            matching: find.byType(Scrollable),
+          )
+          .first,
+    );
     expect(_key('setting-$mode'), findsOneWidget);
     expect(_key('setting-note-$mode'), findsNothing);
-    expect(_key('setting-osc1.dx7patch.algorithm'), findsNothing);
+    // The voice's parameters show only in G33's DX7 view.
+    expect(_key('setting-osc1.dx7patch.algorithm'), findsOneWidget);
+    expect(
+      find.descendant(
+        of: _key('dx7-panel'),
+        matching: _key('setting-osc1.dx7patch.algorithm'),
+      ),
+      findsOneWidget,
+    );
   });
 
   testWidgets('a read_only Setting is greyed: Not editable in the app yet', (
