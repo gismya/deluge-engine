@@ -24,9 +24,10 @@ enum class ExistsStatus {
 };
 
 // Whether the Deluge has `delugePath` (with a leading '/'): `open` for reading (retried once) and `close`. Exists sets
-// `sizeOut` (when given) to the file's size from the open's reply. Error says why in `errorOut`.
+// `sizeOut` (when given) to the file's size from the open's reply. Error says why in `errorOut`, after `failPrefix`.
 ExistsStatus probeExists(SmSysexClient& client, std::string_view delugePath, const SendOptions& opts,
-                         std::string& errorOut, uint64_t* sizeOut = nullptr);
+                         std::string& errorOut, uint64_t* sizeOut = nullptr,
+                         std::string_view failPrefix = "clash check open failed: ");
 
 // Steps 2 and 3: the path the file goes to. Replace takes `normPath` as it is; Ask and Fail stop with Clash when the
 // Deluge has it; Keep both takes the first free `<name> 2.XML` .... Ok with `path`, or Clash, Cancelled or Error with

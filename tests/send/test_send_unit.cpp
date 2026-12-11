@@ -66,6 +66,10 @@ public:
 		uint32_t failCloseFid = 0;
 		int dropDirReplies = 0;     // this many `dir` requests get no reply
 		size_t maxDirReplyBytes = 0; // a longer `dir` reply is dropped whole, as over DIN (0: no limit)
+		std::vector<std::string> hideFromDir; // names `dir` leaves out, though the files are there
+		bool unparsableDirEntry = false;      // each `dir` list starts with an entry that has no name
+		// After an `open` for reading of this path answers "no file", the file appears (the Deluge recorded it).
+		std::string appearsAfterProbe;
 	};
 
 	Faults faults;
@@ -241,6 +245,10 @@ public:
 				if (it == files.end()) {
 					const std::string body = "{\"^open\": {\n\"fid\": 0,\n\"size\": 0,\n\"err\": 4}}";
 					reply("open_r", makeReply(snd::kCmdJsonReply, msgId, body));
+					if (!faults.appearsAfterProbe.empty() && path == faults.appearsAfterProbe) {
+						files[path] = std::vector<uint8_t>(321, 0x5A);
+						faults.appearsAfterProbe.clear();
+					}
 				}
 				else {
 					const uint32_t fid = nextFid++;
@@ -374,7 +382,10 @@ public:
 				const std::string rest = filePath.substr(prefix.size());
 				const size_t slash = rest.find('/');
 				if (slash == std::string::npos) {
-					entries.push_back({rest, {bytes.size(), 0x20}});
+					if (std::find(faults.hideFromDir.begin(), faults.hideFromDir.end(), rest)
+					    == faults.hideFromDir.end()) {
+						entries.push_back({rest, {bytes.size(), 0x20}});
+					}
 				}
 				else if (std::none_of(entries.begin(), entries.end(),
 				                      [&](const auto& e) { return e.first == rest.substr(0, slash); })) {
@@ -383,6 +394,9 @@ public:
 			}
 			const int err = entries.empty() && path != "/" ? snd::kFrNoPath : snd::kFrOk;
 			std::string body = "{\"^dir\": {\n\"list\": [";
+			if (faults.unparsableDirEntry && err == snd::kFrOk) {
+				body += "\n{\"size\": 7, \"attr\": 32},";
+			}
 			for (int i = offset; err == snd::kFrOk && i < static_cast<int>(entries.size()) && i < offset + lines; ++i) {
 				body += std::string(i == offset ? "" : ",") + "\n{\"name\": \"" + entries[i].first
 				        + "\", \"size\": " + std::to_string(entries[i].second.first)
@@ -1242,7 +1256,7 @@ void testSendsOnlyTheMissingSampleThenThePresetLast() {
 	opts.onProgress = [&](const snd::SendProgress& p) {
 		progress.push_back(p);
 		CHECK(p.plan != nullptr);
-		if (p.plan != nullptr) {
+		if (p.plan != nullptr && !p.plan->files.empty()) {
 			plans.push_back(p.plan->files);
 			CHECK(p.plan->present == std::vector<std::string>{"SAMPLES/E55/Kick.wav"});
 		}
@@ -1267,6 +1281,10 @@ void testSendsOnlyTheMissingSampleThenThePresetLast() {
 	// Progress counts every byte sent, over both files, file by file.
 	const uint64_t total = snare.size() + preset.size();
 	CHECK(!progress.empty());
+	// The first, while the Deluge is checked, has no files yet.
+	CHECK(!progress.empty() && progress.front().plan != nullptr && progress.front().plan == progress.back().plan);
+	CHECK(progress.front().totalBytes == 0 && plans.size() + 1 == progress.size());
+	progress.erase(progress.begin());
 	CHECK(std::all_of(progress.begin(), progress.end(), [&](const auto& p) { return p.totalBytes == total; }));
 	CHECK(progress.back().doneBytes == total);
 	CHECK(progress.front().doneBytes == 0 && progress.front().current == 0);
@@ -1321,8 +1339,8 @@ void testCancelDuringASampleLeavesNoPartialFileAndNoPreset() {
 	opts.timeout = std::chrono::milliseconds(20);
 	opts.isCancelled = [&] { return cancel; };
 	opts.onProgress = [&](const snd::SendProgress& p) {
-		if (p.plan != nullptr && p.plan->files[p.current].cardPath == "SAMPLES/E55/Snare.wav"
-		    && p.fileDoneBytes >= 512) {
+		if (p.plan != nullptr && p.current < p.plan->files.size()
+		    && p.plan->files[p.current].cardPath == "SAMPLES/E55/Snare.wav" && p.fileDoneBytes >= 512) {
 			cancel = true;
 		}
 	};
@@ -1482,6 +1500,104 @@ void testSampleWithAPathThatCantBeSentFailsBeforeTheLink() {
 	CHECK(opened == 0);
 }
 
+void testListingThatCantBeReadIsCheckedFileByFile() {
+	const auto kick = pattern(1300, 1);
+	const auto snare = pattern(1100, 2);
+	TempCard card("unparsed", {{"SAMPLES/E55/Kick.wav", kick}, {"SAMPLES/E55/Snare.wav", snare},
+	                           {"SYNTHS/E55 Two.XML", textBytes(kTwoSamplePreset)}});
+	MockDelugeLink mock;
+	mock.files["/SAMPLES/E55/Kick.wav"] = pattern(1300, 9);
+	mock.files["/SAMPLES/E55/Snare.wav"] = pattern(1100, 9);
+	mock.faults.unparsableDirEntry = true; // the listing names both, after an entry with no name
+	snd::SendOptions opts;
+	opts.timeout = std::chrono::milliseconds(20);
+	const auto res = snd::sendCardFileVia(forwardTo(mock), card.dir.string(), "SYNTHS/E55 Two.XML", opts);
+	CHECK(res.status == snd::SendStatus::Ok);
+	CHECK(mock.dirCalls == 1);
+	CHECK(logIndex(mock, "open_r:/SAMPLES/E55/Kick.wav") >= 0 && logIndex(mock, "open_r:/SAMPLES/E55/Snare.wav") >= 0);
+	CHECK(res.present == (std::vector<std::string>{"SAMPLES/E55/Kick.wav", "SAMPLES/E55/Snare.wav"}));
+	CHECK(res.sent == std::vector<std::string>{"SYNTHS/E55 Two.XML"});
+	CHECK(logIndex(mock, "open_w:/SAMPLES") == -1);
+}
+
+void testSampleTheListingMissedIsNeverTruncated() {
+	const auto kick = pattern(1300, 1);
+	const auto snare = pattern(1100, 2);
+	TempCard card("hidden", {{"SAMPLES/E55/Kick.wav", kick}, {"SAMPLES/E55/Snare.wav", snare},
+	                         {"SYNTHS/E55 Two.XML", textBytes(kTwoSamplePreset)}});
+	snd::SendOptions opts;
+	opts.timeout = std::chrono::milliseconds(20);
+	// Same size: there already.
+	MockDelugeLink same;
+	same.files["/SAMPLES/E55/Kick.wav"] = pattern(1300, 9);
+	same.files["/SAMPLES/E55/Snare.wav"] = pattern(1100, 9);
+	same.faults.hideFromDir = {"Snare.wav"};
+	const auto res = snd::sendCardFileVia(forwardTo(same), card.dir.string(), "SYNTHS/E55 Two.XML", opts);
+	CHECK(res.status == snd::SendStatus::Ok);
+	CHECK(res.present == (std::vector<std::string>{"SAMPLES/E55/Kick.wav", "SAMPLES/E55/Snare.wav"}));
+	CHECK(logIndex(same, "open_w:/SAMPLES/E55/Snare.wav") == -1);
+	CHECK(same.files["/SAMPLES/E55/Snare.wav"] == pattern(1100, 9));
+	// Another size: a clash, nothing written.
+	MockDelugeLink other;
+	other.files["/SAMPLES/E55/Snare.wav"] = pattern(1000, 9);
+	other.faults.hideFromDir = {"Snare.wav"};
+	const auto res2 = snd::sendCardFileVia(forwardTo(other), card.dir.string(), "SYNTHS/E55 Two.XML", opts);
+	CHECK(res2.status == snd::SendStatus::Error);
+	CHECK(res2.sizeClashes.size() == 1 && res2.sizeClashes[0].delugeSize == 1000);
+	CHECK(other.writeOpenCalls == 0);
+	CHECK(other.files["/SAMPLES/E55/Snare.wav"] == pattern(1000, 9));
+	// One that appears on the Deluge after the check is still not written over.
+	MockDelugeLink late;
+	late.files["/SAMPLES/E55/Kick.wav"] = pattern(1300, 9);
+	late.faults.appearsAfterProbe = "/SAMPLES/E55/Snare.wav";
+	const auto res3 = snd::sendCardFileVia(forwardTo(late), card.dir.string(), "SYNTHS/E55 Two.XML", opts);
+	CHECK(res3.status == snd::SendStatus::Error);
+	CHECK(res3.error.find("SAMPLES/E55/Snare.wav is on the Deluge now (321 bytes)") != std::string::npos);
+	CHECK(res3.error.find("the preset wasn't sent") != std::string::npos);
+	CHECK(late.writeOpenCalls == 0);
+	CHECK(late.files["/SAMPLES/E55/Snare.wav"] == std::vector<uint8_t>(321, 0x5A));
+	CHECK(late.files.find("/SYNTHS/E55 Two.XML") == late.files.end());
+}
+
+void testOneSampleNamedTwoWaysIsSentOnce() {
+	const auto kick = pattern(1300, 1);
+	const std::string text = "<sound><osc1 fileName=\"/SAMPLES/E55/Kick.wav\"/>"
+	                         "<osc2><fileName>SAMPLES//E55/Kick.wav</fileName></osc2>"
+	                         "<osc3 fileName=\"SAMPLES/E55/Kick.wav\"/></sound>";
+	TempCard card("twice", {{"SAMPLES/E55/Kick.wav", kick}, {"SYNTHS/E55 Twice.XML", textBytes(text)}});
+	MockDelugeLink mock;
+	snd::SendOptions opts;
+	opts.timeout = std::chrono::milliseconds(20);
+	const auto res = snd::sendCardFileVia(forwardTo(mock), card.dir.string(), "SYNTHS/E55 Twice.XML", opts);
+	// "SAMPLES//E55" isn't a card path the sender takes: the send refuses it before the link.
+	CHECK(res.status == snd::SendStatus::Error && mock.sessionCalls == 0);
+	const std::string text2 = "<sound><osc1 fileName=\"/SAMPLES/E55/Kick.wav\"/>"
+	                          "<osc3 fileName=\"SAMPLES/E55/Kick.wav\"/></sound>";
+	card.put("SYNTHS/E55 Twice.XML", textBytes(text2));
+	const auto res2 = snd::sendCardFileVia(forwardTo(mock), card.dir.string(), "SYNTHS/E55 Twice.XML", opts);
+	CHECK(res2.status == snd::SendStatus::Ok);
+	CHECK(res2.sent == (std::vector<std::string>{"SAMPLES/E55/Kick.wav", "SYNTHS/E55 Twice.XML"}));
+	CHECK(res2.bytesSent == kick.size() + text2.size());
+	CHECK(mock.writeOpenCalls == 2);
+}
+
+void testCancelWhileCheckingASampleSaysCancelled() {
+	const auto kick = pattern(1300, 1);
+	TempCard card("cancelprobe", {{"SAMPLES/E55/Kick.wav", kick}, {"SAMPLES/E55/Snare.wav", pattern(900, 2)},
+	                              {"SYNTHS/E55 Two.XML", textBytes(kTwoSamplePreset)}});
+	MockDelugeLink mock;
+	mock.faults.dropDirReplies = 2;    // the folder won't list: each sample is checked by `open`
+	mock.faults.lostReplyVerb = "open_r";
+	mock.faults.lostReplies = 1;       // the first check's open gets no reply ...
+	snd::SendOptions opts;
+	opts.timeout = std::chrono::milliseconds(20);
+	opts.isCancelled = [&] { return logIndex(mock, "open_r:") >= 0; }; // ... and a cancel comes meanwhile
+	const auto res = snd::sendCardFileVia(forwardTo(mock), card.dir.string(), "SYNTHS/E55 Two.XML", opts);
+	CHECK(res.status == snd::SendStatus::Cancelled);
+	CHECK(res.error == "cancelled");
+	CHECK(mock.writeOpenCalls == 0);
+}
+
 int main() {
 	testPackUnpack7in8();
 	testKeepBothNamesAndPathNormalization();
@@ -1523,6 +1639,10 @@ int main() {
 	testFolderTheDelugeWontListIsCheckedFileByFile();
 	testPresetWithoutSamplesSendsAsBefore();
 	testSampleWithAPathThatCantBeSentFailsBeforeTheLink();
+	testListingThatCantBeReadIsCheckedFileByFile();
+	testSampleTheListingMissedIsNeverTruncated();
+	testOneSampleNamedTwoWaysIsSentOnce();
+	testCancelWhileCheckingASampleSaysCancelled();
 
 	if (gFailures != 0) {
 		std::fprintf(stderr, "test_send_unit: %d failure(s)\n", gFailures);

@@ -181,8 +181,9 @@ void SendHandler::runOne(const Job& job) {
 	options.onProgress = [&](const snd::SendProgress& p) {
 		// The first and the last always, and the start and end of each file; at most one per interval between.
 		const auto now = std::chrono::steady_clock::now();
-		const bool fileEdge = p.current != lastFile || p.fileDoneBytes == 0
-		                      || (p.plan != nullptr && p.fileDoneBytes == p.plan->files[p.current].size);
+		const bool fileEnd = p.plan != nullptr && p.current < p.plan->files.size()
+		                     && p.fileDoneBytes == p.plan->files[p.current].size;
+		const bool fileEdge = p.current != lastFile || p.fileDoneBytes == 0 || fileEnd;
 		if (!first && !fileEdge && p.doneBytes < p.totalBytes && now - last < config_.progressInterval) {
 			return;
 		}

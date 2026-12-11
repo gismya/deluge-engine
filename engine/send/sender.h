@@ -46,7 +46,7 @@ struct SendProgress {
 	uint64_t doneBytes = 0;  // over every file the send writes
 	uint64_t totalBytes = 0; // the sum of their sizes
 	// sendCardFileVia's plan (valid during the call), with plan->files[current] being sent and fileDoneBytes of it
-	// written. Null from sendBytes alone.
+	// written. Its first call has no files yet: the Deluge is being checked. Null from sendBytes alone.
 	const SendPlan* plan = nullptr;
 	size_t current = 0;
 	uint64_t fileDoneBytes = 0;

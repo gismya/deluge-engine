@@ -58,7 +58,8 @@ constexpr uint32_t kDirPageLines = 4;
 
 enum class Listing {
 	Listed,     // `sizesOut` holds the folder's files (none for a folder the Deluge hasn't got)
-	Unanswered, // no reply even one entry at a time (a name the link can't carry?): ask for each file instead
+	Unanswered, // no reply even one entry at a time (a name the link can't carry?), or an entry without a name:
+	            // `sizesOut` is left empty, so each file is asked for instead
 	Failed,     // an error, or a cancel: `errorOut` says which
 };
 
@@ -81,6 +82,7 @@ Listing listFolder(SmSysexClient& client, const std::string& folder, const SendO
 				lines = 1;
 				continue;
 			}
+			sizesOut->clear();
 			return Listing::Unanswered;
 		}
 		if (reply.err == kFrNoPath || reply.err == kFrNoFile) {
@@ -90,16 +92,40 @@ Listing listFolder(SmSysexClient& client, const std::string& folder, const SendO
 			*errorOut = "listing " + wire + " on the Deluge failed: " + formatFresult(reply.err);
 			return Listing::Failed;
 		}
+		if (reply.unparsed > 0) {
+			// An entry this can't read might be one of the samples: don't trust the listing.
+			sizesOut->clear();
+			return Listing::Unanswered;
+		}
 		for (const DirEntry& entry : reply.entries) {
 			if (!entry.isFolder()) {
 				sizesOut->emplace(folded(entry.name), entry.size);
 			}
 		}
-		if (reply.entries.size() < lines) {
+		if (reply.listed < lines) {
 			return Listing::Listed;
 		}
-		offset += static_cast<uint32_t>(reply.entries.size());
+		offset += static_cast<uint32_t>(reply.listed);
 	}
+}
+
+enum class ProbeResult {
+	Exists,
+	Missing,
+	Failed, // `errorOut` says why: "cancelled" for a cancel, as every cancel's error starts
+};
+
+// Whether the Deluge has the sample at `cardPath`, by `open` for reading; Exists gives its size.
+ProbeResult probeSample(SmSysexClient& client, const std::string& cardPath, const SendOptions& options,
+                        uint64_t* sizeOut, std::string* errorOut) {
+	std::string why;
+	const detail::ExistsStatus there =
+	    detail::probeExists(client, "/" + cardPath, options, why, sizeOut, "open failed: ");
+	if (there == detail::ExistsStatus::Error) {
+		*errorOut = cancelled(options) ? "cancelled" : "checking sample " + cardPath + " on the Deluge: " + why;
+		return ProbeResult::Failed;
+	}
+	return there == detail::ExistsStatus::Exists ? ProbeResult::Exists : ProbeResult::Missing;
 }
 
 std::string nothingSentReason(const SendResult& res) {
@@ -190,6 +216,7 @@ SendResult sendCardFileVia(const LinkFactory& openLink, std::string_view cardFol
 
 	// The samples it names, found in the card folder before any link opens.
 	std::vector<Sample> samples;
+	std::vector<std::string> seen; // folded card paths: "/SAMPLES/a.wav" and "samples/A.WAV" are one file
 	if (endsWithXml(preset.cardPath)) {
 		const std::string_view text(reinterpret_cast<const char*>(preset.bytes.data()), preset.bytes.size());
 		for (const std::string& named : samplePathsIn(text)) {
@@ -201,6 +228,10 @@ SendResult sendCardFileVia(const LinkFactory& openLink, std::string_view cardFol
 				                  "the preset names a sample that can't be sent: " + named + " (" + why + ")");
 			}
 			sample.local = (state == CardFileState::Found);
+			if (std::find(seen.begin(), seen.end(), folded(sample.cardPath)) != seen.end()) {
+				continue;
+			}
+			seen.push_back(folded(sample.cardPath));
 			samples.push_back(std::move(sample));
 		}
 	}
@@ -234,6 +265,12 @@ SendResult sendCardFileVia(const LinkFactory& openLink, std::string_view cardFol
 		return stop(SendStatus::Error, err);
 	}
 
+	// The first SendProgress, with no files yet: the Deluge is being checked.
+	SendPlan plan;
+	if (options.onProgress) {
+		options.onProgress(SendProgress{0, 0, &plan, 0, 0});
+	}
+
 	// 2. What the Deluge has: a `dir` of each sample folder, judged by path and size.
 	std::map<std::string, std::map<std::string, uint64_t>> folders; // folded folder -> folded name -> size
 	for (const Sample& sample : samples) {
@@ -242,31 +279,27 @@ SendResult sendCardFileVia(const LinkFactory& openLink, std::string_view cardFol
 			continue;
 		}
 		std::map<std::string, uint64_t>& sizes = folders[folded(folder)];
-		const Listing listing = listFolder(client, folder, options, &sizes, &err);
-		if (listing == Listing::Failed) {
+		if (listFolder(client, folder, options, &sizes, &err) == Listing::Failed) {
 			return stop(cancelled(options) ? SendStatus::Cancelled : SendStatus::Error, err);
 		}
-		if (listing == Listing::Unanswered) {
-			// Each of the folder's samples by `open` for reading, which gives its size.
-			for (const Sample& inFolder : samples) {
-				const auto [itsFolder, name] = splitFolder(inFolder.cardPath);
-				if (folded(itsFolder) != folded(folder) || sizes.contains(folded(name))) {
-					continue;
-				}
-				uint64_t size = 0;
-				const detail::ExistsStatus there =
-				    detail::probeExists(client, "/" + inFolder.cardPath, options, err, &size);
-				if (there == detail::ExistsStatus::Error) {
-					return stop(cancelled(options) ? SendStatus::Cancelled : SendStatus::Error,
-					            "checking sample " + inFolder.cardPath + " on the Deluge: " + err);
-				}
-				if (there == detail::ExistsStatus::Exists) {
-					sizes.emplace(folded(name), size);
-				}
-			}
+	}
+	// A sample the listing hasn't got is asked for with `open` for reading, which gives its size: `write: 1` truncates,
+	// so a sample is written only where the Deluge has said twice that there's no file.
+	for (const Sample& sample : samples) {
+		const auto [folder, name] = splitFolder(sample.cardPath);
+		std::map<std::string, uint64_t>& sizes = folders[folded(folder)];
+		if (sizes.contains(folded(name))) {
+			continue;
+		}
+		uint64_t size = 0;
+		if (const ProbeResult there = probeSample(client, sample.cardPath, options, &size, &err);
+		    there == ProbeResult::Failed) {
+			return stop(cancelled(options) ? SendStatus::Cancelled : SendStatus::Error, err);
+		}
+		else if (there == ProbeResult::Exists) {
+			sizes.emplace(folded(name), size);
 		}
 	}
-	SendPlan plan;
 	for (const Sample& sample : samples) {
 		const auto [folder, name] = splitFolder(sample.cardPath);
 		const std::map<std::string, uint64_t>& sizes = folders[folded(folder)];
@@ -326,6 +359,21 @@ SendResult sendCardFileVia(const LinkFactory& openLink, std::string_view cardFol
 		}
 		if (cancelled(options)) {
 			break; // between files: nothing partial to remove
+		}
+		if (!isPreset) {
+			// Checked again just before the write: a file there now (the Deluge recorded one, say) is never truncated.
+			uint64_t delugeSize = 0;
+			const ProbeResult there = probeSample(client, file.cardPath, options, &delugeSize, &err);
+			if (there == ProbeResult::Failed && cancelled(options)) {
+				break;
+			}
+			if (there != ProbeResult::Missing) {
+				const std::string why = there == ProbeResult::Failed
+				                            ? err
+				                            : file.cardPath + " is on the Deluge now (" + std::to_string(delugeSize)
+				                                  + " bytes); a sample is never replaced";
+				return stop(SendStatus::Error, why + "; the preset wasn't sent" + samplesStay(res.sent.size()));
+			}
 		}
 		progress(0);
 		const detail::Written written =

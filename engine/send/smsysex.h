@@ -149,6 +149,8 @@ struct DirReply {
 	uint8_t msgId = 0;
 	int err = -1;
 	std::vector<DirEntry> entries;
+	size_t listed = 0;   // the reply's list length, parsed or not: page on this
+	size_t unparsed = 0; // list items without a string `name` (not in `entries`)
 	std::string error;
 };
 

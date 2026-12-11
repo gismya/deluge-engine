@@ -70,7 +70,7 @@ bool closeWithRetry(SmSysexClient& client, uint32_t fid, std::chrono::millisecon
 } // namespace
 
 ExistsStatus detail::probeExists(SmSysexClient& client, std::string_view delugePath, const SendOptions& opts,
-                                 std::string& errorOut, uint64_t* sizeOut) {
+                                 std::string& errorOut, uint64_t* sizeOut, std::string_view failPrefix) {
 	const auto decisive = [](int err) { return err == kFrOk || err == kFrNoFile || err == kFrNoPath; };
 	// The answer that decides, and every read handle the Deluge opened, so none is left open.
 	bool answered = false;
@@ -124,14 +124,14 @@ ExistsStatus detail::probeExists(SmSysexClient& client, std::string_view delugeP
 		(void)closeWithRetry(client, fid, opts.timeout, &ignored);
 	}
 	if (!answered) {
-		errorOut = "clash check open failed: " + transportError;
+		errorOut = std::string(failPrefix) + transportError;
 		return ExistsStatus::Error;
 	}
 	if (err == kFrNoFile || err == kFrNoPath) {
 		return ExistsStatus::Missing;
 	}
 	if (err != kFrOk) {
-		errorOut = "clash check open failed: " + formatFresult(err);
+		errorOut = std::string(failPrefix) + formatFresult(err);
 		return ExistsStatus::Error;
 	}
 	if (sizeOut != nullptr) {

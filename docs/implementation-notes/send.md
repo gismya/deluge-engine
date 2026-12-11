@@ -24,6 +24,9 @@ Part of the [implementation notes](../implementation-notes.md): `engine/send/`, 
 - **`dir` writes names raw** (CP437 with `FF_LFN_UNICODE 0`, no JSON escaping) and sizes through an `int32_t`
   attribute: a folder holding a non-ASCII name puts bytes of 0x80 or more in the SysEx reply. Untested on hardware;
   the sender falls back to `open` per sample when a folder won't list. (E55)
+- **`open` with `write: 1` always truncates:** `openFile` reads `write` into a `bool`, so `openFIL`'s
+  `forWrite == 1` test never sees another value and there is no create-new mode. Check a path with `open` for
+  reading before writing a file that must not replace one. (E55)
 - **`dir` keeps one cursor for every client** (`activeDirName`, `dirOffsetCounter`): always pass `offset`; the
   firmware reopens and skips ahead when it isn't where its last listing stopped. (E55)
 

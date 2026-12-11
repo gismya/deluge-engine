@@ -147,7 +147,11 @@ class ServeSendSamplesTests(unittest.TestCase):
         self.assertEqual(list(d.present), [CLAP])
         self.assertEqual(d.bytes_sent, len(self.ride) + len(self.two))
 
-        # SendProgress counts every byte sent, over both files, with the plan in each.
+        # The first SendProgress comes while the Deluge is checked, with no files yet.
+        self.assertTrue(progress)
+        self.assertEqual((progress[0].done_bytes, progress[0].total_bytes, len(progress[0].files)), (0, 0, 0))
+        progress = progress[1:]
+        # Then SendProgress counts every byte sent, over both files, with the plan in each.
         total = len(self.ride) + len(self.two)
         self.assertTrue(progress)
         for p in progress:
@@ -181,7 +185,8 @@ class ServeSendSamplesTests(unittest.TestCase):
                                  [(self.clash_sample, 1000, 999)])
                 self.assertEqual(list(d.sent), [])
                 self.assertEqual(d.bytes_sent, 0)
-                self.assertEqual(progress, [])
+                # Only the one while the Deluge was checked: no file was planned.
+                self.assertEqual([(p.total_bytes, len(p.files)) for p in progress], [(0, 0)])
         self.assertEqual(self.read_from_fake(self.clash_sample), made_bytes(999, 2))
         for path in (self.clash_other, self.clash_path):
             with self.assertRaises(FileNotFoundError, msg=path):

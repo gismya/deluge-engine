@@ -947,10 +947,12 @@ DirReply SmSysexClient::listDir(std::string_view delugePath, uint32_t offset, ui
 		out.error = "malformed ^dir list";
 		return out;
 	}
+	out.listed = list.size();
 	for (const JsonObject& obj : list) {
 		DirEntry entry;
 		int64_t v = 0;
 		if (!getStringField(obj, "name", &entry.name)) {
+			++out.unparsed;
 			continue;
 		}
 		if (getIntField(obj, "size", &v)) {
