@@ -932,8 +932,8 @@ void testTryUnsaved(core::Engine& engine) {
 	CHECK(engine.edit(settings({{"song.reverb.width", core::EditValue::ofText("x")}})).errors.size() == 1);
 	CHECK(errorOf(engine.edit(settings({num("clip.sequenceDirection", 1)})), "clip.sequenceDirection") != nullptr);
 
-	// The Freeverb hides the filters (reverb/hpf.h, lpf.h), and an edit to one is refused. Under ASan+UBSan this
-	// switch from the Mutable is F11's test: before it, Freeverb() read roomsize, damp and width before it set them.
+	// The Freeverb hides the filters (reverb/hpf.h, lpf.h), and an edit to one is refused. Under ASan+UBSan, switching
+	// from the Mutable checks that Freeverb() reads no member it hasn't set (F11).
 	r = engine.edit(settings({num("song.reverb.model", 0)}));
 	CHECK_MSG(r.errors.empty() && changeOf(r, "song.reverb.model") != nullptr && r.hiddenChanged, describe(r));
 	for (const char* name : {"song.reverb.hpf", "song.reverb.lpf"}) {
