@@ -20,8 +20,7 @@ piece-parity for asan, release and pointer-keys (AFTER). After a failure nothing
                  the firmware inputs and menu-item classes unchanged, the three generated tables current), the
                  Starting-sound templates' --check (spec-v2 §8.2: every table against the catalogue, every base file
                  parses, engine/roll/templates.g.inc current), the tool tests (tests/tools), the startup text-hash guard
-                 and the one for Blank's new synth (E50: InstrumentClipMinder::createNewInstrument, startup_guard.py's
-                 BLANK_SYNTH)
+                 and one for each small host copy (spec-v2 §2: startup_guard.py's COPIES, a <copy>-guard.log each)
   gui            Flutter (it must be gui/.flutter-version's: the goldens follow it) pub get, analyze, widget/golden
                  tests, and the macOS app build with no Engine inside (an empty DELUGE_ENGINE_BUILD)
   asan           configure and build build/asan (ASan + UBSan, -O1; the compiler's version in asan-compiler.log),
@@ -443,7 +442,7 @@ STEP_TOOLS = {
     "gen_proto": [],  # guards' codegen check
     "sound_catalogue": [],  # guards' catalogue check
     "templates": [],  # guards' template check (the roll tests in the suites import it too)
-    "startup_guard": [],  # guards' text-hash guard
+    "startup_guard": [],  # guards' text-hash guards (startup, and each small host copy)
     "parity": ["piece-parity"],  # piece-parity's Reference check
 }
 
@@ -698,10 +697,9 @@ class Checker:
         self.run_test_folders("guards", [f for f in test_folders() if f.step == "guards"], self.env, verbose=False)
         run([sys.executable, "tools/startup_guard.py", "--source", self.firmware_dir / "src/deluge/deluge.cpp"],
             "startup-guard.log", 60)
-        blank = startup_guard.BLANK_SYNTH  # E50's small host copy: Blank's new synth (spec-v2 §2)
-        run([sys.executable, "tools/startup_guard.py", "--source", self.firmware_dir / blank["source"],
-             "--hashes", ROOT / blank["hashes"], *[a for f in blank["functions"] for a in ("--function", f)],
-             "--host", blank["host"]], "blank-synth-guard.log", 60)
+        for copy in startup_guard.COPIES:  # the small host copies (spec-v2 §2)
+            run([sys.executable, "tools/startup_guard.py", "--copy", copy, "--firmware-dir", self.firmware_dir],
+                f"{copy}-guard.log", 60)
 
     def check_flutter_version(self, flutter, log):
         run([flutter, "--version", "--machine"], log, GUI_ANALYZE_TIMEOUT_S, env=self.env)

@@ -11,7 +11,8 @@ lose time on: non-obvious firmware behaviour, a host/ARM difference, a timing or
 a constraint whose reason isn't visible at the call site. State the trap, its cause and what to do in one to three
 sentences, naming the file or function, with the ticket in brackets at the end, e.g. "(E22)". Leave out what the code
 does, history and restatements of the spec or AGENTS.md. Put it under the matching topic in the file below that covers
-the code; don't start a section per ticket. If a later change makes a note wrong, fix or remove it in the same PR.
+the code; don't start a section per ticket. A trap that fits no topic gets a new topic file, with a line for it in
+the index below. If a later change makes a note wrong, fix or remove it in the same PR.
 
 **Finding a ticket's notes:** each note ends with the tickets it came from, so code comments that cite this file by
 ticket ("docs/implementation-notes.md, E26") are found by searching the folder for `E26`. The tickets each file holds

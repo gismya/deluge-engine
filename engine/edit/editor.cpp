@@ -1042,8 +1042,10 @@ bool Engine::writeSound(std::string_view overlayPath, std::string* xml, std::str
 	}
 	finishRamps();
 	detail::SetupBusy busy; // card I/O may yield to the scheduler: no other command starts meanwhile
-	// SaveInstrumentPresetUI::performSave's writer calls, minus the UI (docs/edit-findings.md §3). Output::writeToFile
-	// through Instrument* (Sound::writeToFile writes only the sound's body); the arp settings come from the clip.
+	// SaveInstrumentPresetUI::performSave's writer calls (gui/ui/save/save_instrument_preset_ui.cpp, firmware
+	// fc5aa8f67; the text-hash guard engine/edit/save_preset_hashes.json covers it), minus the UI
+	// (docs/edit-findings.md §3). Output::writeToFile through Instrument* (Sound::writeToFile writes only the sound's
+	// body); the arp settings come from the clip.
 	Error made = StorageManager::createXMLFile(path.c_str(), smSerializer, true, false);
 	if (made != Error::NONE) {
 		return refuse("creating " + path + " in the overlay failed (error " + std::to_string(static_cast<int>(made))
@@ -1070,8 +1072,8 @@ bool Engine::nameSound(std::string_view name, std::string_view sourcePath, std::
 		}
 		return false;
 	}
-	// SaveInstrumentPresetUI::performSave (firmware 775637caf), after its writer: "Give the Instrument in memory its
-	// new slot". No text-hash guard covers it yet (E44's writer calls follow the same function; #224's guard tool).
+	// SaveInstrumentPresetUI::performSave (firmware fc5aa8f67), after its writer: "Give the Instrument in memory its
+	// new slot". A small host copy (spec-v2 §2): engine/edit/save_preset_hashes.json's guard covers it.
 	const std::string path = normalisePath(sourcePath);
 	const size_t slash = path.rfind('/');
 	Instrument* instrument = detail::editorInstrument();

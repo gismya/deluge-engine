@@ -48,7 +48,7 @@ For the agent that runs a milestone's tickets with subagents while the user is a
 
 Include this in each implementer's prompt, with the ticket, its branch and its worktree.
 
-1. Read `AGENTS.md`, the ticket and the spec sections it links (for v2, `docs/spec-v2.md` and the v1 sections it builds on), `docs/implementation-notes.md`, and the handoffs in `~/.cache/deluge-engine/notes/` for the code you'll touch. For background on that code, read the spike findings in `docs/`:
+1. Read `AGENTS.md`, the ticket and the spec sections it links (for v2, `docs/spec-v2.md` and the v1 sections it builds on), `docs/implementation-notes.md` and its topic files, and the handoffs in `~/.cache/deluge-engine/notes/`, for the code you'll touch. For background on that code, read the spike findings in `docs/`:
    - `spike-findings.md`, the host build;
    - `perform-findings.md`, Perform;
    - `setup-findings.md`, Setups;
