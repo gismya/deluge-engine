@@ -11,7 +11,6 @@ Catalog, and late files (one copied in after boot, one changed after boot) openi
 Every Engine run has a timeout, plays to no speaker, and writes only inside the test's temporary folder.
 """
 
-import os
 import sys
 import tempfile
 import time
@@ -19,6 +18,7 @@ import unittest
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(ROOT))  # run as a script too: `tests` and `tools` import from the repo root
 sys.path.insert(0, str(ROOT / "tools"))
 sys.path.insert(0, str(ROOT / "tests/protocol"))
 
@@ -26,7 +26,7 @@ import cc0_card  # noqa: E402
 import engine_client  # noqa: E402
 import test_pieces  # noqa: E402  (its CC0 picks and render requests)
 from tests.protocol.test_editor_serve import EditorLive, value  # noqa: E402
-from tests.protocol.test_live import DUB, PACK, RENDER_TIMEOUT_S, SINE, STEP_TIMEOUT_S, kind, note  # noqa: E402
+from tests.protocol.test_live import DUB, PACK, RENDER_TIMEOUT_S, SINE, kind, note  # noqa: E402
 from tests.helpers import files_under  # noqa: E402
 
 LEFTOVER = "SYNTHS/._engine-save-deadbeef00c0ffee"  # a temporary file a crash left behind

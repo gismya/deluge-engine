@@ -12,7 +12,6 @@ in the report (listed for E7), at its tolerance.
 """
 
 import json
-import os
 import subprocess
 import sys
 import tempfile
@@ -20,6 +19,9 @@ import unittest
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(ROOT))  # run as a script too: `tests` and `tools` import from the repo root
+from tests.helpers import build_dir  # noqa: E402
+
 # 26 pack/ synths and 6 DX7 synths, two Engine renders and three analyses each: the whole tests/smoke folder took
 # 107 s on CI's ASan build before the DX7 synths (44 s for this test on a local release build with them). The song
 # FX set adds 7 pack/ synths at 11.5 s of audio each.
@@ -28,7 +30,7 @@ TIMEOUT_S = 600
 
 
 def engine_binary():
-    return Path(os.environ.get("DELUGE_ENGINE_BUILD", ROOT / "build" / "release")) / "deluge-engine"
+    return build_dir() / "deluge-engine"
 
 
 class ParitySmokeTierTest(unittest.TestCase):

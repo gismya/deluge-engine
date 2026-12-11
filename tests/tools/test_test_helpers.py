@@ -2,12 +2,15 @@
 
 import os
 import re
+import sys
 import tempfile
 import unittest
 from pathlib import Path
 from unittest import mock
 
-from tests import helpers
+ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(ROOT))  # run as a script too: `tests` and `tools` import from the repo root
+from tests import helpers  # noqa: E402
 
 TESTS = Path(helpers.__file__).resolve().parent
 SHARED = ("build_dir", "files_under")
@@ -32,9 +35,13 @@ class HelpersTest(unittest.TestCase):
         for path in sorted(TESTS.rglob("*.py")):
             if path == TESTS / "helpers.py":
                 continue
+            text = path.read_text(errors="replace")
             for name in SHARED:
-                self.assertIsNone(re.search(rf"^def {name}\(", path.read_text(errors="replace"), re.M),
+                self.assertIsNone(re.search(rf"^def {name}\(", text, re.M),
                                   f"{path.relative_to(TESTS.parent)} defines {name}: import it from tests.helpers")
+            # The build lookup under another name (binary(), engine(), ...): build_dir() / "..." instead.
+            self.assertIsNone(re.search(r'environ\.get\("DELUGE_ENGINE_BUILD"', text),
+                              f"{path.relative_to(TESTS.parent)} looks up the build itself: use build_dir()")
 
 
 if __name__ == "__main__":

@@ -17,14 +17,16 @@ import re
 import shutil
 import struct
 import subprocess
+import sys
 import tempfile
 import unittest
 from pathlib import Path
 
-from tests.core.test_engine import CC0_TEST_KIT_XML, make_cc0_card_with_kit
-from tests.helpers import build_dir
-
 ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(ROOT))  # run as a script too: `tests` and `tools` import from the repo root
+from tests.core.test_engine import CC0_TEST_KIT_XML, make_cc0_card_with_kit  # noqa: E402
+from tests.helpers import build_dir  # noqa: E402
+
 RENDER_TIMEOUT_S = 180
 TEST_TIMEOUT_S = 300
 SR = 44100

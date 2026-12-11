@@ -15,16 +15,18 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from tools.parity import metrics, saved, tier
-
 ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(ROOT))  # run as a script too: `tests` and `tools` import from the repo root
+from tests.helpers import build_dir  # noqa: E402
+from tools.parity import metrics, saved, tier  # noqa: E402
+
 FIRMWARE = Path(os.environ.get("DELUGE_FIRMWARE_DIR", ROOT / "firmware"))  # tools/check.py --firmware-dir
 CLI_TIMEOUT_S = 600  # the whole CC0 gate through `python3 -m tools.parity resave`: under a second on release
 SOUND_PRESETS = ["SYNTHS/GENERATIVE/GEN Sine Sub.XML", "SYNTHS/GENERATIVE/GEN House Stab.XML"]
 
 
 def engine():
-    return Path(os.environ.get("DELUGE_ENGINE_BUILD", ROOT / "build" / "release")) / "deluge-engine"
+    return build_dir() / "deluge-engine"
 
 
 class ResaveGateTest(unittest.TestCase):

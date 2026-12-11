@@ -8,12 +8,15 @@ matches no device, which fails at the lookup before anything is opened.
 
 import math
 import subprocess
+import sys
 import tempfile
 import unittest
 import wave
 from pathlib import Path
 
-from tests.helpers import build_dir
+ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(ROOT))  # run as a script too: `tests` and `tools` import from the repo root
+from tests.helpers import build_dir  # noqa: E402
 
 TIMEOUT_S = 60
 SAMPLE_RATE = 44100

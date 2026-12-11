@@ -17,6 +17,9 @@ the test flakes found so far with their causes. AGENTS.md's "Checks" has the rul
   a docstring mention. A tool check.py's own steps use needs a `STEP_TOOLS` row, or `test_check_steps` fails. (T1)
 - **No test reads `CI` or `GITHUB_ACTIONS`;** `test_check_steps` fails on one. Use `DELUGE_ENGINE_STRICT_REALTIME`.
   (T1)
+- **A test file that imports `tests.` or `tools.` puts `ROOT` on `sys.path` before that import.** unittest's runs from
+  the repo root have it already, but `python3 tests/<area>/test_x.py` starts with only the file's folder, so its
+  `__main__` block dies on `No module named 'tests'`. (E65)
 
 ## Real-time tests
 
