@@ -4,6 +4,8 @@
 //
 //   test_kit --unit-pure                the Kit XML helpers (engine/edit/kit_xml.cpp), no firmware
 //   test_kit --engine CARD TMP          the behaviour checks (exit 1 on a failure)
+//   test_kit --shown CARD TMP           walks the states that change what Kit FX and drum 0 show, printing each
+//                                       state and what the Engine hides in it, for the "shown when" test
 //
 // CARD: a CC0 card (tools/cc0_card.py with --extra tests/fixtures/cc0-kit). No audio leaves the process.
 #include "core/engine.h"
@@ -434,14 +436,93 @@ void testRefusals(core::Engine& engine) {
 	CHECK(!none.ok && none.error == core::kNoSoundOpen);
 }
 
-int runEngineTests(const std::string& card, const std::string& tmp) {
-	core::Engine engine;
+bool boot(core::Engine& engine, const std::string& card, const std::string& tmp) {
 	core::Config cfg;
 	cfg.cardFolder = card;
 	cfg.cardCacheDir = tmp + "/cache";
 	std::string err;
 	if (!engine.boot(cfg, &err)) {
 		std::fprintf(stderr, "boot failed: %s\n", err.c_str());
+		return false;
+	}
+	return true;
+}
+
+// ---- The "shown when" states (spec-v2 §4.3) of a Kit. Prints each state the walk reaches:
+//   STATE target=<kit_fx|drum> mode=<..> osc1=<..> osc2=<..> lpfMode=<..> hpfMode=<..> modFXType=<..> arpMode=<..>
+//         polyphonic=<..> file1=<0|1>
+//   HIDDEN <name>     (the whole Kit's list)
+//   END
+// Kit FX's arpMode is always off: the Kit arpeggiator's mode is the clip's, which a Kit file doesn't store and the
+// Engine doesn't offer in a Kit (spec-v2 §15), so it stays at the clip's default.
+void printKitState(core::Engine& engine, const char* target) {
+	const core::SoundState s = engine.soundState();
+	const std::string prefix = std::strcmp(target, "drum") == 0 ? "soundSources.0." : "";
+	auto v = [&](const char* n) {
+		const core::SettingValue* x = valueOf(s, prefix + n);
+		return x == nullptr ? std::string("?") : x->value.isText ? x->value.text : std::to_string(x->value.number);
+	};
+	const bool drum = !prefix.empty();
+	std::printf("STATE target=%s mode=%s osc1=%s osc2=%s lpfMode=%s hpfMode=%s modFXType=%s arpMode=%s "
+	            "polyphonic=%s file1=%d\n",
+	            target, v("mode").c_str(), v("osc1.type").c_str(), v("osc2.type").c_str(), v("lpfMode").c_str(),
+	            v("hpfMode").c_str(), v("modFXType").c_str(), drum ? v("arpeggiator.arpMode").c_str() : "off",
+	            v("polyphonic").c_str(), drum && !s.drums.empty() && !s.drums[0].samplePath.empty() ? 1 : 0);
+	for (const auto& h : s.hidden) {
+		std::printf("HIDDEN %s\n", h.name.c_str());
+	}
+	std::printf("END\n");
+}
+
+int runShown(const std::string& card, const std::string& tmp) {
+	core::Engine engine;
+	if (!boot(engine, card, tmp) || !openKit(engine).ok) {
+		return 2;
+	}
+	auto settings = [](std::vector<core::SettingValue> values) {
+		core::EditRequest r;
+		r.settings = std::move(values);
+		return r;
+	};
+	for (const char* target : {"kit_fx", "drum"}) {
+		const std::string p = std::strcmp(target, "drum") == 0 ? "soundSources.0." : "";
+		// One Setting at a time from both filters on and Mod-FX off.
+		auto from = [&](std::vector<core::SettingValue> extra) {
+			std::vector<core::SettingValue> base = {txt(p + "lpfMode", "24dB"), txt(p + "hpfMode", "HPLadder"),
+			                                        txt(p + "modFXType", "none")};
+			if (!p.empty()) {
+				base.push_back(txt(p + "arpeggiator.arpMode", "off"));
+				base.push_back(txt(p + "polyphonic", "poly"));
+			}
+			engine.edit(settings(std::move(base)));
+			engine.edit(settings(std::move(extra)));
+			printKitState(engine, target);
+		};
+		for (const char* m : {"12dB", "24dB", "24dBDrive", "SVF_Band", "SVF_Notch", "Off"}) {
+			from({txt(p + "lpfMode", m)});
+		}
+		for (const char* m : {"SVF_Band", "SVF_Notch", "HPLadder", "Off"}) {
+			from({txt(p + "hpfMode", m)});
+		}
+		for (const char* m :
+		     {"none", "flanger", "chorus", "phaser", "StereoChorus", "TapeWarble", "dimension", "grainFX"}) {
+			from({txt(p + "modFXType", m)});
+		}
+		if (!p.empty()) {
+			from({txt(p + "arpeggiator.arpMode", "arp")});
+			for (const char* m : {"auto", "poly", "mono", "legato"}) {
+				from({txt(p + "polyphonic", m)});
+			}
+		}
+	}
+	(void)engine.closeSound();
+	std::fflush(stdout);
+	return 0;
+}
+
+int runEngineTests(const std::string& card, const std::string& tmp) {
+	core::Engine engine;
+	if (!boot(engine, card, tmp)) {
 		return 2;
 	}
 	const uint64_t overrunsAtBoot = engine.dmaOverruns();
@@ -470,8 +551,11 @@ int main(int argc, char** argv) {
 	else if (argc == 4 && std::strcmp(argv[1], "--engine") == 0) {
 		status = runEngineTests(argv[2], argv[3]);
 	}
+	else if (argc == 4 && std::strcmp(argv[1], "--shown") == 0) {
+		status = runShown(argv[2], argv[3]);
+	}
 	else {
-		std::fprintf(stderr, "usage: test_kit --unit-pure | --engine CARD TMP\n");
+		std::fprintf(stderr, "usage: test_kit --unit-pure | --engine CARD TMP | --shown CARD TMP\n");
 	}
 	std::fflush(nullptr);
 	std::_Exit(status);
