@@ -188,20 +188,6 @@ PadAction? padActionAt(int x, int y, {String kind = ''}) {
   );
 }
 
-/// What a source pad says.
-String padSourceLabel(String source) => switch (source) {
-  'compressor' => 'Sidech',
-  'aftertouch' => 'AftTch',
-  'velocity' => 'Veloc',
-  'random' => 'Rand',
-  'note' => 'Note',
-  'x' => 'MPE X',
-  'y' => 'MPE Y',
-  _ when source.startsWith('envelope') => 'Env ${source.substring(8)}',
-  _ when source.startsWith('lfo') => 'LFO ${source.substring(3)}',
-  _ => source,
-};
-
 const List<String> _heads = [
   'Sample 1',
   'Sample 2',

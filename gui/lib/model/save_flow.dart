@@ -3,27 +3,24 @@ import 'dart:async';
 import 'package:deluge_engine_gui/backend/backend.dart';
 import 'package:deluge_engine_gui/model/app_model.dart';
 import 'package:deluge_engine_gui/model/editor_model.dart';
+import 'package:deluge_engine_gui/model/flow_outcome.dart';
 import 'package:deluge_engine_gui/model/own_files.dart';
 import 'package:deluge_engine_gui/proto/engine.pb.dart' as pb;
 import 'package:flutter/foundation.dart';
 
-/// What a [SoundSaving.save] or [SoundSaving.saveAs] came to.
-class SaveOutcome {
-  const SaveOutcome({
-    this.ok = false,
-    this.path = '',
-    this.error = '',
+export 'package:deluge_engine_gui/model/flow_outcome.dart';
+
+/// What a [SaveFlow.save] or [SaveFlow.saveAs] came to. [path] is the card
+/// path saved to, or asked for; [error] the Engine's (`exists`, …), or why
+/// nothing was sent.
+class SaveOutcome extends FlowOutcome {
+  const SaveOutcome(
+    super.end, {
+    super.path,
+    super.error,
     this.check,
     this.offer,
   });
-
-  final bool ok;
-
-  /// The card path saved to, or asked for.
-  final String path;
-
-  /// The Engine's error (`exists`, …), or why nothing was sent.
-  final String error;
 
   /// Save as's check, when it stopped the save: a file that isn't the user's
   /// own ([SaveAsVerdict.notOwn]), an own file to confirm
@@ -40,8 +37,8 @@ class SaveOutcome {
 ///
 /// [AppModel] owns it, hands it `SoundSaved` ([handleSaved]) and keeps
 /// [own] in `state.json`. One save waits for its reply at a time.
-class SoundSaving extends ChangeNotifier {
-  SoundSaving(this._app);
+class SaveFlow extends ChangeNotifier {
+  SaveFlow(this._app);
 
   final AppModel _app;
 
@@ -103,6 +100,7 @@ class SoundSaving extends ChangeNotifier {
     if (!soundIsOwn) {
       return Future.value(
         SaveOutcome(
+          FlowEnd.refused,
           path: path,
           error: 'Only files the app saved can be overwritten: use Save as',
         ),
@@ -126,17 +124,29 @@ class SoundSaving extends ChangeNotifier {
       case SaveAsVerdict.replaceOwn when replace:
         return _send(c.path, overwrite: true);
       case SaveAsVerdict.replaceOwn:
+        return Future.value(
+          SaveOutcome(FlowEnd.clash, path: c.path, error: c.message, check: c),
+        );
       case SaveAsVerdict.notOwn:
       case SaveAsVerdict.invalid:
         return Future.value(
-          SaveOutcome(path: c.path, error: c.message, check: c),
+          SaveOutcome(
+            FlowEnd.refused,
+            path: c.path,
+            error: c.message,
+            check: c,
+          ),
         );
     }
   }
 
   Future<SaveOutcome> _send(String path, {required bool overwrite}) async {
     if (!_editor.isOpen || busy || !_running) {
-      return SaveOutcome(path: path, error: 'Nothing to save now');
+      return SaveOutcome(
+        FlowEnd.refused,
+        path: path,
+        error: 'Nothing to save now',
+      );
     }
     final waiting = _waiting = Completer<SaveOutcome>();
     _waitingPath = path;
@@ -144,7 +154,7 @@ class SoundSaving extends ChangeNotifier {
     try {
       await _app.backend.saveSound(path: path, overwrite: overwrite);
     } catch (e) {
-      _finish(SaveOutcome(path: path, error: '$e'));
+      _finish(SaveOutcome(FlowEnd.failed, path: path, error: '$e'));
       _app.showStatus("Couldn't save $path: $e", error: true);
     }
     return waiting.future;
@@ -165,7 +175,7 @@ class SoundSaving extends ChangeNotifier {
             : "Couldn't save ${s.path}: ${s.error}",
         error: true,
       );
-      _finish(SaveOutcome(path: s.path, error: s.error));
+      _finish(SaveOutcome(FlowEnd.failed, path: s.path, error: s.error));
       return;
     }
     final card = _app.cardFolder;
@@ -175,7 +185,7 @@ class SoundSaving extends ChangeNotifier {
     _app.delugeSend.fileSaved();
     _app.showStatus('Saved ${s.path}');
     unawaited(_app.saveDocumentState());
-    _finish(SaveOutcome(ok: true, path: s.path, offer: _offerFor(s.path)));
+    _finish(SaveOutcome(FlowEnd.done, path: s.path, offer: _offerFor(s.path)));
   }
 
   /// The Binding to offer after saving [path]: the sound came from it, it
@@ -206,7 +216,7 @@ class SoundSaving extends ChangeNotifier {
   /// it in the status line.
   void failed(String message) {
     if (_waiting == null) return;
-    _finish(SaveOutcome(path: _waitingPath, error: message));
+    _finish(SaveOutcome(FlowEnd.failed, path: _waitingPath, error: message));
   }
 
   /// The Engine went away: a save waiting for its reply gets none.
@@ -214,6 +224,7 @@ class SoundSaving extends ChangeNotifier {
     if (_waiting == null) return;
     _finish(
       SaveOutcome(
+        FlowEnd.abandoned,
         path: _waitingPath,
         error: 'The Engine stopped before saving',
       ),

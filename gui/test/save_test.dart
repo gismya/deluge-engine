@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:deluge_engine_gui/backend/backend.dart';
 import 'package:deluge_engine_gui/backend/fake_backend.dart';
 import 'package:deluge_engine_gui/catalogue/values.dart';
@@ -66,7 +68,7 @@ class _Env {
   late final MemoryStateStore store;
   late final AppModel model;
   EditorModel get editor => model.editor;
-  SoundSaving get saving => model.saving;
+  SaveFlow get saving => model.saving;
 
   Future<void> start() async {
     await model.init();
@@ -113,7 +115,7 @@ void main() {
         expect((d.folder, d.name), ('SYNTHS', '000 Rich Saw Bass 2'));
         final out = await env.saving.saveAs(d.folder, d.name);
 
-        expect(out.ok, isTrue);
+        expect(out.end, FlowEnd.done);
         expect(env.saves.single.path, 'SYNTHS/000 Rich Saw Bass 2.XML');
         expect(env.saves.single.overwrite, isFalse);
         expect(env.editor.sourcePath, 'SYNTHS/000 Rich Saw Bass 2.XML');
@@ -148,7 +150,7 @@ void main() {
           '001 Sync Bass',
           replace: replace,
         );
-        expect(out.ok, isFalse);
+        expect(out.end, FlowEnd.refused);
         expect(out.check!.verdict, SaveAsVerdict.notOwn);
         expect(out.check!.suggestion, '001 Sync Bass 2');
       }
@@ -167,7 +169,7 @@ void main() {
       await env.edit();
 
       final ask = await env.saving.saveAs('SYNTHS', '000 Rich Saw Bass');
-      expect(ask.ok, isFalse);
+      expect(ask.end, FlowEnd.clash);
       expect(ask.check!.verdict, SaveAsVerdict.replaceOwn);
       expect(env.saves, isEmpty);
 
@@ -176,7 +178,7 @@ void main() {
         '000 Rich Saw Bass',
         replace: true,
       );
-      expect(out.ok, isTrue);
+      expect(out.end, FlowEnd.done);
       expect(env.saves.single.overwrite, isTrue);
       expect(env.editor.sourcePath, _richSaw);
     });
@@ -218,7 +220,7 @@ void main() {
       // An agent added it; the Catalog doesn't list it yet.
       env.backend.addCardFile('SYNTHS/Agent Bass.XML');
       final out = await env.saving.saveAs('SYNTHS', 'Agent Bass');
-      expect(out.ok, isFalse);
+      expect(out.end, FlowEnd.failed);
       expect(out.error, 'exists');
       expect(env.model.statusMessage, contains('Agent Bass'));
       expect(env.editor.sourcePath, _richSaw);
@@ -241,14 +243,14 @@ void main() {
       final out = await env.saving
           .saveAs('SYNTHS', 'Mine')
           .timeout(const Duration(seconds: 1));
-      expect(out.ok, isFalse);
+      expect(out.end, FlowEnd.failed);
       expect(out.error, contains('not implemented'));
       expect(env.saving.busy, isFalse);
       expect(env.model.statusMessage, contains('save_sound'));
       final again = await env.saving
           .saveAs('SYNTHS', 'Mine')
           .timeout(const Duration(seconds: 1));
-      expect(again.ok, isFalse);
+      expect(again.end, FlowEnd.failed);
       expect(env.saves, hasLength(2));
     });
 
@@ -261,14 +263,14 @@ void main() {
       final out = await env.saving
           .saveAs('SYNTHS', 'Mine')
           .timeout(const Duration(seconds: 1));
-      expect(out.ok, isFalse);
+      expect(out.end, FlowEnd.failed);
       expect(env.saving.busy, isFalse);
 
       await env.backend.stopPiece();
       final again = await env.saving
           .saveAs('SYNTHS', 'Mine')
           .timeout(const Duration(seconds: 1));
-      expect(again.ok, isTrue);
+      expect(again.end, FlowEnd.done);
       expect(env.editor.sourcePath, 'SYNTHS/Mine.XML');
     });
 
@@ -280,7 +282,7 @@ void main() {
       final waiting = env.saving.saveAs('SYNTHS', 'Mine');
       env.saving.handleSaved(pb.SoundSaved(path: 'SYNTHS/MINE.XML', ok: true));
       final out = await waiting.timeout(const Duration(seconds: 1));
-      expect(out.ok, isTrue);
+      expect(out.end, FlowEnd.done);
       expect(env.saving.busy, isFalse);
       await pumpEventQueue();
     });
@@ -300,7 +302,7 @@ void main() {
       env.saving.handleSaved(pb.SoundSaved(path: 'SYNTHS/Other.XML', ok: true));
       expect(env.saving.busy, isTrue);
       final out = await waiting.timeout(const Duration(seconds: 1));
-      expect(out.ok, isTrue);
+      expect(out.end, FlowEnd.done);
       expect(out.path, 'SYNTHS/Mine.XML');
     });
   });
@@ -318,7 +320,7 @@ void main() {
       await env.edit();
       expect(env.saving.canSave, isTrue);
       final out = await env.saving.save();
-      expect(out.ok, isTrue);
+      expect(out.end, FlowEnd.done);
       expect(env.saves.single.path, _richSaw);
       expect(env.saves.single.overwrite, isTrue);
       expect(env.editor.edited, isFalse);
@@ -330,8 +332,22 @@ void main() {
       await env.open(_richSaw);
       await env.edit();
       final out = await env.saving.save();
-      expect(out.ok, isFalse);
+      expect(out.end, FlowEnd.refused);
       expect(env.saves, isEmpty);
+    });
+
+    test('an Engine restart abandons the save waiting for its reply', () async {
+      final env = _Env();
+      await env.start();
+      await env.open(_richSaw);
+      await env.edit();
+      final out = env.saving.saveAs('SYNTHS', 'Mine');
+      // The restart lands before the SoundSaved, a microtask later.
+      unawaited(env.backend.simulateFreeze());
+      final end = await out.timeout(const Duration(seconds: 1));
+      expect(end.end, FlowEnd.abandoned);
+      expect(end.error, 'The Engine stopped before saving');
+      expect(env.saving.busy, isFalse);
     });
   });
 
@@ -365,7 +381,7 @@ void main() {
       // Saved again to the file the Binding now plays: no offer.
       await env.edit();
       final again = await env.saving.save();
-      expect(again.ok, isTrue);
+      expect(again.end, FlowEnd.done);
       expect(again.offer, isNull);
     });
 
@@ -375,17 +391,17 @@ void main() {
       env.saving.declineSetup();
       await env.edit();
       final again = await env.saving.saveAs('SYNTHS', 'Mine 2');
-      expect(again.ok, isTrue);
+      expect(again.end, FlowEnd.done);
       expect(again.offer, isNull);
       expect(env.model.setupBindings[1], _richSaw);
-      expect(out.ok, isTrue);
+      expect(out.end, FlowEnd.done);
     });
 
     test('a Binding changed since Edit: no offer', () async {
       final env = await fromPad();
       await env.model.setBinding(1, 'SYNTHS/001 Sync Bass.XML');
       final out = await env.saving.saveAs('SYNTHS', 'Mine');
-      expect(out.ok, isTrue);
+      expect(out.end, FlowEnd.done);
       expect(out.offer, isNull);
     });
 
@@ -534,7 +550,7 @@ void main() {
       expect(env.store.saved!.editorRecovery!.edited, isTrue);
 
       final out = await env.saving.saveAs('SYNTHS', 'Mine');
-      expect(out.ok, isTrue);
+      expect(out.end, FlowEnd.done);
       await pumpEventQueue();
       final record = env.store.saved!.editorRecovery!;
       expect(record.sourcePath, 'SYNTHS/Mine.XML');
@@ -554,7 +570,7 @@ void main() {
 
       await env.edit();
       final again = await env.saving.save();
-      expect(again.ok, isTrue);
+      expect(again.end, FlowEnd.done);
       expect(env.saves.last.path, 'SYNTHS/Mine.XML');
       expect(env.saves.last.overwrite, isTrue);
     });
@@ -577,7 +593,7 @@ void main() {
       backend.holdXml = true;
       await env.edit();
       final out = await env.saving.save();
-      expect(out.ok, isTrue);
+      expect(out.end, FlowEnd.done);
       expect(env.model.recoveryFiles.read(), isNull);
 
       env.backend.sentMessages.clear();
@@ -598,7 +614,7 @@ void main() {
       await env.open(_richSaw);
       await env.edit();
       final out = await env.saving.saveAs('SYNTHS', 'Mine');
-      expect(out.ok, isTrue);
+      expect(out.end, FlowEnd.done);
       await env.edit();
       await pumpEventQueue();
       final record = env.store.saved!.editorRecovery!;
@@ -659,7 +675,7 @@ void main() {
 
       await env.edit();
       final out = await env.saving.save();
-      expect(out.ok, isTrue);
+      expect(out.end, FlowEnd.done);
       expect(env.model.delugeSend.sent, isFalse);
     });
 
@@ -677,7 +693,7 @@ void main() {
         '000 Rich Saw Bass',
         replace: true,
       );
-      expect(out.ok, isTrue);
+      expect(out.end, FlowEnd.done);
       expect(env.editor.sourcePath, _richSaw);
       expect(env.model.delugeSend.sent, isFalse);
     });
@@ -694,7 +710,7 @@ void main() {
       // An agent's file the Catalog doesn't list yet: the Engine says exists.
       env.backend.addCardFile('SYNTHS/Agent Bass.XML');
       final out = await env.saving.saveAs('SYNTHS', 'Agent Bass');
-      expect(out.ok, isFalse);
+      expect(out.end, FlowEnd.failed);
       expect(env.model.delugeSend.sent, isTrue);
     });
 
@@ -711,7 +727,7 @@ void main() {
         expect(env.model.delugeSend.busy, isTrue);
 
         final out = await env.saving.save();
-        expect(out.ok, isTrue);
+        expect(out.end, FlowEnd.done);
         env.backend.deluge.release();
         await sending;
         await pumpEventQueue();

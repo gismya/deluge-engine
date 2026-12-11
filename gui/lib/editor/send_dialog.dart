@@ -12,7 +12,7 @@ import 'package:material_ui/material_ui.dart';
 Future<void> sendToDeluge(BuildContext context, AppModel model) async {
   final send = model.delugeSend;
   final first = await send.send();
-  if (first.end != SendEnd.clash || !context.mounted) return;
+  if (first.end != FlowEnd.clash || !context.mounted) return;
   final answer = await showDialog<pb.SendToDeluge_OnClash>(
     context: context,
     builder: (context) => SendClashDialog(path: first.path),

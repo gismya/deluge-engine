@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'dart:math';
 
 import 'package:deluge_engine_gui/backend/backend.dart';
+import 'package:deluge_engine_gui/backend/commands.dart';
 import 'package:deluge_engine_gui/model/editor_model.dart';
 import 'package:deluge_engine_gui/model/recovery_copy.dart';
 import 'package:deluge_engine_gui/model/piece_slots.dart';
@@ -71,7 +72,7 @@ class AppModel extends ChangeNotifier {
   final DateTime Function() _now;
 
   /// Save, Save as and the own-files list (spec-v2 §6.2, §11.8).
-  late final SoundSaving saving = SoundSaving(this);
+  late final SaveFlow saving = SaveFlow(this);
 
   /// The least time between two same-folder `SetCard`s sent when the window
   /// becomes active (spec-v2 §6.3).
@@ -87,7 +88,7 @@ class AppModel extends ChangeNotifier {
       _cardRefreshing || _cardState == CardState.ready;
 
   /// Send to Deluge (spec-v2 §7, §11.11).
-  late final DelugeSend delugeSend = DelugeSend(
+  late final SendFlow delugeSend = SendFlow(
     backend: backend,
     editor: editor,
     onStatus: _editorStatus,
@@ -522,22 +523,7 @@ class AppModel extends ChangeNotifier {
         }
         unawaited(_syncSessionToBackend());
       case BackendStatus.restarting:
-        _endAudition();
-        saving.abandon();
-        _cardRefreshing = false;
-        if (!event.planned) editor.engineFailed();
-        // The Engine keeps nothing across a restart (spec-v2 §5.1): the
-        // editor opens its recovery copy again once the card is ready.
-        editor.reset();
-        delugeSend.abandon();
-        // A roll in flight gets no reply across a restart (spec-v2 §10.5).
-        starting.abandon();
-        _editorChannelKnown = false;
-        _voices = 0;
-        _playingWavPath = null;
-        _livePlaying = false;
-        _activeRenders.clear();
-        _dropPendingRenders();
+        _dropEngineSession(failed: !event.planned);
         if (event.planned) {
           // serve exited 75 to boot again on another card: not a failure.
           _statusMessage = 'Restarting the Engine to load the card…';
@@ -548,20 +534,7 @@ class AppModel extends ChangeNotifier {
               'Engine froze ($code). Restarting and reloading your Setup…';
         }
       case BackendStatus.crashed:
-        _endAudition();
-        saving.abandon();
-        _cardRefreshing = false;
-        editor.engineFailed();
-        editor.reset();
-        delugeSend.abandon();
-        // A roll in flight gets no reply across a restart (spec-v2 §10.5).
-        starting.abandon();
-        _editorChannelKnown = false;
-        _voices = 0;
-        _playingWavPath = null;
-        _livePlaying = false;
-        _activeRenders.clear();
-        _dropPendingRenders();
+        _dropEngineSession(failed: true);
         final code = _lastFreeze?.code ?? 'unknown';
         _lastError = 'Engine froze: ${_lastFreeze?.summary ?? code}';
         _statusMessage =
@@ -575,20 +548,35 @@ class AppModel extends ChangeNotifier {
         _lastError = event.errorMessage ?? backend.errorMessage;
         _statusMessage = _lastError ?? 'Engine error';
       case BackendStatus.stopped:
-        _endAudition();
-        saving.abandon();
-        _cardRefreshing = false;
-        editor.reset();
-        delugeSend.abandon();
-        // A roll in flight gets no reply across a restart (spec-v2 §10.5).
-        starting.abandon();
-        _editorChannelKnown = false;
-        _voices = 0;
-        _playingWavPath = null;
-        _livePlaying = false;
+        _dropEngineSession(failed: false, dropRenders: false);
         _statusMessage = 'Engine stopped';
     }
     notifyListeners();
+  }
+
+  /// The Engine went away (a restart, a crash, a stop): it keeps nothing
+  /// (spec-v2 §5.1), so whatever waits on a reply from it ends and what it
+  /// played stops. [failed]: it froze, crashed or exited, not a planned
+  /// restart or a stop, so a recovery copy opened just before is blamed. A
+  /// stop keeps the renders ([dropRenders] false).
+  void _dropEngineSession({required bool failed, bool dropRenders = true}) {
+    _endAudition();
+    saving.abandon();
+    _cardRefreshing = false;
+    if (failed) editor.engineFailed();
+    // The editor opens its recovery copy again once the card is ready.
+    editor.reset();
+    delugeSend.abandon();
+    // A roll in flight gets no reply across a restart (spec-v2 §10.5).
+    starting.abandon();
+    _editorChannelKnown = false;
+    _voices = 0;
+    _playingWavPath = null;
+    _livePlaying = false;
+    if (dropRenders) {
+      _activeRenders.clear();
+      _dropPendingRenders();
+    }
   }
 
   Future<void> _syncSessionToBackend() async {
@@ -748,7 +736,8 @@ class AppModel extends ChangeNotifier {
           }
         }
       case pb.FromEngine_Kind.error:
-        if (msg.error.command == 'set_card' &&
+        final answers = msg.error.answers;
+        if (answers == pb.ToEngine_Kind.setCard &&
             (_restartPlanned ||
                 msg.error.reason == pb.ErrorReply_Reason.REASON_CARD_RESTART)) {
           // serve exits 75 to play the card this app sent it (spec §7.7):
@@ -760,17 +749,25 @@ class AppModel extends ChangeNotifier {
         }
         _lastError = '${msg.error.command}: ${msg.error.message}';
         _statusMessage = _lastError!;
-        if (msg.error.command == 'audition') _endAudition();
-        if (msg.error.command == 'save_sound') saving.failed(msg.error.message);
-        if (msg.error.command == 'send_to_deluge') {
-          delugeSend.failed(msg.error.message);
+        switch (answers) {
+          case pb.ToEngine_Kind.audition:
+            _endAudition();
+          case pb.ToEngine_Kind.saveSound:
+            saving.failed(msg.error.message);
+          case pb.ToEngine_Kind.sendToDeluge:
+            delugeSend.failed(msg.error.message);
+          case pb.ToEngine_Kind.play:
+            _playingWavPath = null;
+          case pb.ToEngine_Kind.playPiece:
+            _livePlaying = false;
+          case pb.ToEngine_Kind.stopPiece:
+            // The Piece couldn't leave Perform and plays on (spec §6.6): Stop
+            // live again, so the user can try once more.
+            _livePlaying = true;
+          default:
+            break;
         }
         editor.handleEvent(msg);
-        if (msg.error.command == 'play') _playingWavPath = null;
-        if (msg.error.command == 'play_piece') _livePlaying = false;
-        // The Piece couldn't leave Perform and plays on (spec §6.6): Stop live
-        // again, so the user can try once more.
-        if (msg.error.command == 'stop_piece') _livePlaying = true;
       case pb.FromEngine_Kind.soundOpened:
       case pb.FromEngine_Kind.soundChanged:
       case pb.FromEngine_Kind.soundXml:

@@ -105,7 +105,7 @@ class _SaveAsDialogState extends State<SaveAsDialog> {
   late String _folder;
   late final TextEditingController _name;
 
-  SoundSaving get _saving => widget.model.saving;
+  SaveFlow get _saving => widget.model.saving;
 
   @override
   void initState() {
