@@ -32,6 +32,9 @@ test. The protocol's generated Dart names are in [protocol-serve.md](protocol-se
   misses a box that already overflowed; collect them all (`small_window_test`). (G8)
 - **`NSWindow.minSize` counts the title bar:** set `contentMinSize` (`MainFlutterWindow.swift`). (G9)
 - **The top bar's tabs go compact only when the Backend offers `editor`,** so v1's goldens don't move. (G20)
+- **At the window's 640 dp minimum the top bar has about 70 dp free** once the card item gives way (it does when a send
+  shows), so the send trigger is its ring alone under 720 dp; anything else added there needs the same check at
+  640 × 560. (G34)
 - **The goldens' 0.5% tolerance passes a small change,** such as a caption that clips a word later, so a passing
   `flutter test` doesn't mean no golden moved. Run `--update-goldens` and commit the PNGs `git status` shows changed.
   (#238)

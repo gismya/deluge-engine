@@ -107,16 +107,19 @@ void main() {
     final send = _sends(env).single;
     expect(send.path, _nightBass);
     expect(send.onClash, pb.SendToDeluge_OnClash.ASK);
-    expect(_key('editor-send-progress'), findsOneWidget);
-    expect(find.text('Sending 50%'), findsOneWidget);
-    expect(_key('editor-send'), findsNothing);
+    // The send dock and the top bar's trigger show it (spec-v2 §13.5); Send
+    // is disabled while it runs.
+    expect(_key('send-dock'), findsOneWidget);
+    expect(tester.widget<Text>(_key('send-trigger-text')).data, '50%');
+    expect(_enabled(tester, _key('editor-send')), isFalse);
     expect(env.model.statusMessage, 'Sending $_nightBass to the Deluge…');
 
     env.backend.deluge.release();
     await env.settle();
-    expect(_key('editor-send-progress'), findsNothing);
+    expect(_enabled(tester, _key('editor-send')), isTrue);
     expect(_key('editor-sent'), findsOneWidget);
-    expect(find.text('Sent'), findsOneWidget);
+    // The tag beside the file, and the trigger's end.
+    expect(find.text('Sent'), findsNWidgets(2));
     // Beside the file, and the name stays put (G36).
     expect(tester.getRect(_key('editor-name')), name);
     expect(env.model.statusMessage, 'Sent $_nightBass. $kSentNote');
@@ -274,7 +277,8 @@ void main() {
       ),
     );
     await env.settle();
-    expect(_key('editor-send-progress'), findsNothing);
+    expect(env.model.delugeSend.busy, isFalse);
+    expect(find.text('Send failed'), findsOneWidget);
     expect(
       env.model.statusMessage,
       "Couldn't send $_nightBass to the Deluge: no route to a Deluge here",

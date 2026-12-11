@@ -1,35 +1,76 @@
+import 'package:deluge_engine_gui/backend/fake_kit.dart';
+import 'package:deluge_engine_gui/backend/fake_samples.dart';
 import 'package:deluge_engine_gui/proto/engine.pb.dart' as pb;
 import 'package:fixnum/fixnum.dart';
 
+/// A sample a preset names, and its size in the card folder (-1: the card
+/// folder hasn't got it).
+typedef FakeSendSample = (String path, int size);
+
+/// The samples every fake Kit names: its drums' (spec-v2 §13.5), at the fake
+/// card's sizes. A Synth names none.
+List<FakeSendSample> fakeKitSamples(String presetPath) {
+  if (!presetPath.toUpperCase().startsWith('KITS/')) return const [];
+  return [
+    for (final (_, sample) in fakeKitDrums)
+      if (sample != null)
+        (sample, fakeSampleFiles.firstWhere((f) => f.path == sample).size),
+  ];
+}
+
 /// A Deluge on the end of the fake's MIDI port (spec-v2 §7.2, §11.12): it
-/// answers `SendToDeluge` as serve's sender does, with `SendClash`,
-/// `SendProgress` and `SendDone`, and keeps the files sent to it.
+/// answers `SendToDeluge` as serve's sender does (E55, §13.5), with
+/// `SendProgress`, `SendClash` and `SendDone`, and keeps the files sent to
+/// it.
 class FakeDeluge {
   FakeDeluge(this._emit);
 
   final void Function(pb.FromEngine) _emit;
 
-  /// The bytes every fake send has.
+  /// The bytes every fake send's preset has.
   static const int fileBytes = 7400;
 
   /// The files on the Deluge's card, as card paths. Paths compare without
   /// case, as FAT does.
   final Set<String> files = <String>{};
 
+  /// The sizes of [files] that have one; a file without is a preset's
+  /// [fileBytes], or a sample's card-folder size.
+  final Map<String, int> sizes = <String, int>{};
+
+  /// The samples the preset at a card path names (E55): [fakeKitSamples]
+  /// unless a test sets its own.
+  List<FakeSendSample> Function(String presetPath) samplesOf = fakeKitSamples;
+
   /// When set, the next send fails with this error (after its first block).
   String? nextError;
 
-  /// When `true`, a send stops after its first `SendProgress` until
-  /// [release] (or a `CancelSend`).
+  /// When `true`, a send stops at [holdAt] of its bytes until [release] (or
+  /// a `CancelSend`).
   bool hold = false;
+
+  /// The share of a held send's bytes sent before it holds.
+  double holdAt = 0.5;
+
+  /// When `true`, a send stops after its first `SendProgress` (no files: the
+  /// Deluge is being checked) until [release].
+  bool holdChecking = false;
+
+  void Function()? _checking;
 
   _Held? _held;
 
   /// The id of the send [hold] holds.
   String? get heldId => _held?.id;
 
-  bool _has(String path) =>
-      files.any((f) => f.toLowerCase() == path.toLowerCase());
+  String? _find(String path) {
+    for (final f in files) {
+      if (f.toLowerCase() == path.toLowerCase()) return f;
+    }
+    return null;
+  }
+
+  bool _has(String path) => _find(path) != null;
 
   /// Answers [s]. [port] is the port `SetDevices` named ('' for Auto) and
   /// [ports] the ones `Devices` lists.
@@ -50,6 +91,67 @@ class FakeDeluge {
       _done(s.id, ok: false, error: "no MIDI port named '$port' is there now");
       return;
     }
+    // The session is open: the Deluge is being checked.
+    _emit(pb.FromEngine(sendProgress: pb.SendProgress(id: s.id)));
+    if (holdChecking) {
+      _checking = () => _afterChecking(s);
+      return;
+    }
+    _afterChecking(s);
+  }
+
+  void _afterChecking(pb.SendToDeluge s) {
+    // The samples first: by path and size (E55).
+    final toSend = <pb.SendProgress_File>[];
+    final present = <String>[];
+    final clashes = <pb.SendDone_SizeClash>[];
+    final missing = <String>[];
+    for (final (path, size) in samplesOf(s.path)) {
+      final there = _find(path);
+      if (there != null) {
+        final delugeSize = sizes[there] ?? size;
+        if (size < 0 || delugeSize == size) {
+          present.add(path);
+        } else {
+          clashes.add(
+            pb.SendDone_SizeClash(
+              path: path,
+              size: Int64(size),
+              delugeSize: Int64(delugeSize),
+            ),
+          );
+        }
+      } else if (size < 0) {
+        missing.add(path);
+      } else {
+        toSend.add(pb.SendProgress_File(path: path, size: Int64(size)));
+      }
+    }
+    if (clashes.isNotEmpty || missing.isNotEmpty) {
+      final what = [
+        if (clashes.isNotEmpty)
+          'the Deluge has ${clashes.map((c) => c.path).join(', ')} at '
+              'another size',
+        if (missing.isNotEmpty)
+          'neither the card folder nor the Deluge has '
+              '${missing.join(', ')}',
+      ].join('; ');
+      _emit(
+        pb.FromEngine(
+          sendDone: pb.SendDone(
+            id: s.id,
+            ok: false,
+            error: '$what; nothing was sent',
+            present: present,
+            sizeClashes: clashes,
+            missing: missing,
+          ),
+        ),
+      );
+      return;
+    }
+
+    // Then the preset's clash.
     var path = s.path;
     if (_has(path)) {
       switch (s.onClash) {
@@ -66,40 +168,89 @@ class FakeDeluge {
           return;
       }
     }
-    _progress(s.id, fileBytes ~/ 2);
+    final send = _Held(s.id, [
+      ...toSend,
+      pb.SendProgress_File(path: path, size: Int64(fileBytes)),
+    ], present);
+    _progressTo(send, 0);
     if (hold) {
-      _held = _Held(s.id, path);
+      _progressTo(send, (send.total * holdAt).round());
+      _held = send;
       return;
     }
-    _finish(s.id, path);
+    _finish(send);
   }
 
-  /// Lets the held send finish.
+  /// Lets the held send go on: past its check ([holdChecking]), or to its
+  /// end ([hold]).
   void release() {
+    final checking = _checking;
+    if (checking != null) {
+      _checking = null;
+      holdChecking = false;
+      checking();
+      return;
+    }
     final h = _held;
     if (h == null) return;
     _held = null;
-    _finish(h.id, h.path);
+    _finish(h);
   }
 
-  /// `CancelSend` (spec-v2 §7.2): the held send stops and its partial file
-  /// goes.
+  /// `CancelSend` (spec-v2 §7.2, §13.5): the held send stops, its partial
+  /// file goes, and the samples sent whole before it stay.
   void cancel(String id) {
-    if (_held?.id != id) return;
+    final h = _held;
+    if (h?.id != id) return;
     _held = null;
-    _done(id, ok: false, error: 'cancelled; partial file removed');
+    final kept = h!.whole;
+    for (final f in kept) {
+      files.add(f.path);
+    }
+    final file = h.files[h.current].path;
+    final last = h.current == h.files.length - 1;
+    final error = h.files.length == 1
+        ? 'cancelled; partial file removed'
+        : 'cancelled; partial file removed (${last ? 'the preset' : 'sample $file'}); '
+              "the preset wasn't sent; ${kept.length} sample(s) sent before "
+              'it stay on the Deluge';
+    _emit(
+      pb.FromEngine(
+        sendDone: pb.SendDone(
+          id: id,
+          ok: false,
+          error: error,
+          sent: [for (final f in kept) f.path],
+          present: h.present,
+          bytesSent: Int64(h.done),
+        ),
+      ),
+    );
   }
 
-  void _finish(String id, String path) {
+  void _finish(_Held send) {
     final error = nextError;
     if (error != null) {
       nextError = null;
-      _done(id, ok: false, error: error);
+      _done(send.id, ok: false, error: error);
       return;
     }
-    _progress(id, fileBytes);
-    files.add(path);
-    _done(id, ok: true, delugePath: path);
+    _progressTo(send, send.total);
+    for (final f in send.files) {
+      files.add(f.path);
+    }
+    _emit(
+      pb.FromEngine(
+        sendDone: pb.SendDone(
+          id: send.id,
+          ok: true,
+          delugePath: send.files.last.path,
+          sent: [for (final f in send.files) f.path],
+          present: send.present,
+          bytesSent: Int64(send.total),
+        ),
+      ),
+    );
   }
 
   /// The first of `<name> 2.XML`, `<name> 3.XML`, … the Deluge doesn't have.
@@ -113,15 +264,31 @@ class FakeDeluge {
     }
   }
 
-  void _progress(String id, int done) => _emit(
-    pb.FromEngine(
-      sendProgress: pb.SendProgress(
-        id: id,
-        doneBytes: Int64(done),
-        totalBytes: Int64(fileBytes),
+  /// A `SendProgress` with [done] of [send]'s bytes sent.
+  void _progressTo(_Held send, int done) {
+    send.done = done;
+    var before = 0;
+    var current = 0;
+    while (current < send.files.length - 1 &&
+        before + send.files[current].size.toInt() <= done) {
+      before += send.files[current].size.toInt();
+      current++;
+    }
+    send.current = current;
+    _emit(
+      pb.FromEngine(
+        sendProgress: pb.SendProgress(
+          id: send.id,
+          doneBytes: Int64(done),
+          totalBytes: Int64(send.total),
+          files: send.files,
+          current: current,
+          fileDoneBytes: Int64(done - before),
+          present: send.present,
+        ),
       ),
-    ),
-  );
+    );
+  }
 
   void _done(
     String id, {
@@ -140,9 +307,18 @@ class FakeDeluge {
   );
 }
 
+/// A send under way: what it writes, and how far it is.
 class _Held {
-  _Held(this.id, this.path);
+  _Held(this.id, this.files, this.present);
 
   final String id;
-  final String path;
+  final List<pb.SendProgress_File> files;
+  final List<String> present;
+  int done = 0;
+  int current = 0;
+
+  int get total => files.fold(0, (sum, f) => sum + f.size.toInt());
+
+  /// The files sent whole before [current].
+  List<pb.SendProgress_File> get whole => files.sublist(0, current);
 }
