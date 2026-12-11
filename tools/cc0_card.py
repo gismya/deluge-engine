@@ -25,6 +25,9 @@ ROOT = Path(__file__).resolve().parents[1]
 # The CC0 FX song fixture (E36): the GUI's Setup integration test sets it as the Setup's FX song.
 FX_SONG_FIXTURE = ROOT / "tests/fixtures/fx-song"
 
+# The CC0 Kit fixture (E52): the GUI's Kit integration test opens it in the Editor (G31).
+KIT_FIXTURE = ROOT / "tests/fixtures/cc0-kit"
+
 # A row of the licence table: | `PATH` | what it is |
 ROW = re.compile(r"^\|\s*`([^`]+)`\s*\|")
 

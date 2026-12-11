@@ -65,20 +65,28 @@ class SaveFlow extends ChangeNotifier {
 
   bool get _running => _app.backend.status == BackendStatus.running;
 
-  /// The Synth files on the card: the Catalog's, and the files the app saved
-  /// since it came.
-  List<String> get takenPaths => [for (final s in _app.catalog.synths) s.path];
+  /// The card folder the open sound saves under: `KITS` for a Kit
+  /// (spec-v2 §13.1), else `SYNTHS`.
+  String get root => _editor.isKit ? kKitsFolder : kSynthsFolder;
 
-  /// The folders Save as offers: `SYNTHS` and its subfolders on the card.
+  /// The files of the open sound's kind on the card: the Catalog's, and the
+  /// files the app saved since it came.
+  List<String> get takenPaths => [
+    for (final s in _editor.isKit ? _app.catalog.kits : _app.catalog.synths)
+      s.path,
+  ];
+
+  /// The folders Save as offers: [root] and its subfolders on the card.
   List<String> get folders {
-    final out = <String>[kSynthsFolder];
-    final seen = {kSynthsFolder.toUpperCase()};
+    final top = root;
+    final out = <String>[top];
+    final seen = {top.toUpperCase()};
     for (final p in takenPaths) {
       final f = folderOfPath(p);
-      if (isSynthFolder(f) && seen.add(f.toUpperCase())) out.add(f);
+      if (isPresetFolder(f, top) && seen.add(f.toUpperCase())) out.add(f);
     }
     final rest = out.sublist(1)..sort((a, b) => a.compareTo(b));
-    return [kSynthsFolder, ...rest];
+    return [top, ...rest];
   }
 
   /// Save as's folder and name for the open sound (spec-v2 §11.8).
@@ -87,11 +95,17 @@ class SaveFlow extends ChangeNotifier {
     sourcePath: _editor.sourcePath,
     sourceIsOwn: soundIsOwn,
     taken: takenPaths,
+    root: root,
   );
 
   /// Checks Save as's [folder] and [name] (spec-v2 §6.2).
-  SaveAsCheck check(String folder, String name) =>
-      checkSaveAs(folder: folder, name: name, taken: takenPaths, isOwn: isOwn);
+  SaveAsCheck check(String folder, String name) => checkSaveAs(
+    folder: folder,
+    name: name,
+    taken: takenPaths,
+    isOwn: isOwn,
+    root: root,
+  );
 
   /// Overwrites the sound's own file (spec-v2 §6.2): `overwrite: true`. A
   /// file that isn't on the list is never sent.

@@ -6,6 +6,27 @@ import 'package:deluge_engine_gui/model/editor_model.dart';
 import 'package:deluge_engine_gui/ui/ui.dart';
 import 'package:material_ui/material_ui.dart';
 
+/// The modules the editor shows now: a Synth's, a Kit drum's or Kit FX's
+/// (spec-v2 §13.1).
+List<EditorModule> modulesOf(EditorModel e) => e.kitFx
+    ? kitFxModules
+    : e.isKit
+    ? drumModules
+    : editorModules;
+
+/// The module list's groups now.
+List<String> groupsOf(EditorModel e) => e.kitFx ? kitFxGroups : editorGroups;
+
+/// The module called [key] in what the editor shows, or null; a Synth's
+/// Not saved modules too.
+EditorModule? moduleIn(EditorModel e, String key) {
+  if (!e.isKit) return moduleNamed(key);
+  for (final m in modulesOf(e)) {
+    if (m.key == key) return m;
+  }
+  return null;
+}
+
 /// [s]'s value as the Deluge shows it.
 String shownValue(EditorModel e, CatalogueSetting s) =>
     formatValue(s, e.value(s.name), e.optionsFor(s.name));
@@ -37,13 +58,14 @@ bool moduleHidden(EditorModel e, EditorModule m) =>
 
 /// How many hidden Settings the modules hold.
 int hiddenCount(EditorModel e) => [
-  for (final m in editorModules)
+  for (final m in modulesOf(e))
     for (final s in m.settings)
       if (e.hidden.containsKey(s.name)) s,
 ].length;
 
 /// [m]'s one-line summary in the list.
 String moduleSummary(EditorModel e, EditorModule m) {
+  if (e.kitFx) return _kitFxSummary(e, m);
   String v(String name) => shownValue(e, settingNamed(name)!);
   final fm = e.value('mode')?.text == 'fm';
   switch (m.key) {
@@ -68,6 +90,27 @@ String moduleSummary(EditorModel e, EditorModule m) {
     final n = m.key.substring(9);
     String p(String x) => v('defaultParams.envelope$n.$x');
     return 'A ${p('attack')}  D ${p('decay')}  S ${p('sustain')}  R ${p('release')}';
+  }
+  final shown = [
+    for (final s in m.settings)
+      if (!e.hidden.containsKey(s.name)) s,
+  ];
+  if (shown.isEmpty) return '—';
+  return shown.take(3).map((s) => shownValue(e, s)).join('  ·  ');
+}
+
+/// A Kit FX module's summary: its first shown values; the filters as a
+/// Synth's read.
+String _kitFxSummary(EditorModel e, EditorModule m) {
+  String v(String name) => shownValue(
+    e,
+    m.settings.firstWhere((s) => s.name == name, orElse: () => m.settings[0]),
+  );
+  if (m.key == 'Filters') {
+    final lpf = e.value('lpfMode')?.text == 'Off'
+        ? 'Off'
+        : '${v('lpfMode')}  ·  ${v('defaultParams.lpf.frequency')}';
+    return 'LPF $lpf  ·  HPF ${v('hpfMode')}';
   }
   final shown = [
     for (final s in m.settings)
@@ -175,7 +218,11 @@ class ModuleList extends StatelessWidget {
                 children: [
                   Expanded(
                     child: Text(
-                      '${modeName(e)}  ·  $count settings hidden',
+                      e.kitFx
+                          ? 'Kit FX  ·  $count hidden'
+                          : e.isKit
+                          ? '${modeName(e)}  ·  $count hidden'
+                          : '${modeName(e)}  ·  $count settings hidden',
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                       style: t.cap,
@@ -196,7 +243,7 @@ class ModuleList extends StatelessWidget {
               primary: false,
               padding: const EdgeInsets.only(bottom: 16),
               children: [
-                for (final g in editorGroups) ..._group(context, g),
+                for (final g in groupsOf(e)) ..._group(context, g),
                 if (e.tryUnsaved) ..._notSaved(context),
               ],
             ),
@@ -214,7 +261,7 @@ class ModuleList extends StatelessWidget {
       child: SectionLabel(group),
     ),
     ..._modules(context, [
-      for (final m in editorModules)
+      for (final m in modulesOf(editor))
         if (m.group == group) m,
     ]),
   ];

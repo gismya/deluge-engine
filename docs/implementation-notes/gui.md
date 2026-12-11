@@ -157,6 +157,16 @@ test. The protocol's generated Dart names are in [protocol-serve.md](protocol-se
 - **A `SoundXml`'s seq is 0 until the sound's first edit:** the Engine resets it on every OpenSound and restart, while
   the GUI's `editSeq` never resets, so a reopened edited sound's copy never reaches `editSeq`. `currentXml` takes the
   first `SoundXml` once every edit before it has its reply instead. (G25)
+- **`KitChanged` has no seq:** the model matches it to the oldest `EditKit` in `_inFlight`, and gives each `EditKit`
+  a GUI-only seq (`++_seq`, never sent) so `currentXml`'s waiters and the undo queue wait for it too. The next `Edit`'s
+  seq then skips one; serve doesn't mind gaps. (G31)
+- **`currentXml()` returns the recovery copy for an unedited sound, which is null for a file:** a drum copy passes
+  `fresh: true` to ask `GetSoundXml` anyway. (G31)
+- **Kit FX's names are a Synth's with other meanings** (`defaultParams.volume` is patched in a Synth, unpatched in Kit
+  FX), so `settingNamed` returns the wrong entry for them: take Kit FX's Settings from `kitFxModules` (`sectionOf`'s
+  `inModule`), and draw no shape for them. (G31)
+- **Drum notes are named as the Deluge names them (note 36 is C1, `delugeNoteName`),** the keyboard's as 60 is C4
+  (`noteName`): in a Kit the play strip's last note follows the drums. (G31)
 - **The fake's rolls draw inside its own small ranges,** so a test that edits a rolled Setting to make the sound Edited
   must pick a value outside them (the filter's 12–40, `FakeEditor._rollDraws`). (G25)
 

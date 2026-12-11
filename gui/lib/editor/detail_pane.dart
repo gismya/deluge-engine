@@ -87,9 +87,9 @@ class _DetailPaneState extends State<DetailPane> {
   Widget _build(BuildContext context, bool compact) {
     final t = AppTokens.of(context);
     final e = widget.editor;
-    final named = moduleNamed(e.module);
+    final named = moduleIn(e, e.module);
     final m = named == null || (named.group == notSavedGroup && !e.tryUnsaved)
-        ? editorModules.first
+        ? modulesOf(e).first
         : named;
     final selected = e.selected;
     _revealSoon(selected, e.patchingInto, e.editingCable);
@@ -98,11 +98,12 @@ class _DetailPaneState extends State<DetailPane> {
       return PatchCablesPane(editor: e, trailing: toggle);
     }
     final source = sourceOfModule(m.key);
-    final shape = moduleShape(e, m);
+    // Kit FX's names aren't a Synth's: its filters draw no shape.
+    final shape = e.kitFx ? null : moduleShape(e, m);
     final rows = <Widget>[];
     String? lastSection;
     for (final s in visibleSettings(e, m)) {
-      final section = sectionOf(s);
+      final section = sectionOf(s, inModule: m);
       if (section != null && section != lastSection) {
         rows.add(
           Padding(
