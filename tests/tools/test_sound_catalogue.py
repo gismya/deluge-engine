@@ -516,6 +516,128 @@ class Tables(unittest.TestCase):
         self.assertEqual(routes, items)
         self.assertEqual(items, names())
 
+    def test_the_cpp_table_has_one_kit_item_row_per_kit_setting_in_order(self):
+        """E52: the Kit's rows, route then item, in the JSON's order, each with its scope."""
+        lines = (ROOT / sound_catalogue.OUT_INC).read_text().splitlines()
+        for scope, key in (("CATALOGUE_SCOPE_KIT_ROW", "kit_row_settings"),
+                           ("CATALOGUE_SCOPE_KIT_FX", "kit_fx_settings")):
+            want = [e["name"] for e in catalogue()[key]]
+            routes = [ln.split('"')[1] for ln in lines
+                      if ln.startswith((f"CATALOGUE_KIT_UNPATCHED({scope},", f"CATALOGUE_KIT_MENU({scope},"))]
+            items = [ln.split('"')[1] for ln in lines if ln.startswith(f"CATALOGUE_KIT_ITEM({scope},")]
+            self.assertEqual(routes, want, key)
+            self.assertEqual(items, want, key)
+        hidden = [ln.split('"')[1] for ln in lines if ln.startswith("CATALOGUE_NOT_IN_KIT_DRUM(")]
+        self.assertEqual(hidden, [e["name"] for e in catalogue()["settings"] if e.get("in_kit_drum") is False])
+
+
+def kit_row(name):
+    return next(e for e in catalogue()["kit_row_settings"] if e["name"] == name)
+
+
+def kit_fx(name):
+    return next(e for e in catalogue()["kit_fx_settings"] if e["name"] == name)
+
+
+class KitItems(unittest.TestCase):
+    """E52, spec-v2 §13.1: the 5 Kit-row items, the drum's name, the Kit FX menu and the Kit arpeggiator."""
+
+    def test_the_five_kit_row_items_and_the_name_are_kit_row_settings(self):
+        got = {e["name"]: e["menu_item"]["var"] for e in catalogue()["kit_row_settings"]}
+        self.assertEqual(got, {
+            "name": "drumNameEditMenu",
+            "arpeggiator.noteMode": "arpNoteModeMenuForDrums",
+            "arpeggiator.chordType": "arpChordSimulatorMenuKit",
+            "arpeggiator.kitArp": "arpIncludeInKitArpMenu",
+            "sideChainSend": "sidechainSendMenu",
+            "midiOutput.noteForDrum": "outputMidiNoteForDrumMenu",
+        })
+        self.assertEqual(kit_row("name")["route"], "drum_name")
+        not_settings = {e["var"] for e in catalogue()["not_settings"]}
+        self.assertFalse(not_settings & set(got.values()))
+
+    def test_a_drum_note_mode_replaces_the_synths(self):
+        drum, synth = kit_row("arpeggiator.noteMode"), setting("arpeggiator.noteMode")
+        self.assertTrue(drum["replaces"])
+        self.assertFalse(synth["in_kit_drum"])
+        self.assertEqual([o["value"] for o in drum["options"]],
+                         ["up", "down", "upDown", "random", "walk1", "walk2", "walk3"])
+        self.assertFalse(kit_row("sideChainSend").get("replaces", False))
+
+    def test_kit_row_values_are_the_stored_ones(self):
+        self.assertEqual(kit_row("sideChainSend")["display"], "half50")
+        self.assertEqual(kit_row("sideChainSend")["range"], [0, sound_catalogue.INT32_MAX])
+        note = kit_row("midiOutput.noteForDrum")
+        self.assertEqual((note["range"], note["display_map"]), ([0, 127], {"255": 60}))
+        self.assertEqual([o["value"] for o in kit_row("arpeggiator.kitArp")["options"]], [0, 1])
+        self.assertEqual([o["value"] for o in kit_row("arpeggiator.chordType")["options"]], list(range(9)))
+
+    def test_synth_only_settings_hide_in_a_drum(self):
+        self.assertEqual(sorted(e["name"] for e in catalogue()["settings"] if e.get("in_kit_drum") is False),
+                         ["arpeggiator.noteMode", "defaultParams.chordPolyphony", "defaultParams.chordProbability"])
+        self.assertEqual(sound_catalogue.KIT_DRUM_HIDDEN, "Not in a Kit drum")
+
+    def test_kit_fx_params_have_the_kit_files_names(self):
+        """GlobalEffectable's writer names the Kit's own unpatched params; the shared ones keep the Sound's."""
+        for name, param in [("defaultParams.volume", "UNPATCHED_VOLUME"), ("defaultParams.pan", "UNPATCHED_PAN"),
+                            ("defaultParams.pitchAdjust", "UNPATCHED_PITCH_ADJUST"),
+                            ("defaultParams.lpf.frequency", "UNPATCHED_LPF_FREQ"),
+                            ("defaultParams.hpf.resonance", "UNPATCHED_HPF_RES"),
+                            ("defaultParams.delay.feedback", "UNPATCHED_DELAY_AMOUNT"),
+                            ("defaultParams.reverbAmount", "UNPATCHED_REVERB_SEND_AMOUNT"),
+                            ("defaultParams.modFXDepth", "UNPATCHED_MOD_FX_DEPTH"),
+                            ("defaultParams.sidechainCompressorVolume", "UNPATCHED_SIDECHAIN_VOLUME"),
+                            ("defaultParams.arpeggiatorRate", "UNPATCHED_ARP_RATE"),
+                            ("defaultParams.equalizer.bass", "UNPATCHED_BASS"),
+                            ("defaultParams.bitCrush", "UNPATCHED_BITCRUSHING")]:
+            e = kit_fx(name)
+            self.assertEqual((e["stored_in"], e["route"], e["param"]), ("unpatched", "unpatched", param), name)
+        self.assertEqual(kit_fx("defaultParams.pan")["display"], "pan25")
+        for name in ["lpfMode", "hpfMode", "modFXType", "delay.sync", "stutter.direction", "sidechain.attack",
+                     "audioCompressor.ratio"]:
+            self.assertEqual(kit_fx(name)["stored_in"], "mca", name)
+
+    def test_kit_fx_has_no_patched_param_and_no_cable(self):
+        for e in catalogue()["kit_fx_settings"]:
+            self.assertNotIn(e["stored_in"], ("patched", "cable", "sound", "source"), e["name"])
+
+    def test_the_kit_arpeggiator(self):
+        """kitArpMenu: its unpatched params are the Kit file's; its ArpeggiatorSettings are the clip's, which a Kit
+        file doesn't store (Kit::writeDataToFile), so they are not in the preset."""
+        self.assertEqual(kit_fx("defaultParams.arpeggiatorRate")["menu_item"]["var"], "arpKitRateMenu")
+        for name in ["defaultParams.arpeggiatorGate", "defaultParams.rhythm", "defaultParams.sequenceLength",
+                     "defaultParams.spreadVelocity"]:
+            self.assertFalse(kit_fx(name)["not_in_preset"], name)
+        for name in ["clip.arpeggiator.arpMode", "clip.arpeggiator.sync", "clip.arpeggiator.noteMode",
+                     "clip.arpeggiator.randomizerLock"]:
+            e = kit_fx(name)
+            self.assertTrue(e["not_in_preset"], name)
+            self.assertEqual(e["stored_in"], "clip", name)
+        self.assertNotIn("arpeggiator.chordType", [e["name"] for e in catalogue()["kit_fx_settings"]])
+
+    def test_kit_fx_changes_shown_follows_the_sounds(self):
+        for name in ["lpfMode", "hpfMode", "modFXType", "stutter.direction"]:
+            self.assertTrue(kit_fx(name)["changes_shown"], name)
+        self.assertFalse(kit_fx("defaultParams.volume")["changes_shown"])
+
+    def test_the_kit_lists_have_no_pads_or_roll_areas(self):
+        for e in catalogue()["kit_fx_settings"]:
+            self.assertIsNone(e["pad"], e["name"])
+        for e in catalogue()["kit_fx_settings"] + catalogue()["kit_row_settings"]:
+            self.assertIsNone(e["roll_area"], e["name"])
+
+    def test_the_committed_json_has_the_kit_lists(self):
+        committed = json.loads((ROOT / sound_catalogue.OUT_JSON).read_text())
+        self.assertEqual(committed["kit_row_settings"], catalogue()["kit_row_settings"])
+        self.assertEqual(committed["kit_fx_settings"], catalogue()["kit_fx_settings"])
+
+    def test_the_dart_table_has_the_kit_lists(self):
+        dart = (ROOT / sound_catalogue.OUT_DART).read_text()
+        self.assertIn("const catalogueKitRowSettings = <CatalogueSetting>[", dart)
+        self.assertIn("const catalogueKitFxSettings = <CatalogueSetting>[", dart)
+        self.assertIn("inKitDrum: false", dart)
+        self.assertIn("replaces: true", dart)
+
 
 if __name__ == "__main__":
     unittest.main()

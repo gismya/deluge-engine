@@ -103,6 +103,11 @@ Part of the [implementation notes](../implementation-notes.md): the settings cat
 - **A Setting's `range` is the stored value, not the menu's.** Compressor knobs store position << 24; retrigger phase
   is a `uint32_t` written signed (off is -1); the MIDI channel's off is 255. `display` and `display_map` carry the
   conversions. (E40, G20)
+- **A Kit file doesn't store the Kit arpeggiator's mode, sync, octaves or note mode:** `Kit::writeDataToFile` writes
+  only its unpatched params (rate, gate, rhythm, the randomizer's); the clip holds the rest, as a song file does. The
+  catalogue lists them as `clip.arpeggiator.*`, not in the preset. (E52)
+- **The Kit FX menu also lists the drum-only items** (`arpNoteModeMenuForDrums`, `arpChordSimulatorMenuKit`), hidden
+  there by `editingKitRow()`: the Kit FX walk skips the `kit_row` classes. (E52)
 - **A file can make a cable to an unpatched param** (`<patchCable destination="portamento">`), which the patcher then
   writes past the patched set ([#205](https://github.com/gismya/deluge-engine/issues/205)). It is in
   `cable_rules.unpatched_destinations` and has no protocol name. (E40)

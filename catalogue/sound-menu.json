@@ -5,7 +5,9 @@
   "settings": 170,
   "not_in_preset": 15,
   "read_only": 8,
-  "not_settings": 27,
+  "kit_row_settings": 6,
+  "kit_fx_settings": 78,
+  "not_settings": 28,
   "cable_destinations": 56,
   "patched_params": 55,
   "unpatched_params": 27,
@@ -622,7 +624,8 @@
    "changes_shown": false,
    "cable_destination": false,
    "pad": null,
-   "not_in_preset": false
+   "not_in_preset": false,
+   "in_kit_drum": false
   },
   {
    "name": "defaultParams.rhythm",
@@ -1230,7 +1233,8 @@
    "changes_shown": false,
    "cable_destination": false,
    "pad": null,
-   "not_in_preset": false
+   "not_in_preset": false,
+   "in_kit_drum": false
   },
   {
    "name": "defaultParams.chordProbability",
@@ -1268,7 +1272,8 @@
    "changes_shown": false,
    "cable_destination": false,
    "pad": null,
-   "not_in_preset": false
+   "not_in_preset": false,
+   "in_kit_drum": false
   },
   {
    "name": "defaultParams.noteProbability",
@@ -7677,6 +7682,3692 @@
    "note": "the file stores 0..15, and 255 (MIDI_CHANNEL_NONE) for off; the menu shows stored + 1, and off as 0"
   }
  ],
+ "kit_row_settings": [
+  {
+   "name": "name",
+   "label": "Name",
+   "menu_path": [
+    "Name"
+   ],
+   "menu_item": {
+    "var": "drumNameEditMenu",
+    "class": "deluge::gui::menu_item::EditName",
+    "namespace": "",
+    "decl": "src/deluge/gui/ui/menus.cpp:876"
+   },
+   "source": 0,
+   "stored_in": "drum",
+   "value_type": "text",
+   "display": "text",
+   "shown": "always",
+   "hidden_reason": null,
+   "route": "drum_name",
+   "read_only": false,
+   "roll_area": null,
+   "cuts_voices": false,
+   "changes_shown": false,
+   "cable_destination": false,
+   "pad": null,
+   "not_in_preset": false,
+   "note": "the drum's name (<name>), which its row shows; the Engine sets it (Drum::name), not the rename action"
+  },
+  {
+   "name": "arpeggiator.noteMode",
+   "label": "Note Mode",
+   "menu_path": [
+    "Arpeggiator",
+    "Pattern",
+    "Note Mode"
+   ],
+   "menu_item": {
+    "var": "arpNoteModeMenuForDrums",
+    "class": "deluge::gui::menu_item::arpeggiator::NoteModeForDrums",
+    "namespace": "",
+    "decl": "src/deluge/gui/ui/menus.cpp:266"
+   },
+   "source": 0,
+   "stored_in": "arp",
+   "value_type": "text",
+   "display": "enum",
+   "options": [
+    {
+     "value": "up",
+     "label": "Up"
+    },
+    {
+     "value": "down",
+     "label": "Down"
+    },
+    {
+     "value": "upDown",
+     "label": "Up & Down"
+    },
+    {
+     "value": "random",
+     "label": "Random"
+    },
+    {
+     "value": "walk1",
+     "label": "Walk1"
+    },
+    {
+     "value": "walk2",
+     "label": "Walk2"
+    },
+    {
+     "value": "walk3",
+     "label": "Walk3"
+    }
+   ],
+   "shown": "always",
+   "hidden_reason": null,
+   "route": "menu",
+   "read_only": false,
+   "roll_area": null,
+   "cuts_voices": false,
+   "changes_shown": false,
+   "cable_destination": false,
+   "pad": null,
+   "not_in_preset": false,
+   "replaces": true,
+   "note": "a Kit drum's Note mode: the Synth's item's Setting, with the drum modes only"
+  },
+  {
+   "name": "arpeggiator.chordType",
+   "label": "Chord Simulator",
+   "menu_path": [
+    "Arpeggiator",
+    "Pattern",
+    "Chord Simulator"
+   ],
+   "menu_item": {
+    "var": "arpChordSimulatorMenuKit",
+    "class": "deluge::gui::menu_item::arpeggiator::ChordType",
+    "namespace": "",
+    "decl": "src/deluge/gui/ui/menus.cpp:272"
+   },
+   "source": 0,
+   "stored_in": "arp",
+   "value_type": "number",
+   "display": "enum",
+   "options": [
+    {
+     "value": 0,
+     "label": "None"
+    },
+    {
+     "value": 1,
+     "label": "5th"
+    },
+    {
+     "value": 2,
+     "label": "Sus2"
+    },
+    {
+     "value": 3,
+     "label": "Min"
+    },
+    {
+     "value": 4,
+     "label": "Maj"
+    },
+    {
+     "value": 5,
+     "label": "Sus4"
+    },
+    {
+     "value": 6,
+     "label": "Min7"
+    },
+    {
+     "value": 7,
+     "label": "Dom7"
+    },
+    {
+     "value": 8,
+     "label": "Maj7"
+    }
+   ],
+   "shown": "always",
+   "hidden_reason": null,
+   "route": "menu",
+   "read_only": false,
+   "roll_area": null,
+   "cuts_voices": false,
+   "changes_shown": false,
+   "cable_destination": false,
+   "pad": null,
+   "not_in_preset": false,
+   "note": "the chord simulator: the file stores the chord type's index"
+  },
+  {
+   "name": "arpeggiator.kitArp",
+   "label": "Include in Kit Arp",
+   "menu_path": [
+    "Arpeggiator",
+    "Include in Kit Arp"
+   ],
+   "menu_item": {
+    "var": "arpIncludeInKitArpMenu",
+    "class": "deluge::gui::menu_item::arpeggiator::IncludeInKitArp",
+    "namespace": "",
+    "decl": "src/deluge/gui/ui/menus.cpp:289"
+   },
+   "source": 0,
+   "stored_in": "arp",
+   "value_type": "number",
+   "display": "enum",
+   "options": [
+    {
+     "value": 0,
+     "label": "Off"
+    },
+    {
+     "value": 1,
+     "label": "On"
+    }
+   ],
+   "shown": "always",
+   "hidden_reason": null,
+   "route": "menu",
+   "read_only": false,
+   "roll_area": null,
+   "cuts_voices": false,
+   "changes_shown": false,
+   "cable_destination": false,
+   "pad": null,
+   "not_in_preset": false,
+   "note": "the menu shows Off for a drum that allows no note tails, whatever the file holds, and sets only drums that allow them"
+  },
+  {
+   "name": "sideChainSend",
+   "label": "Send to sidechain",
+   "menu_path": [
+    "Sidechain",
+    "Send to sidechain"
+   ],
+   "menu_item": {
+    "var": "sidechainSendMenu",
+    "class": "deluge::gui::menu_item::sidechain::Send",
+    "namespace": "",
+    "decl": "src/deluge/gui/ui/menus.cpp:555"
+   },
+   "source": 0,
+   "stored_in": "sound",
+   "value_type": "number",
+   "range": [
+    0,
+    2147483647
+   ],
+   "display": "half50",
+   "shown": "always",
+   "hidden_reason": null,
+   "route": "menu",
+   "read_only": false,
+   "roll_area": null,
+   "cuts_voices": false,
+   "changes_shown": false,
+   "cable_destination": false,
+   "pad": {
+    "x": 10,
+    "y": 5,
+    "layer": 1
+   },
+   "not_in_preset": false,
+   "note": "the file leaves it out at 0; the menu writes its 50 as INT32_MAX"
+  },
+  {
+   "name": "midiOutput.noteForDrum",
+   "label": "Note",
+   "menu_path": [
+    "MIDI",
+    "Note"
+   ],
+   "menu_item": {
+    "var": "outputMidiNoteForDrumMenu",
+    "class": "deluge::gui::menu_item::midi::sound::OutputMidiNoteForDrum",
+    "namespace": "",
+    "decl": "src/deluge/gui/ui/menus.cpp:652"
+   },
+   "source": 0,
+   "stored_in": "sound",
+   "value_type": "number",
+   "range": [
+    0,
+    127
+   ],
+   "display": "int",
+   "display_range": [
+    0,
+    127
+   ],
+   "display_map": {
+    "255": 60
+   },
+   "shown": "always",
+   "hidden_reason": null,
+   "route": "menu",
+   "read_only": false,
+   "roll_area": null,
+   "cuts_voices": false,
+   "changes_shown": false,
+   "cable_destination": false,
+   "pad": null,
+   "not_in_preset": false,
+   "note": "the note a drum sends on MIDI out; the file's 255 (MIDI_NOTE_NONE) shows as 60 (kNoteForDrum)"
+  }
+ ],
+ "kit_fx_settings": [
+  {
+   "name": "defaultParams.volume",
+   "label": "Volume",
+   "menu_path": [
+    "Master",
+    "Volume"
+   ],
+   "menu_item": {
+    "var": "globalLevelMenu",
+    "class": "deluge::gui::menu_item::UnpatchedParam",
+    "namespace": "",
+    "decl": "src/deluge/gui/ui/menus.cpp:690"
+   },
+   "source": 0,
+   "stored_in": "unpatched",
+   "param": "UNPATCHED_VOLUME",
+   "value_type": "number",
+   "range": [
+    -2147483648,
+    2147483647
+   ],
+   "display": "std50",
+   "display_range": [
+    0,
+    50
+   ],
+   "shown": "always",
+   "hidden_reason": null,
+   "route": "unpatched",
+   "read_only": false,
+   "roll_area": null,
+   "cuts_voices": false,
+   "changes_shown": false,
+   "cable_destination": false,
+   "pad": null,
+   "not_in_preset": false,
+   "note": "patching Volume makes a cable to volume (LOCAL_VOLUME) or, from the compressor, volumePostReverbSend: the menu's reroute; cable_destinations has both"
+  },
+  {
+   "name": "defaultParams.pan",
+   "label": "Pan",
+   "menu_path": [
+    "Master",
+    "Pan"
+   ],
+   "menu_item": {
+    "var": "globalPanMenu",
+    "class": "deluge::gui::menu_item::unpatched_param::Pan",
+    "namespace": "",
+    "decl": "src/deluge/gui/ui/menus.cpp:696"
+   },
+   "source": 0,
+   "stored_in": "unpatched",
+   "param": "UNPATCHED_PAN",
+   "value_type": "number",
+   "range": [
+    -2147483648,
+    2147483647
+   ],
+   "display": "pan25",
+   "display_range": [
+    -25,
+    25
+   ],
+   "shown": "always",
+   "hidden_reason": null,
+   "route": "unpatched",
+   "read_only": false,
+   "roll_area": null,
+   "cuts_voices": false,
+   "changes_shown": false,
+   "cable_destination": false,
+   "pad": null,
+   "not_in_preset": false
+  },
+  {
+   "name": "defaultParams.pitchAdjust",
+   "label": "Pitch",
+   "menu_path": [
+    "Master",
+    "Pitch"
+   ],
+   "menu_item": {
+    "var": "globalPitchMenu",
+    "class": "deluge::gui::menu_item::UnpatchedParam",
+    "namespace": "",
+    "decl": "src/deluge/gui/ui/menus.cpp:693"
+   },
+   "source": 0,
+   "stored_in": "unpatched",
+   "param": "UNPATCHED_PITCH_ADJUST",
+   "value_type": "number",
+   "range": [
+    -2147483648,
+    2147483647
+   ],
+   "display": "std50",
+   "display_range": [
+    0,
+    50
+   ],
+   "shown": "always",
+   "hidden_reason": null,
+   "route": "unpatched",
+   "read_only": false,
+   "roll_area": null,
+   "cuts_voices": false,
+   "changes_shown": false,
+   "cable_destination": false,
+   "pad": null,
+   "not_in_preset": false
+  },
+  {
+   "name": "clip.arpeggiator.arpMode",
+   "label": "Enabled",
+   "menu_path": [
+    "Kit Arpeggiator",
+    "Enabled"
+   ],
+   "menu_item": {
+    "var": "arpModeMenu",
+    "class": "deluge::gui::menu_item::arpeggiator::Mode",
+    "namespace": "",
+    "decl": "src/deluge/gui/ui/menus.cpp:251"
+   },
+   "source": 0,
+   "stored_in": "clip",
+   "value_type": "number",
+   "range": [
+    "off",
+    "arp"
+   ],
+   "display": "enum",
+   "display_range": [
+    "off",
+    "arp"
+   ],
+   "options": [
+    {
+     "value": "off",
+     "label": "Off"
+    },
+    {
+     "value": "arp",
+     "label": "On"
+    }
+   ],
+   "shown": "always",
+   "hidden_reason": null,
+   "route": "menu",
+   "read_only": false,
+   "roll_area": null,
+   "cuts_voices": false,
+   "changes_shown": false,
+   "cable_destination": false,
+   "pad": null,
+   "not_in_preset": true,
+   "note": "the file also writes arpeggiator.mode, an old-format copy the reader uses only when arpMode is missing"
+  },
+  {
+   "name": "defaultParams.arpeggiatorGate",
+   "label": "Gate",
+   "menu_path": [
+    "Kit Arpeggiator",
+    "Basic",
+    "Gate"
+   ],
+   "menu_item": {
+    "var": "arpGateMenu",
+    "class": "deluge::gui::menu_item::arpeggiator::ArpUnpatchedParam",
+    "namespace": "",
+    "decl": "src/deluge/gui/ui/menus.cpp:277"
+   },
+   "source": 0,
+   "stored_in": "unpatched",
+   "param": "UNPATCHED_ARP_GATE",
+   "value_type": "number",
+   "range": [
+    -2147483648,
+    2147483647
+   ],
+   "display": "std50",
+   "display_range": [
+    0,
+    50
+   ],
+   "shown": "always",
+   "hidden_reason": null,
+   "route": "unpatched",
+   "read_only": false,
+   "roll_area": null,
+   "cuts_voices": false,
+   "changes_shown": false,
+   "cable_destination": false,
+   "pad": null,
+   "not_in_preset": false
+  },
+  {
+   "name": "clip.arpeggiator.sync",
+   "label": "Sync",
+   "menu_path": [
+    "Kit Arpeggiator",
+    "Basic",
+    "Sync"
+   ],
+   "menu_item": {
+    "var": "arpSyncMenu",
+    "class": "deluge::gui::menu_item::arpeggiator::Sync",
+    "namespace": "",
+    "decl": "src/deluge/gui/ui/menus.cpp:252"
+   },
+   "source": 0,
+   "stored_in": "clip",
+   "value_type": "text",
+   "display": "sync",
+   "shown": "always",
+   "hidden_reason": null,
+   "route": "menu",
+   "read_only": false,
+   "roll_area": null,
+   "cuts_voices": false,
+   "changes_shown": false,
+   "cable_destination": false,
+   "pad": null,
+   "not_in_preset": true,
+   "note": "one text Setting `<syncType>:<syncLevel>` with the file's values: syncType 0 even, 10 triplet, 19 dotted; syncLevel 0 off, else the file's absolute level (Song::convertSyncLevelFromInternalValueToFileValue)"
+  },
+  {
+   "name": "defaultParams.arpeggiatorRate",
+   "label": "Rate",
+   "menu_path": [
+    "Kit Arpeggiator",
+    "Basic",
+    "Rate"
+   ],
+   "menu_item": {
+    "var": "arpKitRateMenu",
+    "class": "deluge::gui::menu_item::arpeggiator::KitRate",
+    "namespace": "",
+    "decl": "src/deluge/gui/ui/menus.cpp:254"
+   },
+   "source": 0,
+   "stored_in": "unpatched",
+   "param": "UNPATCHED_ARP_RATE",
+   "value_type": "number",
+   "range": [
+    -2147483648,
+    2147483647
+   ],
+   "display": "std50",
+   "display_range": [
+    0,
+    50
+   ],
+   "shown": "always",
+   "hidden_reason": null,
+   "route": "unpatched",
+   "read_only": false,
+   "roll_area": null,
+   "cuts_voices": false,
+   "changes_shown": false,
+   "cable_destination": false,
+   "pad": null,
+   "not_in_preset": false,
+   "note": "the Kit arpeggiator's rate: an unpatched param of the Kit (Kit FX only)"
+  },
+  {
+   "name": "clip.arpeggiator.numOctaves",
+   "label": "Octaves",
+   "menu_path": [
+    "Kit Arpeggiator",
+    "Pattern",
+    "Octaves"
+   ],
+   "menu_item": {
+    "var": "arpOctavesMenu",
+    "class": "deluge::gui::menu_item::arpeggiator::Octaves",
+    "namespace": "",
+    "decl": "src/deluge/gui/ui/menus.cpp:258"
+   },
+   "source": 0,
+   "stored_in": "clip",
+   "value_type": "number",
+   "range": [
+    1,
+    8
+   ],
+   "display": "int",
+   "display_range": [
+    1,
+    8
+   ],
+   "shown": "always",
+   "hidden_reason": null,
+   "route": "menu",
+   "read_only": false,
+   "roll_area": null,
+   "cuts_voices": false,
+   "changes_shown": false,
+   "cable_destination": false,
+   "pad": null,
+   "not_in_preset": true
+  },
+  {
+   "name": "clip.arpeggiator.stepRepeat",
+   "label": "Step Repeat",
+   "menu_path": [
+    "Kit Arpeggiator",
+    "Pattern",
+    "Step Repeat"
+   ],
+   "menu_item": {
+    "var": "arpStepRepeatMenu",
+    "class": "deluge::gui::menu_item::arpeggiator::StepRepeat",
+    "namespace": "",
+    "decl": "src/deluge/gui/ui/menus.cpp:274"
+   },
+   "source": 0,
+   "stored_in": "clip",
+   "value_type": "number",
+   "range": [
+    1,
+    8
+   ],
+   "display": "int",
+   "display_range": [
+    1,
+    8
+   ],
+   "shown": "always",
+   "hidden_reason": null,
+   "route": "menu",
+   "read_only": false,
+   "roll_area": null,
+   "cuts_voices": false,
+   "changes_shown": false,
+   "cable_destination": false,
+   "pad": null,
+   "not_in_preset": true
+  },
+  {
+   "name": "clip.arpeggiator.octaveMode",
+   "label": "Octave Mode",
+   "menu_path": [
+    "Kit Arpeggiator",
+    "Pattern",
+    "Octave Mode"
+   ],
+   "menu_item": {
+    "var": "arpOctaveModeMenu",
+    "class": "deluge::gui::menu_item::arpeggiator::OctaveMode",
+    "namespace": "",
+    "decl": "src/deluge/gui/ui/menus.cpp:259"
+   },
+   "source": 0,
+   "stored_in": "clip",
+   "value_type": "number",
+   "range": [
+    "up",
+    "random"
+   ],
+   "display": "enum",
+   "display_range": [
+    "up",
+    "random"
+   ],
+   "options": [
+    {
+     "value": "up",
+     "label": "Up"
+    },
+    {
+     "value": "down",
+     "label": "Down"
+    },
+    {
+     "value": "upDown",
+     "label": "Up & Down"
+    },
+    {
+     "value": "alt",
+     "label": "Alternate"
+    },
+    {
+     "value": "random",
+     "label": "Random"
+    }
+   ],
+   "shown": "always",
+   "hidden_reason": null,
+   "route": "menu",
+   "read_only": false,
+   "roll_area": null,
+   "cuts_voices": false,
+   "changes_shown": false,
+   "cable_destination": false,
+   "pad": null,
+   "not_in_preset": true
+  },
+  {
+   "name": "clip.arpeggiator.noteMode",
+   "label": "Note Mode",
+   "menu_path": [
+    "Kit Arpeggiator",
+    "Pattern",
+    "Note Mode"
+   ],
+   "menu_item": {
+    "var": "arpNoteModeMenu",
+    "class": "deluge::gui::menu_item::arpeggiator::NoteMode",
+    "namespace": "",
+    "decl": "src/deluge/gui/ui/menus.cpp:265"
+   },
+   "source": 0,
+   "stored_in": "clip",
+   "value_type": "number",
+   "range": [
+    "up",
+    "pattern"
+   ],
+   "display": "enum",
+   "display_range": [
+    "up",
+    "pattern"
+   ],
+   "options": [
+    {
+     "value": "up",
+     "label": "Up"
+    },
+    {
+     "value": "down",
+     "label": "Down"
+    },
+    {
+     "value": "upDown",
+     "label": "Up & Down"
+    },
+    {
+     "value": "random",
+     "label": "Random"
+    },
+    {
+     "value": "walk1",
+     "label": "Walk1"
+    },
+    {
+     "value": "walk2",
+     "label": "Walk2"
+    },
+    {
+     "value": "walk3",
+     "label": "Walk3"
+    },
+    {
+     "value": "asPlayed",
+     "label": "Played Order"
+    },
+    {
+     "value": "pattern",
+     "label": "Pattern"
+    }
+   ],
+   "shown": "not a Kit row",
+   "hidden_reason": "Shown when not a Kit row",
+   "route": "menu",
+   "read_only": false,
+   "roll_area": null,
+   "cuts_voices": false,
+   "changes_shown": false,
+   "cable_destination": false,
+   "pad": null,
+   "not_in_preset": true
+  },
+  {
+   "name": "defaultParams.rhythm",
+   "label": "Rhythm",
+   "menu_path": [
+    "Kit Arpeggiator",
+    "Pattern",
+    "Rhythm"
+   ],
+   "menu_item": {
+    "var": "arpRhythmMenu",
+    "class": "deluge::gui::menu_item::arpeggiator::Rhythm",
+    "namespace": "",
+    "decl": "src/deluge/gui/ui/menus.cpp:280"
+   },
+   "source": 0,
+   "stored_in": "unpatched",
+   "param": "UNPATCHED_ARP_RHYTHM",
+   "value_type": "number",
+   "range": [
+    -2147483648,
+    2147483647
+   ],
+   "display": "std50_named",
+   "display_range": [
+    0,
+    50
+   ],
+   "options": [
+    {
+     "value": -2147483648,
+     "label": "None"
+    },
+    {
+     "value": -2061584303,
+     "label": "0--"
+    },
+    {
+     "value": -1975684958,
+     "label": "00-"
+    },
+    {
+     "value": -1889785613,
+     "label": "0-0"
+    },
+    {
+     "value": -1803886268,
+     "label": "0-00"
+    },
+    {
+     "value": -1717986923,
+     "label": "00--"
+    },
+    {
+     "value": -1632087578,
+     "label": "000-"
+    },
+    {
+     "value": -1546188233,
+     "label": "0--0"
+    },
+    {
+     "value": -1460288888,
+     "label": "00-0"
+    },
+    {
+     "value": -1374389543,
+     "label": "0----"
+    },
+    {
+     "value": -1288490198,
+     "label": "0-000"
+    },
+    {
+     "value": -1202590853,
+     "label": "00---"
+    },
+    {
+     "value": -1116691508,
+     "label": "0000-"
+    },
+    {
+     "value": -1030792163,
+     "label": "0---0"
+    },
+    {
+     "value": -944892818,
+     "label": "00-00"
+    },
+    {
+     "value": -858993473,
+     "label": "0-0--"
+    },
+    {
+     "value": -773094128,
+     "label": "000-0"
+    },
+    {
+     "value": -687194783,
+     "label": "0--0-"
+    },
+    {
+     "value": -601295438,
+     "label": "0--00"
+    },
+    {
+     "value": -515396093,
+     "label": "000--"
+    },
+    {
+     "value": -429496748,
+     "label": "00--0"
+    },
+    {
+     "value": -343597403,
+     "label": "0-00-"
+    },
+    {
+     "value": -257698058,
+     "label": "00-0-"
+    },
+    {
+     "value": -171798713,
+     "label": "0-0-0"
+    },
+    {
+     "value": -85899368,
+     "label": "0-----"
+    },
+    {
+     "value": -23,
+     "label": "0-0000"
+    },
+    {
+     "value": 85899322,
+     "label": "00----"
+    },
+    {
+     "value": 171798667,
+     "label": "00000-"
+    },
+    {
+     "value": 257698012,
+     "label": "0----0"
+    },
+    {
+     "value": 343597357,
+     "label": "00-000"
+    },
+    {
+     "value": 429496702,
+     "label": "0-0---"
+    },
+    {
+     "value": 515396047,
+     "label": "0000-0"
+    },
+    {
+     "value": 601295392,
+     "label": "0---0-"
+    },
+    {
+     "value": 687194737,
+     "label": "000-00"
+    },
+    {
+     "value": 773094082,
+     "label": "0--000"
+    },
+    {
+     "value": 858993427,
+     "label": "000---"
+    },
+    {
+     "value": 944892772,
+     "label": "0000--"
+    },
+    {
+     "value": 1030792117,
+     "label": "0---00"
+    },
+    {
+     "value": 1116691462,
+     "label": "00--00"
+    },
+    {
+     "value": 1202590807,
+     "label": "0-00--"
+    },
+    {
+     "value": 1288490152,
+     "label": "000--0"
+    },
+    {
+     "value": 1374389497,
+     "label": "0--00-"
+    },
+    {
+     "value": 1460288842,
+     "label": "0-0-00"
+    },
+    {
+     "value": 1546188187,
+     "label": "00-0--"
+    },
+    {
+     "value": 1632087532,
+     "label": "000-0-"
+    },
+    {
+     "value": 1717986877,
+     "label": "0--0-0"
+    },
+    {
+     "value": 1803886222,
+     "label": "0-000-"
+    },
+    {
+     "value": 1889785567,
+     "label": "00---0"
+    },
+    {
+     "value": 1975684912,
+     "label": "00--0-"
+    },
+    {
+     "value": 2061584257,
+     "label": "0-0--0"
+    },
+    {
+     "value": 2147483647,
+     "label": "00-0-0"
+    }
+   ],
+   "shown": "always",
+   "hidden_reason": null,
+   "route": "unpatched",
+   "read_only": false,
+   "roll_area": null,
+   "cuts_voices": false,
+   "changes_shown": false,
+   "cable_destination": false,
+   "pad": null,
+   "not_in_preset": false,
+   "note": "the menu's 0..50 (std50) picks a rhythm pattern; it shows the pattern's name (the OLED as `<index>: <name>`), from arpRhythmPatternNames"
+  },
+  {
+   "name": "defaultParams.sequenceLength",
+   "label": "Sequence Length",
+   "menu_path": [
+    "Kit Arpeggiator",
+    "Pattern",
+    "Sequence Length"
+   ],
+   "menu_item": {
+    "var": "arpSequenceLengthMenu",
+    "class": "deluge::gui::menu_item::arpeggiator::SequenceLength",
+    "namespace": "",
+    "decl": "src/deluge/gui/ui/menus.cpp:284"
+   },
+   "source": 0,
+   "stored_in": "unpatched",
+   "param": "UNPATCHED_ARP_SEQUENCE_LENGTH",
+   "value_type": "number",
+   "range": [
+    -2147483648,
+    2147483647
+   ],
+   "display": "std50",
+   "display_range": [
+    0,
+    50
+   ],
+   "shown": "always",
+   "hidden_reason": null,
+   "route": "unpatched",
+   "read_only": false,
+   "roll_area": null,
+   "cuts_voices": false,
+   "changes_shown": false,
+   "cable_destination": false,
+   "pad": null,
+   "not_in_preset": false
+  },
+  {
+   "name": "clip.arpeggiator.randomizerLock",
+   "label": "Lock Randomizer",
+   "menu_path": [
+    "Kit Arpeggiator",
+    "Randomizer",
+    "Lock Randomizer"
+   ],
+   "menu_item": {
+    "var": "randomizerLockMenu",
+    "class": "deluge::gui::menu_item::randomizer::RandomizerLock",
+    "namespace": "",
+    "decl": "src/deluge/gui/ui/menus.cpp:293"
+   },
+   "source": 0,
+   "stored_in": "clip",
+   "value_type": "number",
+   "range": [
+    0,
+    1
+   ],
+   "display": "toggle",
+   "display_range": [
+    0,
+    1
+   ],
+   "options": [
+    {
+     "value": 0,
+     "label": "Off"
+    },
+    {
+     "value": 1,
+     "label": "On"
+    }
+   ],
+   "shown": "always",
+   "hidden_reason": null,
+   "route": "menu",
+   "read_only": false,
+   "roll_area": null,
+   "cuts_voices": false,
+   "changes_shown": false,
+   "cable_destination": false,
+   "pad": null,
+   "not_in_preset": true
+  },
+  {
+   "name": "defaultParams.spreadGate",
+   "label": "Gate Spread",
+   "menu_path": [
+    "Kit Arpeggiator",
+    "Randomizer",
+    "Gate Spread"
+   ],
+   "menu_item": {
+    "var": "spreadGateMenu",
+    "class": "deluge::gui::menu_item::randomizer::RandomizerUnpatchedParam",
+    "namespace": "",
+    "decl": "src/deluge/gui/ui/menus.cpp:295"
+   },
+   "source": 0,
+   "stored_in": "unpatched",
+   "param": "UNPATCHED_ARP_SPREAD_GATE",
+   "value_type": "number",
+   "range": [
+    -2147483648,
+    2147483647
+   ],
+   "display": "std50",
+   "display_range": [
+    0,
+    50
+   ],
+   "shown": "Velocity spread, Note and Reverse probability: always; the rest: arp on",
+   "hidden_reason": "Only does something with the arpeggiator on",
+   "route": "unpatched",
+   "read_only": false,
+   "roll_area": null,
+   "cuts_voices": false,
+   "changes_shown": false,
+   "cable_destination": false,
+   "pad": null,
+   "not_in_preset": false
+  },
+  {
+   "name": "defaultParams.spreadOctave",
+   "label": "Octave Spread",
+   "menu_path": [
+    "Kit Arpeggiator",
+    "Randomizer",
+    "Octave Spread"
+   ],
+   "menu_item": {
+    "var": "spreadOctaveMenu",
+    "class": "deluge::gui::menu_item::randomizer::RandomizerSoundOnlyUnpatchedParam",
+    "namespace": "",
+    "decl": "src/deluge/gui/ui/menus.cpp:299"
+   },
+   "source": 0,
+   "stored_in": "unpatched",
+   "param": "UNPATCHED_ARP_SPREAD_OCTAVE",
+   "value_type": "number",
+   "range": [
+    -2147483648,
+    2147483647
+   ],
+   "display": "std50",
+   "display_range": [
+    0,
+    50
+   ],
+   "shown": "arp on",
+   "hidden_reason": "Only does something with the arpeggiator on",
+   "route": "unpatched",
+   "read_only": false,
+   "roll_area": null,
+   "cuts_voices": false,
+   "changes_shown": false,
+   "cable_destination": false,
+   "pad": null,
+   "not_in_preset": false
+  },
+  {
+   "name": "defaultParams.spreadVelocity",
+   "label": "Velocity Spread",
+   "menu_path": [
+    "Kit Arpeggiator",
+    "Randomizer",
+    "Velocity Spread"
+   ],
+   "menu_item": {
+    "var": "spreadVelocityMenu",
+    "class": "deluge::gui::menu_item::randomizer::RandomizerUnpatchedParam",
+    "namespace": "",
+    "decl": "src/deluge/gui/ui/menus.cpp:303"
+   },
+   "source": 0,
+   "stored_in": "unpatched",
+   "param": "UNPATCHED_SPREAD_VELOCITY",
+   "value_type": "number",
+   "range": [
+    -2147483648,
+    2147483647
+   ],
+   "display": "std50",
+   "display_range": [
+    0,
+    50
+   ],
+   "shown": "Velocity spread, Note and Reverse probability: always; the rest: arp on",
+   "hidden_reason": "Only does something with the arpeggiator on",
+   "route": "unpatched",
+   "read_only": false,
+   "roll_area": null,
+   "cuts_voices": false,
+   "changes_shown": false,
+   "cable_destination": false,
+   "pad": null,
+   "not_in_preset": false
+  },
+  {
+   "name": "defaultParams.ratchetAmount",
+   "label": "Ratchet Amount",
+   "menu_path": [
+    "Kit Arpeggiator",
+    "Randomizer",
+    "Ratchet Amount"
+   ],
+   "menu_item": {
+    "var": "ratchetAmountMenu",
+    "class": "deluge::gui::menu_item::randomizer::RandomizerUnpatchedParam",
+    "namespace": "",
+    "decl": "src/deluge/gui/ui/menus.cpp:307"
+   },
+   "source": 0,
+   "stored_in": "unpatched",
+   "param": "UNPATCHED_ARP_RATCHET_AMOUNT",
+   "value_type": "number",
+   "range": [
+    -2147483648,
+    2147483647
+   ],
+   "display": "std50",
+   "display_range": [
+    0,
+    50
+   ],
+   "shown": "Velocity spread, Note and Reverse probability: always; the rest: arp on",
+   "hidden_reason": "Only does something with the arpeggiator on",
+   "route": "unpatched",
+   "read_only": false,
+   "roll_area": null,
+   "cuts_voices": false,
+   "changes_shown": false,
+   "cable_destination": false,
+   "pad": null,
+   "not_in_preset": false
+  },
+  {
+   "name": "defaultParams.ratchetProbability",
+   "label": "Ratchet Probability",
+   "menu_path": [
+    "Kit Arpeggiator",
+    "Randomizer",
+    "Ratchet Probability"
+   ],
+   "menu_item": {
+    "var": "ratchetProbabilityMenu",
+    "class": "deluge::gui::menu_item::randomizer::RandomizerUnpatchedParam",
+    "namespace": "",
+    "decl": "src/deluge/gui/ui/menus.cpp:311"
+   },
+   "source": 0,
+   "stored_in": "unpatched",
+   "param": "UNPATCHED_ARP_RATCHET_PROBABILITY",
+   "value_type": "number",
+   "range": [
+    -2147483648,
+    2147483647
+   ],
+   "display": "std50",
+   "display_range": [
+    0,
+    50
+   ],
+   "shown": "Velocity spread, Note and Reverse probability: always; the rest: arp on",
+   "hidden_reason": "Only does something with the arpeggiator on",
+   "route": "unpatched",
+   "read_only": false,
+   "roll_area": null,
+   "cuts_voices": false,
+   "changes_shown": false,
+   "cable_destination": false,
+   "pad": null,
+   "not_in_preset": false
+  },
+  {
+   "name": "defaultParams.chordPolyphony",
+   "label": "Chord Polyphony",
+   "menu_path": [
+    "Kit Arpeggiator",
+    "Randomizer",
+    "Chord Polyphony"
+   ],
+   "menu_item": {
+    "var": "chordPolyphonyMenu",
+    "class": "deluge::gui::menu_item::randomizer::RandomizerNonKitSoundUnpatchedParam",
+    "namespace": "",
+    "decl": "src/deluge/gui/ui/menus.cpp:316"
+   },
+   "source": 0,
+   "stored_in": "unpatched",
+   "param": "UNPATCHED_ARP_CHORD_POLYPHONY",
+   "value_type": "number",
+   "range": [
+    -2147483648,
+    2147483647
+   ],
+   "display": "std50",
+   "display_range": [
+    0,
+    50
+   ],
+   "shown": "arp on, not in a Kit",
+   "hidden_reason": "Only does something with the arpeggiator on",
+   "route": "unpatched",
+   "read_only": false,
+   "roll_area": null,
+   "cuts_voices": false,
+   "changes_shown": false,
+   "cable_destination": false,
+   "pad": null,
+   "not_in_preset": false
+  },
+  {
+   "name": "defaultParams.chordProbability",
+   "label": "Chord Probability",
+   "menu_path": [
+    "Kit Arpeggiator",
+    "Randomizer",
+    "Chord Probability"
+   ],
+   "menu_item": {
+    "var": "chordProbabilityMenu",
+    "class": "deluge::gui::menu_item::randomizer::RandomizerNonKitSoundUnpatchedParam",
+    "namespace": "",
+    "decl": "src/deluge/gui/ui/menus.cpp:320"
+   },
+   "source": 0,
+   "stored_in": "unpatched",
+   "param": "UNPATCHED_ARP_CHORD_PROBABILITY",
+   "value_type": "number",
+   "range": [
+    -2147483648,
+    2147483647
+   ],
+   "display": "std50",
+   "display_range": [
+    0,
+    50
+   ],
+   "shown": "arp on, not in a Kit",
+   "hidden_reason": "Only does something with the arpeggiator on",
+   "route": "unpatched",
+   "read_only": false,
+   "roll_area": null,
+   "cuts_voices": false,
+   "changes_shown": false,
+   "cable_destination": false,
+   "pad": null,
+   "not_in_preset": false
+  },
+  {
+   "name": "defaultParams.noteProbability",
+   "label": "Note Probability",
+   "menu_path": [
+    "Kit Arpeggiator",
+    "Randomizer",
+    "Note Probability"
+   ],
+   "menu_item": {
+    "var": "randomizerNoteProbabilityMenu",
+    "class": "deluge::gui::menu_item::randomizer::RandomizerUnpatchedParam",
+    "namespace": "",
+    "decl": "src/deluge/gui/ui/menus.cpp:325"
+   },
+   "source": 0,
+   "stored_in": "unpatched",
+   "param": "UNPATCHED_NOTE_PROBABILITY",
+   "value_type": "number",
+   "range": [
+    -2147483648,
+    2147483647
+   ],
+   "display": "std50",
+   "display_range": [
+    0,
+    50
+   ],
+   "shown": "Velocity spread, Note and Reverse probability: always; the rest: arp on",
+   "hidden_reason": "Only does something with the arpeggiator on",
+   "route": "unpatched",
+   "read_only": false,
+   "roll_area": null,
+   "cuts_voices": false,
+   "changes_shown": false,
+   "cable_destination": false,
+   "pad": null,
+   "not_in_preset": false
+  },
+  {
+   "name": "defaultParams.swapProbability",
+   "label": "Swap Probability",
+   "menu_path": [
+    "Kit Arpeggiator",
+    "Randomizer",
+    "Swap Probability"
+   ],
+   "menu_item": {
+    "var": "swapProbabilityMenu",
+    "class": "deluge::gui::menu_item::randomizer::RandomizerUnpatchedParam",
+    "namespace": "",
+    "decl": "src/deluge/gui/ui/menus.cpp:329"
+   },
+   "source": 0,
+   "stored_in": "unpatched",
+   "param": "UNPATCHED_ARP_SWAP_PROBABILITY",
+   "value_type": "number",
+   "range": [
+    -2147483648,
+    2147483647
+   ],
+   "display": "std50",
+   "display_range": [
+    0,
+    50
+   ],
+   "shown": "Velocity spread, Note and Reverse probability: always; the rest: arp on",
+   "hidden_reason": "Only does something with the arpeggiator on",
+   "route": "unpatched",
+   "read_only": false,
+   "roll_area": null,
+   "cuts_voices": false,
+   "changes_shown": false,
+   "cable_destination": false,
+   "pad": null,
+   "not_in_preset": false
+  },
+  {
+   "name": "defaultParams.bassProbability",
+   "label": "Bass Probability",
+   "menu_path": [
+    "Kit Arpeggiator",
+    "Randomizer",
+    "Bass Probability"
+   ],
+   "menu_item": {
+    "var": "bassProbabilityMenu",
+    "class": "deluge::gui::menu_item::randomizer::RandomizerUnpatchedParam",
+    "namespace": "",
+    "decl": "src/deluge/gui/ui/menus.cpp:334"
+   },
+   "source": 0,
+   "stored_in": "unpatched",
+   "param": "UNPATCHED_ARP_BASS_PROBABILITY",
+   "value_type": "number",
+   "range": [
+    -2147483648,
+    2147483647
+   ],
+   "display": "std50",
+   "display_range": [
+    0,
+    50
+   ],
+   "shown": "Velocity spread, Note and Reverse probability: always; the rest: arp on",
+   "hidden_reason": "Only does something with the arpeggiator on",
+   "route": "unpatched",
+   "read_only": false,
+   "roll_area": null,
+   "cuts_voices": false,
+   "changes_shown": false,
+   "cable_destination": false,
+   "pad": null,
+   "not_in_preset": false
+  },
+  {
+   "name": "defaultParams.glideProbability",
+   "label": "Glide Probability",
+   "menu_path": [
+    "Kit Arpeggiator",
+    "Randomizer",
+    "Glide Probability"
+   ],
+   "menu_item": {
+    "var": "glideProbabilityMenu",
+    "class": "deluge::gui::menu_item::randomizer::RandomizerUnpatchedParam",
+    "namespace": "",
+    "decl": "src/deluge/gui/ui/menus.cpp:340"
+   },
+   "source": 0,
+   "stored_in": "unpatched",
+   "param": "UNPATCHED_ARP_GLIDE_PROBABILITY",
+   "value_type": "number",
+   "range": [
+    -2147483648,
+    2147483647
+   ],
+   "display": "std50",
+   "display_range": [
+    0,
+    50
+   ],
+   "shown": "Velocity spread, Note and Reverse probability: always; the rest: arp on",
+   "hidden_reason": "Only does something with the arpeggiator on",
+   "route": "unpatched",
+   "read_only": false,
+   "roll_area": null,
+   "cuts_voices": false,
+   "changes_shown": false,
+   "cable_destination": false,
+   "pad": null,
+   "not_in_preset": false
+  },
+  {
+   "name": "defaultParams.reverseProbability",
+   "label": "Reverse Probability",
+   "menu_path": [
+    "Kit Arpeggiator",
+    "Randomizer",
+    "Reverse Probability"
+   ],
+   "menu_item": {
+    "var": "reverseProbabilityMenu",
+    "class": "deluge::gui::menu_item::randomizer::RandomizerUnpatchedParam",
+    "namespace": "",
+    "decl": "src/deluge/gui/ui/menus.cpp:345"
+   },
+   "source": 0,
+   "stored_in": "unpatched",
+   "param": "UNPATCHED_REVERSE_PROBABILITY",
+   "value_type": "number",
+   "range": [
+    -2147483648,
+    2147483647
+   ],
+   "display": "std50",
+   "display_range": [
+    0,
+    50
+   ],
+   "shown": "Velocity spread, Note and Reverse probability: always; the rest: arp on",
+   "hidden_reason": "Only does something with the arpeggiator on",
+   "route": "unpatched",
+   "read_only": false,
+   "roll_area": null,
+   "cuts_voices": false,
+   "changes_shown": false,
+   "cable_destination": false,
+   "pad": null,
+   "not_in_preset": false
+  },
+  {
+   "name": "defaultParams.compressorThreshold",
+   "label": "Threshold",
+   "menu_path": [
+    "Compressor",
+    "Threshold"
+   ],
+   "menu_item": {
+    "var": "threshold",
+    "class": "deluge::gui::menu_item::audio_compressor::CompParam",
+    "namespace": "",
+    "decl": "src/deluge/gui/menu_item/generate/g_menus.inc:31"
+   },
+   "source": 0,
+   "stored_in": "unpatched",
+   "param": "UNPATCHED_COMPRESSOR_THRESHOLD",
+   "value_type": "number",
+   "range": [
+    0,
+    2147483647
+   ],
+   "display": "half50",
+   "display_range": [
+    0,
+    50
+   ],
+   "shown": "always",
+   "hidden_reason": null,
+   "route": "unpatched",
+   "read_only": false,
+   "roll_area": null,
+   "cuts_voices": false,
+   "changes_shown": false,
+   "cable_destination": false,
+   "pad": null,
+   "not_in_preset": false
+  },
+  {
+   "name": "audioCompressor.ratio",
+   "label": "Ratio",
+   "menu_path": [
+    "Compressor",
+    "Ratio"
+   ],
+   "menu_item": {
+    "var": "compRatio",
+    "class": "deluge::gui::menu_item::audio_compressor::Ratio",
+    "namespace": "",
+    "decl": "src/deluge/gui/menu_item/generate/g_menus.inc:32"
+   },
+   "source": 0,
+   "stored_in": "mca",
+   "value_type": "number",
+   "range": [
+    0,
+    2147483647
+   ],
+   "display": "knob128",
+   "display_range": [
+    0,
+    128
+   ],
+   "shown": "always",
+   "hidden_reason": null,
+   "route": "menu",
+   "read_only": false,
+   "roll_area": null,
+   "cuts_voices": false,
+   "changes_shown": false,
+   "cable_destination": false,
+   "pad": null,
+   "not_in_preset": false,
+   "note": "the knob position << 24; the menu shows stored >> 24 (0..128, kMaxKnobPos) as ms, ratio, Hz or %, and writes its 128 as 127 << 24 (Blend: as ONE_Q31)"
+  },
+  {
+   "name": "audioCompressor.compBlend",
+   "label": "Blend",
+   "menu_path": [
+    "Compressor",
+    "Blend"
+   ],
+   "menu_item": {
+    "var": "compBlend",
+    "class": "deluge::gui::menu_item::audio_compressor::Blend",
+    "namespace": "",
+    "decl": "src/deluge/gui/menu_item/generate/g_menus.inc:33"
+   },
+   "source": 0,
+   "stored_in": "mca",
+   "value_type": "number",
+   "range": [
+    0,
+    2147483647
+   ],
+   "display": "knob128",
+   "display_range": [
+    0,
+    128
+   ],
+   "shown": "always",
+   "hidden_reason": null,
+   "route": "menu",
+   "read_only": false,
+   "roll_area": null,
+   "cuts_voices": false,
+   "changes_shown": false,
+   "cable_destination": false,
+   "pad": null,
+   "not_in_preset": false,
+   "note": "the knob position << 24; the menu shows stored >> 24 (0..128, kMaxKnobPos) as ms, ratio, Hz or %, and writes its 128 as 127 << 24 (Blend: as ONE_Q31)"
+  },
+  {
+   "name": "audioCompressor.attack",
+   "label": "Attack",
+   "menu_path": [
+    "Compressor",
+    "Attack"
+   ],
+   "menu_item": {
+    "var": "compAttack",
+    "class": "deluge::gui::menu_item::audio_compressor::Attack",
+    "namespace": "",
+    "decl": "src/deluge/gui/menu_item/generate/g_menus.inc:34"
+   },
+   "source": 0,
+   "stored_in": "mca",
+   "value_type": "number",
+   "range": [
+    0,
+    2147483647
+   ],
+   "display": "knob128",
+   "display_range": [
+    0,
+    128
+   ],
+   "shown": "always",
+   "hidden_reason": null,
+   "route": "menu",
+   "read_only": false,
+   "roll_area": null,
+   "cuts_voices": false,
+   "changes_shown": false,
+   "cable_destination": false,
+   "pad": null,
+   "not_in_preset": false,
+   "note": "the knob position << 24; the menu shows stored >> 24 (0..128, kMaxKnobPos) as ms, ratio, Hz or %, and writes its 128 as 127 << 24 (Blend: as ONE_Q31)"
+  },
+  {
+   "name": "audioCompressor.release",
+   "label": "Release",
+   "menu_path": [
+    "Compressor",
+    "Release"
+   ],
+   "menu_item": {
+    "var": "compRelease",
+    "class": "deluge::gui::menu_item::audio_compressor::Release",
+    "namespace": "",
+    "decl": "src/deluge/gui/menu_item/generate/g_menus.inc:35"
+   },
+   "source": 0,
+   "stored_in": "mca",
+   "value_type": "number",
+   "range": [
+    0,
+    2147483647
+   ],
+   "display": "knob128",
+   "display_range": [
+    0,
+    128
+   ],
+   "shown": "always",
+   "hidden_reason": null,
+   "route": "menu",
+   "read_only": false,
+   "roll_area": null,
+   "cuts_voices": false,
+   "changes_shown": false,
+   "cable_destination": false,
+   "pad": null,
+   "not_in_preset": false,
+   "note": "the knob position << 24; the menu shows stored >> 24 (0..128, kMaxKnobPos) as ms, ratio, Hz or %, and writes its 128 as 127 << 24 (Blend: as ONE_Q31)"
+  },
+  {
+   "name": "audioCompressor.compHPF",
+   "label": "Hpf",
+   "menu_path": [
+    "Compressor",
+    "Hpf"
+   ],
+   "menu_item": {
+    "var": "compHPF",
+    "class": "deluge::gui::menu_item::audio_compressor::SideHPF",
+    "namespace": "",
+    "decl": "src/deluge/gui/menu_item/generate/g_menus.inc:36"
+   },
+   "source": 0,
+   "stored_in": "mca",
+   "value_type": "number",
+   "range": [
+    0,
+    2147483647
+   ],
+   "display": "knob128",
+   "display_range": [
+    0,
+    128
+   ],
+   "shown": "always",
+   "hidden_reason": null,
+   "route": "menu",
+   "read_only": false,
+   "roll_area": null,
+   "cuts_voices": false,
+   "changes_shown": false,
+   "cable_destination": false,
+   "pad": null,
+   "not_in_preset": false,
+   "note": "the knob position << 24; the menu shows stored >> 24 (0..128, kMaxKnobPos) as ms, ratio, Hz or %, and writes its 128 as 127 << 24 (Blend: as ONE_Q31)"
+  },
+  {
+   "name": "lpfMode",
+   "label": "Mode",
+   "menu_path": [
+    "Filters",
+    "Lpf",
+    "Mode"
+   ],
+   "menu_item": {
+    "var": "lpfModeMenu",
+    "class": "deluge::gui::menu_item::filter::FilterModeSelection",
+    "namespace": "",
+    "decl": "src/deluge/gui/menu_item/generate/g_menus.inc:2"
+   },
+   "source": 0,
+   "stored_in": "mca",
+   "value_type": "text",
+   "display": "enum",
+   "options": [
+    {
+     "value": "12dB",
+     "label": "12dB Ladder"
+    },
+    {
+     "value": "24dB",
+     "label": "24dB Ladder"
+    },
+    {
+     "value": "24dBDrive",
+     "label": "Drive"
+    },
+    {
+     "value": "SVF_Band",
+     "label": "SVF Bandpass"
+    },
+    {
+     "value": "SVF_Notch",
+     "label": "SVF Notch"
+    },
+    {
+     "value": "Off",
+     "label": "Off"
+    }
+   ],
+   "shown": "always",
+   "hidden_reason": null,
+   "route": "menu",
+   "read_only": false,
+   "roll_area": null,
+   "cuts_voices": false,
+   "changes_shown": true,
+   "cable_destination": false,
+   "pad": null,
+   "not_in_preset": false
+  },
+  {
+   "name": "defaultParams.lpf.frequency",
+   "label": "Frequency",
+   "menu_path": [
+    "Filters",
+    "Lpf",
+    "Frequency"
+   ],
+   "menu_item": {
+    "var": "globalLPFFreqMenu",
+    "class": "deluge::gui::menu_item::filter::UnpatchedFilterParam",
+    "namespace": "",
+    "decl": "src/deluge/gui/ui/menus.cpp:716"
+   },
+   "source": 0,
+   "stored_in": "unpatched",
+   "param": "UNPATCHED_LPF_FREQ",
+   "value_type": "number",
+   "range": [
+    -2147483648,
+    2147483647
+   ],
+   "display": "std50",
+   "display_range": [
+    0,
+    50
+   ],
+   "shown": "the filter's mode != Off",
+   "hidden_reason": "The filter is off",
+   "route": "unpatched",
+   "read_only": false,
+   "roll_area": null,
+   "cuts_voices": false,
+   "changes_shown": false,
+   "cable_destination": false,
+   "pad": null,
+   "not_in_preset": false
+  },
+  {
+   "name": "defaultParams.lpf.resonance",
+   "label": "Resonance",
+   "menu_path": [
+    "Filters",
+    "Lpf",
+    "Resonance"
+   ],
+   "menu_item": {
+    "var": "globalLPFResMenu",
+    "class": "deluge::gui::menu_item::filter::UnpatchedFilterParam",
+    "namespace": "",
+    "decl": "src/deluge/gui/ui/menus.cpp:719"
+   },
+   "source": 0,
+   "stored_in": "unpatched",
+   "param": "UNPATCHED_LPF_RES",
+   "value_type": "number",
+   "range": [
+    -2147483648,
+    2147483647
+   ],
+   "display": "std50",
+   "display_range": [
+    0,
+    50
+   ],
+   "shown": "the filter's mode != Off",
+   "hidden_reason": "The filter is off",
+   "route": "unpatched",
+   "read_only": false,
+   "roll_area": null,
+   "cuts_voices": false,
+   "changes_shown": false,
+   "cable_destination": false,
+   "pad": null,
+   "not_in_preset": false
+  },
+  {
+   "name": "defaultParams.lpfMorph",
+   "label": "Morph",
+   "menu_path": [
+    "Filters",
+    "Lpf",
+    "Morph"
+   ],
+   "menu_item": {
+    "var": "globalLPFMorphMenu",
+    "class": "deluge::gui::menu_item::filter::UnpatchedFilterParam",
+    "namespace": "",
+    "decl": "src/deluge/gui/ui/menus.cpp:722"
+   },
+   "source": 0,
+   "stored_in": "unpatched",
+   "param": "UNPATCHED_LPF_MORPH",
+   "value_type": "number",
+   "range": [
+    -2147483648,
+    2147483647
+   ],
+   "display": "std50",
+   "display_range": [
+    0,
+    50
+   ],
+   "shown": "the filter's mode != Off",
+   "hidden_reason": "The filter is off",
+   "route": "unpatched",
+   "read_only": false,
+   "roll_area": null,
+   "cuts_voices": false,
+   "changes_shown": false,
+   "cable_destination": false,
+   "pad": null,
+   "not_in_preset": false
+  },
+  {
+   "name": "hpfMode",
+   "label": "Mode",
+   "menu_path": [
+    "Filters",
+    "Hpf",
+    "Mode"
+   ],
+   "menu_item": {
+    "var": "hpfModeMenu",
+    "class": "deluge::gui::menu_item::filter::FilterModeSelection",
+    "namespace": "",
+    "decl": "src/deluge/gui/menu_item/generate/g_menus.inc:13"
+   },
+   "source": 0,
+   "stored_in": "mca",
+   "value_type": "text",
+   "display": "enum",
+   "options": [
+    {
+     "value": "SVF_Band",
+     "label": "SVF Bandpass"
+    },
+    {
+     "value": "SVF_Notch",
+     "label": "SVF Notch"
+    },
+    {
+     "value": "HPLadder",
+     "label": "HP Ladder"
+    },
+    {
+     "value": "Off",
+     "label": "Off"
+    }
+   ],
+   "shown": "always",
+   "hidden_reason": null,
+   "route": "menu",
+   "read_only": false,
+   "roll_area": null,
+   "cuts_voices": false,
+   "changes_shown": true,
+   "cable_destination": false,
+   "pad": null,
+   "not_in_preset": false
+  },
+  {
+   "name": "defaultParams.hpf.frequency",
+   "label": "Frequency",
+   "menu_path": [
+    "Filters",
+    "Hpf",
+    "Frequency"
+   ],
+   "menu_item": {
+    "var": "globalHPFFreqMenu",
+    "class": "deluge::gui::menu_item::filter::UnpatchedFilterParam",
+    "namespace": "",
+    "decl": "src/deluge/gui/ui/menus.cpp:729"
+   },
+   "source": 0,
+   "stored_in": "unpatched",
+   "param": "UNPATCHED_HPF_FREQ",
+   "value_type": "number",
+   "range": [
+    -2147483648,
+    2147483647
+   ],
+   "display": "std50",
+   "display_range": [
+    0,
+    50
+   ],
+   "shown": "the filter's mode != Off",
+   "hidden_reason": "The filter is off",
+   "route": "unpatched",
+   "read_only": false,
+   "roll_area": null,
+   "cuts_voices": false,
+   "changes_shown": false,
+   "cable_destination": false,
+   "pad": null,
+   "not_in_preset": false
+  },
+  {
+   "name": "defaultParams.hpf.resonance",
+   "label": "Resonance",
+   "menu_path": [
+    "Filters",
+    "Hpf",
+    "Resonance"
+   ],
+   "menu_item": {
+    "var": "globalHPFResMenu",
+    "class": "deluge::gui::menu_item::filter::UnpatchedFilterParam",
+    "namespace": "",
+    "decl": "src/deluge/gui/ui/menus.cpp:732"
+   },
+   "source": 0,
+   "stored_in": "unpatched",
+   "param": "UNPATCHED_HPF_RES",
+   "value_type": "number",
+   "range": [
+    -2147483648,
+    2147483647
+   ],
+   "display": "std50",
+   "display_range": [
+    0,
+    50
+   ],
+   "shown": "the filter's mode != Off",
+   "hidden_reason": "The filter is off",
+   "route": "unpatched",
+   "read_only": false,
+   "roll_area": null,
+   "cuts_voices": false,
+   "changes_shown": false,
+   "cable_destination": false,
+   "pad": null,
+   "not_in_preset": false
+  },
+  {
+   "name": "defaultParams.hpfMorph",
+   "label": "Morph",
+   "menu_path": [
+    "Filters",
+    "Hpf",
+    "Morph"
+   ],
+   "menu_item": {
+    "var": "globalHPFMorphMenu",
+    "class": "deluge::gui::menu_item::filter::UnpatchedFilterParam",
+    "namespace": "",
+    "decl": "src/deluge/gui/ui/menus.cpp:735"
+   },
+   "source": 0,
+   "stored_in": "unpatched",
+   "param": "UNPATCHED_HPF_MORPH",
+   "value_type": "number",
+   "range": [
+    -2147483648,
+    2147483647
+   ],
+   "display": "std50",
+   "display_range": [
+    0,
+    50
+   ],
+   "shown": "the filter's mode != Off",
+   "hidden_reason": "The filter is off",
+   "route": "unpatched",
+   "read_only": false,
+   "roll_area": null,
+   "cuts_voices": false,
+   "changes_shown": false,
+   "cable_destination": false,
+   "pad": null,
+   "not_in_preset": false
+  },
+  {
+   "name": "filterRoute",
+   "label": "Filter Route",
+   "menu_path": [
+    "Filters",
+    "Filter Route"
+   ],
+   "menu_item": {
+    "var": "filterRoutingMenu",
+    "class": "deluge::gui::menu_item::FilterRouting",
+    "namespace": "",
+    "decl": "src/deluge/gui/menu_item/generate/g_menus.inc:24"
+   },
+   "source": 0,
+   "stored_in": "mca",
+   "value_type": "text",
+   "display": "enum",
+   "options": [
+    {
+     "value": "H2L",
+     "label": "Hpf > Lpf"
+    },
+    {
+     "value": "L2H",
+     "label": "Lpf > Hpf"
+    },
+    {
+     "value": "PARA",
+     "label": "Parallel"
+    }
+   ],
+   "shown": "always",
+   "hidden_reason": null,
+   "route": "menu",
+   "read_only": false,
+   "roll_area": null,
+   "cuts_voices": false,
+   "changes_shown": false,
+   "cable_destination": false,
+   "pad": null,
+   "not_in_preset": false
+  },
+  {
+   "name": "defaultParams.equalizer.bass",
+   "label": "Bass",
+   "menu_path": [
+    "FX",
+    "EQ",
+    "Bass"
+   ],
+   "menu_item": {
+    "var": "bassMenu",
+    "class": "deluge::gui::menu_item::eq::EqUnpatchedParam",
+    "namespace": "",
+    "decl": "src/deluge/gui/ui/menus.cpp:495"
+   },
+   "source": 0,
+   "stored_in": "unpatched",
+   "param": "UNPATCHED_BASS",
+   "value_type": "number",
+   "range": [
+    -2147483648,
+    2147483647
+   ],
+   "display": "std50",
+   "display_range": [
+    0,
+    50
+   ],
+   "shown": "always",
+   "hidden_reason": null,
+   "route": "unpatched",
+   "read_only": false,
+   "roll_area": null,
+   "cuts_voices": false,
+   "changes_shown": false,
+   "cable_destination": false,
+   "pad": null,
+   "not_in_preset": false
+  },
+  {
+   "name": "defaultParams.equalizer.treble",
+   "label": "Treble",
+   "menu_path": [
+    "FX",
+    "EQ",
+    "Treble"
+   ],
+   "menu_item": {
+    "var": "trebleMenu",
+    "class": "deluge::gui::menu_item::eq::EqUnpatchedParam",
+    "namespace": "",
+    "decl": "src/deluge/gui/ui/menus.cpp:496"
+   },
+   "source": 0,
+   "stored_in": "unpatched",
+   "param": "UNPATCHED_TREBLE",
+   "value_type": "number",
+   "range": [
+    -2147483648,
+    2147483647
+   ],
+   "display": "std50",
+   "display_range": [
+    0,
+    50
+   ],
+   "shown": "always",
+   "hidden_reason": null,
+   "route": "unpatched",
+   "read_only": false,
+   "roll_area": null,
+   "cuts_voices": false,
+   "changes_shown": false,
+   "cable_destination": false,
+   "pad": null,
+   "not_in_preset": false
+  },
+  {
+   "name": "defaultParams.equalizer.bassFrequency",
+   "label": "Bass Frequency",
+   "menu_path": [
+    "FX",
+    "EQ",
+    "Bass Frequency"
+   ],
+   "menu_item": {
+    "var": "bassFreqMenu",
+    "class": "deluge::gui::menu_item::eq::EqUnpatchedParam",
+    "namespace": "",
+    "decl": "src/deluge/gui/ui/menus.cpp:497"
+   },
+   "source": 0,
+   "stored_in": "unpatched",
+   "param": "UNPATCHED_BASS_FREQ",
+   "value_type": "number",
+   "range": [
+    -2147483648,
+    2147483647
+   ],
+   "display": "std50",
+   "display_range": [
+    0,
+    50
+   ],
+   "shown": "always",
+   "hidden_reason": null,
+   "route": "unpatched",
+   "read_only": false,
+   "roll_area": null,
+   "cuts_voices": false,
+   "changes_shown": false,
+   "cable_destination": false,
+   "pad": null,
+   "not_in_preset": false
+  },
+  {
+   "name": "defaultParams.equalizer.trebleFrequency",
+   "label": "Treble Frequency",
+   "menu_path": [
+    "FX",
+    "EQ",
+    "Treble Frequency"
+   ],
+   "menu_item": {
+    "var": "trebleFreqMenu",
+    "class": "deluge::gui::menu_item::eq::EqUnpatchedParam",
+    "namespace": "",
+    "decl": "src/deluge/gui/ui/menus.cpp:499"
+   },
+   "source": 0,
+   "stored_in": "unpatched",
+   "param": "UNPATCHED_TREBLE_FREQ",
+   "value_type": "number",
+   "range": [
+    -2147483648,
+    2147483647
+   ],
+   "display": "std50",
+   "display_range": [
+    0,
+    50
+   ],
+   "shown": "always",
+   "hidden_reason": null,
+   "route": "unpatched",
+   "read_only": false,
+   "roll_area": null,
+   "cuts_voices": false,
+   "changes_shown": false,
+   "cable_destination": false,
+   "pad": null,
+   "not_in_preset": false
+  },
+  {
+   "name": "defaultParams.delay.feedback",
+   "label": "Amount",
+   "menu_path": [
+    "FX",
+    "Delay",
+    "Amount"
+   ],
+   "menu_item": {
+    "var": "globalDelayFeedbackMenu",
+    "class": "deluge::gui::menu_item::delay::Amount_Unpatched",
+    "namespace": "",
+    "decl": "src/deluge/gui/ui/menus.cpp:766"
+   },
+   "source": 0,
+   "stored_in": "unpatched",
+   "param": "UNPATCHED_DELAY_AMOUNT",
+   "value_type": "number",
+   "range": [
+    -2147483648,
+    2147483647
+   ],
+   "display": "std50",
+   "display_range": [
+    0,
+    50
+   ],
+   "shown": "always",
+   "hidden_reason": null,
+   "route": "unpatched",
+   "read_only": false,
+   "roll_area": null,
+   "cuts_voices": false,
+   "changes_shown": false,
+   "cable_destination": false,
+   "pad": null,
+   "not_in_preset": false
+  },
+  {
+   "name": "delay.pingPong",
+   "label": "Pingpong",
+   "menu_path": [
+    "FX",
+    "Delay",
+    "Pingpong"
+   ],
+   "menu_item": {
+    "var": "delayPingPongMenu",
+    "class": "deluge::gui::menu_item::delay::PingPong",
+    "namespace": "",
+    "decl": "src/deluge/gui/ui/menus.cpp:516"
+   },
+   "source": 0,
+   "stored_in": "mca",
+   "value_type": "number",
+   "range": [
+    0,
+    1
+   ],
+   "display": "toggle",
+   "options": [
+    {
+     "value": 0,
+     "label": "Off"
+    },
+    {
+     "value": 1,
+     "label": "On"
+    }
+   ],
+   "shown": "always",
+   "hidden_reason": null,
+   "route": "menu",
+   "read_only": false,
+   "roll_area": null,
+   "cuts_voices": false,
+   "changes_shown": false,
+   "cable_destination": false,
+   "pad": null,
+   "not_in_preset": false
+  },
+  {
+   "name": "delay.sync",
+   "label": "Sync",
+   "menu_path": [
+    "FX",
+    "Delay",
+    "Sync"
+   ],
+   "menu_item": {
+    "var": "delaySyncMenu",
+    "class": "deluge::gui::menu_item::delay::Sync",
+    "namespace": "",
+    "decl": "src/deluge/gui/ui/menus.cpp:518"
+   },
+   "source": 0,
+   "stored_in": "mca",
+   "stores": [
+    "delay.syncType",
+    "delay.syncLevel"
+   ],
+   "value_type": "text",
+   "display": "sync",
+   "shown": "always",
+   "hidden_reason": null,
+   "route": "menu",
+   "read_only": false,
+   "roll_area": null,
+   "cuts_voices": false,
+   "changes_shown": false,
+   "cable_destination": false,
+   "pad": null,
+   "not_in_preset": false,
+   "note": "one text Setting `<syncType>:<syncLevel>` with the file's values: syncType 0 even, 10 triplet, 19 dotted; syncLevel 0 off, else the file's absolute level (Song::convertSyncLevelFromInternalValueToFileValue)"
+  },
+  {
+   "name": "defaultParams.delay.rate",
+   "label": "Rate",
+   "menu_path": [
+    "FX",
+    "Delay",
+    "Rate"
+   ],
+   "menu_item": {
+    "var": "globalDelayRateMenu",
+    "class": "deluge::gui::menu_item::UnpatchedParam",
+    "namespace": "",
+    "decl": "src/deluge/gui/ui/menus.cpp:768"
+   },
+   "source": 0,
+   "stored_in": "unpatched",
+   "param": "UNPATCHED_DELAY_RATE",
+   "value_type": "number",
+   "range": [
+    -2147483648,
+    2147483647
+   ],
+   "display": "std50",
+   "display_range": [
+    0,
+    50
+   ],
+   "shown": "always",
+   "hidden_reason": null,
+   "route": "unpatched",
+   "read_only": false,
+   "roll_area": null,
+   "cuts_voices": false,
+   "changes_shown": false,
+   "cable_destination": false,
+   "pad": null,
+   "not_in_preset": false
+  },
+  {
+   "name": "delay.analog",
+   "label": "Type",
+   "menu_path": [
+    "FX",
+    "Delay",
+    "Type"
+   ],
+   "menu_item": {
+    "var": "delayAnalogMenu",
+    "class": "deluge::gui::menu_item::delay::Analog",
+    "namespace": "",
+    "decl": "src/deluge/gui/ui/menus.cpp:517"
+   },
+   "source": 0,
+   "stored_in": "mca",
+   "value_type": "number",
+   "display": "enum",
+   "options": [
+    {
+     "value": 0,
+     "label": "Digital"
+    },
+    {
+     "value": 1,
+     "label": "Analog"
+    }
+   ],
+   "shown": "always",
+   "hidden_reason": null,
+   "route": "menu",
+   "read_only": false,
+   "roll_area": null,
+   "cuts_voices": false,
+   "changes_shown": false,
+   "cable_destination": false,
+   "pad": null,
+   "not_in_preset": false
+  },
+  {
+   "name": "defaultParams.reverbAmount",
+   "label": "Amount",
+   "menu_path": [
+    "FX",
+    "Reverb",
+    "Amount"
+   ],
+   "menu_item": {
+    "var": "globalReverbSendAmountMenu",
+    "class": "deluge::gui::menu_item::reverb::Amount_Unpatched",
+    "namespace": "",
+    "decl": "src/deluge/gui/ui/menus.cpp:784"
+   },
+   "source": 0,
+   "stored_in": "unpatched",
+   "param": "UNPATCHED_REVERB_SEND_AMOUNT",
+   "value_type": "number",
+   "range": [
+    -2147483648,
+    2147483647
+   ],
+   "display": "std50",
+   "display_range": [
+    0,
+    50
+   ],
+   "shown": "always",
+   "hidden_reason": null,
+   "route": "unpatched",
+   "read_only": false,
+   "roll_area": null,
+   "cuts_voices": false,
+   "changes_shown": false,
+   "cable_destination": false,
+   "pad": null,
+   "not_in_preset": false
+  },
+  {
+   "name": "song.reverb.roomSize",
+   "label": "Room Size",
+   "menu_path": [
+    "FX",
+    "Reverb",
+    "Room Size"
+   ],
+   "menu_item": {
+    "var": "reverbRoomSizeMenu",
+    "class": "deluge::gui::menu_item::reverb::RoomSize",
+    "namespace": "",
+    "decl": "src/deluge/gui/ui/menus.cpp:599"
+   },
+   "source": 0,
+   "stored_in": "song",
+   "value_type": "number",
+   "range": [
+    0,
+    50
+   ],
+   "display": "int",
+   "display_range": [
+    0,
+    50
+   ],
+   "shown": "always",
+   "hidden_reason": null,
+   "route": "menu",
+   "read_only": false,
+   "roll_area": null,
+   "cuts_voices": false,
+   "changes_shown": false,
+   "cable_destination": false,
+   "pad": null,
+   "not_in_preset": true
+  },
+  {
+   "name": "song.reverb.dampening",
+   "label": "Damping",
+   "menu_path": [
+    "FX",
+    "Reverb",
+    "Damping"
+   ],
+   "menu_item": {
+    "var": "reverbDampingMenu",
+    "class": "deluge::gui::menu_item::reverb::Damping",
+    "namespace": "",
+    "decl": "src/deluge/gui/ui/menus.cpp:600"
+   },
+   "source": 0,
+   "stored_in": "song",
+   "value_type": "number",
+   "range": [
+    0,
+    50
+   ],
+   "display": "int",
+   "display_range": [
+    0,
+    50
+   ],
+   "shown": "always",
+   "hidden_reason": null,
+   "route": "menu",
+   "read_only": false,
+   "roll_area": null,
+   "cuts_voices": false,
+   "changes_shown": false,
+   "cable_destination": false,
+   "pad": null,
+   "not_in_preset": true
+  },
+  {
+   "name": "song.reverb.width",
+   "label": "Width",
+   "menu_path": [
+    "FX",
+    "Reverb",
+    "Width"
+   ],
+   "menu_item": {
+    "var": "reverbWidthMenu",
+    "class": "deluge::gui::menu_item::reverb::Width",
+    "namespace": "",
+    "decl": "src/deluge/gui/ui/menus.cpp:601"
+   },
+   "source": 0,
+   "stored_in": "song",
+   "value_type": "number",
+   "range": [
+    0,
+    50
+   ],
+   "display": "int",
+   "display_range": [
+    0,
+    50
+   ],
+   "shown": "always",
+   "hidden_reason": null,
+   "route": "menu",
+   "read_only": false,
+   "roll_area": null,
+   "cuts_voices": false,
+   "changes_shown": false,
+   "cable_destination": false,
+   "pad": null,
+   "not_in_preset": true,
+   "note": "labelled Diffusion for the Mutable and Digital models"
+  },
+  {
+   "name": "song.reverb.model",
+   "label": "Model",
+   "menu_path": [
+    "FX",
+    "Reverb",
+    "Model"
+   ],
+   "menu_item": {
+    "var": "reverbModelMenu",
+    "class": "deluge::gui::menu_item::reverb::Model",
+    "namespace": "",
+    "decl": "src/deluge/gui/ui/menus.cpp:603"
+   },
+   "source": 0,
+   "stored_in": "song",
+   "value_type": "number",
+   "range": [
+    0,
+    2
+   ],
+   "display": "enum",
+   "display_range": [
+    0,
+    2
+   ],
+   "options": [
+    {
+     "value": 0,
+     "label": "Freeverb"
+    },
+    {
+     "value": 1,
+     "label": "Mutable"
+    },
+    {
+     "value": 2,
+     "label": "Digital"
+    }
+   ],
+   "shown": "always",
+   "hidden_reason": null,
+   "route": "menu",
+   "read_only": false,
+   "roll_area": null,
+   "cuts_voices": false,
+   "changes_shown": true,
+   "cable_destination": false,
+   "pad": null,
+   "not_in_preset": true
+  },
+  {
+   "name": "song.reverb.pan",
+   "label": "Pan",
+   "menu_path": [
+    "FX",
+    "Reverb",
+    "Pan"
+   ],
+   "menu_item": {
+    "var": "reverbPanMenu",
+    "class": "deluge::gui::menu_item::reverb::Pan",
+    "namespace": "",
+    "decl": "src/deluge/gui/ui/menus.cpp:602"
+   },
+   "source": 0,
+   "stored_in": "song",
+   "value_type": "number",
+   "range": [
+    -25,
+    25
+   ],
+   "display": "pan25",
+   "display_range": [
+    -25,
+    25
+   ],
+   "shown": "always",
+   "hidden_reason": null,
+   "route": "menu",
+   "read_only": false,
+   "roll_area": null,
+   "cuts_voices": false,
+   "changes_shown": false,
+   "cable_destination": false,
+   "pad": null,
+   "not_in_preset": true
+  },
+  {
+   "name": "song.reverb.hpf",
+   "label": "Hpf",
+   "menu_path": [
+    "FX",
+    "Reverb",
+    "Hpf"
+   ],
+   "menu_item": {
+    "var": "reverbHPFMenu",
+    "class": "deluge::gui::menu_item::reverb::HPF",
+    "namespace": "",
+    "decl": "src/deluge/gui/ui/menus.cpp:604"
+   },
+   "source": 0,
+   "stored_in": "song",
+   "value_type": "number",
+   "range": [
+    0,
+    50
+   ],
+   "display": "int",
+   "display_range": [
+    0,
+    50
+   ],
+   "shown": "reverb model is Mutable or Digital",
+   "hidden_reason": "Only the Mutable and Digital reverbs",
+   "route": "menu",
+   "read_only": false,
+   "roll_area": null,
+   "cuts_voices": false,
+   "changes_shown": false,
+   "cable_destination": false,
+   "pad": null,
+   "not_in_preset": true
+  },
+  {
+   "name": "song.reverb.lpf",
+   "label": "Lpf",
+   "menu_path": [
+    "FX",
+    "Reverb",
+    "Lpf"
+   ],
+   "menu_item": {
+    "var": "reverbLPFMenu",
+    "class": "deluge::gui::menu_item::reverb::LPF",
+    "namespace": "",
+    "decl": "src/deluge/gui/ui/menus.cpp:605"
+   },
+   "source": 0,
+   "stored_in": "song",
+   "value_type": "number",
+   "range": [
+    0,
+    50
+   ],
+   "display": "int",
+   "display_range": [
+    0,
+    50
+   ],
+   "shown": "reverb model is Mutable or Digital",
+   "hidden_reason": "Only the Mutable and Digital reverbs",
+   "route": "menu",
+   "read_only": false,
+   "roll_area": null,
+   "cuts_voices": false,
+   "changes_shown": false,
+   "cable_destination": false,
+   "pad": null,
+   "not_in_preset": true
+  },
+  {
+   "name": "song.reverb.compressor.volume",
+   "label": "Volume ducking",
+   "menu_path": [
+    "FX",
+    "Reverb",
+    "Sidechain",
+    "Volume ducking"
+   ],
+   "menu_item": {
+    "var": "reverbSidechainVolumeMenu",
+    "class": "deluge::gui::menu_item::reverb::sidechain::Volume",
+    "namespace": "",
+    "decl": "src/deluge/gui/ui/menus.cpp:577"
+   },
+   "source": 0,
+   "stored_in": "song",
+   "value_type": "number",
+   "range": [
+    -1,
+    50
+   ],
+   "display": "int",
+   "display_range": [
+    -1,
+    50
+   ],
+   "shown": "always",
+   "hidden_reason": null,
+   "route": "menu",
+   "read_only": false,
+   "roll_area": null,
+   "cuts_voices": false,
+   "changes_shown": true,
+   "cable_destination": false,
+   "pad": null,
+   "not_in_preset": true,
+   "note": "-1 = Auto"
+  },
+  {
+   "name": "song.reverb.compressor.shape",
+   "label": "Shape",
+   "menu_path": [
+    "FX",
+    "Reverb",
+    "Sidechain",
+    "Shape"
+   ],
+   "menu_item": {
+    "var": "reverbSidechainShapeMenu",
+    "class": "deluge::gui::menu_item::reverb::sidechain::Shape",
+    "namespace": "",
+    "decl": "src/deluge/gui/ui/menus.cpp:583"
+   },
+   "source": 0,
+   "stored_in": "song",
+   "value_type": "number",
+   "range": [
+    0,
+    50
+   ],
+   "display": "int",
+   "display_range": [
+    0,
+    50
+   ],
+   "shown": "reverb sidechain volume is not Auto",
+   "hidden_reason": "The reverb's sidechain volume is Auto",
+   "route": "menu",
+   "read_only": false,
+   "roll_area": null,
+   "cuts_voices": false,
+   "changes_shown": false,
+   "cable_destination": false,
+   "pad": null,
+   "not_in_preset": true
+  },
+  {
+   "name": "song.reverb.compressor.attack",
+   "label": "Attack",
+   "menu_path": [
+    "FX",
+    "Reverb",
+    "Sidechain",
+    "Attack"
+   ],
+   "menu_item": {
+    "var": "reverbSidechainAttackMenu",
+    "class": "deluge::gui::menu_item::sidechain::Attack",
+    "namespace": "",
+    "decl": "src/deluge/gui/ui/menus.cpp:579"
+   },
+   "source": 0,
+   "stored_in": "song",
+   "value_type": "number",
+   "range": [
+    0,
+    50
+   ],
+   "display": "rate_table",
+   "display_range": [
+    0,
+    50
+   ],
+   "shown": "reverb sidechain volume is not Auto",
+   "hidden_reason": "The reverb's sidechain volume is Auto",
+   "route": "menu",
+   "read_only": false,
+   "roll_area": null,
+   "cuts_voices": false,
+   "changes_shown": false,
+   "cable_destination": false,
+   "pad": null,
+   "not_in_preset": true,
+   "note": "the menu's 0..50; the song file stores the rate table's value"
+  },
+  {
+   "name": "song.reverb.compressor.release",
+   "label": "Release",
+   "menu_path": [
+    "FX",
+    "Reverb",
+    "Sidechain",
+    "Release"
+   ],
+   "menu_item": {
+    "var": "reverbSidechainReleaseMenu",
+    "class": "deluge::gui::menu_item::sidechain::Release",
+    "namespace": "",
+    "decl": "src/deluge/gui/ui/menus.cpp:581"
+   },
+   "source": 0,
+   "stored_in": "song",
+   "value_type": "number",
+   "range": [
+    0,
+    50
+   ],
+   "display": "rate_table",
+   "display_range": [
+    0,
+    50
+   ],
+   "shown": "reverb sidechain volume is not Auto",
+   "hidden_reason": "The reverb's sidechain volume is Auto",
+   "route": "menu",
+   "read_only": false,
+   "roll_area": null,
+   "cuts_voices": false,
+   "changes_shown": false,
+   "cable_destination": false,
+   "pad": null,
+   "not_in_preset": true,
+   "note": "the menu's 0..50; the song file stores the rate table's value"
+  },
+  {
+   "name": "song.reverb.compressor.sync",
+   "label": "Sync",
+   "menu_path": [
+    "FX",
+    "Reverb",
+    "Sidechain",
+    "Sync"
+   ],
+   "menu_item": {
+    "var": "reverbSidechainSyncMenu",
+    "class": "deluge::gui::menu_item::sidechain::Sync",
+    "namespace": "",
+    "decl": "src/deluge/gui/ui/menus.cpp:578"
+   },
+   "source": 0,
+   "stored_in": "song",
+   "value_type": "text",
+   "display": "sync",
+   "shown": "reverb sidechain volume is not Auto",
+   "hidden_reason": "The reverb's sidechain volume is Auto",
+   "route": "menu",
+   "read_only": false,
+   "roll_area": null,
+   "cuts_voices": false,
+   "changes_shown": false,
+   "cable_destination": false,
+   "pad": null,
+   "not_in_preset": true,
+   "note": "one text value `<syncType>:<syncLevel>`, as every sync; the menu offers the first 10 options (syncType 0), and the song file stores only the syncLevel"
+  },
+  {
+   "name": "defaultParams.stutterRate",
+   "label": "Rate",
+   "menu_path": [
+    "FX",
+    "Stutter",
+    "Rate"
+   ],
+   "menu_item": {
+    "var": "stutterRateMenu",
+    "class": "deluge::gui::menu_item::stutter::Rate",
+    "namespace": "",
+    "decl": "src/deluge/gui/ui/menus.cpp:534"
+   },
+   "source": 0,
+   "stored_in": "unpatched",
+   "param": "UNPATCHED_STUTTER_RATE",
+   "value_type": "number",
+   "range": [
+    -2147483648,
+    2147483647
+   ],
+   "display": "std50",
+   "display_range": [
+    0,
+    50
+   ],
+   "shown": "always",
+   "hidden_reason": null,
+   "route": "unpatched",
+   "read_only": false,
+   "roll_area": null,
+   "cuts_voices": false,
+   "changes_shown": false,
+   "cable_destination": false,
+   "pad": null,
+   "not_in_preset": false,
+   "note": "shown as a note length when Quantize is on"
+  },
+  {
+   "name": "stutter.direction",
+   "label": "Direction",
+   "menu_path": [
+    "FX",
+    "Stutter",
+    "Direction"
+   ],
+   "menu_item": {
+    "var": "stutterDirectionMenu",
+    "class": "deluge::gui::menu_item::stutter::StutterDirection",
+    "namespace": "",
+    "decl": "src/deluge/gui/ui/menus.cpp:532"
+   },
+   "source": 0,
+   "stored_in": "mca",
+   "stores": [
+    "stutter.reverse",
+    "stutter.pingPong"
+   ],
+   "value_type": "text",
+   "display": "enum",
+   "options": [
+    {
+     "value": "0:0",
+     "label": "Forward"
+    },
+    {
+     "value": "1:0",
+     "label": "Reversed"
+    },
+    {
+     "value": "0:1",
+     "label": "Forw-Ping"
+    },
+    {
+     "value": "1:1",
+     "label": "Rvrs-Ping"
+    }
+   ],
+   "shown": "always",
+   "hidden_reason": null,
+   "route": "menu",
+   "read_only": false,
+   "roll_area": null,
+   "cuts_voices": false,
+   "changes_shown": true,
+   "cable_destination": false,
+   "pad": null,
+   "not_in_preset": false,
+   "note": "one text Setting `<reverse>:<pingPong>`; the menu's first option, Use Song Settings (useSongStutter), isn't in the preset file"
+  },
+  {
+   "name": "stutter.quantized",
+   "label": "Quantize",
+   "menu_path": [
+    "FX",
+    "Stutter",
+    "Quantize"
+   ],
+   "menu_item": {
+    "var": "stutterQuantizedMenu",
+    "class": "deluge::gui::menu_item::stutter::QuantizedStutter",
+    "namespace": "",
+    "decl": "src/deluge/gui/ui/menus.cpp:533"
+   },
+   "source": 0,
+   "stored_in": "mca",
+   "value_type": "number",
+   "range": [
+    0,
+    1
+   ],
+   "display": "toggle",
+   "options": [
+    {
+     "value": 0,
+     "label": "Off"
+    },
+    {
+     "value": 1,
+     "label": "On"
+    }
+   ],
+   "shown": "a stutter direction is chosen in the menu (not Use Song Settings)",
+   "hidden_reason": "The sound follows the song's stutter (Use Song Settings)",
+   "route": "menu",
+   "read_only": false,
+   "roll_area": null,
+   "cuts_voices": false,
+   "changes_shown": false,
+   "cable_destination": false,
+   "pad": null,
+   "not_in_preset": false,
+   "note": "useSongStutter isn't in the preset: every load sets it (Use Song Settings), and choosing a direction in the menu clears it"
+  },
+  {
+   "name": "modFXType",
+   "label": "Type",
+   "menu_path": [
+    "FX",
+    "Mod-FX",
+    "Type"
+   ],
+   "menu_item": {
+    "var": "modFXTypeMenu",
+    "class": "deluge::gui::menu_item::mod_fx::Type",
+    "namespace": "",
+    "decl": "src/deluge/gui/ui/menus.cpp:474"
+   },
+   "source": 0,
+   "stored_in": "mca",
+   "value_type": "text",
+   "display": "enum",
+   "options": [
+    {
+     "value": "none",
+     "label": "Disabled"
+    },
+    {
+     "value": "flanger",
+     "label": "Flanger"
+    },
+    {
+     "value": "chorus",
+     "label": "Chorus"
+    },
+    {
+     "value": "phaser",
+     "label": "Phaser"
+    },
+    {
+     "value": "StereoChorus",
+     "label": "Stereo Chorus"
+    },
+    {
+     "value": "TapeWarble",
+     "label": "Warble"
+    },
+    {
+     "value": "dimension",
+     "label": "Dimension"
+    },
+    {
+     "value": "grainFX",
+     "label": "Grain"
+    }
+   ],
+   "shown": "always",
+   "hidden_reason": null,
+   "route": "menu",
+   "read_only": false,
+   "roll_area": null,
+   "cuts_voices": false,
+   "changes_shown": true,
+   "cable_destination": false,
+   "pad": null,
+   "not_in_preset": false
+  },
+  {
+   "name": "defaultParams.modFXDepth",
+   "label": "Depth",
+   "menu_path": [
+    "FX",
+    "Mod-FX",
+    "Depth"
+   ],
+   "menu_item": {
+    "var": "globalModFXDepthMenu",
+    "class": "deluge::gui::menu_item::mod_fx::Depth_Unpatched",
+    "namespace": "",
+    "decl": "src/deluge/gui/ui/menus.cpp:822"
+   },
+   "source": 0,
+   "stored_in": "unpatched",
+   "param": "UNPATCHED_MOD_FX_DEPTH",
+   "value_type": "number",
+   "range": [
+    -2147483648,
+    2147483647
+   ],
+   "display": "std50",
+   "display_range": [
+    0,
+    50
+   ],
+   "shown": "mod FX is Chorus, Stereo chorus, Grain, Phaser, Warble or Dimension",
+   "hidden_reason": "This Mod-FX type has no depth",
+   "route": "unpatched",
+   "read_only": false,
+   "roll_area": null,
+   "cuts_voices": false,
+   "changes_shown": false,
+   "cable_destination": false,
+   "pad": null,
+   "not_in_preset": false
+  },
+  {
+   "name": "defaultParams.modFXRate",
+   "label": "Rate",
+   "menu_path": [
+    "FX",
+    "Mod-FX",
+    "Rate"
+   ],
+   "menu_item": {
+    "var": "globalModFXRateMenu",
+    "class": "deluge::gui::menu_item::mod_fx::Rate_Unpatched",
+    "namespace": "",
+    "decl": "src/deluge/gui/ui/menus.cpp:824"
+   },
+   "source": 0,
+   "stored_in": "unpatched",
+   "param": "UNPATCHED_MOD_FX_RATE",
+   "value_type": "number",
+   "range": [
+    -2147483648,
+    2147483647
+   ],
+   "display": "std50",
+   "display_range": [
+    0,
+    50
+   ],
+   "shown": "mod FX != None",
+   "hidden_reason": "Mod-FX is off",
+   "route": "unpatched",
+   "read_only": false,
+   "roll_area": null,
+   "cuts_voices": false,
+   "changes_shown": false,
+   "cable_destination": false,
+   "pad": null,
+   "not_in_preset": false
+  },
+  {
+   "name": "defaultParams.modFXFeedback",
+   "label": "Feedback",
+   "menu_path": [
+    "FX",
+    "Mod-FX",
+    "Feedback"
+   ],
+   "menu_item": {
+    "var": "modFXFeedbackMenu",
+    "class": "deluge::gui::menu_item::mod_fx::Feedback",
+    "namespace": "",
+    "decl": "src/deluge/gui/ui/menus.cpp:476"
+   },
+   "source": 0,
+   "stored_in": "unpatched",
+   "param": "UNPATCHED_MOD_FX_FEEDBACK",
+   "value_type": "number",
+   "range": [
+    -2147483648,
+    2147483647
+   ],
+   "display": "std50",
+   "display_range": [
+    0,
+    50
+   ],
+   "shown": "mod FX is Flanger, Phaser, Grain or Warble",
+   "hidden_reason": "This Mod-FX type has no feedback",
+   "route": "unpatched",
+   "read_only": false,
+   "roll_area": null,
+   "cuts_voices": false,
+   "changes_shown": false,
+   "cable_destination": false,
+   "pad": null,
+   "not_in_preset": false
+  },
+  {
+   "name": "defaultParams.modFXOffset",
+   "label": "Offset",
+   "menu_path": [
+    "FX",
+    "Mod-FX",
+    "Offset"
+   ],
+   "menu_item": {
+    "var": "modFXOffsetMenu",
+    "class": "deluge::gui::menu_item::mod_fx::Offset",
+    "namespace": "",
+    "decl": "src/deluge/gui/ui/menus.cpp:480"
+   },
+   "source": 0,
+   "stored_in": "unpatched",
+   "param": "UNPATCHED_MOD_FX_OFFSET",
+   "value_type": "number",
+   "range": [
+    -2147483648,
+    2147483647
+   ],
+   "display": "std50",
+   "display_range": [
+    0,
+    50
+   ],
+   "shown": "mod FX is Chorus, Stereo chorus, Grain, Warble or Dimension",
+   "hidden_reason": "This Mod-FX type has no offset",
+   "route": "unpatched",
+   "read_only": false,
+   "roll_area": null,
+   "cuts_voices": false,
+   "changes_shown": false,
+   "cable_destination": false,
+   "pad": null,
+   "not_in_preset": false
+  },
+  {
+   "name": "defaultParams.sampleRateReduction",
+   "label": "Decimation",
+   "menu_path": [
+    "FX",
+    "Distortion",
+    "Decimation"
+   ],
+   "menu_item": {
+    "var": "srrMenu",
+    "class": "deluge::gui::menu_item::UnpatchedParam",
+    "namespace": "",
+    "decl": "src/deluge/gui/ui/menus.cpp:634"
+   },
+   "source": 0,
+   "stored_in": "unpatched",
+   "param": "UNPATCHED_SAMPLE_RATE_REDUCTION",
+   "value_type": "number",
+   "range": [
+    -2147483648,
+    2147483647
+   ],
+   "display": "std50",
+   "display_range": [
+    0,
+    50
+   ],
+   "shown": "always",
+   "hidden_reason": null,
+   "route": "unpatched",
+   "read_only": false,
+   "roll_area": null,
+   "cuts_voices": false,
+   "changes_shown": false,
+   "cable_destination": false,
+   "pad": null,
+   "not_in_preset": false
+  },
+  {
+   "name": "defaultParams.bitCrush",
+   "label": "Bitcrush",
+   "menu_path": [
+    "FX",
+    "Distortion",
+    "Bitcrush"
+   ],
+   "menu_item": {
+    "var": "bitcrushMenu",
+    "class": "deluge::gui::menu_item::UnpatchedParam",
+    "namespace": "",
+    "decl": "src/deluge/gui/ui/menus.cpp:636"
+   },
+   "source": 0,
+   "stored_in": "unpatched",
+   "param": "UNPATCHED_BITCRUSHING",
+   "value_type": "number",
+   "range": [
+    -2147483648,
+    2147483647
+   ],
+   "display": "std50",
+   "display_range": [
+    0,
+    50
+   ],
+   "shown": "always",
+   "hidden_reason": null,
+   "route": "unpatched",
+   "read_only": false,
+   "roll_area": null,
+   "cuts_voices": false,
+   "changes_shown": false,
+   "cable_destination": false,
+   "pad": null,
+   "not_in_preset": false
+  },
+  {
+   "name": "defaultParams.sidechainCompressorVolume",
+   "label": "Volume ducking",
+   "menu_path": [
+    "Sidechain",
+    "Volume ducking"
+   ],
+   "menu_item": {
+    "var": "globalSidechainVolumeMenu",
+    "class": "deluge::gui::menu_item::sidechain::GlobalVolume",
+    "namespace": "",
+    "decl": "src/deluge/gui/ui/menus.cpp:859"
+   },
+   "source": 0,
+   "stored_in": "unpatched",
+   "param": "UNPATCHED_SIDECHAIN_VOLUME",
+   "value_type": "number",
+   "range": [
+    -2147483648,
+    2147483647
+   ],
+   "display": "std50",
+   "display_range": [
+    0,
+    50
+   ],
+   "shown": "always",
+   "hidden_reason": null,
+   "route": "unpatched",
+   "read_only": false,
+   "roll_area": null,
+   "cuts_voices": false,
+   "changes_shown": false,
+   "cable_destination": false,
+   "pad": null,
+   "not_in_preset": false
+  },
+  {
+   "name": "sidechain.sync",
+   "label": "Sync",
+   "menu_path": [
+    "Sidechain",
+    "Sync"
+   ],
+   "menu_item": {
+    "var": "sidechainSyncMenu",
+    "class": "deluge::gui::menu_item::sidechain::Sync",
+    "namespace": "",
+    "decl": "src/deluge/gui/ui/menus.cpp:558"
+   },
+   "source": 0,
+   "stored_in": "mca",
+   "stores": [
+    "sidechain.syncType",
+    "sidechain.syncLevel"
+   ],
+   "value_type": "text",
+   "display": "sync",
+   "shown": "always",
+   "hidden_reason": null,
+   "route": "menu",
+   "read_only": false,
+   "roll_area": null,
+   "cuts_voices": false,
+   "changes_shown": false,
+   "cable_destination": false,
+   "pad": null,
+   "not_in_preset": false,
+   "note": "one text Setting `<syncType>:<syncLevel>` with the file's values: syncType 0 even, 10 triplet, 19 dotted; syncLevel 0 off, else the file's absolute level (Song::convertSyncLevelFromInternalValueToFileValue); the sidechain offers the first 10 options only"
+  },
+  {
+   "name": "defaultParams.sidechainCompressorShape",
+   "label": "Shape",
+   "menu_path": [
+    "Sidechain",
+    "Shape"
+   ],
+   "menu_item": {
+    "var": "sidechainShapeMenu",
+    "class": "deluge::gui::menu_item::reverb::sidechain::Shape",
+    "namespace": "",
+    "decl": "src/deluge/gui/ui/menus.cpp:561"
+   },
+   "source": 0,
+   "stored_in": "unpatched",
+   "param": "UNPATCHED_SIDECHAIN_SHAPE",
+   "value_type": "number",
+   "range": [
+    -2147483648,
+    2147483647
+   ],
+   "display": "std50",
+   "display_range": [
+    0,
+    50
+   ],
+   "shown": "always",
+   "hidden_reason": null,
+   "route": "unpatched",
+   "read_only": false,
+   "roll_area": null,
+   "cuts_voices": false,
+   "changes_shown": false,
+   "cable_destination": false,
+   "pad": null,
+   "not_in_preset": false
+  },
+  {
+   "name": "sidechain.attack",
+   "label": "Attack",
+   "menu_path": [
+    "Sidechain",
+    "Attack"
+   ],
+   "menu_item": {
+    "var": "sidechainAttackMenu",
+    "class": "deluge::gui::menu_item::sidechain::Attack",
+    "namespace": "",
+    "decl": "src/deluge/gui/ui/menus.cpp:559"
+   },
+   "source": 0,
+   "stored_in": "mca",
+   "value_type": "number",
+   "range": [
+    256,
+    1048576
+   ],
+   "display": "rate_table",
+   "display_range": [
+    0,
+    50
+   ],
+   "display_table": [
+    1048576,
+    887876,
+    751804,
+    636588,
+    539028,
+    456420,
+    386472,
+    327244,
+    277092,
+    234624,
+    198668,
+    168220,
+    142440,
+    120612,
+    102128,
+    86476,
+    73224,
+    62000,
+    52500,
+    44452,
+    37640,
+    31872,
+    26988,
+    22852,
+    19348,
+    16384,
+    13872,
+    11748,
+    9948,
+    8424,
+    7132,
+    6040,
+    5112,
+    4328,
+    3668,
+    3104,
+    2628,
+    2224,
+    1884,
+    1596,
+    1352,
+    1144,
+    968,
+    820,
+    696,
+    588,
+    496,
+    420,
+    356,
+    304,
+    256
+   ],
+   "shown": "always",
+   "hidden_reason": null,
+   "route": "menu",
+   "read_only": false,
+   "roll_area": null,
+   "cuts_voices": false,
+   "changes_shown": false,
+   "cable_destination": false,
+   "pad": null,
+   "not_in_preset": false,
+   "note": "the file stores attackRateTable[i] << 2; the menu shows i, 0..50, the table entry nearest the stored value"
+  },
+  {
+   "name": "sidechain.release",
+   "label": "Release",
+   "menu_path": [
+    "Sidechain",
+    "Release"
+   ],
+   "menu_item": {
+    "var": "sidechainReleaseMenu",
+    "class": "deluge::gui::menu_item::sidechain::Release",
+    "namespace": "",
+    "decl": "src/deluge/gui/ui/menus.cpp:560"
+   },
+   "source": 0,
+   "stored_in": "mca",
+   "value_type": "number",
+   "range": [
+    256,
+    261528
+   ],
+   "display": "rate_table",
+   "display_range": [
+    0,
+    50
+   ],
+   "display_table": [
+    261528,
+    36832,
+    19552,
+    13184,
+    9872,
+    7840,
+    6472,
+    5480,
+    4736,
+    4152,
+    3680,
+    3296,
+    2976,
+    2704,
+    2472,
+    2264,
+    2088,
+    1928,
+    1792,
+    1664,
+    1552,
+    1448,
+    1352,
+    1272,
+    1192,
+    1120,
+    1056,
+    992,
+    936,
+    880,
+    832,
+    784,
+    744,
+    704,
+    664,
+    624,
+    592,
+    560,
+    528,
+    496,
+    472,
+    448,
+    424,
+    400,
+    376,
+    352,
+    328,
+    312,
+    288,
+    272,
+    256
+   ],
+   "shown": "always",
+   "hidden_reason": null,
+   "route": "menu",
+   "read_only": false,
+   "roll_area": null,
+   "cuts_voices": false,
+   "changes_shown": false,
+   "cable_destination": false,
+   "pad": null,
+   "not_in_preset": false,
+   "note": "the file stores releaseRateTable[i] << 3; the menu shows i, 0..50, the table entry nearest the stored value"
+  }
+ ],
  "not_settings": [
   {
    "var": "audioOutputNameEditMenu",
@@ -7727,26 +11418,6 @@
    "reason": "the arp Preset: a shortcut that sets arpeggiator.arpMode, noteMode and octaveMode, which are Settings (§4.2)"
   },
   {
-   "var": "arpNoteModeMenuForDrums",
-   "class": "deluge::gui::menu_item::arpeggiator::NoteModeForDrums",
-   "menu_path": [
-    "Arpeggiator",
-    "Pattern",
-    "Note Mode"
-   ],
-   "reason": "Kit row only (E52)"
-  },
-  {
-   "var": "arpChordSimulatorMenuKit",
-   "class": "deluge::gui::menu_item::arpeggiator::ChordType",
-   "menu_path": [
-    "Arpeggiator",
-    "Pattern",
-    "Chord Simulator"
-   ],
-   "reason": "Kit row only (E52)"
-  },
-  {
    "var": "arpRhythmMenuMIDIOrCV",
    "class": "deluge::gui::menu_item::arpeggiator::midi_cv::Rhythm",
    "menu_path": [
@@ -7765,15 +11436,6 @@
     "Sequence Length"
    ],
    "reason": "MIDI/CV clips and non-audio drums only"
-  },
-  {
-   "var": "arpIncludeInKitArpMenu",
-   "class": "deluge::gui::menu_item::arpeggiator::IncludeInKitArp",
-   "menu_path": [
-    "Arpeggiator",
-    "Include in Kit Arp"
-   ],
-   "reason": "Kit row only (E52)"
   },
   {
    "var": "spreadGateMenuMIDIOrCV",
@@ -7875,15 +11537,6 @@
    "reason": "MIDI/CV clips and MIDI drum rows only"
   },
   {
-   "var": "sidechainSendMenu",
-   "class": "deluge::gui::menu_item::sidechain::Send",
-   "menu_path": [
-    "Sidechain",
-    "Send to sidechain"
-   ],
-   "reason": "Kit only (E52)"
-  },
-  {
    "var": "dxBrowseMenu",
    "class": "deluge::gui::menu_item::DxBrowseMenu",
    "menu_path": [
@@ -7921,13 +11574,69 @@
    "reason": "the mod matrix: lists the sound's cables (the Patch cables module)"
   },
   {
-   "var": "outputMidiNoteForDrumMenu",
-   "class": "deluge::gui::menu_item::midi::sound::OutputMidiNoteForDrum",
+   "var": "startStemExportMenu",
+   "class": "deluge::gui::menu_item::stem_export::Start",
    "menu_path": [
-    "MIDI",
-    "Note"
+    "Actions",
+    "Export Audio",
+    "Start Export"
    ],
-   "reason": "Kit row only (E52)"
+   "reason": "an action: exports the Kit's audio"
+  },
+  {
+   "var": "configureKitFXMenu",
+   "class": "deluge::gui::menu_item::ToggleBool",
+   "menu_path": [
+    "Actions",
+    "Export Audio",
+    "Configure Export",
+    "Kit FX"
+   ],
+   "reason": "an export option (Actions > Export Audio), not in the preset"
+  },
+  {
+   "var": "configureNormalizationForDrumsMenu",
+   "class": "deluge::gui::menu_item::ToggleBool",
+   "menu_path": [
+    "Actions",
+    "Export Audio",
+    "Configure Export",
+    "Normalization"
+   ],
+   "reason": "an export option (Actions > Export Audio), not in the preset"
+  },
+  {
+   "var": "configureSilenceMenu",
+   "class": "deluge::gui::menu_item::ToggleBool",
+   "menu_path": [
+    "Actions",
+    "Export Audio",
+    "Configure Export",
+    "Export to Silence"
+   ],
+   "reason": "an export option (Actions > Export Audio), not in the preset"
+  },
+  {
+   "var": "configureSongFXMenu",
+   "class": "deluge::gui::menu_item::ToggleBool",
+   "menu_path": [
+    "Actions",
+    "Export Audio",
+    "Configure Export",
+    "Song FX"
+   ],
+   "reason": "an export option (Actions > Export Audio), not in the preset"
+  },
+  {
+   "var": "configureOfflineRenderingMenu",
+   "class": "deluge::gui::menu_item::ToggleBool",
+   "menu_path": [
+    "Actions",
+    "Export Audio",
+    "Configure Export",
+    "Offline Rendering"
+   ],
+   "reason": "an export option (Actions > Export Audio), not in the preset"
   }
  ],
  "cable_destinations": [
@@ -10839,6 +14548,16 @@
    ],
    "sha256": "74ae5800d3d52de2"
   },
+  "ToggleBool": {
+   "files": [
+    "src/deluge/gui/menu_item/toggle.h",
+    "src/deluge/gui/menu_item/toggle.cpp",
+    "src/deluge/gui/menu_item/value.h",
+    "src/deluge/gui/menu_item/menu_item.h",
+    "src/deluge/gui/menu_item/menu_item.cpp"
+   ],
+   "sha256": "9573804664094721"
+  },
   "UnpatchedParam": {
    "files": [
     "src/deluge/gui/menu_item/unpatched_param.h",
@@ -10918,6 +14637,27 @@
     "src/deluge/gui/menu_item/menu_item.cpp"
    ],
    "sha256": "02be2ab0e9c5a3ec"
+  },
+  "arpeggiator::KitRate": {
+   "files": [
+    "src/deluge/gui/menu_item/arpeggiator/rate.h",
+    "src/deluge/gui/menu_item/unpatched_param.h",
+    "src/deluge/gui/menu_item/unpatched_param.cpp",
+    "src/deluge/gui/menu_item/param.h",
+    "src/deluge/gui/menu_item/param.cpp",
+    "src/deluge/gui/menu_item/automation/automation.h",
+    "src/deluge/gui/menu_item/automation/automation.cpp",
+    "src/deluge/gui/menu_item/integer.h",
+    "src/deluge/gui/menu_item/integer.cpp",
+    "src/deluge/gui/menu_item/number.h",
+    "src/deluge/gui/menu_item/number.cpp",
+    "src/deluge/gui/menu_item/value.h",
+    "src/deluge/gui/menu_item/menu_item.h",
+    "src/deluge/gui/menu_item/menu_item.cpp",
+    "src/deluge/gui/menu_item/menu_item_with_cc_learning.h",
+    "src/deluge/gui/menu_item/menu_item_with_cc_learning.cpp"
+   ],
+   "sha256": "43310fb7e9d4841c"
   },
   "arpeggiator::Mode": {
    "files": [
@@ -11254,6 +14994,27 @@
    ],
    "sha256": "d757822345d14da5"
   },
+  "delay::Amount_Unpatched": {
+   "files": [
+    "src/deluge/gui/menu_item/delay/amount_unpatched.h",
+    "src/deluge/gui/menu_item/unpatched_param.h",
+    "src/deluge/gui/menu_item/unpatched_param.cpp",
+    "src/deluge/gui/menu_item/param.h",
+    "src/deluge/gui/menu_item/param.cpp",
+    "src/deluge/gui/menu_item/automation/automation.h",
+    "src/deluge/gui/menu_item/automation/automation.cpp",
+    "src/deluge/gui/menu_item/integer.h",
+    "src/deluge/gui/menu_item/integer.cpp",
+    "src/deluge/gui/menu_item/number.h",
+    "src/deluge/gui/menu_item/number.cpp",
+    "src/deluge/gui/menu_item/value.h",
+    "src/deluge/gui/menu_item/menu_item.h",
+    "src/deluge/gui/menu_item/menu_item.cpp",
+    "src/deluge/gui/menu_item/menu_item_with_cc_learning.h",
+    "src/deluge/gui/menu_item/menu_item_with_cc_learning.cpp"
+   ],
+   "sha256": "caeb5ab33d0aa5d6"
+  },
   "delay::Analog": {
    "files": [
     "src/deluge/gui/menu_item/delay/analog.h",
@@ -11374,6 +15135,27 @@
    ],
    "sha256": "1f172060f1a5e779"
   },
+  "filter::UnpatchedFilterParam": {
+   "files": [
+    "src/deluge/gui/menu_item/filter/param.h",
+    "src/deluge/gui/menu_item/unpatched_param.h",
+    "src/deluge/gui/menu_item/unpatched_param.cpp",
+    "src/deluge/gui/menu_item/param.h",
+    "src/deluge/gui/menu_item/param.cpp",
+    "src/deluge/gui/menu_item/automation/automation.h",
+    "src/deluge/gui/menu_item/automation/automation.cpp",
+    "src/deluge/gui/menu_item/integer.h",
+    "src/deluge/gui/menu_item/integer.cpp",
+    "src/deluge/gui/menu_item/number.h",
+    "src/deluge/gui/menu_item/number.cpp",
+    "src/deluge/gui/menu_item/value.h",
+    "src/deluge/gui/menu_item/menu_item.h",
+    "src/deluge/gui/menu_item/menu_item.cpp",
+    "src/deluge/gui/menu_item/menu_item_with_cc_learning.h",
+    "src/deluge/gui/menu_item/menu_item_with_cc_learning.cpp"
+   ],
+   "sha256": "bf32d323bdd49c90"
+  },
   "fx::Clipping": {
    "files": [
     "src/deluge/gui/menu_item/fx/clipping.h",
@@ -11421,6 +15203,14 @@
     "src/deluge/gui/menu_item/menu_item.cpp"
    ],
    "sha256": "2c99f2d5ea3b0e2b"
+  },
+  "menu_item::stem_export::Start": {
+   "files": [
+    "src/deluge/gui/menu_item/stem_export/start.h",
+    "src/deluge/gui/menu_item/menu_item.h",
+    "src/deluge/gui/menu_item/menu_item.cpp"
+   ],
+   "sha256": "ad92687609fe202d"
   },
   "midi::sound::OutputMidiChannel": {
    "files": [
@@ -11470,6 +15260,27 @@
     "src/deluge/gui/menu_item/menu_item.cpp"
    ],
    "sha256": "e09fcae95091ec52"
+  },
+  "mod_fx::Depth_Unpatched": {
+   "files": [
+    "src/deluge/gui/menu_item/mod_fx/depth_unpatched.h",
+    "src/deluge/gui/menu_item/unpatched_param.h",
+    "src/deluge/gui/menu_item/unpatched_param.cpp",
+    "src/deluge/gui/menu_item/param.h",
+    "src/deluge/gui/menu_item/param.cpp",
+    "src/deluge/gui/menu_item/automation/automation.h",
+    "src/deluge/gui/menu_item/automation/automation.cpp",
+    "src/deluge/gui/menu_item/integer.h",
+    "src/deluge/gui/menu_item/integer.cpp",
+    "src/deluge/gui/menu_item/number.h",
+    "src/deluge/gui/menu_item/number.cpp",
+    "src/deluge/gui/menu_item/value.h",
+    "src/deluge/gui/menu_item/menu_item.h",
+    "src/deluge/gui/menu_item/menu_item.cpp",
+    "src/deluge/gui/menu_item/menu_item_with_cc_learning.h",
+    "src/deluge/gui/menu_item/menu_item_with_cc_learning.cpp"
+   ],
+   "sha256": "243d8dab23577342"
   },
   "mod_fx::Feedback": {
    "files": [
@@ -11535,6 +15346,27 @@
     "src/deluge/gui/menu_item/menu_item.cpp"
    ],
    "sha256": "98af3bdb48cd012b"
+  },
+  "mod_fx::Rate_Unpatched": {
+   "files": [
+    "src/deluge/gui/menu_item/mod_fx/rate_unpatched.h",
+    "src/deluge/gui/menu_item/unpatched_param.h",
+    "src/deluge/gui/menu_item/unpatched_param.cpp",
+    "src/deluge/gui/menu_item/param.h",
+    "src/deluge/gui/menu_item/param.cpp",
+    "src/deluge/gui/menu_item/automation/automation.h",
+    "src/deluge/gui/menu_item/automation/automation.cpp",
+    "src/deluge/gui/menu_item/integer.h",
+    "src/deluge/gui/menu_item/integer.cpp",
+    "src/deluge/gui/menu_item/number.h",
+    "src/deluge/gui/menu_item/number.cpp",
+    "src/deluge/gui/menu_item/value.h",
+    "src/deluge/gui/menu_item/menu_item.h",
+    "src/deluge/gui/menu_item/menu_item.cpp",
+    "src/deluge/gui/menu_item/menu_item_with_cc_learning.h",
+    "src/deluge/gui/menu_item/menu_item_with_cc_learning.cpp"
+   ],
+   "sha256": "7c40741301355c57"
   },
   "mod_fx::Type": {
    "files": [
@@ -12077,6 +15909,27 @@
    ],
    "sha256": "e8ae1d7425c3aeb3"
   },
+  "reverb::Amount_Unpatched": {
+   "files": [
+    "src/deluge/gui/menu_item/reverb/amount_unpatched.h",
+    "src/deluge/gui/menu_item/unpatched_param.h",
+    "src/deluge/gui/menu_item/unpatched_param.cpp",
+    "src/deluge/gui/menu_item/param.h",
+    "src/deluge/gui/menu_item/param.cpp",
+    "src/deluge/gui/menu_item/automation/automation.h",
+    "src/deluge/gui/menu_item/automation/automation.cpp",
+    "src/deluge/gui/menu_item/integer.h",
+    "src/deluge/gui/menu_item/integer.cpp",
+    "src/deluge/gui/menu_item/number.h",
+    "src/deluge/gui/menu_item/number.cpp",
+    "src/deluge/gui/menu_item/value.h",
+    "src/deluge/gui/menu_item/menu_item.h",
+    "src/deluge/gui/menu_item/menu_item.cpp",
+    "src/deluge/gui/menu_item/menu_item_with_cc_learning.h",
+    "src/deluge/gui/menu_item/menu_item_with_cc_learning.cpp"
+   ],
+   "sha256": "924234d93e57d086"
+  },
   "reverb::Damping": {
    "files": [
     "src/deluge/gui/menu_item/reverb/damping.h",
@@ -12332,6 +16185,28 @@
    ],
    "sha256": "3f820781f1f349cd"
   },
+  "sidechain::GlobalVolume": {
+   "files": [
+    "src/deluge/gui/menu_item/sidechain/volume_global.h",
+    "src/deluge/gui/menu_item/unpatched_param/updating_reverb_params.h",
+    "src/deluge/gui/menu_item/unpatched_param.h",
+    "src/deluge/gui/menu_item/unpatched_param.cpp",
+    "src/deluge/gui/menu_item/param.h",
+    "src/deluge/gui/menu_item/param.cpp",
+    "src/deluge/gui/menu_item/automation/automation.h",
+    "src/deluge/gui/menu_item/automation/automation.cpp",
+    "src/deluge/gui/menu_item/integer.h",
+    "src/deluge/gui/menu_item/integer.cpp",
+    "src/deluge/gui/menu_item/number.h",
+    "src/deluge/gui/menu_item/number.cpp",
+    "src/deluge/gui/menu_item/value.h",
+    "src/deluge/gui/menu_item/menu_item.h",
+    "src/deluge/gui/menu_item/menu_item.cpp",
+    "src/deluge/gui/menu_item/menu_item_with_cc_learning.h",
+    "src/deluge/gui/menu_item/menu_item_with_cc_learning.cpp"
+   ],
+   "sha256": "82ff2e60304a355e"
+  },
   "sidechain::Release": {
    "files": [
     "src/deluge/gui/menu_item/sidechain/release.h",
@@ -12521,6 +16396,28 @@
     "src/deluge/gui/menu_item/menu_item.cpp"
    ],
    "sha256": "b08ad32f54529320"
+  },
+  "unpatched_param::Pan": {
+   "files": [
+    "src/deluge/gui/menu_item/unpatched_param/pan.h",
+    "src/deluge/gui/menu_item/unpatched_param/pan.cpp",
+    "src/deluge/gui/menu_item/unpatched_param.h",
+    "src/deluge/gui/menu_item/unpatched_param.cpp",
+    "src/deluge/gui/menu_item/param.h",
+    "src/deluge/gui/menu_item/param.cpp",
+    "src/deluge/gui/menu_item/automation/automation.h",
+    "src/deluge/gui/menu_item/automation/automation.cpp",
+    "src/deluge/gui/menu_item/integer.h",
+    "src/deluge/gui/menu_item/integer.cpp",
+    "src/deluge/gui/menu_item/number.h",
+    "src/deluge/gui/menu_item/number.cpp",
+    "src/deluge/gui/menu_item/value.h",
+    "src/deluge/gui/menu_item/menu_item.h",
+    "src/deluge/gui/menu_item/menu_item.cpp",
+    "src/deluge/gui/menu_item/menu_item_with_cc_learning.h",
+    "src/deluge/gui/menu_item/menu_item_with_cc_learning.cpp"
+   ],
+   "sha256": "a438fd972402bfb4"
   },
   "voice::PolyphonyType": {
    "files": [
