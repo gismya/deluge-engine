@@ -208,6 +208,27 @@ void main() {
     await env.tap(_key('drum-7'));
     expect(_key('drum-output-panel'), findsOneWidget);
     expect(find.text('Cowbell out is a MIDI drum'), findsOneWidget);
+    // Its output, in the panel, the drum bar and its row (spec-v2 §13.1).
+    expect(
+      tester.widget<Text>(_key('drum-output')).data,
+      'MIDI ch 10 · note 56',
+    );
+    expect(
+      find.descendant(
+        of: _key('drum-7'),
+        matching: find.text('MIDI ch 10 · note 56'),
+      ),
+      findsOneWidget,
+    );
+    expect(
+      find.descendant(
+        of: _key('drum-bar'),
+        matching: find.text(
+          'drum 8 of 10  ·  note G1  ·  MIDI ch 10 · note 56',
+        ),
+      ),
+      findsOneWidget,
+    );
     expect(_key('drum-rename'), findsNothing);
     expect(_key('editor-module-Filters'), findsNothing);
     await env.tap(_key('drum-add'));

@@ -231,6 +231,40 @@ void main() {
     expect(env.names[3], 'Snare Tight 2');
   });
 
+  test('a MIDI drum says its output, read from the Kit\'s XML, after an '
+      'open and after each list change', () async {
+    final env = _Env();
+    await env.openKit();
+    final e = env.e;
+    expect(e.drumOutput(7), 'MIDI ch 10 · note 56');
+    expect(e.drumOutput(6), isNull);
+    // The drum list moves; the output follows its drum.
+    e.selectDrum(7);
+    await env.run(() => e.moveDrum(-1));
+    expect(e.drumOutput(6), 'MIDI ch 10 · note 56');
+    expect(e.drumOutput(7), isNull);
+    e.selectDrum(0);
+    await env.run(e.removeDrum);
+    expect(e.drumOutput(5), 'MIDI ch 10 · note 56');
+    await env.run(e.undo);
+    expect(e.drumOutput(6), 'MIDI ch 10 · note 56');
+  });
+
+  test('the drum list is built once per change, and Add\'s choices close '
+      'when another sound opens', () async {
+    final env = _Env();
+    await env.openKit();
+    final e = env.e;
+    expect(identical(e.drums, e.drums), isTrue);
+    expect(e.drumCount, e.drums.length);
+    expect(e.drumAt(1).name, 'Snare Tight');
+    e.setAddDrumOpen(true);
+    expect(e.addDrumOpen, isTrue);
+    await e.open(path: _kit);
+    await pumpEventQueue();
+    expect(e.addDrumOpen, isFalse);
+  });
+
   test('move: up and down a note, undone as one step', () async {
     final env = _Env();
     await env.openKit();
@@ -362,6 +396,34 @@ void main() {
         '<sound><name>New</name></sound>',
       );
       expect(withDrumName('<sound x="1"/>', 'N'), '<sound name="N" x="1"/>');
+    });
+
+    test('a MIDI or gate drum\'s output, as the firmware reads it', () {
+      // The file stores the channel 0-based; the list shows it 1-based.
+      expect(drumOutputOf(drumElementAt(kit, 1)!), (
+        gate: false,
+        channel: 9,
+        note: 0,
+      ));
+      expect(
+        drumOutputLabel(drumOutputOf('<midiOutput channel="9" note="56"/>')!),
+        'MIDI ch 10 · note 56',
+      );
+      // Child tags (older files), and the constructor's values for what a
+      // file leaves out.
+      expect(
+        drumOutputOf(
+          '<midiOutput><channel>3</channel><note>40</note></midiOutput>',
+        ),
+        (gate: false, channel: 3, note: 40),
+      );
+      expect(
+        drumOutputLabel(drumOutputOf('<gateOutput channel="1"/>')!),
+        'Gate 2',
+      );
+      expect(drumOutputLabel(drumOutputOf('<gateOutput/>')!), 'Gate 3');
+      expect(drumOutputOf(drumElementAt(kit, 0)!), isNull);
+      expect(drumElements(kit).length, 3);
     });
 
     test('a free name, compared without case', () {

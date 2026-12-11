@@ -20,11 +20,13 @@ const double _headerHeight = 52;
 String sampleFileName(String path) => path.split('/').last;
 
 /// What drum [i] of [e] says under its name: its sample, or what it sends.
+/// A MIDI or gate drum says its output, `MIDI ch 10 · note 56` (spec-v2
+/// §13.1), once the Kit's XML has come.
 String drumDetail(EditorModel e, int i) {
-  final d = e.drums[i];
+  final d = e.drumAt(i);
   return switch (d.kind) {
-    'midi' => 'MIDI drum',
-    'gate' => 'Gate drum',
+    'midi' => e.drumOutput(i) ?? 'MIDI drum',
+    'gate' => e.drumOutput(i) ?? 'Gate drum',
     _ => d.samplePath.isEmpty ? 'No sample' : sampleFileName(d.samplePath),
   };
 }
@@ -41,11 +43,11 @@ class DrumColumn extends StatelessWidget {
   Widget build(BuildContext context) {
     final t = AppTokens.of(context);
     final e = editor;
-    final drums = e.drums;
+    final count = e.drumCount;
     final open = e.addDrumOpen;
     final shown = e.drum;
     // Add's choices sit under the drum they add after.
-    final addAfter = shown ?? drums.length - 1;
+    final addAfter = shown ?? count - 1;
     return Container(
       key: const ValueKey('drum-column'),
       width: width,
@@ -60,9 +62,7 @@ class DrumColumn extends StatelessWidget {
                 children: [
                   Expanded(
                     child: SectionLabel(
-                      drums.length == 1
-                          ? 'Drum  ·  1'
-                          : 'Drums  ·  ${drums.length}',
+                      count == 1 ? 'Drum  ·  1' : 'Drums  ·  $count',
                     ),
                   ),
                   if (width >= 240)
@@ -106,7 +106,7 @@ class DrumColumn extends StatelessWidget {
                   padding: const EdgeInsets.symmetric(vertical: 4),
                   child: Container(height: 1, color: t.line),
                 ),
-                for (var i = 0; i < drums.length; i++) ...[
+                for (var i = 0; i < count; i++) ...[
                   _DrumRow(editor: e, index: i),
                   if (open && i == addAfter) AddDrumChoices(editor: e),
                 ],
@@ -252,13 +252,13 @@ class _TwoLines extends StatelessWidget {
           title,
           maxLines: 1,
           overflow: TextOverflow.ellipsis,
-          style: t.bodyM.copyWith(color: dim ? t.text2 : null),
+          style: t.bodyM.copyWith(color: dim ? t.text3 : null),
         ),
         Text(
           detail,
           maxLines: 1,
           overflow: TextOverflow.ellipsis,
-          style: t.cap.copyWith(fontSize: 11),
+          style: t.cap.copyWith(fontSize: 11, color: dim ? t.text3 : null),
         ),
       ],
     );
@@ -277,7 +277,7 @@ class AddDrumChoices extends StatelessWidget {
     final t = AppTokens.of(context);
     final e = editor;
     final i = e.drum;
-    final after = i ?? e.drums.length - 1;
+    final after = i ?? e.drumCount - 1;
     final canCopy = i != null && !e.isOutputDrum(i);
     void run(Future<void> Function() action) {
       e.setAddDrumOpen(false);
@@ -460,7 +460,7 @@ class DrumRail extends StatelessWidget {
                   padding: const EdgeInsets.symmetric(vertical: 4),
                   child: Container(height: 1, color: t.line),
                 ),
-                for (var i = 0; i < e.drums.length; i++)
+                for (var i = 0; i < e.drumCount; i++)
                   entry(
                     key: ValueKey('drum-$i'),
                     on: e.drum == i,
@@ -536,11 +536,11 @@ class DrumBar extends StatelessWidget {
         ),
       );
     }
-    final n = e.drums.length;
-    final d = e.drums[i];
+    final n = e.drumCount;
+    final d = e.drumAt(i);
     final sample = d.kind == 'sound'
         ? (d.samplePath.isEmpty ? 'no sample' : sampleFileName(d.samplePath))
-        : (d.kind == 'midi' ? 'MIDI drum' : 'Gate drum');
+        : drumDetail(e, i);
     final can = e.canEditKit;
     return Container(
       key: const ValueKey('drum-bar'),
@@ -735,8 +735,9 @@ class OutputDrumPanel extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final t = AppTokens.of(context);
-    final gate = editor.drums[index].kind == 'gate';
+    final gate = editor.drumAt(index).kind == 'gate';
     final name = editor.drumName(index);
+    final output = editor.drumOutput(index);
     return Container(
       key: const ValueKey('drum-output-panel'),
       color: t.bg0,
@@ -764,6 +765,14 @@ class OutputDrumPanel extends StatelessWidget {
               ),
             ],
           ),
+          if (output != null) ...[
+            const SizedBox(height: 6),
+            Text(
+              output,
+              key: const ValueKey('drum-output'),
+              style: t.bodyM.copyWith(color: t.text2),
+            ),
+          ],
           const SizedBox(height: 8),
           Text(
             'It sends ${gate ? 'a gate' : 'MIDI'} instead of making a sound. '
@@ -840,7 +849,7 @@ class _DrumPadsState extends State<DrumPads> {
   Widget build(BuildContext context) {
     final t = AppTokens.of(context);
     final e = widget.editor;
-    final count = e.drums.length;
+    final count = e.drumCount;
     return LayoutBuilder(
       builder: (context, box) {
         const step = DrumPads.padWidth + DrumPads.gap;

@@ -126,6 +126,7 @@ class FakeKit {
     const shape = <String, Object>{
       'defaultParams.volume': 38,
       'defaultParams.pan': 0,
+      'defaultParams.pitchAdjust': 0,
       'lpfMode': '24dB',
       'defaultParams.lpf.frequency': 42,
       'defaultParams.lpf.resonance': 8,
@@ -482,7 +483,9 @@ class FakeKit {
         }
       case pb.EditKit_Change.removeDrum:
         final i = k.removeDrum.index;
-        if (i >= _drums.length) return refused('drum $i is out of range');
+        if (i < 0 || i >= _drums.length) {
+          return refused('drum $i is out of range');
+        }
         if (_drums.length == 1) return refused('a Kit keeps at least one drum');
         removed.add(_element(i));
         removedSelected.add(selectedDrum == i);
@@ -495,9 +498,10 @@ class FakeKit {
         }
       case pb.EditKit_Change.moveDrum:
         final from = k.moveDrum.fromIndex, to = k.moveDrum.toIndex;
-        if (from >= _drums.length || to >= _drums.length) {
+        bool out(int j) => j < 0 || j >= _drums.length;
+        if (out(from) || out(to)) {
           return refused(
-            'drum ${from >= _drums.length ? from : to} is out '
+            'drum ${out(from) ? from : to} is out '
             'of range',
           );
         }

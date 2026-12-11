@@ -159,6 +159,20 @@ void main() {
       editKit(pb.EditKit(removeDrum: pb.RemoveDrum(index: 10))).error.command,
       'edit_kit',
     );
+    // An index past every drum, up to the largest uint32, is refused as
+    // the Engine does, not thrown. (A negative one can't be sent: the
+    // proto library refuses it for a uint32 field.)
+    const top = 0xFFFFFFFF;
+    expect(() => pb.RemoveDrum(index: -1), throwsArgumentError);
+    final before = editor.kit!.drums.map((d) => d.name).toList();
+    for (final k in [
+      pb.EditKit(removeDrum: pb.RemoveDrum(index: top)),
+      pb.EditKit(moveDrum: pb.MoveDrum(fromIndex: top, toIndex: 1)),
+      pb.EditKit(moveDrum: pb.MoveDrum(fromIndex: 1, toIndex: top)),
+    ]) {
+      expect(editKit(k).error.command, 'edit_kit');
+    }
+    expect(editor.kit!.drums.map((d) => d.name), before);
     for (var i = 0; i < 9; i++) {
       editKit(pb.EditKit(removeDrum: pb.RemoveDrum(index: 0)));
     }

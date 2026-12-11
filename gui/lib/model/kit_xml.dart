@@ -7,27 +7,74 @@ library;
 /// The element of drum [index] (every drum counts, of any kind, in file
 /// order: spec-v2 §13.1) in Kit file [xml], or null.
 String? drumElementAt(String xml, int index) {
-  final open = RegExp(r'<soundSources\s*>').firstMatch(xml);
-  if (open == null || index < 0) return null;
-  var i = open.end;
+  if (index < 0) return null;
   var found = 0;
+  for (final element in drumElements(xml)) {
+    if (found == index) return element;
+    found++;
+  }
+  return null;
+}
+
+/// Kit file [xml]'s drum elements in file order; it stops at a broken one.
+Iterable<String> drumElements(String xml) sync* {
+  final open = RegExp(r'<soundSources\s*>').firstMatch(xml);
+  if (open == null) return;
+  var i = open.end;
   while (true) {
     final lt = xml.indexOf('<', i);
-    if (lt < 0) return null;
-    if (xml.startsWith('</', lt)) return null; // </soundSources>
+    if (lt < 0) return;
+    if (xml.startsWith('</', lt)) return; // </soundSources>
     if (xml.startsWith('<!--', lt)) {
       final end = xml.indexOf('-->', lt);
-      if (end < 0) return null;
+      if (end < 0) return;
       i = end + 3;
       continue;
     }
     final end = _elementEnd(xml, lt);
-    if (end == null) return null;
-    if (found == index) return xml.substring(lt, end);
-    found++;
+    if (end == null) return;
+    yield xml.substring(lt, end);
     i = end;
   }
 }
+
+/// What a MIDI or gate drum sends (spec-v2 §13.1): its channel as the file
+/// stores it (0-based) and, for a MIDI drum, its note.
+typedef DrumOutput = ({bool gate, int channel, int note});
+
+/// Drum element [element]'s output, or null for a sound drum (or a broken
+/// element). Read as the firmware's `MIDIDrum::readFromFile` and
+/// `GateDrum::readFromFile` (with `NonAudioDrum::readDrumTagFromFile`) do at
+/// the submodule pin: `channel` and `note` as attributes or child tags; a
+/// value the file leaves out keeps the constructor's (MIDI channel 0, note
+/// 0; gate channel 2).
+DrumOutput? drumOutputOf(String element) {
+  final kind = RegExp(r'^<(midiOutput|gateOutput)\b').firstMatch(element);
+  if (kind == null) return null;
+  final gate = kind.group(1) == 'gateOutput';
+  final gt = _tagEnd(element, 0);
+  final tag = gt == null ? element : element.substring(0, gt);
+  int? read(String name) {
+    final attr = RegExp('\\s$name\\s*=\\s*(["\'])\\s*(-?\\d+)\\s*\\1')
+        .firstMatch(tag);
+    if (attr != null) return int.parse(attr.group(2)!);
+    final child = RegExp('<$name>\\s*(-?\\d+)\\s*</$name>').firstMatch(element);
+    return child == null ? null : int.parse(child.group(1)!);
+  }
+
+  return (
+    gate: gate,
+    channel: read('channel') ?? (gate ? 2 : 0),
+    note: gate ? 0 : read('note') ?? 0,
+  );
+}
+
+/// [output] as the drum list says it: `MIDI ch 10 · note 56` (spec-v2
+/// §13.1; the channel shown 1-based, as the firmware's `getDrumName` does),
+/// or `Gate 3`.
+String drumOutputLabel(DrumOutput output) => output.gate
+    ? 'Gate ${output.channel + 1}'
+    : 'MIDI ch ${output.channel + 1} · note ${output.note}';
 
 /// Where the element that starts at [start] ends (just past its closing
 /// tag), or null for a broken file. Quoted attribute values may hold `>`.

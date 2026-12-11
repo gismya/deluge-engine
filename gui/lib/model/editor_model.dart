@@ -167,12 +167,32 @@ class EditorModel extends ChangeNotifier {
 
   /// The Kit's drums in file order (every kind; drum i plays on note 36 + i),
   /// each with its name now (a rename's reply comes as a `SoundChanged`).
-  List<pb.Drum> get drums => [
+  /// Built once per change.
+  List<pb.Drum> get drums => _drumsView ??= List.unmodifiable([
     for (var i = 0; i < _drums.length; i++)
       _drums[i].kind == 'sound'
           ? (_drums[i].deepCopy()..name = drumName(i))
           : _drums[i],
-  ];
+  ]);
+  List<pb.Drum>? _drumsView;
+
+  /// How many drums the Kit has (0 for a Synth).
+  int get drumCount => _drums.length;
+
+  /// Drum [i] as [drums] has it.
+  pb.Drum drumAt(int i) => drums[i];
+
+  /// What MIDI or gate drum [i] sends, `MIDI ch 10 · note 56` or `Gate 3`
+  /// (spec-v2 §13.1), read from the Kit's XML; null for a sound drum, or
+  /// before that XML has come.
+  String? drumOutput(int i) {
+    final o = _drumOutputs[i];
+    return o == null ? null : drumOutputLabel(o);
+  }
+
+  /// The output drums' outputs by drum index, from the last Kit XML whose
+  /// drums match [_drums].
+  Map<int, DrumOutput> _drumOutputs = const {};
 
   /// Drum [i]'s name now.
   String drumName(int i) {
@@ -1179,10 +1199,45 @@ class EditorModel extends ChangeNotifier {
   /// A list change's reply (spec-v2 §13.1): the whole Kit under its new
   /// names replaces what the model holds, the sound is Edited, and the
   /// change is one undo step (an undo's or a redo's updates its step).
+  /// Reads the output drums' outputs from Kit [xml] (spec-v2 §13.1), if its
+  /// drums are [_drums] (the Engine answers in order, so a `SoundXml` is
+  /// the Kit as the last reply left it). Returns whether they changed.
+  bool _readDrumOutputs(String xml) {
+    if (!isKit || !_drums.any((d) => d.kind != 'sound')) return false;
+    final elements = drumElements(xml).toList();
+    if (elements.length != _drums.length) return false;
+    final outputs = <int, DrumOutput>{};
+    for (var i = 0; i < elements.length; i++) {
+      final o = drumOutputOf(elements[i]);
+      final kind = o == null ? 'sound' : (o.gate ? 'gate' : 'midi');
+      if (kind != _drums[i].kind) return false;
+      if (o != null) outputs[i] = o;
+    }
+    if (mapEquals(outputs, _drumOutputs)) return false;
+    _drumOutputs = Map.unmodifiable(outputs);
+    return true;
+  }
+
+  /// Asks the Engine for the Kit's XML when it has an output drum, whose
+  /// output the `Drum` message doesn't carry: [_readDrumOutputs] reads the
+  /// `SoundXml` that answers.
+  void _askDrumOutputs() {
+    if (_disposed ||
+        !isKit ||
+        !_drums.any((d) => d.kind != 'sound') ||
+        backend.status != BackendStatus.running) {
+      return;
+    }
+    unawaited(backend.getSoundXml().catchError((Object _) {}));
+  }
+
   void _onKitChanged(pb.KitChanged k, _Sent? sent) {
     if (!isKit) return;
     _kitGeneration++;
     _drums = List.unmodifiable(k.drums);
+    // Drum indexes moved: the outputs come again with the Kit's XML.
+    _drumOutputs = const {};
+    _askDrumOutputs();
     _values
       ..clear()
       ..addEntries(k.values.map((v) => MapEntry(v.name, v.value)));
@@ -1309,7 +1364,9 @@ class EditorModel extends ChangeNotifier {
         // The recovery copy (spec-v2 §11.8); one for a sound since closed
         // isn't kept.
         if (_open && _recovery != null) recoveryFiles.write(msg.soundXml.xml);
+        final outputs = _readDrumOutputs(msg.soundXml.xml);
         _answerXmlWaiters(msg.soundXml.xml);
+        if (outputs) _notify();
         return;
       case pb.FromEngine_Kind.error:
         switch (msg.error.answers) {
@@ -1413,6 +1470,8 @@ class EditorModel extends ChangeNotifier {
     }
     _warnings = List.unmodifiable(o.warnings);
     _drums = List.unmodifiable(o.drums);
+    final openedXml = opening?.xml;
+    if (openedXml == null || !_readDrumOutputs(openedXml)) _askDrumOutputs();
     // A reopened Kit keeps the drum it showed; another sound shows its
     // first drum.
     if (restore == null || _target >= _drums.length) _target = 0;
@@ -1636,6 +1695,8 @@ class EditorModel extends ChangeNotifier {
     _localSeq.clear();
     _warnings = const [];
     _drums = const [];
+    _drumOutputs = const {};
+    _addDrumOpen = false;
     _kitFollowSeqs.clear();
     _patchingInto = null;
     _editingCable = null;
@@ -1654,6 +1715,7 @@ class EditorModel extends ChangeNotifier {
   void _notify() {
     _hiddenView = null;
     _cablesView = null;
+    _drumsView = null;
     if (!_disposed) notifyListeners();
   }
 

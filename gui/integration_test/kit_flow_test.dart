@@ -169,6 +169,9 @@ void main() {
     // The MIDI drum isn't edited.
     await tap(byKey('drum-2'));
     expect(byKey('drum-output-panel'), findsOneWidget);
+    // Its output, read from the Engine's XML of the Kit (its file stores channel 9, 0-based).
+    await waitFor('the MIDI drum\'s output', () => e.drumOutput(2) == 'MIDI ch 10 · note 56');
+    expect(find.text('MIDI ch 10 · note 56'), findsWidgets);
 
     // Edit WOOD, after the MIDI drum: its Settings are soundSources.3.
     await tap(byKey('drum-3'));
@@ -194,6 +197,8 @@ void main() {
     expect(names(), ['CLAP', 'RIDE', 'RIDE 2', 'MIDI', 'WOOD']);
     expect(e.drum, 2);
     expect(e.drums[2].samplePath, e.drums[1].samplePath);
+    // The MIDI drum moved down a note; its output follows it.
+    await waitFor('the MIDI drum\'s output after the copy', () => e.drumOutput(3) == 'MIDI ch 10 · note 56');
 
     // Rename the copy.
     await e.renameDrum('RIDE B');
