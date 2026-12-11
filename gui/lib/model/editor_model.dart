@@ -1416,6 +1416,9 @@ class EditorModel extends ChangeNotifier {
     // A reopened Kit keeps the drum it showed; another sound shows its
     // first drum.
     if (restore == null || _target >= _drums.length) _target = 0;
+    // A drum's synth mode hides behind its Sample oscillator: a Kit opens on
+    // Oscillator 1, as the prototype's does.
+    if (o.kind == 'kit' && _module == 'Synth mode') _module = 'Oscillator 1';
     final opened = restore == null
         ? 'Opened ${o.name}'
         : opening!.lostEdits

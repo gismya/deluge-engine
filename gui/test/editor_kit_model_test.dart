@@ -79,6 +79,7 @@ void main() {
     expect(e.drums, hasLength(10));
     expect(e.drum, 0);
     expect(e.kitFx, isFalse);
+    expect(e.module, 'Oscillator 1');
     expect(env.model.statusMessage, contains('10 drums'));
     expect(env.model.statusMessage, contains('MIDI note 36 (C1)'));
     // The drum's own names: the model maps them to soundSources.0.
