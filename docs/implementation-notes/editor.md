@@ -64,9 +64,10 @@ Part of the [implementation notes](../implementation-notes.md): the settings cat
   it must also restore:** the editor applies an oscillator's shown Settings before a first pass that takes it out of
   Sample. A test that undoes an edit must compare every value, not only the file. (E53)
 - **A sample load resets Settings the edit didn't change** (repeat mode, pitch, markers, a drum's name and sidechain
-  send), and the undo of a replacement loads the old file, which resets them again: a reply listing only what changed
-  can't undo it. The reply carries them unchanged, and the GUI's `UndoStep` keeps a change whose old and new values
-  match instead of dropping it. (E53)
+  send), and the undo of a replacement, of an emptied file, or of a type or mode that took the sample away loads the
+  old file, which resets them again: a reply listing only what changed can't undo it. Any change of a `fileName`
+  reading carries them unchanged, and the GUI's `UndoStep` keeps a change whose old and new values match instead of
+  dropping it. (E53)
 
 ## Starting sounds (`engine/roll/`, `templates/`)
 
