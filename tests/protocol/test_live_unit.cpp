@@ -254,6 +254,11 @@ public:
 				     done(std::move(s));
 				     return;
 			     }
+			     if (failReopen && !request.xml.empty()) {
+				     s.error = "out of memory";
+				     done(std::move(s));
+				     return;
+			     }
 			     if (!request.xml.empty()) {
 				     soundValue = std::stoll(request.xml.substr(request.xml.find('=') + 1));
 			     }
@@ -389,6 +394,7 @@ public:
 	std::atomic<bool> failBoot{false};
 	std::atomic<bool> failForGood{false};
 	std::atomic<bool> failLeave{false};
+	std::atomic<bool> failReopen{false}; // an open from XML (the sound kept across a Piece) fails
 	std::vector<std::string> boots;
 	std::vector<core::CardFile> bootFiles; // what bootedCardFiles() reports
 	std::vector<uint8_t> midi;
@@ -1429,6 +1435,34 @@ void testPieceKeepsTheSound() {
 	CHECK(ran.size() == 14 && ran[13] == "edit 4" && ran[12] == "setup 1");
 }
 
+// A kept sound that doesn't load again after the Piece answers SoundOpened{ok false, engine_initiated}: it answers no
+// OpenSound, so the GUI can't take it for the reply to an open of the same file sent right after (E62, spec-v2 §10.3).
+// Every reply to an OpenSound, failed or not, has engine_initiated false.
+void testFailedReloadIsEngineInitiated() {
+	Rig rig(true, 10s);
+	rig.setCard("/cards/pack");
+	CHECK(rig.waitBooted());
+	epb::FromEngine msg;
+	size_t at = 0;
+	rig.openSound("SYNTHS/BAD.XML");
+	CHECK(rig.sender.waitFor(epb::FromEngine::kSoundOpened, &msg, &at));
+	CHECK(!msg.sound_opened().ok() && !msg.sound_opened().engine_initiated());
+	rig.openSound("SYNTHS/B.XML");
+	CHECK(rig.sender.waitFor(epb::FromEngine::kSoundOpened, &msg, &at));
+	CHECK(msg.sound_opened().ok() && !msg.sound_opened().engine_initiated());
+	rig.send(playPiece("techno-dub", 7));
+	rig.firmware.failReopen = true;
+	rig.send(stopPiece());
+	rig.openSound("SYNTHS/B.XML");
+	CHECK(rig.sender.waitFor(epb::FromEngine::kSoundOpened, &msg, &at));
+	CHECK(!msg.sound_opened().ok() && msg.sound_opened().engine_initiated());
+	CHECK(msg.sound_opened().name() == "Sound" && msg.sound_opened().source_path() == "SYNTHS/B.XML");
+	CHECK(msg.sound_opened().error().find("out of memory") != std::string::npos);
+	CHECK(rig.sender.waitFor(epb::FromEngine::kSoundOpened, &msg, &at));
+	CHECK(msg.sound_opened().ok() && !msg.sound_opened().engine_initiated());
+	CHECK(msg.sound_opened().source_path() == "SYNTHS/B.XML");
+}
+
 namespace fs = std::filesystem;
 namespace cf = deluge::engine::server::card_folder;
 
@@ -1811,6 +1845,7 @@ int main() {
 	testRefusedSetupIsNotKept();
 	testRecoveryCopy();
 	testPieceKeepsTheSound();
+	testFailedReloadIsEngineInitiated();
 	testSaveSound();
 	testLateFiles();
 	testTryInPiece();

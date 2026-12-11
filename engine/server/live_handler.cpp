@@ -1153,7 +1153,9 @@ void LiveHandler::reopenKeptSound() {
 	sound_ = EditorSound{};
 	core::SoundState failed = *outcome->value;
 	failed.error = "it didn't load again after the Piece: " + failed.error;
-	send(soundOpenedFrom(failed, request));
+	proto::FromEngine dropped = soundOpenedFrom(failed, request);
+	dropped.mutable_sound_opened()->set_engine_initiated(true); // answers no OpenSound (spec-v2 §10.3)
+	send(dropped);
 }
 
 std::optional<core::SoundState> LiveHandler::readSound() {

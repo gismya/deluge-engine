@@ -40,10 +40,10 @@
 //   sound (LiveFirmware::editorNote).
 // - PlayPiece keeps the Editor sound (spec-v2 §5.8): it is written to _ENGINE/EDITOR.XML (sent as SoundXml when it had
 //   edits the GUI's copy lacks), freed with the Setup, and opened again from those bytes after the Setup comes back,
-//   with no SoundOpened (its values are the same, so the GUI's undo stays valid). A sound that won't load again answers
-//   SoundOpened{ok false}. While the Piece plays, Edit and OpenSound answer ErrorReply, GetSoundXml gives the kept
-//   bytes, and CloseSound drops them. A sound that can't be written keeps the Piece from playing
-//   (ErrorReply{play_piece}).
+//   with no SoundOpened (its values are the same, so the GUI's undo stays valid). A sound that won't load again sends
+//   SoundOpened{ok false, engine_initiated true}, which answers no OpenSound. While the Piece plays, Edit and
+//   OpenSound answer ErrorReply, GetSoundXml gives the kept bytes, and CloseSound drops them. A sound that can't be
+//   written keeps the Piece from playing (ErrorReply{play_piece}).
 // - SaveSound (E45, spec-v2 §6.1, §10.4), capability `save`: a live-thread job in the same queue, so it holds every Edit
 //   before it. ErrorReply{save_sound} with no card, a Piece playing live or no sound open; otherwise SoundSaved. The
 //   path checks (card_folder::checkSavePath) and `exists` (a file of that name in the card folder, without case, and

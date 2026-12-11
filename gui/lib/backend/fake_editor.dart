@@ -90,6 +90,7 @@ class FakeEditor {
     if (!_open) return null;
     final dropped = pb.SoundOpened(
       ok: false,
+      engineInitiated: true,
       name: _name,
       sourcePath: _sourcePath,
       error: "it didn't load again after the Piece: $error",

@@ -5303,6 +5303,7 @@ class SoundOpened extends $pb.GeneratedMessage {
     $core.Iterable<HiddenSetting>? hidden,
     $core.Iterable<SettingOptions>? options,
     $core.Iterable<$core.String>? warnings,
+    $core.bool? engineInitiated,
   }) {
     final result = SoundOpened._();
     if (ok != null) result.ok = ok;
@@ -5315,6 +5316,7 @@ class SoundOpened extends $pb.GeneratedMessage {
     if (hidden != null) result.hidden.addAll(hidden);
     if (options != null) result.options.addAll(options);
     if (warnings != null) result.warnings.addAll(warnings);
+    if (engineInitiated != null) result.engineInitiated = engineInitiated;
     return result;
   }
 
@@ -5346,6 +5348,7 @@ class SoundOpened extends $pb.GeneratedMessage {
     ..pPM<SettingOptions>(9, _omitFieldNames ? '' : 'options',
         subBuilder: SettingOptions.$_createMessage)
     ..pPS(10, _omitFieldNames ? '' : 'warnings')
+    ..aOB(11, _omitFieldNames ? '' : 'engineInitiated')
     ..hasRequiredFields = false;
 
   @$core.Deprecated('See https://github.com/google/protobuf.dart/issues/998.')
@@ -5429,6 +5432,17 @@ class SoundOpened extends $pb.GeneratedMessage {
 
   @$pb.TagNumber(10)
   $pb.PbList<$core.String> get warnings => $_getList(9);
+
+  /// True when it answers no OpenSound: the Engine dropped the open sound (it didn't load again after a live Piece,
+  /// spec-v2 §10.3). Every reply to an OpenSound has it false.
+  @$pb.TagNumber(11)
+  $core.bool get engineInitiated => $_getBF(10);
+  @$pb.TagNumber(11)
+  set engineInitiated($core.bool value) => $_setBool(10, value);
+  @$pb.TagNumber(11)
+  $core.bool hasEngineInitiated() => $_has(10);
+  @$pb.TagNumber(11)
+  void clearEngineInitiated() => $_clearField(11);
 }
 
 class SettingChange extends $pb.GeneratedMessage {
