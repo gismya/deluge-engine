@@ -77,6 +77,7 @@ class Preset:
     timings: dict = field(default_factory=dict)
     tail_ms: int = None  # the wait after the last note-off when not the script's RELEASE_MS (the song FX tier)
     fx_song: tuple = None  # (card path, local Path) of an FX song (E37), or None for the blank song's defaults
+    sample_roots: tuple = ()  # card folders its samples may come from when its own lacks them (E57)
 
     @property
     def name(self):
@@ -136,10 +137,11 @@ def resolve_fx_song(fx_song, card_root):
     return f"SONGS/{local.name}", local
 
 
-def make_preset(path, card=None, calibration=False, tail_ms=None, fx_song=None):
+def make_preset(path, card=None, calibration=False, tail_ms=None, fx_song=None, sample_roots=()):
     """The Preset for a preset file; `calibration`: its calibration twin, whose script starts 37 ms later;
     `tail_ms`: the wait after its last note-off (scripts.build()); `fx_song`: (card path, local file) or path of an
-    FX song (E37) whose Song FX and tempo both sides play under."""
+    FX song (E37) whose Song FX and tempo both sides play under; `sample_roots`: card folders the samples it names
+    come from when its card lacks them (E57: the saved card's Kits play pack/'s), put on both sides' cards."""
     path = Path(path).resolve()
     root = Path(card).resolve() if card else card_root_of(path)
     try:
@@ -147,20 +149,21 @@ def make_preset(path, card=None, calibration=False, tail_ms=None, fx_song=None):
     except ValueError:
         raise ValueError(f"{path} is not on the card {root}") from None
     kind = scripts.preset_kind(card_path)
-    files = scripts.preset_files(root, card_path)
+    sample_roots = tuple(Path(r).resolve() for r in sample_roots)
+    files = scripts.preset_files(root, card_path, sample_roots)
     fx = resolve_fx_song(fx_song, root)
     if fx is not None:
         files = list(files) + [fx]  # puts the song on delugemu's card clone and hashes its bytes into preset_hash
     lines = scripts.build(kind, card_path, path.read_bytes(), calibration=calibration, tail_ms=tail_ms,
                           fx_song=fx[0] if fx else None)
     return Preset(root, card_path, kind, files, lines, scripts.preset_hash(files), scripts.script_hash(lines),
-                  calibration=calibration, tail_ms=tail_ms, fx_song=fx)
+                  calibration=calibration, tail_ms=tail_ms, fx_song=fx, sample_roots=sample_roots)
 
 
 def twin(preset):
     """The calibration twin of `preset`: the same script (tail and FX song included), its notes 37 ms later."""
     return make_preset(Path(preset.card_root) / preset.card_path, preset.card_root, calibration=True,
-                       tail_ms=preset.tail_ms, fx_song=preset.fx_song)
+                       tail_ms=preset.tail_ms, fx_song=preset.fx_song, sample_roots=preset.sample_roots)
 
 
 def card_presets(card, kinds=("SYNTHS", "KITS")):
@@ -297,26 +300,40 @@ def run_worker(job_path, log_path, deadline, grace=procs.GRACE_S, cmd=None):
     return code
 
 
+def _off_card(preset):
+    """[(card path, bytes)] of the files the preset needs that its card folder lacks or holds other bytes of: an FX
+    song fixture outside it (E37), samples from its sample roots (E57)."""
+    extra = list(preset.files[1:])
+    if preset.fx_song is not None and tuple(preset.fx_song) not in extra:
+        extra.append(tuple(preset.fx_song))
+    out = []
+    for card_path, local in extra:
+        existing = scripts.find_on_card(preset.card_root, card_path)
+        if existing is not None and existing.resolve() == Path(local).resolve():
+            continue
+        data = Path(local).read_bytes()
+        if existing is None or existing.read_bytes() != data:
+            out.append((card_path, data))
+    return out
+
+
 def stage_card(preset, scratch):
-    """The card folder the Engine reads: `preset.card_root` as-is unless `preset.fx_song` is a fixture outside it, in
-    which case a copy with the FX song added is staged once per (card, song) inside `scratch` so every render in the
-    run shares one Engine card image."""
-    if preset.fx_song is None:
+    """The card folder the Engine reads: `preset.card_root` as-is unless the preset needs a file it lacks (an FX song
+    fixture outside it, E37, or samples from its sample roots, E57), in which case a copy with those files added is
+    staged once per (card, files) inside `scratch` so every render in the run shares one Engine card image."""
+    extra = _off_card(preset)
+    if not extra:
         return preset.card_root
-    fx_card_path, fx_local = preset.fx_song
-    fx_bytes = Path(fx_local).read_bytes()
-    existing = scripts.find_on_card(preset.card_root, fx_card_path)
-    if existing is not None and existing.read_bytes() == fx_bytes:
-        return preset.card_root
-    key = hashlib.sha256(
-        f"{Path(preset.card_root).resolve()}\0{fx_card_path}\0".encode() + hashlib.sha256(fx_bytes).digest()
-    ).hexdigest()[:12]
-    staged = Path(scratch) / f"card-{key}"
+    h = hashlib.sha256(f"{Path(preset.card_root).resolve()}\0".encode())
+    for card_path, data in extra:
+        h.update(f"{card_path}\0".encode() + hashlib.sha256(data).digest())
+    staged = Path(scratch) / f"card-{h.hexdigest()[:12]}"
     if not staged.exists():
         shutil.copytree(preset.card_root, staged)
-        dst = staged / fx_card_path
-        dst.parent.mkdir(parents=True, exist_ok=True)
-        dst.write_bytes(fx_bytes)
+        for card_path, data in extra:
+            dst = staged / card_path
+            dst.parent.mkdir(parents=True, exist_ok=True)
+            dst.write_bytes(data)
     return staged
 
 

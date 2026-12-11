@@ -221,10 +221,12 @@ def new_result(preset, label=""):
 
 
 def missing_samples(preset):
-    """The samples a preset names that its card folder lacks. The Engine plays from that folder, while delugemu's
-    card image may hold them (four pack/ synths name factory samples): such a preset can't be judged on its card."""
+    """The samples a preset names that neither its card folder nor its sample roots have (E57). The Engine plays from
+    those, while delugemu's card image may hold them (four pack/ synths name factory samples): such a preset can't be
+    judged on its card."""
+    have = {card_path for card_path, _ in preset.files}
     return [ref for ref in scripts.referenced_files((Path(preset.card_root) / preset.card_path).read_bytes())
-            if scripts.find_on_card(preset.card_root, ref) is None]
+            if ref not in have]
 
 
 def exclude(preset, label=""):
@@ -353,8 +355,8 @@ def known_entry(result):
 KNOWN_SETS = {
     PACK_REFS: (KNOWN_FAILURES, "pack/ synths", "E7 and E23"),
     DX7_REFS: (DX7_KNOWN, "DX7 test card's synths (tests/fixtures/dx7-card)", "E20"),
-    SAVED_REFS: (SAVED_KNOWN, "saved, edited pack/ synths and one roll per template (tests/fixtures/saved-card, "
-                              "E46, E50)", "E46 and E50"),
+    SAVED_REFS: (SAVED_KNOWN, "saved, edited pack/ synths, one roll per template and saved, edited CC0 Kits "
+                              "(tests/fixtures/saved-card, E46, E50, E57)", "E46, E50 and E57"),
     SONGFX_REFS: (SONGFX_KNOWN, "pack/ synths with a reverb or delay send (song FX, E18: rendered with a 4 s tail)",
                   "E18"),
     SONGFX_FX_REFS: (SONGFX_FX_KNOWN,
@@ -387,8 +389,11 @@ def load_known(path=KNOWN_FAILURES):
     return json.loads(path.read_text())["presets"] if path.exists() else {}
 
 
-def write_known(results, path=KNOWN_FAILURES, commit=None):
-    entries = {r.preset: known_entry(r) for r in results if r.status == "fail"}
+def write_known(results, path=KNOWN_FAILURES, commit=None, keep=None):
+    """Writes the known-failures list of `results`' failures, with the entries of `keep` (other presets' entries,
+    kept as they were) beside them."""
+    entries = dict(keep or {})
+    entries.update({r.preset: known_entry(r) for r in results if r.status == "fail"})
     data = {
         "about": known_about(path),
         "firmware_commit": commit,
@@ -436,13 +441,16 @@ def _matches(name, preset):
     return name in (preset, Path(preset).stem)
 
 
-def store(results, presets, commit, folder=PACK_REFS, known_path=None, accept=(), log=print):
+def store(results, presets, commit, folder=PACK_REFS, known_path=None, accept=(), keep_others=False, log=print):
     """Writes each preset's Reference as numbers (its features, its self-variation, the Engine's worst values and the
     verdict) and parity/known-failures.json. Only `pack/` presets, or the DX7 or saved test card's (CC0 all).
 
     Refuses (writes nothing, raises StoreRefused) when a preset would be stored worse than it is now (worse()), or
     a stored preset would be dropped while it is still on pack/ and judged, unless `accept` names it (its card path
-    or its file name without .XML). Each acceptance is logged. A preset now excluded or gone from pack/ is dropped."""
+    or its file name without .XML). Each acceptance is logged. A preset now excluded or gone from pack/ is dropped.
+
+    `keep_others` (`store --only`, E57): `presets` are some of the set; every other stored Reference and known-failures
+    entry stays as it is (a set rendered at an older firmware commit keeps its References)."""
     folder = Path(folder)
     known_path = Path(known_path) if known_path else known_beside(folder)
     guard_repo_paths([folder, known_path], presets)
@@ -461,7 +469,7 @@ def store(results, presets, commit, folder=PACK_REFS, known_path=None, accept=()
     on_pack = {p.card_path for p in presets}
     for old in sorted(folder.glob("*.json")) if folder.exists() else []:
         card_path = json.loads(old.read_text()).get("preset", old.name)
-        if card_path in kept:
+        if card_path in kept or (keep_others and card_path not in on_pack):
             continue
         if card_path in gone:
             log(f"DROPPED {card_path}: stored, but not judged here now ({gone[card_path]})")
@@ -480,7 +488,8 @@ def store(results, presets, commit, folder=PACK_REFS, known_path=None, accept=()
         raise StoreRefused(refused)
     folder.mkdir(parents=True, exist_ok=True)
     for old in folder.glob("*.json"):  # a preset no longer stored (gone, now excluded, or accepted) leaves nothing
-        os.remove(old)
+        if not keep_others or json.loads(old.read_text()).get("preset", old.name) in on_pack:
+            os.remove(old)
     written = []
     for result, preset in keep:
         data = {
@@ -504,7 +513,8 @@ def store(results, presets, commit, folder=PACK_REFS, known_path=None, accept=()
         path = stored_path(preset, folder)
         path.write_text(readable_json(data))
         written.append(path)
-    write_known([r for r, _ in keep], known_path, commit)
+    others = {k: v for k, v in known.items() if k not in on_pack} if keep_others else {}
+    write_known([r for r, _ in keep], known_path, commit, keep=others)
     return written
 
 
@@ -596,7 +606,8 @@ def guard_repo_paths(paths, presets):
     if not inside:
         return
     foreign = [p.card_path for p in presets
-               if not any(Path(p.card_root).resolve().is_relative_to(card) for card in cc0)]
+               if not all(any(Path(root).resolve().is_relative_to(card) for card in cc0)
+                          for root in (p.card_root, *p.sample_roots))]
     foreign += [p.fx_song[0] for p in presets if p.fx_song is not None
                 and not any(Path(p.fx_song[1]).resolve().is_relative_to(card) for card in cc0_songs)]
     if foreign:

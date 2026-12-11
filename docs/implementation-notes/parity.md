@@ -103,6 +103,10 @@ E23, E37) for what was tried on each known failure.
   differ on every load (E7): `roll-fixtures` saves the smoke tier's rolls with both oscillators at phase 0 (Keys and
   Bell already have it), which took six of seven from fail to pass or listen. FX/Noise still fails on its sample-and-hold
   LFO and noise; a fixed seed wouldn't help, since dither draws from the same global RNG. (E50)
+- **A preset whose samples aren't on its card folder is excluded from a tier, not failed** (`tier.missing_samples`):
+  the saved card's Kits name `pack/`'s drum samples, so their Presets need `sample_roots=(pack,)`, which puts the
+  samples on both sides' cards (`driver.stage_card` for the Engine). Without it the smoke tier silently skips them.
+  (E57)
 - **An LFO 1 → pitch cable makes f0 depend on start timing, not on the sound:** LFO 1 is global and free-running, so its
   phase at each note moves with the host window size (Lead 1: 5.88 cents between the Engine's two window sizes while
   free-running) and with the Reference started 37 ms late (6.9 cents of self-variation). (E50)
