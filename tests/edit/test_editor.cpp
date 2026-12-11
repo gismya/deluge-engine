@@ -932,14 +932,8 @@ void testTryUnsaved(core::Engine& engine) {
 	CHECK(engine.edit(settings({{"song.reverb.width", core::EditValue::ofText("x")}})).errors.size() == 1);
 	CHECK(errorOf(engine.edit(settings({num("clip.sequenceDirection", 1)})), "clip.sequenceDirection") != nullptr);
 
-	// Another model; the filters show for it too.
-	r = engine.edit(settings({num("song.reverb.hpf", 10), num("song.reverb.model", 2)}));
-	CHECK_MSG(r.errors.empty() && changeOf(r, "song.reverb.hpf") != nullptr && changeOf(r, "song.reverb.model") != nullptr,
-	          describe(r));
-	now = engine.songFxSummary();
-	CHECK_MSG(fxValue(now, "audio_engine_reverb_model") == "2" && fxValue(now, "audio_engine_reverb_hpf") == "0.200", now);
 	// The Freeverb hides the filters (reverb/hpf.h, lpf.h), and an edit to one is refused. Under ASan+UBSan this
-	// switch is F11's test: before it, Freeverb() read roomsize, damp and width before it set them.
+	// switch from the Mutable is F11's test: before it, Freeverb() read roomsize, damp and width before it set them.
 	r = engine.edit(settings({num("song.reverb.model", 0)}));
 	CHECK_MSG(r.errors.empty() && changeOf(r, "song.reverb.model") != nullptr && r.hiddenChanged, describe(r));
 	for (const char* name : {"song.reverb.hpf", "song.reverb.lpf"}) {
@@ -947,13 +941,17 @@ void testTryUnsaved(core::Engine& engine) {
 		CHECK_MSG(h != nullptr && h->reason == "Only the Mutable and Digital reverbs", name);
 	}
 	CHECK(fxValue(engine.songFxSummary(), "audio_engine_reverb_model") == "0");
-	r = engine.edit(settings({num("song.reverb.lpf", 20)}));
-	CHECK_MSG(errorOf(r, "song.reverb.lpf") != nullptr && r.changes.empty(), describe(r));
-	// And back to the Mutable: the filters show again.
-	r = engine.edit(settings({num("song.reverb.model", 1)}));
-	CHECK_MSG(r.errors.empty() && changeOf(r, "song.reverb.model") != nullptr && r.hiddenChanged, describe(r));
+	r = engine.edit(settings({num("song.reverb.hpf", 10)}));
+	CHECK_MSG(errorOf(r, "song.reverb.hpf") != nullptr && r.changes.empty(), describe(r));
+	// Back to another model, the Digital: the model goes first (changes_shown), so the filter it shows applies in the
+	// same edit.
+	r = engine.edit(settings({num("song.reverb.hpf", 10), num("song.reverb.model", 2)}));
+	CHECK_MSG(r.errors.empty() && changeOf(r, "song.reverb.hpf") != nullptr && changeOf(r, "song.reverb.model") != nullptr
+	              && r.hiddenChanged,
+	          describe(r));
 	CHECK(hiddenOf(r.hidden, "song.reverb.hpf") == nullptr && hiddenOf(r.hidden, "song.reverb.lpf") == nullptr);
-	CHECK(fxValue(engine.songFxSummary(), "audio_engine_reverb_model") == "1");
+	now = engine.songFxSummary();
+	CHECK_MSG(fxValue(now, "audio_engine_reverb_model") == "2" && fxValue(now, "audio_engine_reverb_hpf") == "0.200", now);
 	// A hidden item (the ducking's attack while its volume is Auto, sidechain/attack.h's isRelevant()) is refused.
 	r = engine.edit(settings({num("song.reverb.compressor.attack", 20)}));
 	CHECK_MSG(errorOf(r, "song.reverb.compressor.attack") != nullptr && r.changes.empty(), describe(r));
