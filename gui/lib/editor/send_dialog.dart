@@ -129,9 +129,13 @@ class SentTag extends StatelessWidget {
     builder: (context, _) {
       if (!model.delugeSend.sent) return const SizedBox.shrink();
       final t = AppTokens.of(context);
+      // No taller than the file's line, so the name doesn't move.
       return Padding(
         padding: const EdgeInsets.only(left: 6),
-        child: Tag('Sent', key: const ValueKey('editor-sent'), color: t.ok),
+        child: SizedBox(
+          height: t.cap.fontSize! * t.cap.height!,
+          child: Tag('Sent', key: const ValueKey('editor-sent'), color: t.ok),
+        ),
       );
     },
   );
