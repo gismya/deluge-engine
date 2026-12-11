@@ -6959,6 +6959,7 @@ class Waveform extends $pb.GeneratedMessage {
     $fixnum.Int64? endFrame,
     $core.Iterable<PeakPair>? peaks,
     $core.int? cycleFrames,
+    $core.int? channels,
   }) {
     final result = Waveform._();
     if (path != null) result.path = path;
@@ -6968,6 +6969,7 @@ class Waveform extends $pb.GeneratedMessage {
     if (endFrame != null) result.endFrame = endFrame;
     if (peaks != null) result.peaks.addAll(peaks);
     if (cycleFrames != null) result.cycleFrames = cycleFrames;
+    if (channels != null) result.channels = channels;
     return result;
   }
 
@@ -6999,6 +7001,7 @@ class Waveform extends $pb.GeneratedMessage {
         subBuilder: PeakPair.$_createMessage)
     ..aI(7, _omitFieldNames ? '' : 'cycleFrames',
         fieldType: $pb.PbFieldType.OU3)
+    ..aI(8, _omitFieldNames ? '' : 'channels', fieldType: $pb.PbFieldType.OU3)
     ..hasRequiredFields = false;
 
   @$core.Deprecated('See https://github.com/google/protobuf.dart/issues/998.')
@@ -7078,6 +7081,15 @@ class Waveform extends $pb.GeneratedMessage {
   $core.bool hasCycleFrames() => $_has(6);
   @$pb.TagNumber(7)
   void clearCycleFrames() => $_clearField(7);
+
+  @$pb.TagNumber(8)
+  $core.int get channels => $_getIZ(7);
+  @$pb.TagNumber(8)
+  set channels($core.int value) => $_setUnsignedInt32(7, value);
+  @$pb.TagNumber(8)
+  $core.bool hasChannels() => $_has(7);
+  @$pb.TagNumber(8)
+  void clearChannels() => $_clearField(8);
 }
 
 /// Copies a file from elsewhere on the computer into the card folder under SAMPLES/IMPORTED/, never overwriting (a

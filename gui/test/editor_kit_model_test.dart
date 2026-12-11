@@ -1,3 +1,6 @@
+import 'dart:async';
+
+
 import 'package:deluge_engine_gui/backend/backend.dart';
 import 'package:deluge_engine_gui/backend/fake_backend.dart';
 import 'package:deluge_engine_gui/catalogue/catalogue.g.dart';
@@ -366,6 +369,47 @@ void main() {
     expect(env.e.sourcePath, 'KITS/My Tin Kit.XML');
     expect(env.model.catalog.kits.map((k) => k.path), contains(out.path));
     expect(env.model.saving.check('SYNTHS', 'X').message, contains('KITS/'));
+  });
+
+  test('a refused ask for the output drums\' XML ends no currentXml asked '
+      'after it', () async {
+    final env = _Env();
+    env.backend.holdGetSoundXml = true;
+    await env.openKit();
+    // The open asked for the Kit's XML (its MIDI drum's output): held.
+    expect(env.backend.heldSoundXmlCount, 1);
+    String? got;
+    var done = false;
+    unawaited(
+      env.e.currentXml(fresh: true).then((xml) {
+        got = xml;
+        done = true;
+      }),
+    );
+    await pumpEventQueue();
+    expect(env.backend.heldSoundXmlCount, 2);
+    // The first ask is refused: it answers the outputs' ask, not this one.
+    env.backend.emitEvent(
+      pb.FromEngine(
+        error: pb.ErrorReply(command: 'get_sound_xml', message: 'busy'),
+      ),
+    );
+    await pumpEventQueue();
+    expect(done, isFalse);
+    env.backend.releaseSoundXml();
+    await pumpEventQueue();
+    expect(done, isTrue);
+    expect(got, contains('<kit'));
+  });
+
+  test('a refused ask of currentXml\'s own ends it with the recovery copy', () async {
+    final env = _Env();
+    await env.openKit();
+    await pumpEventQueue();
+    env.backend.failGetSoundXml = 'busy';
+    final xml = await env.e.currentXml(fresh: true);
+    expect(xml, env.e.recoveryFiles.read());
+    expect(env.model.statusMessage, contains('busy'));
   });
 
   group('kit_xml', () {

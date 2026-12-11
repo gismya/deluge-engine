@@ -1,4 +1,5 @@
 import 'package:deluge_engine_gui/backend/fake_kit.dart';
+import 'package:deluge_engine_gui/backend/fake_samples.dart';
 import 'package:deluge_engine_gui/catalogue/cables.dart';
 import 'package:deluge_engine_gui/catalogue/catalogue.g.dart';
 import 'package:deluge_engine_gui/catalogue/values.dart';
@@ -14,6 +15,11 @@ import 'package:fixnum/fixnum.dart';
 /// [handle] takes one editor command and returns what the Engine would send.
 /// The data uses factory preset names only, never factory audio.
 class FakeEditor {
+  FakeEditor({FakeSamples? samples}) : samples = samples ?? FakeSamples();
+
+  /// The card's samples an `osc<n>.fileName` loads (spec-v2 §13.2).
+  final FakeSamples samples;
+
   final Map<String, pb.Value> _values = {};
   final List<pb.PatchCable> _cables = [];
   bool _open = false;
@@ -184,9 +190,18 @@ class FakeEditor {
       );
     }
     final kitPath = path.toUpperCase().startsWith('KITS/');
-    if (kitPath || (req.hasXml() && FakeKit.isKitXml(req.xml))) {
+    if (req.hasKitFromSample() && samples.file(req.kitFromSample) == null) {
+      // The sound open before stays (spec-v2 §10.8).
+      return pb.SoundOpened(
+        ok: false,
+        error: "the card hasn't got ${req.kitFromSample}",
+      );
+    }
+    if (kitPath ||
+        req.hasKitFromSample() ||
+        (req.hasXml() && FakeKit.isKitXml(req.xml))) {
       reset();
-      final kit = _kit = FakeKit.open(req);
+      final kit = _kit = FakeKit.open(req, samples);
       return kit.opened();
     }
     _kit = null;
@@ -407,7 +422,9 @@ class FakeEditor {
         if (sample || input) hide.add('defaultParams.osc${ab}PulseWidth');
         if (sample) hide.add('osc$n.retrigPhase');
       }
-      if (fm || !sample) {
+      // A sample Setting shows only with a file loaded (spec-v2 §5.5).
+      final loaded = sample && _text('osc$n.fileName').isNotEmpty;
+      if (fm || !loaded) {
         hide.addAll([
           'osc$n.reversed',
           'osc$n.loopMode',
@@ -415,8 +432,17 @@ class FakeEditor {
           'osc$n.timeStretchEnable',
           'osc$n.zone.startSamplePos',
           'osc$n.zone.endSamplePos',
+          'osc$n.zone.startLoopPos',
+          'osc$n.zone.endLoopPos',
         ]);
         if (fm || !input) hide.add('osc$n.linearInterpolation');
+      }
+      if (sample && !loaded) {
+        hide.addAll(['osc$n.transpose', 'osc$n.cents']);
+      }
+      // The File browser: Subtractive, or Ringmod's Wavetable.
+      if (fm || (mode == 'ringmod' && type != 'wavetable')) {
+        hide.addAll(['osc$n.fileName', 'osc$n.sampleRanges']);
       }
     }
     if (!fm) {
@@ -612,8 +638,22 @@ class FakeEditor {
       pending = next;
     }
     // Then the rest, in the order given, against what shows after the pass.
+    // One oscillator's markers apply together and keep their order as a
+    // whole, or none applies (E53).
+    for (final e in _markerGroups(edit).entries) {
+      final error = _applyMarkers(e.key, e.value);
+      for (final sv in e.value) {
+        if (error == null) {
+          applied(sv);
+        } else {
+          refused[sv.name] = error;
+        }
+      }
+    }
     for (final sv in edit.settings) {
-      if (showsFirst.contains(sv.name)) continue;
+      if (showsFirst.contains(sv.name) || _markerOsc(sv.name) != null) {
+        continue;
+      }
       final error = _apply(sv);
       if (error == null) {
         applied(sv);
@@ -648,13 +688,21 @@ class FakeEditor {
     final hiddenAfter = _hidden();
     final optionsAfter = _options();
     final hiddenChanged = !_sameKeys(hiddenBefore, hiddenAfter);
+    // A changed file carries what a load resets, changed or not (E53).
+    final carried = <String>{
+      for (final n in [1, 2])
+        if (valueText(before['osc$n.fileName'] ?? pb.Value()) !=
+            valueText(_values['osc$n.fileName'] ?? pb.Value()))
+          ...loadResets(n),
+    };
     return pb.SoundChanged(
       seq: edit.seq,
       changes: [
         for (final s in catalogueSettings)
           if (_values.containsKey(s.name) &&
-              valueText(before[s.name] ?? pb.Value()) !=
-                  valueText(_values[s.name]!))
+              (carried.contains(s.name) ||
+                  valueText(before[s.name] ?? pb.Value()) !=
+                      valueText(_values[s.name]!)))
             pb.SettingChange(
               name: s.name,
               oldValue: before[s.name],
@@ -685,8 +733,14 @@ class FakeEditor {
         s.storedIn == 'cable') {
       return 'unknown Setting';
     }
-    if (s.readOnly) return 'not editable in the app yet';
     final v = sv.value;
+    // A read-only Setting set to the value it has is no error (E53).
+    if (s.readOnly) {
+      return valueText(_values[s.name] ?? pb.Value()) == valueText(v)
+          ? null
+          : 'not editable in the app yet';
+    }
+    if (s.route == 'sample_file') return _loadFile(s.name, v.text);
     final hiddenReason = _hidden()[s.name];
     if (hiddenReason != null &&
         valueText(_values[s.name] ?? pb.Value()) != valueText(v)) {
@@ -711,6 +765,123 @@ class FakeEditor {
     if (s.name == 'mode') _resetForMode();
     return null;
   }
+
+  /// What loading a file into oscillator [n] resets, which its reply
+  /// carries changed or not (E53's `addLoadResets`).
+  static List<String> loadResets(int n) => [
+    'osc$n.loopMode',
+    'osc$n.transpose',
+    'osc$n.cents',
+    for (final m in kMarkerNames) 'osc$n.zone.$m',
+    'defaultParams.osc${n == 1 ? 'A' : 'B'}Volume',
+  ];
+
+  /// The four markers' names after `osc<n>.zone.`, in their order.
+  static const List<String> kMarkerNames = [
+    'startSamplePos',
+    'startLoopPos',
+    'endLoopPos',
+    'endSamplePos',
+  ];
+
+  /// The oscillator [name] is a marker of, or null.
+  static int? _markerOsc(String name) {
+    final m = RegExp(r'^osc([12])\.zone\.(\w+)$').firstMatch(name);
+    if (m == null || !kMarkerNames.contains(m.group(2))) return null;
+    return int.parse(m.group(1)!);
+  }
+
+  static Map<int, List<pb.SettingValue>> _markerGroups(pb.Edit edit) {
+    final out = <int, List<pb.SettingValue>>{};
+    for (final sv in edit.settings) {
+      final n = _markerOsc(sv.name);
+      if (n != null) out.putIfAbsent(n, () => []).add(sv);
+    }
+    return out;
+  }
+
+  /// Oscillator [n]'s markers [group], as E53 applies them: clamped into
+  /// the file, and in order as a whole (start < end; a loop point 0 or
+  /// strictly between them, loop start before loop end), or none applies.
+  String? _applyMarkers(int n, List<pb.SettingValue> group) {
+    final file = samples.file(_text('osc$n.fileName'));
+    final now = {
+      for (final m in kMarkerNames)
+        m: (_values['osc$n.zone.$m']?.number ?? Int64.ZERO).toInt(),
+    };
+    if (group.every(
+      (sv) => now[sv.name.split('.').last] == sv.value.number.toInt(),
+    )) {
+      return null;
+    }
+    if (_text('osc$n.type') != 'sample' || file == null) {
+      return 'hidden: Only a Sample oscillator';
+    }
+    for (final sv in group) {
+      now[sv.name.split('.').last] = sv.value.number.toInt().clamp(
+        0,
+        file.frames,
+      );
+    }
+    final start = now['startSamplePos']!, end = now['endSamplePos']!;
+    final ls = now['startLoopPos']!, le = now['endLoopPos']!;
+    bool inside(int p) => p == 0 || (p > start && p < end);
+    if (start >= end ||
+        !inside(ls) ||
+        !inside(le) ||
+        (ls != 0 && le != 0 && ls >= le)) {
+      return 'the markers must stay in order: start, loop start, loop end, '
+          'end';
+    }
+    for (final m in kMarkerNames) {
+      _values['osc$n.zone.$m'] = numberValue(now[m]!);
+    }
+    return null;
+  }
+
+  /// Sets `osc<n>.fileName` ([name]) to card [path] as E53 does: the file
+  /// loads as a Sample, its markers take the whole file and its repeat mode
+  /// follows the browser's rule; an empty path takes the sample out.
+  String? _loadFile(String name, String path) {
+    final n = int.parse(name.substring(3, 4));
+    if ((_values['osc$n.sampleRanges']?.number ?? Int64.ZERO) > 1) {
+      return 'Multisample, ${_values['osc$n.sampleRanges']!.number} zones: '
+          'edit on the Deluge';
+    }
+    if (path.isEmpty) {
+      _values[name] = pb.Value(text: '');
+      _values['osc$n.sampleRanges'] = numberValue(0);
+      for (final m in kMarkerNames) {
+        _values['osc$n.zone.$m'] = numberValue(0);
+      }
+      return null;
+    }
+    final file = samples.file(path);
+    if (file == null) return "the card hasn't got $path";
+    _values['osc$n.type'] = pb.Value(text: 'sample');
+    _values[name] = pb.Value(text: path);
+    _values['osc$n.sampleRanges'] = numberValue(1);
+    for (final m in kMarkerNames) {
+      _values['osc$n.zone.$m'] = numberValue(
+        m == 'endSamplePos' ? file.frames : 0,
+      );
+    }
+    final mode = (_values['osc$n.loopMode']?.number ?? Int64.ZERO).toInt();
+    if (mode != 2 && mode != 3) {
+      _values['osc$n.loopMode'] = numberValue(file.ms < 2002 ? 1 : 0);
+    }
+    _values['osc$n.transpose'] = numberValue(0);
+    _values['osc$n.cents'] = numberValue(0);
+    final volume = 'defaultParams.osc${n == 1 ? 'A' : 'B'}Volume';
+    if ((_values[volume]?.number ?? Int64.ZERO) == Int64(-2147483648)) {
+      _values[volume] = numberValue(2147483647);
+    }
+    return null;
+  }
+
+  /// Loads card [path] into oscillator [n] as an edit would, for the
+  /// fake's own sounds (a new drum, New Kit from a sample).
+  void loadFile(int n, String path) => _loadFile('osc$n.fileName', path);
 
   /// A synth mode change resets a few values, as the firmware's does.
   void _resetForMode() {

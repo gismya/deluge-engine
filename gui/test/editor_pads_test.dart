@@ -473,7 +473,11 @@ void main() {
       final e = env.model.editor;
       const start = 'osc1.zone.startSamplePos';
       expect(settingNamed(start)!.readOnly, isFalse);
-      await e.setValue('osc1.type', pb.Value(text: 'sample'));
+      // A sample Setting shows only with a file loaded (spec-v2 §5.5).
+      await e.setValue(
+        'osc1.fileName',
+        pb.Value(text: 'SAMPLES/Tape Kicks/Kick Tape 03.wav'),
+      );
       await env.settle();
       expect(e.hidden.containsKey(start), isFalse);
       expect(tester.widget<Opacity>(_key('pad-dim-0-7')).opacity, 1);

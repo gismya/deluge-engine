@@ -2,14 +2,60 @@ import 'package:deluge_engine_gui/backend/backend.dart';
 import 'package:deluge_engine_gui/catalogue/catalogue.g.dart';
 import 'package:deluge_engine_gui/catalogue/values.dart';
 import 'package:deluge_engine_gui/model/editor_model.dart';
+import 'package:deluge_engine_gui/model/samples.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'editor_helper.dart';
 import 'golden_helper.dart';
 
-/// The Editor's capabilities with Kits (spec-v2 §13).
-const kitCapabilities = [...editorScreenCapabilities, Capabilities.kits];
+/// The Editor's capabilities with Kits and samples (spec-v2 §13).
+const kitCapabilities = [
+  ...editorScreenCapabilities,
+  Capabilities.kits,
+  Capabilities.samples,
+];
+
+/// Add sample…'s picker in the goldens: a file in Downloads.
+class GoldenSamplePicker implements SampleFilePicker {
+  @override
+  Future<String?> pickSample() async => '/Users/me/Downloads/Field Clap.wav';
+}
+
+/// The prototype's sample-loop state: a Synth playing a pad sample that
+/// loops, Loop end picked.
+Future<EditorEnv> pumpSampleSynth(WidgetTester tester, Size size) async {
+  final env = await pumpEditor(
+    tester,
+    size: size,
+    capabilities: kitCapabilities,
+  );
+  final e = env.model.editor;
+  const attrs = {
+    'osc1.type': 'sample',
+    'osc1.fileName': 'SAMPLES/Pads/Tape Choir Ah.wav',
+    'osc1.sampleRanges': '1',
+    'osc1.loopMode': '2',
+    'osc1.zone.startSamplePos': '13230',
+    'osc1.zone.startLoopPos': '147000',
+    'osc1.zone.endLoopPos': '285768',
+    'osc1.zone.endSamplePos': '344000',
+    'osc2.type': 'sine',
+  };
+  await e.open(
+    xml:
+        '<sound ${attrs.entries.map((a) => '${a.key}="${a.value}"').join(' ')}>'
+        '</sound>',
+    name: 'Tape Choir',
+    sourcePath: 'SYNTHS/Tape Choir.XML',
+  );
+  e.selectModule('Oscillator 1');
+  e.samples.selectMarker('endLoopPos');
+  await e.playNote(64, on: true, velocity: 92);
+  env.backend.setVoices(2);
+  await env.settle();
+  return env;
+}
 
 /// The fake Kit the Kit goldens open (FakeBackend's drums, `fakeKitDrums`).
 const kitPath = 'KITS/000 TR-808.XML';
@@ -92,6 +138,67 @@ void main() {
       await _golden('kit-drums-collapsed-${_tag(size)}');
     });
   }
+
+  for (final size in _sizes) {
+    testWidgets('browser-${_tag(size)}', (tester) async {
+      final env = await pumpKit(tester, size, drum: 1);
+      final s = env.model.editor.samples;
+      s.openBrowser();
+      s.highlight('SAMPLES/Tape Snares/Snare Loose.wav');
+      await env.settle();
+      await _golden('browser-${_tag(size)}');
+    });
+
+    testWidgets('add-sample-${_tag(size)}', (tester) async {
+      final env = await pumpKit(tester, size, drum: 4);
+      final s = env.model.editor.samples..picker = GoldenSamplePicker();
+      await s.addSample();
+      await env.settle();
+      await _golden('add-sample-${_tag(size)}');
+    });
+
+    testWidgets('new-kit-browse-${_tag(size)}', (tester) async {
+      final env = await pumpEditor(
+        tester,
+        size: size,
+        capabilities: kitCapabilities,
+        open: 'SYNTHS/000 Rich Saw Bass.XML',
+      );
+      final s = env.model.editor.samples;
+      s.openBrowser(mode: BrowserMode.newKit, folder: 'SAMPLES/Breaks');
+      s.highlight('SAMPLES/Breaks/Break Loop 02.wav');
+      await env.settle();
+      await _golden('new-kit-browse-${_tag(size)}');
+    });
+
+    testWidgets('new-kit-${_tag(size)}', (tester) async {
+      final env = await pumpEditor(
+        tester,
+        size: size,
+        capabilities: kitCapabilities,
+      );
+      final s = env.model.editor.samples;
+      s.openBrowser(mode: BrowserMode.newKit, folder: 'SAMPLES/Breaks');
+      s.highlight('SAMPLES/Breaks/Break Loop 02.wav');
+      await s.makeKit();
+      await env.settle();
+      await env.model.editor.playNote(kFirstDrumNote, on: true, velocity: 92);
+      await env.settle();
+      await _golden('new-kit-${_tag(size)}');
+    });
+
+    testWidgets('sample-loop-${_tag(size)}', (tester) async {
+      await pumpSampleSynth(tester, size);
+      await _golden('sample-loop-${_tag(size)}');
+    });
+  }
+
+  testWidgets('sample-zoom-1440x900', (tester) async {
+    final env = await pumpSampleSynth(tester, const Size(1440, 900));
+    env.model.editor.samples.setZoom(64);
+    await env.settle();
+    await _golden('sample-zoom-1440x900');
+  });
 
   testWidgets('kit-midi-drum-1440x900', (tester) async {
     await pumpKit(tester, const Size(1440, 900), drum: 7);

@@ -62,6 +62,9 @@ test. The protocol's generated Dart names are in [protocol-serve.md](protocol-se
   the field first. (G7)
 - **A send clash's title is also the status line,** so `find.text` of it finds two: look under the `send-clash`
   dialog. (G27)
+- **The sample browser's list is lazy and short:** at 1440 × 900 `SAMPLES` shows about seven of the fake's ten
+  folders, so `ensureVisible` a row before tapping it (`tester.tap` on an offstage row misses without failing at
+  once). (G32)
 - **The editor's module list is lazy too,** so select a module below the fold through the model or scroll first;
   `SectionLabel` upper-cases its text, so a finder needs `'3 CABLES'`. (G22)
 
@@ -157,6 +160,16 @@ test. The protocol's generated Dart names are in [protocol-serve.md](protocol-se
 - **A `SoundXml`'s seq is 0 until the sound's first edit:** the Engine resets it on every OpenSound and restart, while
   the GUI's `editSeq` never resets, so a reopened edited sound's copy never reaches `editSeq`. `currentXml` takes the
   first `SoundXml` once every edit before it has its reply instead. (G25)
+- **A `SoundXml` the Engine sends by itself (its recovery copy) looks like a `GetSoundXml` reply,** so
+  `EditorModel` matches its asks oldest-first (`_xmlAsks`): an `ErrorReply{get_sound_xml}` ends only the waiter whose
+  ask it answers, none for the output drums' ask; an unsolicited copy shifts the match by one until the queue
+  empties. (G32)
+- **`ListFolder` and `GetWaveform` are matched to their asks by order, not by the reply's fields:** a whole-file
+  `Waveform` echoes `start_frame` 0 and `end_frame` = frames, not the absent range it was asked with, and an
+  `ErrorReply{get_waveform}` names no path. `SamplesModel` keeps a queue of each. (G32)
+- **A sample Setting shows only with a file loaded:** the fake hides an oscillator's markers, repeat mode and
+  transpose until `osc<n>.fileName` is set, so a test that needs one sets the file (the fake loads it), not just
+  `osc<n>.type = sample`. (G32)
 - **`KitChanged` has no seq:** the model matches it to the oldest `EditKit` in `_inFlight`, and gives each `EditKit`
   a GUI-only seq (`++_seq`, never sent) so `currentXml`'s waiters and the undo queue wait for it too. The next `Edit`'s
   seq then skips one; serve doesn't mind gaps. (G31)

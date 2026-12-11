@@ -20,6 +20,7 @@ import 'package:deluge_engine_gui/main.dart';
 import 'package:deluge_engine_gui/model/app_model.dart';
 import 'package:deluge_engine_gui/model/recovery_copy.dart';
 import 'package:deluge_engine_gui/model/render_files.dart';
+import 'package:deluge_engine_gui/model/samples.dart';
 import 'package:deluge_engine_gui/model/state_store.dart';
 import 'package:deluge_engine_gui/proto/engine.pb.dart' as pb;
 import 'package:deluge_engine_gui/shell/chrome.dart';
@@ -225,6 +226,52 @@ void main() {
     e.selectDrum(4);
     await tester.pump(const Duration(milliseconds: 300));
     expect(e.value('lpfMode')!.text, 'Off');
+
+    // Samples (G32, spec-v2 §13.2): CLAP's file on its waveform, the browser on its folder, another clap assigned
+    // and undone, a marker placed by a tap, then New Kit from a sample.
+    const clap1 = 'SAMPLES/DRUMS/Clap/GEN Clap 1.wav';
+    const clap2 = 'SAMPLES/DRUMS/Clap/GEN Clap 2.wav';
+    expect(model.hasCapability(Capabilities.samples), isTrue);
+    e.selectDrum(0);
+    e.selectModule('Oscillator 1');
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(e.value('osc1.fileName')!.text, clap1);
+    await waitFor('CLAP\'s waveform', () => e.samples.waveform(clap1) != null, seconds: 15);
+    final frames = e.samples.waveform(clap1)!.frames.toInt();
+    expect(e.value('osc1.zone.endSamplePos')!.number.toInt(), frames);
+    // The panel sits below the pane's fold at 1024 × 640: find it offstage too (G29).
+    Finder offstage(String k) => find.byKey(ValueKey(k), skipOffstage: false);
+    await tap(offstage('sample-browse-1'));
+    await waitFor('the Clap folder', () => byKey('browser-file-GEN Clap 2.wav').evaluate().isNotEmpty, seconds: 15);
+    await tap(byKey('browser-file-GEN Clap 2.wav'));
+    await waitFor('GEN Clap 2\'s waveform', () => e.samples.waveform(clap2) != null, seconds: 15);
+    await tap(byKey('browser-use'));
+    await replied('GEN Clap 2 assigned');
+    expect(e.value('osc1.fileName')!.text, clap2);
+    expect(e.drumName(0), 'GEN Clap 2');
+    await tap(byKey('editor-undo'));
+    await replied('the assignment undone');
+    expect(e.value('osc1.fileName')!.text, clap1);
+    expect(e.drumName(0), 'CLAP');
+    expect(e.value('osc1.zone.endSamplePos')!.number.toInt(), frames);
+    final wave = offstage('sample-wave-1');
+    await tester.ensureVisible(wave);
+    await tester.pump(const Duration(milliseconds: 300));
+    final box = tester.getRect(wave);
+    await tester.tapAt(Offset(box.left + box.width / 4, box.center.dy));
+    await tester.pump(const Duration(milliseconds: 300));
+    await replied('the start marker');
+    expect(e.value('osc1.zone.startSamplePos')!.number.toInt(), closeTo(frames / 4, frames / 50));
+
+    e.samples.openBrowser(mode: BrowserMode.newKit, folder: 'SAMPLES/DRUMS/Clap');
+    e.samples.highlight(clap2);
+    await e.samples.makeKit();
+    await waitFor('the new Kit', () => e.isOpen && !e.opening && e.name == 'GEN Clap 2 Kit', seconds: 30);
+    expect(e.isKit, isTrue);
+    expect(e.sourcePath, '');
+    expect(names(), ['GEN Clap 2']);
+    expect(e.value('osc1.fileName')!.text, clap2);
+    expect(offstage('sample-panel-1'), findsOneWidget);
     expect(model.lastError, isNull);
   });
 }

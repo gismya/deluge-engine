@@ -622,6 +622,7 @@ message Waveform {
   repeated PeakPair peaks = 6;  // about 2000 min/max pairs over the range (-1..1, every channel); one per frame when
                                 // the range is shorter
   uint32 cycle_frames = 7;      // a wavetable's cycle length; 0 for a sample (E54 fills it)
+  uint32 channels = 8;          // the file's channels (G32 shows mono or stereo)
 }
 
 // Copies a file from elsewhere on the computer into the card folder under SAMPLES/IMPORTED/, never overwriting (a

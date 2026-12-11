@@ -6,12 +6,14 @@ import 'package:deluge_engine_gui/editor/detail_pane.dart';
 import 'package:deluge_engine_gui/editor/drums.dart';
 import 'package:deluge_engine_gui/editor/module_list.dart';
 import 'package:deluge_engine_gui/editor/pad_view.dart';
+import 'package:deluge_engine_gui/editor/sample_browser.dart';
 import 'package:deluge_engine_gui/editor/save_dialog.dart';
 import 'package:deluge_engine_gui/editor/send_dialog.dart';
 import 'package:deluge_engine_gui/editor/starting_sound.dart';
 import 'package:deluge_engine_gui/editor/try_in_piece.dart';
 import 'package:deluge_engine_gui/model/app_model.dart';
 import 'package:deluge_engine_gui/model/editor_model.dart';
+import 'package:deluge_engine_gui/model/samples.dart';
 import 'package:deluge_engine_gui/picker/picker.dart';
 import 'package:deluge_engine_gui/setup/audition_keyboard.dart';
 import 'package:deluge_engine_gui/ui/ui.dart';
@@ -46,10 +48,22 @@ class EditorScreen extends StatelessWidget {
       );
     }
     return ListenableBuilder(
-      listenable: Listenable.merge([model.editor, model.saving]),
+      listenable: Listenable.merge([
+        model.editor,
+        model.saving,
+        model.editor.samples,
+      ]),
       builder: (context, _) {
         final e = model.editor;
-        final body = e.isOpen
+        // New Kit from a sample takes the whole editing area (spec-v2
+        // §13.3): it isn't about the sound open.
+        final newKit = e.samples.browser?.mode == BrowserMode.newKit;
+        final body = newKit
+            ? SampleBrowserView(
+                editor: e,
+                confirmDiscard: () => confirmDiscard(context, e),
+              )
+            : e.isOpen
             ? _Modules(editor: e)
             : _NothingOpen(model: model);
         final main = LayoutBuilder(
@@ -244,6 +258,9 @@ class _Modules extends StatelessWidget {
   Widget build(BuildContext context) => LayoutBuilder(
     builder: (context, box) {
       if (editor.isKit) return _kit(context, box);
+      // The sample browser takes the module list's and pane's place
+      // (spec-v2 §13.0).
+      if (editor.samples.browser != null) return _browser(context);
       final narrow = box.maxWidth < kEditorNarrow;
       final pane = DetailPane(
         editor: editor,
@@ -285,6 +302,11 @@ class _Modules extends StatelessWidget {
     },
   );
 
+  Widget _browser(BuildContext context) => SampleBrowserView(
+    editor: editor,
+    confirmDiscard: () => confirmDiscard(context, editor),
+  );
+
   /// A Kit (spec-v2 §13.0): the drum column (or its rail) left of the
   /// module list, the drum bar over the editing area. Under 900 dp the drum
   /// bar spans the screen and the column sits beside the module list,
@@ -304,6 +326,25 @@ class _Modules extends StatelessWidget {
     );
     final list = ModuleList(editor: e);
     final pane = DetailPane(editor: e);
+    final browsing = e.samples.browser != null;
+    if (narrow && browsing) {
+      // The drum list stays usable beside the browser.
+      return Column(
+        children: [
+          bar,
+          const Hr(),
+          Expanded(
+            child: Row(
+              children: [
+                drums,
+                const Vr(),
+                Expanded(child: _browser(context)),
+              ],
+            ),
+          ),
+        ],
+      );
+    }
     if (narrow) {
       final top = box.maxHeight * 0.42;
       return Column(
@@ -337,7 +378,9 @@ class _Modules extends StatelessWidget {
               bar,
               const Hr(),
               Expanded(
-                child: output
+                child: browsing
+                    ? _browser(context)
+                    : output
                     ? OutputDrumPanel(editor: e, index: i)
                     : Row(
                         children: [
@@ -405,6 +448,17 @@ class _NothingOpen extends StatelessWidget {
               ),
               if (model.hasCapability(Capabilities.roll))
                 StartingSoundButton(model: model, short: true),
+              if (model.hasCapability(Capabilities.samples) &&
+                  model.hasCapability(Capabilities.kits))
+                AppButton(
+                  'New Kit from a sample…',
+                  key: const ValueKey('editor-new-kit'),
+                  icon: Icons.grid_view_rounded,
+                  onTap: () => e.samples.openBrowser(
+                    mode: BrowserMode.newKit,
+                    folder: kSamplesFolder,
+                  ),
+                ),
             ],
           ),
         ],
