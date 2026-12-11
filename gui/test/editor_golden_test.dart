@@ -142,6 +142,26 @@ void main() {
     });
   }
 
+  // The hidden list open (spec-v2 §11.4, G38), scrolled to its end.
+  testWidgets('editor-hidden-open-1440x900', (tester) async {
+    final env = await _pumpNightBass(
+      tester,
+      const Size(1440, 900),
+      module: 'Oscillator 1',
+    );
+    env.model.editor.setHiddenListOpen(true);
+    await env.settle();
+    await Scrollable.ensureVisible(
+      tester.element(find.byKey(const ValueKey('hidden-osc1.reversed'))),
+      alignment: 0.5,
+    );
+    await env.settle();
+    await expectLater(
+      find.byType(MaterialApp),
+      matchesGoldenFile('goldens/editor-hidden-open-1440x900.png'),
+    );
+  });
+
   // G21's drawn shapes (spec-v2 §11.3): no prototype golden, a human check.
   for (final (tag, module, knob) in const [
     ('envelope', 'Envelope 1', 'defaultParams.envelope1.decay'),
