@@ -297,17 +297,17 @@ v2 ships nine built-in templates (#148). No user templates.
 | ID | Name | Synth mode |
 |---|---|---|
 | `bass` | Bass | subtractive |
-| `lead` | Lead | subtractive or ring mod |
+| `lead` | Lead | subtractive |
 | `pad` | Pad | subtractive |
 | `pluck` | Pluck | subtractive |
-| `keys` | Keys | subtractive or FM |
+| `keys` | Keys | FM |
 | `bell` | Bell | FM |
-| `texture` | Texture/Drone | subtractive or ring mod |
-| `fx` | FX/Noise | subtractive or ring mod |
+| `texture` | Texture/Drone | subtractive |
+| `fx` | FX/Noise | ring mod |
 | `blank` | Blank | the Deluge's own new synth, lightly randomised |
 
 - They use subtractive, FM and ring mod, with the built-in waves (sine, triangle, square, saw and their analog versions). Wavetable, sample and DX7 Starting sounds come with Kits and samples (§13.7).
-- The synth mode column is a default (§20). A template may narrow it.
+- The synth mode column is a default (§20). Each template rolls only its base file's mode (Blank: the new synth's), since `mode` is in every ranges table's `fixed` list (E50, PR #243); the draft offered subtractive or ring mod for Lead, Texture and FX, and subtractive or FM for Keys. H2 may widen a template again.
 
 ### 8.2 The form
 
@@ -561,7 +561,7 @@ The Editor screen follows the prototype on branch `prototype/editor` at 06117e0,
 
 - **Starting sound** opens the template list (from `Templates`), a **Roll an area** submenu (Oscillators, Filter, Envelopes, Modulation, FX), the roll history, and a Roll number field ("Roll number…") while Roll numbers exist (§8.6).
 - **A roll** shows "Rolling…", then opens the result with `OpenSound{xml}` (unsaved, named "<Template> <Roll number>"), and auditions it: C3 for 1 s on the editor.
-- **The roll history** keeps the last 10 rolls (template, Roll number, XML) for this session, plus the sound from before the first roll as "Before rolling". A tap opens one. It isn't kept across quits.
+- **The roll history** keeps 10 rolls (template, Roll number, XML) for this session: past 10 it drops the oldest entry that loses nothing (not edited, and a file or a roll its Roll number makes again); while none can go it keeps more, and the status line says so. It also keeps the sound from before the first roll as "Before rolling". A tap opens one. It isn't kept across quits.
 - An area roll sends `RollDone.area_edit` as an `Edit` (§8.5). It's one undo step, not a history entry.
 
 ### 11.10 Try in a Piece
@@ -853,7 +853,7 @@ The decisions (#143 to #157) left these open. This spec took a default for each,
 | §7.2 | the clash check by `open` for reading; Keep both names `<name> 2.XML`, …; 512-byte blocks; session tag `deluge-engine`; a failed write deletes the partial file |
 | §7.3 | the fake Deluge is `deluge-engine probe` over DIN-over-UDP; `--deluge-udp` turns CoreMIDI off |
 | §7.4 | `deluge-engine send`, `--on-clash fail` by default |
-| §8.1 | each template's synth modes |
+| §8.1 | each template's synth mode: one per template, its base file's |
 | §8.2 | templates in `templates/` as base XML plus a ranges JSON in display units; built into the binary; Blank has no base file |
 | §8.3 | the roll's two forms; one roll at a time, outside the two render workers |
 | §8.4 | the playability script's tail (the longer of 1.5 s and `release_s` plus 1 s); silence means below −60 dBFS over the last 100 ms of a window that ends `release_s` plus 1 s after the last note-off; measured in C++ |
@@ -864,7 +864,7 @@ The decisions (#143 to #157) left these open. This spec took a default for each,
 | §11.2 | "Discard unsaved changes?" on opening another sound or closing one, not on a roll |
 | §11.7 | 200 undo steps; a drag is one step; opening a sound clears the stack |
 | §11.8 | the recovery copy across quits (judged simple) in Application Support; Save as names with " 2", " 3" … in `SYNTHS/` |
-| §11.9 | the roll history lasts the session, plus "Before rolling"; a roll is named "<Template> <Roll number>" and auditions C3 for 1 s |
+| §11.9 | the roll history lasts the session, plus "Before rolling"; a roll is named "<Template> <Roll number>" and auditions C3 for 1 s; past 10 it keeps more only while no entry can be dropped without losing something |
 | §13 | Kit Setting names `soundSources.<i>.…`; `EditKit` and its undo; the §13 messages; DX7 names `osc<n>.dx7patch.<byte>` |
 | §13.3 | imports go to `SAMPLES/IMPORTED/` with " 2" … on a taken name |
 | §13.5 | a sample at the same path with another size stops the send |
