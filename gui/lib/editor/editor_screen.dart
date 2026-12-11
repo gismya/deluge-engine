@@ -8,6 +8,7 @@ import 'package:deluge_engine_gui/editor/module_list.dart';
 import 'package:deluge_engine_gui/editor/pad_view.dart';
 import 'package:deluge_engine_gui/editor/dx7_bank_view.dart';
 import 'package:deluge_engine_gui/editor/sample_browser.dart';
+import 'package:deluge_engine_gui/editor/slice_view.dart';
 import 'package:deluge_engine_gui/editor/save_dialog.dart';
 import 'package:deluge_engine_gui/editor/send_dialog.dart';
 import 'package:deluge_engine_gui/editor/send_dock.dart';
@@ -55,6 +56,7 @@ class EditorScreen extends StatelessWidget {
         model.saving,
         model.editor.samples,
         model.editor.dx7,
+        model.editor.slicer,
       ]),
       builder: (context, _) {
         final e = model.editor;
@@ -317,9 +319,15 @@ class _Modules extends StatelessWidget {
   );
 
   bool get _browsing =>
-      editor.samples.browser != null || editor.dx7.picker != null;
+      editor.samples.browser != null ||
+      editor.dx7.picker != null ||
+      editor.slicer.isOpen;
 
-  Widget _browser(BuildContext context) => editor.dx7.picker != null
+  /// The browser, the DX7 bank picker or the slice view (spec-v2 §13.6),
+  /// in the editing area.
+  Widget _browser(BuildContext context) => editor.slicer.isOpen
+      ? SliceView(editor: editor)
+      : editor.dx7.picker != null
       ? Dx7BankView(editor: editor)
       : SampleBrowserView(
           editor: editor,
@@ -336,7 +344,11 @@ class _Modules extends StatelessWidget {
     final narrow = box.maxWidth < kEditorNarrow;
     final drums = e.drumsCollapsed
         ? DrumRail(editor: e)
-        : DrumColumn(editor: e, width: drumColumnWidth(box.maxWidth));
+        : DrumColumn(
+            editor: e,
+            width: drumColumnWidth(box.maxWidth),
+            waves: !narrow,
+          );
     final i = e.drum;
     final output = i != null && e.isOutputDrum(i);
     final bar = SizedBox(

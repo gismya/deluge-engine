@@ -156,6 +156,14 @@ class FakeEditor {
             _open ? "the open sound isn't a Kit" : 'no sound is open',
           ),
         ];
+      case pb.ToEngine_Kind.sliceSample:
+        if (_kit case final kit?) return [kit.slice(msg.sliceSample)];
+        return [
+          _error(
+            'slice_sample',
+            _open ? "the open sound isn't a Kit" : 'no sound is open',
+          ),
+        ];
       case pb.ToEngine_Kind.getSoundXml:
         if (_kit case final kit?) return [kit.soundXml()];
         if (!_open) return [_error('get_sound_xml', 'no sound is open')];

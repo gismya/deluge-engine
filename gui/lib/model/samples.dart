@@ -121,6 +121,19 @@ String folderOf(String path) {
   return slash < 0 ? '' : path.substring(0, slash);
 }
 
+/// Why an import's card name differs from host file [host]'s: ` ("X" was
+/// taken)` when the Engine added a number, else ` (saved as "Y")` (the
+/// card's characters, an extension); nothing when they match.
+String importRenameNote(String host, String path) {
+  final from = sampleFileName(host), to = sampleFileName(path);
+  if (from.toUpperCase() == to.toUpperCase()) return '';
+  final dot = from.lastIndexOf('.');
+  final stem = RegExp.escape(dot < 0 ? from : from.substring(0, dot));
+  final ext = RegExp.escape(dot < 0 ? '' : from.substring(dot));
+  final numbered = RegExp('^$stem [0-9]+$ext\$', caseSensitive: false);
+  return numbered.hasMatch(to) ? ' ("$from" was taken)' : ' (saved as "$to")';
+}
+
 /// The editor's samples (spec-v2 §13.2, §13.3): card folders and waveforms
 /// from the Engine, the sample browser, Add sample… and the sample panel's
 /// view state. [EditorModel] owns it; edits go through it.
@@ -318,6 +331,7 @@ class SamplesModel extends ChangeNotifier {
     String? highlight,
   }) {
     editor.dx7.closePicker();
+    editor.slicer.close();
     final playing = mode != BrowserMode.newKit
         ? editor.value('osc$osc.fileName')?.text ?? ''
         : '';
@@ -398,19 +412,22 @@ class SamplesModel extends ChangeNotifier {
   /// Sets oscillator [osc]'s file (in a Kit, the shown drum's) to card
   /// [path]: an edit, so one undo step. [then] runs when the Engine has
   /// taken it.
-  Future<void> assign(int osc, String path, {void Function()? then}) =>
-      editor.setValue(
-        'osc$osc.fileName',
-        pb.Value(text: path),
-        then: then == null
-            ? null
-            : (reply) {
-                final name = editor.drum == null
-                    ? 'osc$osc.fileName'
-                    : 'soundSources.${editor.drum}.osc$osc.fileName';
-                if (!reply.errors.any((e) => e.name == name)) then();
-              },
-      );
+  Future<void> assign(int osc, String path, {void Function()? then}) {
+    // The drum it goes to, named now: another may be shown by the reply.
+    final d = editor.drum;
+    final name = d == null
+        ? 'osc$osc.fileName'
+        : 'soundSources.$d.osc$osc.fileName';
+    return editor.setValue(
+      'osc$osc.fileName',
+      pb.Value(text: path),
+      then: then == null
+          ? null
+          : (reply) {
+              if (!reply.errors.any((e) => e.name == name)) then();
+            },
+    );
+  }
 
   /// What plays a sample assigned now: the drum on its note, or the
   /// oscillator.
@@ -451,30 +468,41 @@ class SamplesModel extends ChangeNotifier {
     }
     final path = done.cardPath;
     final target = _targetName(osc);
+    final plays = '${target[0].toLowerCase()}${target.substring(1)} plays it';
     _listings.remove(folderOf(path));
     _listingErrors.remove(folderOf(path));
-    await assign(osc, path);
-    final from = sampleFileName(host), to = sampleFileName(path);
     final mode = _browser?.mode == BrowserMode.newKit
         ? BrowserMode.newKit
         : BrowserMode.assign;
-    _browser = SampleBrowser(
+    SampleBrowser added(String message) => SampleBrowser(
       mode: mode,
       osc: osc,
       folder: folderOf(path),
       highlighted: path,
       added: path,
-      message:
-          'Copied into the card folder, and ${target[0].toLowerCase()}'
-          '${target.substring(1)} plays it now. The original stays where it '
-          'was.',
+      message: message,
+    );
+    _browser = added(
+      'Copied into the card folder. The original stays where it was.',
     );
     _lastFolder = folderOf(path);
     notifyListeners();
-    editor.onStatus?.call(
-      'Copied $host to $path'
-      '${from.toUpperCase() == to.toUpperCase() ? '' : ' ("$from" was taken)'}'
-      ', and ${target[0].toLowerCase()}${target.substring(1)} plays it',
+    final copied = 'Copied $host to $path${importRenameNote(host, path)}';
+    editor.onStatus?.call(copied);
+    // Says it plays once the Engine took it: a refusal says why instead.
+    await assign(
+      osc,
+      path,
+      then: () {
+        if (_browser?.added == path) {
+          _browser = added(
+            'Copied into the card folder, and $plays now. The original '
+            'stays where it was.',
+          );
+          notifyListeners();
+        }
+        editor.onStatus?.call('$copied, and $plays');
+      },
     );
   }
 

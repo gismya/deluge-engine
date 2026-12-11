@@ -209,6 +209,41 @@ void main() {
     expect(env.e.drumName(4), 'Snare Loose');
   });
 
+  test('an import\'s note says why its card name differs', () {
+    expect(importRenameNote('/a/Kick.wav', 'SAMPLES/IMPORTED/KICK.WAV'), '');
+    expect(
+      importRenameNote('/a/Kick.wav', 'SAMPLES/IMPORTED/Kick 2.wav'),
+      ' ("Kick.wav" was taken)',
+    );
+    expect(
+      importRenameNote('/a/Kick?.wav', 'SAMPLES/IMPORTED/Kick_.wav'),
+      ' (saved as "Kick_.wav")',
+    );
+    expect(
+      importRenameNote('/a/Kick', 'SAMPLES/IMPORTED/Kick.wav'),
+      ' (saved as "Kick.wav")',
+    );
+  });
+
+  test('Add sample… says the drum plays it only once the Engine took it, '
+      'and names the drum it was sent to', () async {
+    final env = _Env();
+    await env.open(_kit);
+    env.e.selectDrum(4);
+    final s = env.samples;
+    env.backend.holdEdits = true;
+    env.picker.next = '/Users/me/Downloads/Field Clap.wav';
+    await s.addSample();
+    await pumpEventQueue();
+    expect(s.browser!.message, isNot(contains('plays it')));
+    expect(env.model.statusMessage, isNot(contains('plays it')));
+    // Another drum shown before the reply: the message is still drum 4's.
+    env.e.selectDrum(1);
+    await env.backend.releaseEdits();
+    await pumpEventQueue();
+    expect(env.model.statusMessage, contains('the drum on E1 plays it'));
+  });
+
   test('Add sample… copies the file in under a free name, assigns it and '
       'shows it in IMPORTED, tagged Added', () async {
     final env = _Env();

@@ -273,5 +273,33 @@ void main() {
     expect(e.value('osc1.fileName')!.text, clap2);
     expect(offstage('sample-panel-1'), findsOneWidget);
     expect(model.lastError, isNull);
+
+    // The slicer (G35, spec-v2 §13.6): Slice… on the one-drum Kit, a slice heard (Audition with a range), 4 equal
+    // slices, then undo (set_drums of the one drum) and redo (set_drums of the slices, never a fresh slice).
+    await waitFor('GEN Clap 2\'s waveform', () => e.samples.waveform(clap2) != null, seconds: 15);
+    await tap(offstage('sample-slice-1'));
+    expect(byKey('slice-view'), findsOneWidget);
+    e.slicer.setCount(4);
+    await tester.pump(const Duration(milliseconds: 300));
+    await tap(byKey('slice-play'));
+    await tester.pump(const Duration(milliseconds: 500));
+    expect(model.lastError, isNull);
+    await listChange('4 slices', byKey('slice-go'));
+    expect(names(), ['GEN Clap 2', '2', '3', '4']);
+    expect(byKey('slice-view'), findsNothing);
+    e.selectDrum(3);
+    await tester.pump(const Duration(milliseconds: 300));
+    final clapFrames = e.samples.waveform(clap2)!.frames.toInt();
+    expect(e.value('osc1.zone.endSamplePos')!.number.toInt(), clapFrames);
+    expect(e.value('osc1.zone.startSamplePos')!.number.toInt(), clapFrames * 3 ~/ 4);
+    final sliced = await e.currentXml();
+    expect(sliced, isNotNull);
+    await listChange('the slice undone', byKey('editor-undo'));
+    expect(names(), ['GEN Clap 2']);
+    await listChange('the slice redone', byKey('editor-redo'));
+    expect(names(), ['GEN Clap 2', '2', '3', '4']);
+    // Byte for byte: a fresh slice would draw new arpeggiator patterns.
+    expect(await e.currentXml(), sliced);
+    expect(model.lastError, isNull);
   });
 }

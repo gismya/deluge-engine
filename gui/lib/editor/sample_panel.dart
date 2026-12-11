@@ -125,13 +125,20 @@ class SamplePanel extends StatelessWidget {
             ? () => unawaited(s.addSample(osc: osc))
             : null,
       ),
-      if (e.isKit)
+      // The slicer cuts oscillator 1's file (spec-v2 §13.6); on a Kit with
+      // more than one drum the view says why it can't.
+      if (e.isKit && osc == 1)
         AppButton(
           'Slice…',
           key: ValueKey('sample-slice-$osc'),
           icon: Icons.content_cut_rounded,
           kind: e.drumCount == 1 ? BtnKind.primary : BtnKind.secondary,
-          tooltip: "Slicing isn't in the app yet",
+          tooltip: e.drumCount == 1
+              ? 'Cut this sample into a drum per slice'
+              : 'Slicing needs a Kit with one drum',
+          onTap: samples && path.isNotEmpty && error == null
+              ? () => e.slicer.open(path)
+              : null,
         ),
     ];
     final file = Row(
@@ -223,6 +230,17 @@ class _Markers {
     _ => end,
   };
 
+  /// Whether the markers keep E53's order (start < end, a loop point 0 or
+  /// between them, loop start before loop end). A file's own may not:
+  /// then an edit that leaves them out of order is refused.
+  bool get inOrder {
+    bool inside(int p) => p == 0 || (p > start && p < end);
+    return start < end &&
+        inside(loopStart) &&
+        inside(loopEnd) &&
+        (loopStart == 0 || loopEnd == 0 || loopStart < loopEnd);
+  }
+
   /// Whether [m] is set (a loop point of 0 is none).
   bool isSet(String m) =>
       m == 'startSamplePos' || m == 'endSamplePos' || values[m]! > 0;
@@ -234,8 +252,10 @@ class _Markers {
     final le = loopEnd > 0 ? loopEnd : null;
     final (lo, hi) = switch (m) {
       'startSamplePos' => (0, (ls ?? le ?? end) - 1),
-      'startLoopPos' => (start + 1, (le ?? end) - 1),
-      'endLoopPos' => ((ls ?? start) + 1, end - 1),
+      // A loop point stays inside the file, even when a stretched end
+      // passes it (the Engine refuses one at its length).
+      'startLoopPos' => (start + 1, math.min((le ?? end) - 1, frames - 1)),
+      'endLoopPos' => ((ls ?? start) + 1, math.min(end - 1, frames - 1)),
       _ => ((le ?? ls ?? start) + 1, frames),
     };
     return lo <= hi ? (lo, hi) : null;
@@ -360,7 +380,10 @@ class _MarkerEditor extends StatelessWidget {
         Text(samplePosition(from, rate), style: t.cap),
         Expanded(
           child: Text(
-            zoom == 1
+            !m.inOrder
+                ? "The file's markers are out of order: start, loop start, "
+                      'loop end, end'
+                : zoom == 1
                 ? 'Tap the waveform to place $label'
                 : 'Zoomed ${_zooms[zoom]} around $label',
             key: ValueKey('sample-caption-$osc'),
