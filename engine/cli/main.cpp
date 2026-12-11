@@ -31,6 +31,7 @@
 #include "server/live_handler.h"
 #include "server/pieces_handler.h"
 #include "server/player_handler.h"
+#include "server/sample_handler.h"
 #include "server/send_handler.h"
 #include "server/server.h"
 #include "send/udp_link.h"
@@ -308,7 +309,10 @@ int cmdServe(int argc, char** argv) {
 	                                   deluge::engine::server::MessageSender& sender) {
 		piecesHandler.roll(msg, baseXml, sender);
 	};
-	deluge::engine::server::LiveHandler liveHandler(live, std::move(liveConfig), playerHandler);
+	// The sample browser's reads (E53): from the current card's folder, on a thread of their own.
+	deluge::engine::server::SampleHandler sampleHandler([&piecesHandler] { return piecesHandler.cardFolder(); },
+	                                                    playerHandler);
+	deluge::engine::server::LiveHandler liveHandler(live, std::move(liveConfig), sampleHandler);
 
 	// Send to a Deluge (E61, spec-v2 §7.1): over UDP to a fake Deluge with --deluge-udp (CoreMIDI off for it), else
 	// through CoreMIDI unless --no-midi.

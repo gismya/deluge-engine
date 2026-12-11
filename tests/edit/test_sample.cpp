@@ -504,6 +504,47 @@ void testDrum(core::Engine& engine) {
 	CHECK_MSG(sameValues(fresh, engine.soundState(), &diff), diff);
 }
 
+// OpenSound{kit_from_sample} (spec-v2 §13.3): an unsaved Kit with the firmware's new drum, selected, playing the
+// sample and named after it; when it can't be made, the sound open before stays.
+void testKitFromSample(core::Engine& engine) {
+	const core::SoundState sine = open(engine, kSine, "GEN Sine Sub");
+	CHECK_MSG(sine.ok, sine.error);
+	core::OpenSoundRequest r;
+	r.kitFromSample = kRide;
+	r.name = "GEN Ride 1 Kit";
+	const core::SoundState kit = engine.openSound(r);
+	CHECK_MSG(kit.ok, kit.error);
+	CHECK(kit.kind == "kit" && kit.name == "GEN Ride 1 Kit" && kit.sourcePath.empty());
+	CHECK(kit.drums.size() == 1);
+	if (kit.drums.size() == 1) {
+		CHECK_MSG(kit.drums[0].name == "GEN Ride 1", kit.drums[0].name);
+		CHECK(kit.drums[0].kind == "sound" && kit.drums[0].samplePath == kRide);
+	}
+	CHECK(textOf(kit, "soundSources.0.osc1.fileName") == kRide);
+	CHECK(numberOf(kit, "soundSources.0.osc1.zone.endSamplePos") > 1000);
+	const std::string xml = written(engine);
+	CHECK_MSG(xml.find("<selectedDrumIndex>0</selectedDrumIndex>") != std::string::npos, xml.substr(0, 400));
+	CHECK(engine.editorNote(true, 36, 100));
+	renderUntil(engine, 0.05, [] { return false; });
+	CHECK(engine.kitDrumVoiceCount(0) > 0);
+	engine.editorNote(false, 36, 0);
+	renderUntil(engine, 10.0, [&] { return engine.soundVoiceCount() == 0; });
+	CHECK_MSG(openXml(engine, xml).ok, "the new Kit reopens");
+	CHECK_MSG(written(engine) == xml, "and re-writes byte for byte");
+
+	// Refused: the sound open before stays.
+	open(engine, kSine, "GEN Sine Sub");
+	const std::string before = written(engine);
+	r.kitFromSample = "SAMPLES/NOT THERE.wav";
+	core::SoundState no = engine.openSound(r);
+	CHECK(!no.ok && no.error.find("no such sample") != std::string::npos);
+	r.kitFromSample = kKit; // not a sample: the firmware won't load it
+	no = engine.openSound(r);
+	CHECK_MSG(!no.ok, no.error);
+	CHECK(engine.soundState().kind == "synth");
+	CHECK_MSG(written(engine) == before, "the Synth open before comes back");
+}
+
 bool boot(core::Engine& engine, const std::string& card, const std::string& tmp) {
 	core::Config cfg;
 	cfg.cardFolder = card;
@@ -530,6 +571,7 @@ int runEngineTests(const std::string& card, const std::string& tmp) {
 	testRefusals(engine);
 	testMultisample(engine);
 	testDrum(engine);
+	testKitFromSample(engine);
 	renderUntil(engine, 10.0, [&] { return engine.voiceCount() == 0; });
 	CHECK(engine.voiceCount() == 0);
 	CHECK(engine.dmaOverruns() == overrunsAtBoot);

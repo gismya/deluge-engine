@@ -691,6 +691,14 @@ class FakeBackend extends Backend {
       // Kits (spec-v2 §13.1): offered with `kits`.
       case pb.ToEngine_Kind.editKit:
         _editorCommand(message, 'edit_kit', Capabilities.kits);
+      // Samples (E53): the fake has none yet (G32), and doesn't offer
+      // `samples`.
+      case pb.ToEngine_Kind.listFolder:
+        _emitUnimplemented('list_folder');
+      case pb.ToEngine_Kind.getWaveform:
+        _emitUnimplemented('get_waveform');
+      case pb.ToEngine_Kind.importSample:
+        _emitUnimplemented('import_sample');
       case pb.ToEngine_Kind.notSet:
         _emit(
           pb.FromEngine(

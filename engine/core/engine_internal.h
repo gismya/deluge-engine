@@ -47,8 +47,9 @@ InstrumentClip* editorClip();
 // mode; an open one is released and freed once silent. Its clip becomes the current clip. The caller holds a
 // SetupBusy (the load yields to the scheduler). False with why; the old sound stays then.
 bool loadEditorInstrument(Engine& engine, const std::string& path, bool kit, std::string* error);
-// As loadEditorInstrument, with the firmware's own new synth (Sound::setupAsBlankSynth) instead of a file (E50).
-bool loadBlankEditorInstrument(Engine& engine, std::string* error);
+// As loadEditorInstrument, with the firmware's own new synth (Sound::setupAsBlankSynth) instead of a file (E50), or
+// its new Kit, which has no drums (E53).
+bool loadBlankEditorInstrument(Engine& engine, std::string* error, bool kit = false);
 // Releases the Editor sound's notes; it is freed once silent.
 void releaseEditorInstrument();
 // edit/editor.cpp: unloadSetup() freed the Editor sound: forget its name, path and ramps.

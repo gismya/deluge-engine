@@ -1,6 +1,8 @@
 // The editor's messages (E44). See editor_messages.h.
 #include "server/editor_messages.h"
 
+#include "server/sample_files.h"
+
 #include <algorithm>
 #include <cstdint>
 #include <string>
@@ -64,6 +66,12 @@ core::OpenSoundRequest openSoundRequestFrom(const proto::OpenSound& msg) {
 	r.xml = msg.xml();
 	r.name = msg.name();
 	r.sourcePath = msg.source_path();
+	if (msg.source_case() == proto::OpenSound::kKitFromSample) {
+		// Spec-v2 §13.3: an unsaved Kit named after the sample ("GEN Clap 1 Kit"); the GUI's name and path aren't used.
+		r.kitFromSample = msg.kit_from_sample();
+		r.name = sample_files::kitNameFromSample(r.kitFromSample);
+		r.sourcePath.clear();
+	}
 	return r;
 }
 

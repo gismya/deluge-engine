@@ -44,6 +44,9 @@ enum ToEngine_Kind {
   cancelSend,
   roll,
   editKit,
+  listFolder,
+  getWaveform,
+  importSample,
   notSet
 }
 
@@ -71,6 +74,9 @@ class ToEngine extends $pb.GeneratedMessage {
     CancelSend? cancelSend,
     Roll? roll,
     EditKit? editKit,
+    ListFolder? listFolder,
+    GetWaveform? getWaveform,
+    ImportSample? importSample,
   }) {
     final result = ToEngine._();
     if (setCard != null) result.setCard = setCard;
@@ -95,6 +101,9 @@ class ToEngine extends $pb.GeneratedMessage {
     if (cancelSend != null) result.cancelSend = cancelSend;
     if (roll != null) result.roll = roll;
     if (editKit != null) result.editKit = editKit;
+    if (listFolder != null) result.listFolder = listFolder;
+    if (getWaveform != null) result.getWaveform = getWaveform;
+    if (importSample != null) result.importSample = importSample;
     return result;
   }
 
@@ -130,6 +139,9 @@ class ToEngine extends $pb.GeneratedMessage {
     20: ToEngine_Kind.cancelSend,
     21: ToEngine_Kind.roll,
     22: ToEngine_Kind.editKit,
+    23: ToEngine_Kind.listFolder,
+    24: ToEngine_Kind.getWaveform,
+    25: ToEngine_Kind.importSample,
     0: ToEngine_Kind.notSet
   };
   static final $pb.BuilderInfo _i = $pb.BuilderInfo(
@@ -159,7 +171,10 @@ class ToEngine extends $pb.GeneratedMessage {
       19,
       20,
       21,
-      22
+      22,
+      23,
+      24,
+      25
     ])
     ..aOM<SetCard>(1, _omitFieldNames ? '' : 'setCard',
         subBuilder: SetCard.$_createMessage)
@@ -205,6 +220,12 @@ class ToEngine extends $pb.GeneratedMessage {
         subBuilder: Roll.$_createMessage)
     ..aOM<EditKit>(22, _omitFieldNames ? '' : 'editKit',
         subBuilder: EditKit.$_createMessage)
+    ..aOM<ListFolder>(23, _omitFieldNames ? '' : 'listFolder',
+        subBuilder: ListFolder.$_createMessage)
+    ..aOM<GetWaveform>(24, _omitFieldNames ? '' : 'getWaveform',
+        subBuilder: GetWaveform.$_createMessage)
+    ..aOM<ImportSample>(25, _omitFieldNames ? '' : 'importSample',
+        subBuilder: ImportSample.$_createMessage)
     ..hasRequiredFields = false;
 
   @$core.Deprecated('See https://github.com/google/protobuf.dart/issues/998.')
@@ -249,6 +270,9 @@ class ToEngine extends $pb.GeneratedMessage {
   @$pb.TagNumber(20)
   @$pb.TagNumber(21)
   @$pb.TagNumber(22)
+  @$pb.TagNumber(23)
+  @$pb.TagNumber(24)
+  @$pb.TagNumber(25)
   ToEngine_Kind whichKind() => _ToEngine_KindByTag[$_whichOneof(0)]!;
   @$pb.TagNumber(1)
   @$pb.TagNumber(2)
@@ -272,6 +296,9 @@ class ToEngine extends $pb.GeneratedMessage {
   @$pb.TagNumber(20)
   @$pb.TagNumber(21)
   @$pb.TagNumber(22)
+  @$pb.TagNumber(23)
+  @$pb.TagNumber(24)
+  @$pb.TagNumber(25)
   void clearKind() => $_clearField($_whichOneof(0));
 
   /// Card, Setup, devices, lifecycle (spec §7.4)
@@ -521,6 +548,40 @@ class ToEngine extends $pb.GeneratedMessage {
   void clearEditKit() => $_clearField(22);
   @$pb.TagNumber(22)
   EditKit ensureEditKit() => $_ensure(21);
+
+  /// Samples (spec-v2 §13.2, §13.3)
+  @$pb.TagNumber(23)
+  ListFolder get listFolder => $_getN(22);
+  @$pb.TagNumber(23)
+  set listFolder(ListFolder value) => $_setField(23, value);
+  @$pb.TagNumber(23)
+  $core.bool hasListFolder() => $_has(22);
+  @$pb.TagNumber(23)
+  void clearListFolder() => $_clearField(23);
+  @$pb.TagNumber(23)
+  ListFolder ensureListFolder() => $_ensure(22);
+
+  @$pb.TagNumber(24)
+  GetWaveform get getWaveform => $_getN(23);
+  @$pb.TagNumber(24)
+  set getWaveform(GetWaveform value) => $_setField(24, value);
+  @$pb.TagNumber(24)
+  $core.bool hasGetWaveform() => $_has(23);
+  @$pb.TagNumber(24)
+  void clearGetWaveform() => $_clearField(24);
+  @$pb.TagNumber(24)
+  GetWaveform ensureGetWaveform() => $_ensure(23);
+
+  @$pb.TagNumber(25)
+  ImportSample get importSample => $_getN(24);
+  @$pb.TagNumber(25)
+  set importSample(ImportSample value) => $_setField(25, value);
+  @$pb.TagNumber(25)
+  $core.bool hasImportSample() => $_has(24);
+  @$pb.TagNumber(25)
+  void clearImportSample() => $_clearField(25);
+  @$pb.TagNumber(25)
+  ImportSample ensureImportSample() => $_ensure(24);
 }
 
 enum FromEngine_Kind {
@@ -549,6 +610,9 @@ enum FromEngine_Kind {
   rollDone,
   rollFailed,
   kitChanged,
+  folderListing,
+  waveform,
+  sampleImported,
   notSet
 }
 
@@ -579,6 +643,9 @@ class FromEngine extends $pb.GeneratedMessage {
     RollDone? rollDone,
     RollFailed? rollFailed,
     KitChanged? kitChanged,
+    FolderListing? folderListing,
+    Waveform? waveform,
+    SampleImported? sampleImported,
   }) {
     final result = FromEngine._();
     if (hello != null) result.hello = hello;
@@ -606,6 +673,9 @@ class FromEngine extends $pb.GeneratedMessage {
     if (rollDone != null) result.rollDone = rollDone;
     if (rollFailed != null) result.rollFailed = rollFailed;
     if (kitChanged != null) result.kitChanged = kitChanged;
+    if (folderListing != null) result.folderListing = folderListing;
+    if (waveform != null) result.waveform = waveform;
+    if (sampleImported != null) result.sampleImported = sampleImported;
     return result;
   }
 
@@ -644,6 +714,9 @@ class FromEngine extends $pb.GeneratedMessage {
     23: FromEngine_Kind.rollDone,
     24: FromEngine_Kind.rollFailed,
     25: FromEngine_Kind.kitChanged,
+    26: FromEngine_Kind.folderListing,
+    27: FromEngine_Kind.waveform,
+    28: FromEngine_Kind.sampleImported,
     0: FromEngine_Kind.notSet
   };
   static final $pb.BuilderInfo _i = $pb.BuilderInfo(
@@ -676,7 +749,10 @@ class FromEngine extends $pb.GeneratedMessage {
       22,
       23,
       24,
-      25
+      25,
+      26,
+      27,
+      28
     ])
     ..aOM<Hello>(1, _omitFieldNames ? '' : 'hello',
         subBuilder: Hello.$_createMessage)
@@ -728,6 +804,12 @@ class FromEngine extends $pb.GeneratedMessage {
         subBuilder: RollFailed.$_createMessage)
     ..aOM<KitChanged>(25, _omitFieldNames ? '' : 'kitChanged',
         subBuilder: KitChanged.$_createMessage)
+    ..aOM<FolderListing>(26, _omitFieldNames ? '' : 'folderListing',
+        subBuilder: FolderListing.$_createMessage)
+    ..aOM<Waveform>(27, _omitFieldNames ? '' : 'waveform',
+        subBuilder: Waveform.$_createMessage)
+    ..aOM<SampleImported>(28, _omitFieldNames ? '' : 'sampleImported',
+        subBuilder: SampleImported.$_createMessage)
     ..hasRequiredFields = false;
 
   @$core.Deprecated('See https://github.com/google/protobuf.dart/issues/998.')
@@ -775,6 +857,9 @@ class FromEngine extends $pb.GeneratedMessage {
   @$pb.TagNumber(23)
   @$pb.TagNumber(24)
   @$pb.TagNumber(25)
+  @$pb.TagNumber(26)
+  @$pb.TagNumber(27)
+  @$pb.TagNumber(28)
   FromEngine_Kind whichKind() => _FromEngine_KindByTag[$_whichOneof(0)]!;
   @$pb.TagNumber(1)
   @$pb.TagNumber(2)
@@ -801,6 +886,9 @@ class FromEngine extends $pb.GeneratedMessage {
   @$pb.TagNumber(23)
   @$pb.TagNumber(24)
   @$pb.TagNumber(25)
+  @$pb.TagNumber(26)
+  @$pb.TagNumber(27)
+  @$pb.TagNumber(28)
   void clearKind() => $_clearField($_whichOneof(0));
 
   /// Session, card, Setup, devices, status (spec §7.2, §7.4, §7.7)
@@ -1084,6 +1172,40 @@ class FromEngine extends $pb.GeneratedMessage {
   void clearKitChanged() => $_clearField(25);
   @$pb.TagNumber(25)
   KitChanged ensureKitChanged() => $_ensure(24);
+
+  /// Samples (spec-v2 §13.2, §13.3)
+  @$pb.TagNumber(26)
+  FolderListing get folderListing => $_getN(25);
+  @$pb.TagNumber(26)
+  set folderListing(FolderListing value) => $_setField(26, value);
+  @$pb.TagNumber(26)
+  $core.bool hasFolderListing() => $_has(25);
+  @$pb.TagNumber(26)
+  void clearFolderListing() => $_clearField(26);
+  @$pb.TagNumber(26)
+  FolderListing ensureFolderListing() => $_ensure(25);
+
+  @$pb.TagNumber(27)
+  Waveform get waveform => $_getN(26);
+  @$pb.TagNumber(27)
+  set waveform(Waveform value) => $_setField(27, value);
+  @$pb.TagNumber(27)
+  $core.bool hasWaveform() => $_has(26);
+  @$pb.TagNumber(27)
+  void clearWaveform() => $_clearField(27);
+  @$pb.TagNumber(27)
+  Waveform ensureWaveform() => $_ensure(26);
+
+  @$pb.TagNumber(28)
+  SampleImported get sampleImported => $_getN(27);
+  @$pb.TagNumber(28)
+  set sampleImported(SampleImported value) => $_setField(28, value);
+  @$pb.TagNumber(28)
+  $core.bool hasSampleImported() => $_has(27);
+  @$pb.TagNumber(28)
+  void clearSampleImported() => $_clearField(28);
+  @$pb.TagNumber(28)
+  SampleImported ensureSampleImported() => $_ensure(27);
 }
 
 class SetCard extends $pb.GeneratedMessage {
@@ -4856,7 +4978,7 @@ class PatchCable extends $pb.GeneratedMessage {
   void clearPolarity() => $_clearField(4);
 }
 
-enum OpenSound_Source { path, xml, notSet }
+enum OpenSound_Source { path, xml, kitFromSample, notSet }
 
 class OpenSound extends $pb.GeneratedMessage {
   factory OpenSound({
@@ -4864,12 +4986,14 @@ class OpenSound extends $pb.GeneratedMessage {
     $core.String? xml,
     $core.String? name,
     $core.String? sourcePath,
+    $core.String? kitFromSample,
   }) {
     final result = OpenSound._();
     if (path != null) result.path = path;
     if (xml != null) result.xml = xml;
     if (name != null) result.name = name;
     if (sourcePath != null) result.sourcePath = sourcePath;
+    if (kitFromSample != null) result.kitFromSample = kitFromSample;
     return result;
   }
 
@@ -4885,6 +5009,7 @@ class OpenSound extends $pb.GeneratedMessage {
   static const $core.Map<$core.int, OpenSound_Source> _OpenSound_SourceByTag = {
     1: OpenSound_Source.path,
     2: OpenSound_Source.xml,
+    5: OpenSound_Source.kitFromSample,
     0: OpenSound_Source.notSet
   };
   static final $pb.BuilderInfo _i = $pb.BuilderInfo(
@@ -4892,11 +5017,12 @@ class OpenSound extends $pb.GeneratedMessage {
       package:
           const $pb.PackageName(_omitMessageNames ? '' : 'deluge.engine.proto'),
       createEmptyInstance: OpenSound.$_createMessage)
-    ..oo(0, [1, 2])
+    ..oo(0, [1, 2, 5])
     ..aOS(1, _omitFieldNames ? '' : 'path')
     ..aOS(2, _omitFieldNames ? '' : 'xml')
     ..aOS(3, _omitFieldNames ? '' : 'name')
     ..aOS(4, _omitFieldNames ? '' : 'sourcePath')
+    ..aOS(5, _omitFieldNames ? '' : 'kitFromSample')
     ..hasRequiredFields = false;
 
   @$core.Deprecated('See https://github.com/google/protobuf.dart/issues/998.')
@@ -4921,9 +5047,11 @@ class OpenSound extends $pb.GeneratedMessage {
 
   @$pb.TagNumber(1)
   @$pb.TagNumber(2)
+  @$pb.TagNumber(5)
   OpenSound_Source whichSource() => _OpenSound_SourceByTag[$_whichOneof(0)]!;
   @$pb.TagNumber(1)
   @$pb.TagNumber(2)
+  @$pb.TagNumber(5)
   void clearSource() => $_clearField($_whichOneof(0));
 
   @$pb.TagNumber(1)
@@ -4961,6 +5089,17 @@ class OpenSound extends $pb.GeneratedMessage {
   $core.bool hasSourcePath() => $_has(3);
   @$pb.TagNumber(4)
   void clearSourcePath() => $_clearField(4);
+
+  /// A new unsaved Kit with one drum playing this card sample (spec-v2 §13.3), named after it ("GEN Clap 1 Kit"):
+  /// `name` and `source_path` are ignored.
+  @$pb.TagNumber(5)
+  $core.String get kitFromSample => $_getSZ(4);
+  @$pb.TagNumber(5)
+  set kitFromSample($core.String value) => $_setString(4, value);
+  @$pb.TagNumber(5)
+  $core.bool hasKitFromSample() => $_has(4);
+  @$pb.TagNumber(5)
+  void clearKitFromSample() => $_clearField(5);
 }
 
 class CloseSound extends $pb.GeneratedMessage {
@@ -6451,6 +6590,649 @@ class KitChanged extends $pb.GeneratedMessage {
   /// Kit comes back byte for byte (the file stores the selection as its selectedDrumIndex).
   @$pb.TagNumber(7)
   $pb.PbList<$core.bool> get removedSelected => $_getList(6);
+}
+
+/// A card folder's listing (from the Backend's card folder): `SAMPLES` or `DX7` or a folder under one. Answered by
+/// FolderListing, or ErrorReply{list_folder}, one per request in the order they came.
+class ListFolder extends $pb.GeneratedMessage {
+  factory ListFolder({
+    $core.String? path,
+  }) {
+    final result = ListFolder._();
+    if (path != null) result.path = path;
+    return result;
+  }
+
+  ListFolder._();
+
+  factory ListFolder.fromBuffer($core.List<$core.int> data,
+          [$pb.ExtensionRegistry registry = $pb.ExtensionRegistry.EMPTY]) =>
+      ListFolder()..mergeFromBuffer(data, registry);
+  factory ListFolder.fromJson($core.String json,
+          [$pb.ExtensionRegistry registry = $pb.ExtensionRegistry.EMPTY]) =>
+      ListFolder()..mergeFromJson(json, registry);
+
+  static final $pb.BuilderInfo _i = $pb.BuilderInfo(
+      _omitMessageNames ? '' : 'ListFolder',
+      package:
+          const $pb.PackageName(_omitMessageNames ? '' : 'deluge.engine.proto'),
+      createEmptyInstance: ListFolder.$_createMessage)
+    ..aOS(1, _omitFieldNames ? '' : 'path')
+    ..hasRequiredFields = false;
+
+  @$core.Deprecated('See https://github.com/google/protobuf.dart/issues/998.')
+  ListFolder clone() => deepCopy();
+  @$core.Deprecated('See https://github.com/google/protobuf.dart/issues/998.')
+  ListFolder copyWith(void Function(ListFolder) updates) =>
+      super.copyWith((message) => updates(message as ListFolder)) as ListFolder;
+
+  @$core.override
+  $pb.BuilderInfo get info_ => _i;
+
+  @$core.pragma('dart2js:noInline')
+  @$core.Deprecated('Use ListFolder() / ListFolder.new instead')
+  static ListFolder create() => ListFolder._();
+  static $pb.GeneratedMessage $_createMessage() => ListFolder._();
+  @$core.override
+  ListFolder createEmptyInstance() => ListFolder._();
+  @$core.pragma('dart2js:noInline')
+  static ListFolder getDefault() => _defaultInstance ??=
+      $pb.GeneratedMessage.$_defaultFor<ListFolder>(ListFolder.$_createMessage);
+  static ListFolder? _defaultInstance;
+
+  @$pb.TagNumber(1)
+  $core.String get path => $_getSZ(0);
+  @$pb.TagNumber(1)
+  set path($core.String value) => $_setString(0, value);
+  @$pb.TagNumber(1)
+  $core.bool hasPath() => $_has(0);
+  @$pb.TagNumber(1)
+  void clearPath() => $_clearField(1);
+}
+
+class FolderEntry extends $pb.GeneratedMessage {
+  factory FolderEntry({
+    $core.String? name,
+    $core.int? fileCount,
+  }) {
+    final result = FolderEntry._();
+    if (name != null) result.name = name;
+    if (fileCount != null) result.fileCount = fileCount;
+    return result;
+  }
+
+  FolderEntry._();
+
+  factory FolderEntry.fromBuffer($core.List<$core.int> data,
+          [$pb.ExtensionRegistry registry = $pb.ExtensionRegistry.EMPTY]) =>
+      FolderEntry()..mergeFromBuffer(data, registry);
+  factory FolderEntry.fromJson($core.String json,
+          [$pb.ExtensionRegistry registry = $pb.ExtensionRegistry.EMPTY]) =>
+      FolderEntry()..mergeFromJson(json, registry);
+
+  static final $pb.BuilderInfo _i = $pb.BuilderInfo(
+      _omitMessageNames ? '' : 'FolderEntry',
+      package:
+          const $pb.PackageName(_omitMessageNames ? '' : 'deluge.engine.proto'),
+      createEmptyInstance: FolderEntry.$_createMessage)
+    ..aOS(1, _omitFieldNames ? '' : 'name')
+    ..aI(2, _omitFieldNames ? '' : 'fileCount', fieldType: $pb.PbFieldType.OU3)
+    ..hasRequiredFields = false;
+
+  @$core.Deprecated('See https://github.com/google/protobuf.dart/issues/998.')
+  FolderEntry clone() => deepCopy();
+  @$core.Deprecated('See https://github.com/google/protobuf.dart/issues/998.')
+  FolderEntry copyWith(void Function(FolderEntry) updates) =>
+      super.copyWith((message) => updates(message as FolderEntry))
+          as FolderEntry;
+
+  @$core.override
+  $pb.BuilderInfo get info_ => _i;
+
+  @$core.pragma('dart2js:noInline')
+  @$core.Deprecated('Use FolderEntry() / FolderEntry.new instead')
+  static FolderEntry create() => FolderEntry._();
+  static $pb.GeneratedMessage $_createMessage() => FolderEntry._();
+  @$core.override
+  FolderEntry createEmptyInstance() => FolderEntry._();
+  @$core.pragma('dart2js:noInline')
+  static FolderEntry getDefault() =>
+      _defaultInstance ??= $pb.GeneratedMessage.$_defaultFor<FolderEntry>(
+          FolderEntry.$_createMessage);
+  static FolderEntry? _defaultInstance;
+
+  @$pb.TagNumber(1)
+  $core.String get name => $_getSZ(0);
+  @$pb.TagNumber(1)
+  set name($core.String value) => $_setString(0, value);
+  @$pb.TagNumber(1)
+  $core.bool hasName() => $_has(0);
+  @$pb.TagNumber(1)
+  void clearName() => $_clearField(1);
+
+  @$pb.TagNumber(2)
+  $core.int get fileCount => $_getIZ(1);
+  @$pb.TagNumber(2)
+  set fileCount($core.int value) => $_setUnsignedInt32(1, value);
+  @$pb.TagNumber(2)
+  $core.bool hasFileCount() => $_has(1);
+  @$pb.TagNumber(2)
+  void clearFileCount() => $_clearField(2);
+}
+
+class FileEntry extends $pb.GeneratedMessage {
+  factory FileEntry({
+    $core.String? name,
+    $fixnum.Int64? size,
+  }) {
+    final result = FileEntry._();
+    if (name != null) result.name = name;
+    if (size != null) result.size = size;
+    return result;
+  }
+
+  FileEntry._();
+
+  factory FileEntry.fromBuffer($core.List<$core.int> data,
+          [$pb.ExtensionRegistry registry = $pb.ExtensionRegistry.EMPTY]) =>
+      FileEntry()..mergeFromBuffer(data, registry);
+  factory FileEntry.fromJson($core.String json,
+          [$pb.ExtensionRegistry registry = $pb.ExtensionRegistry.EMPTY]) =>
+      FileEntry()..mergeFromJson(json, registry);
+
+  static final $pb.BuilderInfo _i = $pb.BuilderInfo(
+      _omitMessageNames ? '' : 'FileEntry',
+      package:
+          const $pb.PackageName(_omitMessageNames ? '' : 'deluge.engine.proto'),
+      createEmptyInstance: FileEntry.$_createMessage)
+    ..aOS(1, _omitFieldNames ? '' : 'name')
+    ..a<$fixnum.Int64>(2, _omitFieldNames ? '' : 'size', $pb.PbFieldType.OU6,
+        defaultOrMaker: $fixnum.Int64.ZERO)
+    ..hasRequiredFields = false;
+
+  @$core.Deprecated('See https://github.com/google/protobuf.dart/issues/998.')
+  FileEntry clone() => deepCopy();
+  @$core.Deprecated('See https://github.com/google/protobuf.dart/issues/998.')
+  FileEntry copyWith(void Function(FileEntry) updates) =>
+      super.copyWith((message) => updates(message as FileEntry)) as FileEntry;
+
+  @$core.override
+  $pb.BuilderInfo get info_ => _i;
+
+  @$core.pragma('dart2js:noInline')
+  @$core.Deprecated('Use FileEntry() / FileEntry.new instead')
+  static FileEntry create() => FileEntry._();
+  static $pb.GeneratedMessage $_createMessage() => FileEntry._();
+  @$core.override
+  FileEntry createEmptyInstance() => FileEntry._();
+  @$core.pragma('dart2js:noInline')
+  static FileEntry getDefault() => _defaultInstance ??=
+      $pb.GeneratedMessage.$_defaultFor<FileEntry>(FileEntry.$_createMessage);
+  static FileEntry? _defaultInstance;
+
+  @$pb.TagNumber(1)
+  $core.String get name => $_getSZ(0);
+  @$pb.TagNumber(1)
+  set name($core.String value) => $_setString(0, value);
+  @$pb.TagNumber(1)
+  $core.bool hasName() => $_has(0);
+  @$pb.TagNumber(1)
+  void clearName() => $_clearField(1);
+
+  @$pb.TagNumber(2)
+  $fixnum.Int64 get size => $_getI64(1);
+  @$pb.TagNumber(2)
+  set size($fixnum.Int64 value) => $_setInt64(1, value);
+  @$pb.TagNumber(2)
+  $core.bool hasSize() => $_has(1);
+  @$pb.TagNumber(2)
+  void clearSize() => $_clearField(2);
+}
+
+class FolderListing extends $pb.GeneratedMessage {
+  factory FolderListing({
+    $core.String? path,
+    $core.Iterable<FolderEntry>? folders,
+    $core.Iterable<FileEntry>? files,
+  }) {
+    final result = FolderListing._();
+    if (path != null) result.path = path;
+    if (folders != null) result.folders.addAll(folders);
+    if (files != null) result.files.addAll(files);
+    return result;
+  }
+
+  FolderListing._();
+
+  factory FolderListing.fromBuffer($core.List<$core.int> data,
+          [$pb.ExtensionRegistry registry = $pb.ExtensionRegistry.EMPTY]) =>
+      FolderListing()..mergeFromBuffer(data, registry);
+  factory FolderListing.fromJson($core.String json,
+          [$pb.ExtensionRegistry registry = $pb.ExtensionRegistry.EMPTY]) =>
+      FolderListing()..mergeFromJson(json, registry);
+
+  static final $pb.BuilderInfo _i = $pb.BuilderInfo(
+      _omitMessageNames ? '' : 'FolderListing',
+      package:
+          const $pb.PackageName(_omitMessageNames ? '' : 'deluge.engine.proto'),
+      createEmptyInstance: FolderListing.$_createMessage)
+    ..aOS(1, _omitFieldNames ? '' : 'path')
+    ..pPM<FolderEntry>(2, _omitFieldNames ? '' : 'folders',
+        subBuilder: FolderEntry.$_createMessage)
+    ..pPM<FileEntry>(3, _omitFieldNames ? '' : 'files',
+        subBuilder: FileEntry.$_createMessage)
+    ..hasRequiredFields = false;
+
+  @$core.Deprecated('See https://github.com/google/protobuf.dart/issues/998.')
+  FolderListing clone() => deepCopy();
+  @$core.Deprecated('See https://github.com/google/protobuf.dart/issues/998.')
+  FolderListing copyWith(void Function(FolderListing) updates) =>
+      super.copyWith((message) => updates(message as FolderListing))
+          as FolderListing;
+
+  @$core.override
+  $pb.BuilderInfo get info_ => _i;
+
+  @$core.pragma('dart2js:noInline')
+  @$core.Deprecated('Use FolderListing() / FolderListing.new instead')
+  static FolderListing create() => FolderListing._();
+  static $pb.GeneratedMessage $_createMessage() => FolderListing._();
+  @$core.override
+  FolderListing createEmptyInstance() => FolderListing._();
+  @$core.pragma('dart2js:noInline')
+  static FolderListing getDefault() =>
+      _defaultInstance ??= $pb.GeneratedMessage.$_defaultFor<FolderListing>(
+          FolderListing.$_createMessage);
+  static FolderListing? _defaultInstance;
+
+  @$pb.TagNumber(1)
+  $core.String get path => $_getSZ(0);
+  @$pb.TagNumber(1)
+  set path($core.String value) => $_setString(0, value);
+  @$pb.TagNumber(1)
+  $core.bool hasPath() => $_has(0);
+  @$pb.TagNumber(1)
+  void clearPath() => $_clearField(1);
+
+  @$pb.TagNumber(2)
+  $pb.PbList<FolderEntry> get folders => $_getList(1);
+
+  @$pb.TagNumber(3)
+  $pb.PbList<FileEntry> get files => $_getList(2);
+}
+
+/// A WAV's waveform over a range of its frames (the whole file without one). Answered by Waveform, or
+/// ErrorReply{get_waveform} for a range outside the file or start_frame >= end_frame (never clamped), one per request in
+/// the order they came.
+class GetWaveform extends $pb.GeneratedMessage {
+  factory GetWaveform({
+    $core.String? path,
+    $fixnum.Int64? startFrame,
+    $fixnum.Int64? endFrame,
+  }) {
+    final result = GetWaveform._();
+    if (path != null) result.path = path;
+    if (startFrame != null) result.startFrame = startFrame;
+    if (endFrame != null) result.endFrame = endFrame;
+    return result;
+  }
+
+  GetWaveform._();
+
+  factory GetWaveform.fromBuffer($core.List<$core.int> data,
+          [$pb.ExtensionRegistry registry = $pb.ExtensionRegistry.EMPTY]) =>
+      GetWaveform()..mergeFromBuffer(data, registry);
+  factory GetWaveform.fromJson($core.String json,
+          [$pb.ExtensionRegistry registry = $pb.ExtensionRegistry.EMPTY]) =>
+      GetWaveform()..mergeFromJson(json, registry);
+
+  static final $pb.BuilderInfo _i = $pb.BuilderInfo(
+      _omitMessageNames ? '' : 'GetWaveform',
+      package:
+          const $pb.PackageName(_omitMessageNames ? '' : 'deluge.engine.proto'),
+      createEmptyInstance: GetWaveform.$_createMessage)
+    ..aOS(1, _omitFieldNames ? '' : 'path')
+    ..a<$fixnum.Int64>(
+        2, _omitFieldNames ? '' : 'startFrame', $pb.PbFieldType.OU6,
+        defaultOrMaker: $fixnum.Int64.ZERO)
+    ..a<$fixnum.Int64>(
+        3, _omitFieldNames ? '' : 'endFrame', $pb.PbFieldType.OU6,
+        defaultOrMaker: $fixnum.Int64.ZERO)
+    ..hasRequiredFields = false;
+
+  @$core.Deprecated('See https://github.com/google/protobuf.dart/issues/998.')
+  GetWaveform clone() => deepCopy();
+  @$core.Deprecated('See https://github.com/google/protobuf.dart/issues/998.')
+  GetWaveform copyWith(void Function(GetWaveform) updates) =>
+      super.copyWith((message) => updates(message as GetWaveform))
+          as GetWaveform;
+
+  @$core.override
+  $pb.BuilderInfo get info_ => _i;
+
+  @$core.pragma('dart2js:noInline')
+  @$core.Deprecated('Use GetWaveform() / GetWaveform.new instead')
+  static GetWaveform create() => GetWaveform._();
+  static $pb.GeneratedMessage $_createMessage() => GetWaveform._();
+  @$core.override
+  GetWaveform createEmptyInstance() => GetWaveform._();
+  @$core.pragma('dart2js:noInline')
+  static GetWaveform getDefault() =>
+      _defaultInstance ??= $pb.GeneratedMessage.$_defaultFor<GetWaveform>(
+          GetWaveform.$_createMessage);
+  static GetWaveform? _defaultInstance;
+
+  @$pb.TagNumber(1)
+  $core.String get path => $_getSZ(0);
+  @$pb.TagNumber(1)
+  set path($core.String value) => $_setString(0, value);
+  @$pb.TagNumber(1)
+  $core.bool hasPath() => $_has(0);
+  @$pb.TagNumber(1)
+  void clearPath() => $_clearField(1);
+
+  @$pb.TagNumber(2)
+  $fixnum.Int64 get startFrame => $_getI64(1);
+  @$pb.TagNumber(2)
+  set startFrame($fixnum.Int64 value) => $_setInt64(1, value);
+  @$pb.TagNumber(2)
+  $core.bool hasStartFrame() => $_has(1);
+  @$pb.TagNumber(2)
+  void clearStartFrame() => $_clearField(2);
+
+  @$pb.TagNumber(3)
+  $fixnum.Int64 get endFrame => $_getI64(2);
+  @$pb.TagNumber(3)
+  set endFrame($fixnum.Int64 value) => $_setInt64(2, value);
+  @$pb.TagNumber(3)
+  $core.bool hasEndFrame() => $_has(2);
+  @$pb.TagNumber(3)
+  void clearEndFrame() => $_clearField(3);
+}
+
+class Waveform extends $pb.GeneratedMessage {
+  factory Waveform({
+    $core.String? path,
+    $fixnum.Int64? frames,
+    $core.int? sampleRate,
+    $fixnum.Int64? startFrame,
+    $fixnum.Int64? endFrame,
+    $core.Iterable<PeakPair>? peaks,
+    $core.int? cycleFrames,
+  }) {
+    final result = Waveform._();
+    if (path != null) result.path = path;
+    if (frames != null) result.frames = frames;
+    if (sampleRate != null) result.sampleRate = sampleRate;
+    if (startFrame != null) result.startFrame = startFrame;
+    if (endFrame != null) result.endFrame = endFrame;
+    if (peaks != null) result.peaks.addAll(peaks);
+    if (cycleFrames != null) result.cycleFrames = cycleFrames;
+    return result;
+  }
+
+  Waveform._();
+
+  factory Waveform.fromBuffer($core.List<$core.int> data,
+          [$pb.ExtensionRegistry registry = $pb.ExtensionRegistry.EMPTY]) =>
+      Waveform()..mergeFromBuffer(data, registry);
+  factory Waveform.fromJson($core.String json,
+          [$pb.ExtensionRegistry registry = $pb.ExtensionRegistry.EMPTY]) =>
+      Waveform()..mergeFromJson(json, registry);
+
+  static final $pb.BuilderInfo _i = $pb.BuilderInfo(
+      _omitMessageNames ? '' : 'Waveform',
+      package:
+          const $pb.PackageName(_omitMessageNames ? '' : 'deluge.engine.proto'),
+      createEmptyInstance: Waveform.$_createMessage)
+    ..aOS(1, _omitFieldNames ? '' : 'path')
+    ..a<$fixnum.Int64>(2, _omitFieldNames ? '' : 'frames', $pb.PbFieldType.OU6,
+        defaultOrMaker: $fixnum.Int64.ZERO)
+    ..aI(3, _omitFieldNames ? '' : 'sampleRate', fieldType: $pb.PbFieldType.OU3)
+    ..a<$fixnum.Int64>(
+        4, _omitFieldNames ? '' : 'startFrame', $pb.PbFieldType.OU6,
+        defaultOrMaker: $fixnum.Int64.ZERO)
+    ..a<$fixnum.Int64>(
+        5, _omitFieldNames ? '' : 'endFrame', $pb.PbFieldType.OU6,
+        defaultOrMaker: $fixnum.Int64.ZERO)
+    ..pPM<PeakPair>(6, _omitFieldNames ? '' : 'peaks',
+        subBuilder: PeakPair.$_createMessage)
+    ..aI(7, _omitFieldNames ? '' : 'cycleFrames',
+        fieldType: $pb.PbFieldType.OU3)
+    ..hasRequiredFields = false;
+
+  @$core.Deprecated('See https://github.com/google/protobuf.dart/issues/998.')
+  Waveform clone() => deepCopy();
+  @$core.Deprecated('See https://github.com/google/protobuf.dart/issues/998.')
+  Waveform copyWith(void Function(Waveform) updates) =>
+      super.copyWith((message) => updates(message as Waveform)) as Waveform;
+
+  @$core.override
+  $pb.BuilderInfo get info_ => _i;
+
+  @$core.pragma('dart2js:noInline')
+  @$core.Deprecated('Use Waveform() / Waveform.new instead')
+  static Waveform create() => Waveform._();
+  static $pb.GeneratedMessage $_createMessage() => Waveform._();
+  @$core.override
+  Waveform createEmptyInstance() => Waveform._();
+  @$core.pragma('dart2js:noInline')
+  static Waveform getDefault() => _defaultInstance ??=
+      $pb.GeneratedMessage.$_defaultFor<Waveform>(Waveform.$_createMessage);
+  static Waveform? _defaultInstance;
+
+  @$pb.TagNumber(1)
+  $core.String get path => $_getSZ(0);
+  @$pb.TagNumber(1)
+  set path($core.String value) => $_setString(0, value);
+  @$pb.TagNumber(1)
+  $core.bool hasPath() => $_has(0);
+  @$pb.TagNumber(1)
+  void clearPath() => $_clearField(1);
+
+  @$pb.TagNumber(2)
+  $fixnum.Int64 get frames => $_getI64(1);
+  @$pb.TagNumber(2)
+  set frames($fixnum.Int64 value) => $_setInt64(1, value);
+  @$pb.TagNumber(2)
+  $core.bool hasFrames() => $_has(1);
+  @$pb.TagNumber(2)
+  void clearFrames() => $_clearField(2);
+
+  @$pb.TagNumber(3)
+  $core.int get sampleRate => $_getIZ(2);
+  @$pb.TagNumber(3)
+  set sampleRate($core.int value) => $_setUnsignedInt32(2, value);
+  @$pb.TagNumber(3)
+  $core.bool hasSampleRate() => $_has(2);
+  @$pb.TagNumber(3)
+  void clearSampleRate() => $_clearField(3);
+
+  @$pb.TagNumber(4)
+  $fixnum.Int64 get startFrame => $_getI64(3);
+  @$pb.TagNumber(4)
+  set startFrame($fixnum.Int64 value) => $_setInt64(3, value);
+  @$pb.TagNumber(4)
+  $core.bool hasStartFrame() => $_has(3);
+  @$pb.TagNumber(4)
+  void clearStartFrame() => $_clearField(4);
+
+  @$pb.TagNumber(5)
+  $fixnum.Int64 get endFrame => $_getI64(4);
+  @$pb.TagNumber(5)
+  set endFrame($fixnum.Int64 value) => $_setInt64(4, value);
+  @$pb.TagNumber(5)
+  $core.bool hasEndFrame() => $_has(4);
+  @$pb.TagNumber(5)
+  void clearEndFrame() => $_clearField(5);
+
+  @$pb.TagNumber(6)
+  $pb.PbList<PeakPair> get peaks => $_getList(5);
+
+  /// the range is shorter
+  @$pb.TagNumber(7)
+  $core.int get cycleFrames => $_getIZ(6);
+  @$pb.TagNumber(7)
+  set cycleFrames($core.int value) => $_setUnsignedInt32(6, value);
+  @$pb.TagNumber(7)
+  $core.bool hasCycleFrames() => $_has(6);
+  @$pb.TagNumber(7)
+  void clearCycleFrames() => $_clearField(7);
+}
+
+/// Copies a file from elsewhere on the computer into the card folder under SAMPLES/IMPORTED/, never overwriting (a
+/// taken name gets " 2", " 3" ...), into the live Engine's overlay, and refreshes the card image as a save does.
+/// Answered by SampleImported (then CardStatus, Catalog ...), or ErrorReply{import_sample} with no card.
+class ImportSample extends $pb.GeneratedMessage {
+  factory ImportSample({
+    $core.String? hostPath,
+  }) {
+    final result = ImportSample._();
+    if (hostPath != null) result.hostPath = hostPath;
+    return result;
+  }
+
+  ImportSample._();
+
+  factory ImportSample.fromBuffer($core.List<$core.int> data,
+          [$pb.ExtensionRegistry registry = $pb.ExtensionRegistry.EMPTY]) =>
+      ImportSample()..mergeFromBuffer(data, registry);
+  factory ImportSample.fromJson($core.String json,
+          [$pb.ExtensionRegistry registry = $pb.ExtensionRegistry.EMPTY]) =>
+      ImportSample()..mergeFromJson(json, registry);
+
+  static final $pb.BuilderInfo _i = $pb.BuilderInfo(
+      _omitMessageNames ? '' : 'ImportSample',
+      package:
+          const $pb.PackageName(_omitMessageNames ? '' : 'deluge.engine.proto'),
+      createEmptyInstance: ImportSample.$_createMessage)
+    ..aOS(1, _omitFieldNames ? '' : 'hostPath')
+    ..hasRequiredFields = false;
+
+  @$core.Deprecated('See https://github.com/google/protobuf.dart/issues/998.')
+  ImportSample clone() => deepCopy();
+  @$core.Deprecated('See https://github.com/google/protobuf.dart/issues/998.')
+  ImportSample copyWith(void Function(ImportSample) updates) =>
+      super.copyWith((message) => updates(message as ImportSample))
+          as ImportSample;
+
+  @$core.override
+  $pb.BuilderInfo get info_ => _i;
+
+  @$core.pragma('dart2js:noInline')
+  @$core.Deprecated('Use ImportSample() / ImportSample.new instead')
+  static ImportSample create() => ImportSample._();
+  static $pb.GeneratedMessage $_createMessage() => ImportSample._();
+  @$core.override
+  ImportSample createEmptyInstance() => ImportSample._();
+  @$core.pragma('dart2js:noInline')
+  static ImportSample getDefault() =>
+      _defaultInstance ??= $pb.GeneratedMessage.$_defaultFor<ImportSample>(
+          ImportSample.$_createMessage);
+  static ImportSample? _defaultInstance;
+
+  @$pb.TagNumber(1)
+  $core.String get hostPath => $_getSZ(0);
+  @$pb.TagNumber(1)
+  set hostPath($core.String value) => $_setString(0, value);
+  @$pb.TagNumber(1)
+  $core.bool hasHostPath() => $_has(0);
+  @$pb.TagNumber(1)
+  void clearHostPath() => $_clearField(1);
+}
+
+class SampleImported extends $pb.GeneratedMessage {
+  factory SampleImported({
+    $core.String? cardPath,
+    $core.bool? ok,
+    $core.String? error,
+    $core.String? hostPath,
+  }) {
+    final result = SampleImported._();
+    if (cardPath != null) result.cardPath = cardPath;
+    if (ok != null) result.ok = ok;
+    if (error != null) result.error = error;
+    if (hostPath != null) result.hostPath = hostPath;
+    return result;
+  }
+
+  SampleImported._();
+
+  factory SampleImported.fromBuffer($core.List<$core.int> data,
+          [$pb.ExtensionRegistry registry = $pb.ExtensionRegistry.EMPTY]) =>
+      SampleImported()..mergeFromBuffer(data, registry);
+  factory SampleImported.fromJson($core.String json,
+          [$pb.ExtensionRegistry registry = $pb.ExtensionRegistry.EMPTY]) =>
+      SampleImported()..mergeFromJson(json, registry);
+
+  static final $pb.BuilderInfo _i = $pb.BuilderInfo(
+      _omitMessageNames ? '' : 'SampleImported',
+      package:
+          const $pb.PackageName(_omitMessageNames ? '' : 'deluge.engine.proto'),
+      createEmptyInstance: SampleImported.$_createMessage)
+    ..aOS(1, _omitFieldNames ? '' : 'cardPath')
+    ..aOB(2, _omitFieldNames ? '' : 'ok')
+    ..aOS(3, _omitFieldNames ? '' : 'error')
+    ..aOS(4, _omitFieldNames ? '' : 'hostPath')
+    ..hasRequiredFields = false;
+
+  @$core.Deprecated('See https://github.com/google/protobuf.dart/issues/998.')
+  SampleImported clone() => deepCopy();
+  @$core.Deprecated('See https://github.com/google/protobuf.dart/issues/998.')
+  SampleImported copyWith(void Function(SampleImported) updates) =>
+      super.copyWith((message) => updates(message as SampleImported))
+          as SampleImported;
+
+  @$core.override
+  $pb.BuilderInfo get info_ => _i;
+
+  @$core.pragma('dart2js:noInline')
+  @$core.Deprecated('Use SampleImported() / SampleImported.new instead')
+  static SampleImported create() => SampleImported._();
+  static $pb.GeneratedMessage $_createMessage() => SampleImported._();
+  @$core.override
+  SampleImported createEmptyInstance() => SampleImported._();
+  @$core.pragma('dart2js:noInline')
+  static SampleImported getDefault() =>
+      _defaultInstance ??= $pb.GeneratedMessage.$_defaultFor<SampleImported>(
+          SampleImported.$_createMessage);
+  static SampleImported? _defaultInstance;
+
+  @$pb.TagNumber(1)
+  $core.String get cardPath => $_getSZ(0);
+  @$pb.TagNumber(1)
+  set cardPath($core.String value) => $_setString(0, value);
+  @$pb.TagNumber(1)
+  $core.bool hasCardPath() => $_has(0);
+  @$pb.TagNumber(1)
+  void clearCardPath() => $_clearField(1);
+
+  @$pb.TagNumber(2)
+  $core.bool get ok => $_getBF(1);
+  @$pb.TagNumber(2)
+  set ok($core.bool value) => $_setBool(1, value);
+  @$pb.TagNumber(2)
+  $core.bool hasOk() => $_has(1);
+  @$pb.TagNumber(2)
+  void clearOk() => $_clearField(2);
+
+  @$pb.TagNumber(3)
+  $core.String get error => $_getSZ(2);
+  @$pb.TagNumber(3)
+  set error($core.String value) => $_setString(2, value);
+  @$pb.TagNumber(3)
+  $core.bool hasError() => $_has(2);
+  @$pb.TagNumber(3)
+  void clearError() => $_clearField(3);
+
+  @$pb.TagNumber(4)
+  $core.String get hostPath => $_getSZ(3);
+  @$pb.TagNumber(4)
+  set hostPath($core.String value) => $_setString(3, value);
+  @$pb.TagNumber(4)
+  $core.bool hasHostPath() => $_has(3);
+  @$pb.TagNumber(4)
+  void clearHostPath() => $_clearField(4);
 }
 
 class SaveSound extends $pb.GeneratedMessage {

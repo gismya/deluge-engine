@@ -783,6 +783,10 @@ class AppModel extends ChangeNotifier {
       case pb.FromEngine_Kind.rollDone:
       case pb.FromEngine_Kind.rollFailed:
         starting.handleEvent(msg);
+      // Samples (E53): G32 shows them.
+      case pb.FromEngine_Kind.folderListing:
+      case pb.FromEngine_Kind.waveform:
+      case pb.FromEngine_Kind.sampleImported:
       case pb.FromEngine_Kind.notSet:
         break;
     }

@@ -39,7 +39,8 @@ COPIES = {
                 "hashes": "engine/platform/startup_hashes.json",
                 "follows": [("src/deluge/deluge.cpp", "deluge_main"), ("src/deluge/deluge.cpp", "registerTasks")]},
     # Blank's new synth (E50).
-    "blank-synth": {"host": "engine/core/setup.cpp (newBlankSynth)", "hashes": "engine/core/blank_synth_hashes.json",
+    "blank-synth": {"host": "engine/core/setup.cpp (newBlankSynth, newBlankKit)",
+                    "hashes": "engine/core/blank_synth_hashes.json",
                     "follows": [("src/deluge/model/clip/instrument_clip_minder.cpp", "createNewInstrument")]},
     # The FX song reader (E36, #224). Song::readFromFile is long and changes often: only the parts the copies follow are
     # hashed (the note says what isn't).

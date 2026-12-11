@@ -21,7 +21,9 @@ package deluge.engine.proto;
 // Requires an exact match; raise this when adding a new message kind (spec §7.6).
 enum ProtocolVersion {
   PROTOCOL_VERSION_UNSPECIFIED = 0;
-  PROTOCOL_VERSION_CURRENT = 3; // 3: Kits in the editor (E52: EditKit, KitChanged, SoundOpened.drums)
+  // 3: Kits in the editor (E52: EditKit, KitChanged, SoundOpened.drums). 4: samples (E53: ListFolder, FolderListing,
+  // GetWaveform, Waveform, ImportSample, SampleImported, OpenSound.kit_from_sample)
+  PROTOCOL_VERSION_CURRENT = 4;
 }
 
 // ---- Envelopes (spec §7.1, spec-v2 §10) ----
@@ -61,6 +63,11 @@ message ToEngine {
 
     // Kits (spec-v2 §13.1)
     EditKit edit_kit = 22;
+
+    // Samples (spec-v2 §13.2, §13.3)
+    ListFolder list_folder = 23;
+    GetWaveform get_waveform = 24;
+    ImportSample import_sample = 25;
   }
 }
 
@@ -104,6 +111,11 @@ message FromEngine {
 
     // Kits (spec-v2 §13.1)
     KitChanged kit_changed = 25;
+
+    // Samples (spec-v2 §13.2, §13.3)
+    FolderListing folder_listing = 26;
+    Waveform waveform = 27;
+    SampleImported sample_imported = 28;
   }
 }
 
@@ -427,6 +439,9 @@ message OpenSound {
   oneof source {
     string path = 1; // card path, e.g. "SYNTHS/000 Rich Saw Bass.XML"
     string xml = 2;  // preset XML bytes (e.g. a roll or recovery copy)
+    // A new unsaved Kit with one drum playing this card sample (spec-v2 §13.3), named after it ("GEN Clap 1 Kit"):
+    // `name` and `source_path` are ignored.
+    string kit_from_sample = 5;
   }
   string name = 3;        // display name
   string source_path = 4; // card path the sound came from; empty for a roll
@@ -563,6 +578,64 @@ message KitChanged {
   // One per removed_xml: whether that drum was the Kit's selected drum. Its undo is add_drum{xml, selected}, so the
   // Kit comes back byte for byte (the file stores the selection as its selectedDrumIndex).
   repeated bool removed_selected = 7;
+}
+
+// ---- v2: Samples (spec-v2 §13.2, §13.3, §10.8) ----
+
+// A card folder's listing (from the Backend's card folder): `SAMPLES` or `DX7` or a folder under one. Answered by
+// FolderListing, or ErrorReply{list_folder}, one per request in the order they came.
+message ListFolder {
+  string path = 1; // e.g. "SAMPLES/DRUMS"; no trailing slash
+}
+
+message FolderEntry {
+  string name = 1;
+  uint32 file_count = 2; // the files it holds that a listing would show (not counting its folders)
+}
+
+message FileEntry {
+  string name = 1;
+  uint64 size = 2; // bytes
+}
+
+message FolderListing {
+  string path = 1;                  // as sent
+  repeated FolderEntry folders = 2; // by name, without case
+  repeated FileEntry files = 3;     // samples (.WAV, .AIF, .AIFF) under SAMPLES, banks (.SYX) under DX7; by name
+}
+
+// A WAV's waveform over a range of its frames (the whole file without one). Answered by Waveform, or
+// ErrorReply{get_waveform} for a range outside the file or start_frame >= end_frame (never clamped), one per request in
+// the order they came.
+message GetWaveform {
+  string path = 1; // card path of a WAV
+  optional uint64 start_frame = 2;
+  optional uint64 end_frame = 3; // exclusive
+}
+
+message Waveform {
+  string path = 1;              // as sent
+  uint64 frames = 2;            // the file's length in frames
+  uint32 sample_rate = 3;
+  uint64 start_frame = 4;       // the range as sent; 0 and `frames` when none was
+  uint64 end_frame = 5;
+  repeated PeakPair peaks = 6;  // about 2000 min/max pairs over the range (-1..1, every channel); one per frame when
+                                // the range is shorter
+  uint32 cycle_frames = 7;      // a wavetable's cycle length; 0 for a sample (E54 fills it)
+}
+
+// Copies a file from elsewhere on the computer into the card folder under SAMPLES/IMPORTED/, never overwriting (a
+// taken name gets " 2", " 3" ...), into the live Engine's overlay, and refreshes the card image as a save does.
+// Answered by SampleImported (then CardStatus, Catalog ...), or ErrorReply{import_sample} with no card.
+message ImportSample {
+  string host_path = 1; // an absolute path on the computer
+}
+
+message SampleImported {
+  string card_path = 1; // where it landed, e.g. "SAMPLES/IMPORTED/Field Clap 2.wav"; empty when it didn't
+  bool ok = 2;
+  string error = 3;
+  string host_path = 4; // as sent
 }
 
 // ---- v2: Saving and sending (spec-v2 §10.4) ----

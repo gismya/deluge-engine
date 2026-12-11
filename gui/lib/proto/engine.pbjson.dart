@@ -20,14 +20,14 @@ const ProtocolVersion$json = {
   '1': 'ProtocolVersion',
   '2': [
     {'1': 'PROTOCOL_VERSION_UNSPECIFIED', '2': 0},
-    {'1': 'PROTOCOL_VERSION_CURRENT', '2': 3},
+    {'1': 'PROTOCOL_VERSION_CURRENT', '2': 4},
   ],
 };
 
 /// Descriptor for `ProtocolVersion`. Decode as a `google.protobuf.EnumDescriptorProto`.
 final $typed_data.Uint8List protocolVersionDescriptor = $convert.base64Decode(
     'Cg9Qcm90b2NvbFZlcnNpb24SIAocUFJPVE9DT0xfVkVSU0lPTl9VTlNQRUNJRklFRBAAEhwKGF'
-    'BST1RPQ09MX1ZFUlNJT05fQ1VSUkVOVBAD');
+    'BST1RPQ09MX1ZFUlNJT05fQ1VSUkVOVBAE');
 
 @$core.Deprecated('Use toEngineDescriptor instead')
 const ToEngine$json = {
@@ -231,6 +231,33 @@ const ToEngine$json = {
       '9': 0,
       '10': 'editKit'
     },
+    {
+      '1': 'list_folder',
+      '3': 23,
+      '4': 1,
+      '5': 11,
+      '6': '.deluge.engine.proto.ListFolder',
+      '9': 0,
+      '10': 'listFolder'
+    },
+    {
+      '1': 'get_waveform',
+      '3': 24,
+      '4': 1,
+      '5': 11,
+      '6': '.deluge.engine.proto.GetWaveform',
+      '9': 0,
+      '10': 'getWaveform'
+    },
+    {
+      '1': 'import_sample',
+      '3': 25,
+      '4': 1,
+      '5': 11,
+      '6': '.deluge.engine.proto.ImportSample',
+      '9': 0,
+      '10': 'importSample'
+    },
   ],
   '8': [
     {'1': 'kind'},
@@ -263,7 +290,11 @@ final $typed_data.Uint8List toEngineDescriptor = $convert.base64Decode(
     'VsdWdlSABSDHNlbmRUb0RlbHVnZRJCCgtjYW5jZWxfc2VuZBgUIAEoCzIfLmRlbHVnZS5lbmdp'
     'bmUucHJvdG8uQ2FuY2VsU2VuZEgAUgpjYW5jZWxTZW5kEi8KBHJvbGwYFSABKAsyGS5kZWx1Z2'
     'UuZW5naW5lLnByb3RvLlJvbGxIAFIEcm9sbBI5CghlZGl0X2tpdBgWIAEoCzIcLmRlbHVnZS5l'
-    'bmdpbmUucHJvdG8uRWRpdEtpdEgAUgdlZGl0S2l0QgYKBGtpbmQ=');
+    'bmdpbmUucHJvdG8uRWRpdEtpdEgAUgdlZGl0S2l0EkIKC2xpc3RfZm9sZGVyGBcgASgLMh8uZG'
+    'VsdWdlLmVuZ2luZS5wcm90by5MaXN0Rm9sZGVySABSCmxpc3RGb2xkZXISRQoMZ2V0X3dhdmVm'
+    'b3JtGBggASgLMiAuZGVsdWdlLmVuZ2luZS5wcm90by5HZXRXYXZlZm9ybUgAUgtnZXRXYXZlZm'
+    '9ybRJICg1pbXBvcnRfc2FtcGxlGBkgASgLMiEuZGVsdWdlLmVuZ2luZS5wcm90by5JbXBvcnRT'
+    'YW1wbGVIAFIMaW1wb3J0U2FtcGxlQgYKBGtpbmQ=');
 
 @$core.Deprecated('Use fromEngineDescriptor instead')
 const FromEngine$json = {
@@ -494,6 +525,33 @@ const FromEngine$json = {
       '9': 0,
       '10': 'kitChanged'
     },
+    {
+      '1': 'folder_listing',
+      '3': 26,
+      '4': 1,
+      '5': 11,
+      '6': '.deluge.engine.proto.FolderListing',
+      '9': 0,
+      '10': 'folderListing'
+    },
+    {
+      '1': 'waveform',
+      '3': 27,
+      '4': 1,
+      '5': 11,
+      '6': '.deluge.engine.proto.Waveform',
+      '9': 0,
+      '10': 'waveform'
+    },
+    {
+      '1': 'sample_imported',
+      '3': 28,
+      '4': 1,
+      '5': 11,
+      '6': '.deluge.engine.proto.SampleImported',
+      '9': 0,
+      '10': 'sampleImported'
+    },
   ],
   '8': [
     {'1': 'kind'},
@@ -531,7 +589,11 @@ final $typed_data.Uint8List fromEngineDescriptor = $convert.base64Decode(
     'bXBsYXRlcxI8Cglyb2xsX2RvbmUYFyABKAsyHS5kZWx1Z2UuZW5naW5lLnByb3RvLlJvbGxEb2'
     '5lSABSCHJvbGxEb25lEkIKC3JvbGxfZmFpbGVkGBggASgLMh8uZGVsdWdlLmVuZ2luZS5wcm90'
     'by5Sb2xsRmFpbGVkSABSCnJvbGxGYWlsZWQSQgoLa2l0X2NoYW5nZWQYGSABKAsyHy5kZWx1Z2'
-    'UuZW5naW5lLnByb3RvLktpdENoYW5nZWRIAFIKa2l0Q2hhbmdlZEIGCgRraW5k');
+    'UuZW5naW5lLnByb3RvLktpdENoYW5nZWRIAFIKa2l0Q2hhbmdlZBJLCg5mb2xkZXJfbGlzdGlu'
+    'ZxgaIAEoCzIiLmRlbHVnZS5lbmdpbmUucHJvdG8uRm9sZGVyTGlzdGluZ0gAUg1mb2xkZXJMaX'
+    'N0aW5nEjsKCHdhdmVmb3JtGBsgASgLMh0uZGVsdWdlLmVuZ2luZS5wcm90by5XYXZlZm9ybUgA'
+    'Ugh3YXZlZm9ybRJOCg9zYW1wbGVfaW1wb3J0ZWQYHCABKAsyIy5kZWx1Z2UuZW5naW5lLnByb3'
+    'RvLlNhbXBsZUltcG9ydGVkSABSDnNhbXBsZUltcG9ydGVkQgYKBGtpbmQ=');
 
 @$core.Deprecated('Use setCardDescriptor instead')
 const SetCard$json = {
@@ -1517,6 +1579,14 @@ const OpenSound$json = {
   '2': [
     {'1': 'path', '3': 1, '4': 1, '5': 9, '9': 0, '10': 'path'},
     {'1': 'xml', '3': 2, '4': 1, '5': 9, '9': 0, '10': 'xml'},
+    {
+      '1': 'kit_from_sample',
+      '3': 5,
+      '4': 1,
+      '5': 9,
+      '9': 0,
+      '10': 'kitFromSample'
+    },
     {'1': 'name', '3': 3, '4': 1, '5': 9, '10': 'name'},
     {'1': 'source_path', '3': 4, '4': 1, '5': 9, '10': 'sourcePath'},
   ],
@@ -1527,9 +1597,9 @@ const OpenSound$json = {
 
 /// Descriptor for `OpenSound`. Decode as a `google.protobuf.DescriptorProto`.
 final $typed_data.Uint8List openSoundDescriptor = $convert.base64Decode(
-    'CglPcGVuU291bmQSFAoEcGF0aBgBIAEoCUgAUgRwYXRoEhIKA3htbBgCIAEoCUgAUgN4bWwSEg'
-    'oEbmFtZRgDIAEoCVIEbmFtZRIfCgtzb3VyY2VfcGF0aBgEIAEoCVIKc291cmNlUGF0aEIICgZz'
-    'b3VyY2U=');
+    'CglPcGVuU291bmQSFAoEcGF0aBgBIAEoCUgAUgRwYXRoEhIKA3htbBgCIAEoCUgAUgN4bWwSKA'
+    'oPa2l0X2Zyb21fc2FtcGxlGAUgASgJSABSDWtpdEZyb21TYW1wbGUSEgoEbmFtZRgDIAEoCVIE'
+    'bmFtZRIfCgtzb3VyY2VfcGF0aBgEIAEoCVIKc291cmNlUGF0aEIICgZzb3VyY2U=');
 
 @$core.Deprecated('Use closeSoundDescriptor instead')
 const CloseSound$json = {
@@ -2013,6 +2083,169 @@ final $typed_data.Uint8List kitChangedDescriptor = $convert.base64Decode(
     'IAMoCzIiLmRlbHVnZS5lbmdpbmUucHJvdG8uSGlkZGVuU2V0dGluZ1IGaGlkZGVuEj0KB29wdG'
     'lvbnMYBiADKAsyIy5kZWx1Z2UuZW5naW5lLnByb3RvLlNldHRpbmdPcHRpb25zUgdvcHRpb25z'
     'EikKEHJlbW92ZWRfc2VsZWN0ZWQYByADKAhSD3JlbW92ZWRTZWxlY3RlZA==');
+
+@$core.Deprecated('Use listFolderDescriptor instead')
+const ListFolder$json = {
+  '1': 'ListFolder',
+  '2': [
+    {'1': 'path', '3': 1, '4': 1, '5': 9, '10': 'path'},
+  ],
+};
+
+/// Descriptor for `ListFolder`. Decode as a `google.protobuf.DescriptorProto`.
+final $typed_data.Uint8List listFolderDescriptor =
+    $convert.base64Decode('CgpMaXN0Rm9sZGVyEhIKBHBhdGgYASABKAlSBHBhdGg=');
+
+@$core.Deprecated('Use folderEntryDescriptor instead')
+const FolderEntry$json = {
+  '1': 'FolderEntry',
+  '2': [
+    {'1': 'name', '3': 1, '4': 1, '5': 9, '10': 'name'},
+    {'1': 'file_count', '3': 2, '4': 1, '5': 13, '10': 'fileCount'},
+  ],
+};
+
+/// Descriptor for `FolderEntry`. Decode as a `google.protobuf.DescriptorProto`.
+final $typed_data.Uint8List folderEntryDescriptor = $convert.base64Decode(
+    'CgtGb2xkZXJFbnRyeRISCgRuYW1lGAEgASgJUgRuYW1lEh0KCmZpbGVfY291bnQYAiABKA1SCW'
+    'ZpbGVDb3VudA==');
+
+@$core.Deprecated('Use fileEntryDescriptor instead')
+const FileEntry$json = {
+  '1': 'FileEntry',
+  '2': [
+    {'1': 'name', '3': 1, '4': 1, '5': 9, '10': 'name'},
+    {'1': 'size', '3': 2, '4': 1, '5': 4, '10': 'size'},
+  ],
+};
+
+/// Descriptor for `FileEntry`. Decode as a `google.protobuf.DescriptorProto`.
+final $typed_data.Uint8List fileEntryDescriptor = $convert.base64Decode(
+    'CglGaWxlRW50cnkSEgoEbmFtZRgBIAEoCVIEbmFtZRISCgRzaXplGAIgASgEUgRzaXpl');
+
+@$core.Deprecated('Use folderListingDescriptor instead')
+const FolderListing$json = {
+  '1': 'FolderListing',
+  '2': [
+    {'1': 'path', '3': 1, '4': 1, '5': 9, '10': 'path'},
+    {
+      '1': 'folders',
+      '3': 2,
+      '4': 3,
+      '5': 11,
+      '6': '.deluge.engine.proto.FolderEntry',
+      '10': 'folders'
+    },
+    {
+      '1': 'files',
+      '3': 3,
+      '4': 3,
+      '5': 11,
+      '6': '.deluge.engine.proto.FileEntry',
+      '10': 'files'
+    },
+  ],
+};
+
+/// Descriptor for `FolderListing`. Decode as a `google.protobuf.DescriptorProto`.
+final $typed_data.Uint8List folderListingDescriptor = $convert.base64Decode(
+    'Cg1Gb2xkZXJMaXN0aW5nEhIKBHBhdGgYASABKAlSBHBhdGgSOgoHZm9sZGVycxgCIAMoCzIgLm'
+    'RlbHVnZS5lbmdpbmUucHJvdG8uRm9sZGVyRW50cnlSB2ZvbGRlcnMSNAoFZmlsZXMYAyADKAsy'
+    'Hi5kZWx1Z2UuZW5naW5lLnByb3RvLkZpbGVFbnRyeVIFZmlsZXM=');
+
+@$core.Deprecated('Use getWaveformDescriptor instead')
+const GetWaveform$json = {
+  '1': 'GetWaveform',
+  '2': [
+    {'1': 'path', '3': 1, '4': 1, '5': 9, '10': 'path'},
+    {
+      '1': 'start_frame',
+      '3': 2,
+      '4': 1,
+      '5': 4,
+      '9': 0,
+      '10': 'startFrame',
+      '17': true
+    },
+    {
+      '1': 'end_frame',
+      '3': 3,
+      '4': 1,
+      '5': 4,
+      '9': 1,
+      '10': 'endFrame',
+      '17': true
+    },
+  ],
+  '8': [
+    {'1': '_start_frame'},
+    {'1': '_end_frame'},
+  ],
+};
+
+/// Descriptor for `GetWaveform`. Decode as a `google.protobuf.DescriptorProto`.
+final $typed_data.Uint8List getWaveformDescriptor = $convert.base64Decode(
+    'CgtHZXRXYXZlZm9ybRISCgRwYXRoGAEgASgJUgRwYXRoEiQKC3N0YXJ0X2ZyYW1lGAIgASgESA'
+    'BSCnN0YXJ0RnJhbWWIAQESIAoJZW5kX2ZyYW1lGAMgASgESAFSCGVuZEZyYW1liAEBQg4KDF9z'
+    'dGFydF9mcmFtZUIMCgpfZW5kX2ZyYW1l');
+
+@$core.Deprecated('Use waveformDescriptor instead')
+const Waveform$json = {
+  '1': 'Waveform',
+  '2': [
+    {'1': 'path', '3': 1, '4': 1, '5': 9, '10': 'path'},
+    {'1': 'frames', '3': 2, '4': 1, '5': 4, '10': 'frames'},
+    {'1': 'sample_rate', '3': 3, '4': 1, '5': 13, '10': 'sampleRate'},
+    {'1': 'start_frame', '3': 4, '4': 1, '5': 4, '10': 'startFrame'},
+    {'1': 'end_frame', '3': 5, '4': 1, '5': 4, '10': 'endFrame'},
+    {
+      '1': 'peaks',
+      '3': 6,
+      '4': 3,
+      '5': 11,
+      '6': '.deluge.engine.proto.PeakPair',
+      '10': 'peaks'
+    },
+    {'1': 'cycle_frames', '3': 7, '4': 1, '5': 13, '10': 'cycleFrames'},
+  ],
+};
+
+/// Descriptor for `Waveform`. Decode as a `google.protobuf.DescriptorProto`.
+final $typed_data.Uint8List waveformDescriptor = $convert.base64Decode(
+    'CghXYXZlZm9ybRISCgRwYXRoGAEgASgJUgRwYXRoEhYKBmZyYW1lcxgCIAEoBFIGZnJhbWVzEh'
+    '8KC3NhbXBsZV9yYXRlGAMgASgNUgpzYW1wbGVSYXRlEh8KC3N0YXJ0X2ZyYW1lGAQgASgEUgpz'
+    'dGFydEZyYW1lEhsKCWVuZF9mcmFtZRgFIAEoBFIIZW5kRnJhbWUSMwoFcGVha3MYBiADKAsyHS'
+    '5kZWx1Z2UuZW5naW5lLnByb3RvLlBlYWtQYWlyUgVwZWFrcxIhCgxjeWNsZV9mcmFtZXMYByAB'
+    'KA1SC2N5Y2xlRnJhbWVz');
+
+@$core.Deprecated('Use importSampleDescriptor instead')
+const ImportSample$json = {
+  '1': 'ImportSample',
+  '2': [
+    {'1': 'host_path', '3': 1, '4': 1, '5': 9, '10': 'hostPath'},
+  ],
+};
+
+/// Descriptor for `ImportSample`. Decode as a `google.protobuf.DescriptorProto`.
+final $typed_data.Uint8List importSampleDescriptor = $convert.base64Decode(
+    'CgxJbXBvcnRTYW1wbGUSGwoJaG9zdF9wYXRoGAEgASgJUghob3N0UGF0aA==');
+
+@$core.Deprecated('Use sampleImportedDescriptor instead')
+const SampleImported$json = {
+  '1': 'SampleImported',
+  '2': [
+    {'1': 'card_path', '3': 1, '4': 1, '5': 9, '10': 'cardPath'},
+    {'1': 'ok', '3': 2, '4': 1, '5': 8, '10': 'ok'},
+    {'1': 'error', '3': 3, '4': 1, '5': 9, '10': 'error'},
+    {'1': 'host_path', '3': 4, '4': 1, '5': 9, '10': 'hostPath'},
+  ],
+};
+
+/// Descriptor for `SampleImported`. Decode as a `google.protobuf.DescriptorProto`.
+final $typed_data.Uint8List sampleImportedDescriptor = $convert.base64Decode(
+    'Cg5TYW1wbGVJbXBvcnRlZBIbCgljYXJkX3BhdGgYASABKAlSCGNhcmRQYXRoEg4KAm9rGAIgAS'
+    'gIUgJvaxIUCgVlcnJvchgDIAEoCVIFZXJyb3ISGwoJaG9zdF9wYXRoGAQgASgJUghob3N0UGF0'
+    'aA==');
 
 @$core.Deprecated('Use saveSoundDescriptor instead')
 const SaveSound$json = {

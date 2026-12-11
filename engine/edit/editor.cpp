@@ -1416,6 +1416,72 @@ void serviceEditor() {
 
 } // namespace detail
 
+namespace {
+
+constexpr const char* kPreviousPath = "_ENGINE/PREV.XML"; // the open sound, kept while a new Kit is made (E53)
+
+// OpenSound{kit_from_sample} (E53, spec-v2 §13.3): the firmware's new Kit, the firmware's new drum in it (EditKit's
+// add_drum, selected as the Deluge selects the drum it makes), and the sample assigned to it as an `osc1.fileName`
+// edit assigns one, which names the drum after the file. The Kit is unsaved, named `request.name`. When any step
+// fails, the sound open before comes back.
+SoundState openKitFromSample(Engine& engine, const OpenSoundRequest& request) {
+	SoundState result;
+	const std::string path = normalisePath(request.kitFromSample);
+	FILINFO info;
+	if (path.empty() || f_stat(path.c_str(), &info) != FR_OK || (info.fattrib & AM_DIR) != 0) {
+		result.error = "no such sample on the card: " + request.kitFromSample;
+		return result;
+	}
+	const bool hadSound = gEditor.open && detail::editorInstrument() != nullptr;
+	std::string previous;
+	if (hadSound && !engine.writeSound(kPreviousPath, &previous, &result.error)) {
+		return result;
+	}
+	EditorSound kept = gEditor;
+	kept.ramps.clear(); // they ended with the write
+	{
+		detail::SetupBusy busy;
+		if (!detail::loadBlankEditorInstrument(engine, &result.error, true)) {
+			return result; // nothing loaded: the open sound stays
+		}
+	}
+	gEditor = EditorSound{};
+	gEditor.open = true;
+	gEditor.name = request.name;
+
+	EditKitRequest add;
+	add.op = EditKitRequest::Op::AddDrum;
+	add.after = -1;
+	add.selected = true;
+	const KitChangeResult added = engine.editKit(add);
+	std::string why = added.ok ? std::string() : added.error;
+	if (why.empty()) {
+		EditRequest assign;
+		assign.settings.push_back({"soundSources.0.osc1.fileName", EditValue::ofText(path)});
+		const EditResult r = engine.edit(assign);
+		why = !r.ok ? r.error : !r.errors.empty() ? r.errors.front().message : std::string();
+	}
+	if (!why.empty()) {
+		std::string error;
+		if (hadSound) {
+			detail::SetupBusy busy;
+			if (openBytes(engine, previous, &error)) {
+				gEditor = kept;
+			}
+		}
+		else {
+			engine.closeSound(&error);
+		}
+		result.error = "the new Kit couldn't play " + path + ": " + why;
+		return result;
+	}
+	detail::restoreSongReverb(); // the old sound closed (spec-v2 §15)
+	gEditor.name = request.name;
+	return stateNow(true);
+}
+
+} // namespace
+
 SoundState Engine::openSound(const OpenSoundRequest& request) {
 	SoundState result;
 	if (!isBooted()) {
@@ -1429,6 +1495,9 @@ SoundState Engine::openSound(const OpenSoundRequest& request) {
 	if (sdRoutineLock) {
 		result.error = "busy: the card routine is running";
 		return result;
+	}
+	if (!request.kitFromSample.empty()) {
+		return openKitFromSample(*this, request);
 	}
 	detail::SetupBusy busy;
 	std::string bytes = request.xml;

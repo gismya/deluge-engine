@@ -352,6 +352,9 @@ struct OpenSoundRequest {
 	std::string xml;        // the preset's bytes (a roll, a recovery copy)
 	std::string name;       // the name the GUI shows; kept as given
 	std::string sourcePath; // the file it came from; empty for a roll; kept as given
+	// E53 (spec-v2 §13.3): a card sample. A new unsaved Kit with one drum, the firmware's new sample drum, playing it
+	// (assigned as an `osc1.fileName` edit is), named `name`. `path` and `xml` are empty.
+	std::string kitFromSample;
 };
 
 // The values the user may try that the preset never stores (spec-v2 §15, E51): the Song's reverb and the clip's two

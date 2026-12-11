@@ -102,6 +102,9 @@ private:
 	void runEditKit(const proto::EditKit& request);
 	void runGetSoundXml();
 	void runSaveSound(const std::string& path, bool overwrite);
+	// E53 (spec-v2 §13.3): a file from the computer into the card folder's SAMPLES/IMPORTED/ and the overlay, then the
+	// card image's refresh.
+	void runImportSample(const std::string& hostPath);
 	// Live thread (E47): a RenderPiece whose editor picks become the Editor sound's XML, passed on to `next`.
 	// `ticket` is its entry in editorRenders_: gone (or another's) once a CancelRender has answered it.
 	void runEditorRender(proto::RenderPiece request, uint64_t ticket);
