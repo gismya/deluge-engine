@@ -100,6 +100,7 @@ void main() {
     tester,
   ) async {
     final env = await pumpSend(tester);
+    final name = tester.getRect(_key('editor-name'));
     env.backend.deluge.hold = true;
     await env.tap(_key('editor-send'));
 
@@ -116,6 +117,8 @@ void main() {
     expect(_key('editor-send-progress'), findsNothing);
     expect(_key('editor-sent'), findsOneWidget);
     expect(find.text('Sent'), findsOneWidget);
+    // Beside the file, and the name stays put (G36).
+    expect(tester.getRect(_key('editor-name')), name);
     expect(env.model.statusMessage, 'Sent $_nightBass. $kSentNote');
     expect(
       kSentNote,

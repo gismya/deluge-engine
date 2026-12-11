@@ -110,32 +110,37 @@ void main() {
     );
   });
 
-  testWidgets('editor-fm-1440x900', (tester) async {
-    await _pumpNightBass(
-      tester,
-      const Size(1440, 900),
-      path: 'SYNTHS/FM Bell.XML',
-      module: 'Oscillator 1',
-    );
-    await expectLater(
-      find.byType(MaterialApp),
-      matchesGoldenFile('goldens/editor-fm-1440x900.png'),
-    );
-  });
+  // FM and Show hidden (spec-v2 §11.12), at v1's four sizes.
+  for (final size in const [
+    Size(1440, 900),
+    Size(1100, 720),
+    Size(1280, 800),
+    Size(800, 1280),
+  ]) {
+    final tag = '${size.width.toInt()}x${size.height.toInt()}';
+    testWidgets('editor-fm-$tag', (tester) async {
+      await _pumpNightBass(
+        tester,
+        size,
+        path: 'SYNTHS/FM Bell.XML',
+        module: 'Oscillator 1',
+      );
+      await expectLater(
+        find.byType(MaterialApp),
+        matchesGoldenFile('goldens/editor-fm-$tag.png'),
+      );
+    });
 
-  testWidgets('editor-show-hidden-1440x900', (tester) async {
-    final env = await _pumpNightBass(
-      tester,
-      const Size(1440, 900),
-      module: 'Oscillator 1',
-    );
-    env.model.editor.setShowHidden(true);
-    await env.settle();
-    await expectLater(
-      find.byType(MaterialApp),
-      matchesGoldenFile('goldens/editor-show-hidden-1440x900.png'),
-    );
-  });
+    testWidgets('editor-show-hidden-$tag', (tester) async {
+      final env = await _pumpNightBass(tester, size, module: 'Oscillator 1');
+      env.model.editor.setShowHidden(true);
+      await env.settle();
+      await expectLater(
+        find.byType(MaterialApp),
+        matchesGoldenFile('goldens/editor-show-hidden-$tag.png'),
+      );
+    });
+  }
 
   // G21's drawn shapes (spec-v2 §11.3): no prototype golden, a human check.
   for (final (tag, module, knob) in const [
