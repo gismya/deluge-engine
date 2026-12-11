@@ -64,6 +64,14 @@ core::OpenSoundRequest openSoundRequestFrom(const proto::OpenSound& msg) {
 	r.xml = msg.xml();
 	r.name = msg.name();
 	r.sourcePath = msg.source_path();
+	if (msg.source_case() == proto::OpenSound::kKitFromSample) {
+		// Spec-v2 §13.3: an unsaved Kit named after the sample ("GEN Clap 1 Kit"); the GUI's name and path aren't used.
+		r.kitFromSample = msg.kit_from_sample();
+		const std::string file = r.kitFromSample.substr(r.kitFromSample.rfind('/') + 1);
+		const size_t dot = file.rfind('.');
+		r.name = (dot == std::string::npos || dot == 0 ? file : file.substr(0, dot)) + " Kit";
+		r.sourcePath.clear();
+	}
 	return r;
 }
 

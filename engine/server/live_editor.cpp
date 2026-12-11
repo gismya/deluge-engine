@@ -6,6 +6,7 @@
 #include "server/editor_messages.h"
 #include "server/render_messages.h"
 #include "server/roll_messages.h"
+#include "server/sample_files.h"
 
 #include <algorithm>
 #include <cstdio>
@@ -49,6 +50,7 @@ bool LiveEditor::takes(const proto::ToEngine& msg) {
 	case proto::ToEngine::kEditKit:
 	case proto::ToEngine::kGetSoundXml:
 	case proto::ToEngine::kSaveSound:
+	case proto::ToEngine::kImportSample:
 		return true;
 	case proto::ToEngine::kRenderPiece:
 		return hasEditorPick(msg);
@@ -79,6 +81,10 @@ bool LiveEditor::handle(const proto::ToEngine& msg, MessageSender& sender) {
 		live_.enqueue([this, path = msg.save_sound().path(), overwrite = msg.save_sound().overwrite()] {
 			runSaveSound(path, overwrite);
 		});
+		return true;
+	// Bringing a WAV in (E53): a job like a save, since it writes the card folder and the overlay.
+	case proto::ToEngine::kImportSample:
+		live_.enqueue([this, hostPath = msg.import_sample().host_path()] { runImportSample(hostPath); });
 		return true;
 	// Try in a Piece (E47): an editor pick becomes the Editor sound's XML when its turn comes in the queue, so it holds
 	// every Edit sent before it. A render with none goes straight on to the PiecesHandler.
@@ -168,7 +174,9 @@ void LiveEditor::runOpenSound(const core::OpenSoundRequest& request) {
 		return;
 	}
 	if (request.xml.empty()) {
-		const std::optional<std::string> late = live_.bringInLateFile(request.path);
+		// A preset's path, or the sample a new Kit plays (E53).
+		const std::optional<std::string> late =
+		    live_.bringInLateFile(request.kitFromSample.empty() ? request.path : request.kitFromSample);
 		if (!late) {
 			return;
 		}
@@ -527,6 +535,53 @@ void LiveEditor::runSaveSound(const std::string& path, bool overwrite) {
 	             static_cast<unsigned long long>(saved.stamp.size));
 	send(soundSaved(saved.path, true, ""));
 	// The card image refreshes as a same-folder SetCard does: its CardStatus, Catalog and Genres come after SoundSaved.
+	if (MessageSender* sender = live_.sender()) {
+		proto::ToEngine refresh;
+		refresh.mutable_set_card()->set_folder(live_.liveCard());
+		next_.handle(refresh, *sender);
+	}
+}
+
+void LiveEditor::runImportSample(const std::string& hostPath) {
+	// Spec-v2 §13.3: a refusal of the whole import (no card) is ErrorReply{import_sample}; an import that was tried
+	// answers SampleImported, ok or not.
+	if (!live_.booted()) {
+		send(makeErrorReply("import_sample", kNotRunning));
+		return;
+	}
+	const sample_files::Imported imported = sample_files::importSample(live_.liveCard(), hostPath);
+	proto::FromEngine reply;
+	auto* r = reply.mutable_sample_imported();
+	r->set_host_path(hostPath);
+	r->set_ok(imported.ok);
+	r->set_error(imported.error);
+	r->set_card_path(imported.cardPath);
+	if (!imported.ok) {
+		std::fprintf(stderr, "serve: import %s: %s\n", hostPath.c_str(), imported.error.c_str());
+		send(reply);
+		return;
+	}
+	// Into the live Engine's overlay (spec-v2 §6.3), so an edit can assign it at once.
+	auto put = std::make_shared<Outcome<std::pair<bool, std::string>>>();
+	firmware_.putCardFile(imported.cardPath, imported.bytes,
+	                      [put](bool ok, std::string err) { put->set({ok, std::move(err)}); });
+	if (!await(put)) {
+		live_.overlayHolds(imported.cardPath, std::nullopt);
+		return;
+	}
+	if (put->value->first) {
+		live_.overlayHolds(imported.cardPath, card_folder::Stamp{imported.size, imported.mtimeNs});
+	}
+	else {
+		// In the card folder: the late-file check copies it when an edit names it.
+		live_.overlayHolds(imported.cardPath, std::nullopt);
+		std::fprintf(stderr, "serve: import %s: into the overlay: %s\n", imported.cardPath.c_str(),
+		             put->value->second.c_str());
+	}
+	std::fprintf(stderr, "serve: imported %s as %s (%llu bytes)\n", hostPath.c_str(), imported.cardPath.c_str(),
+	             static_cast<unsigned long long>(imported.size));
+	send(reply);
+	// The card image refreshes as a save's does (spec-v2 §6.1 step 5): CardStatus, Catalog and Genres follow.
 	if (MessageSender* sender = live_.sender()) {
 		proto::ToEngine refresh;
 		refresh.mutable_set_card()->set_folder(live_.liveCard());

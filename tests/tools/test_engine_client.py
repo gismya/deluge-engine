@@ -42,7 +42,7 @@ class SetupMessageTests(unittest.TestCase):
     def test_v2_editor_save_send_roll_and_device_builders(self):
         self.assertEqual(
             engine_client.V2_CAPABILITIES,
-            ("editor", "save", "send_to_deluge", "roll", "try_in_piece", "try_unsaved", "kits"),
+            ("editor", "save", "send_to_deluge", "roll", "try_in_piece", "try_unsaved", "kits", "samples"),
         )
 
         setup = engine_client.setup_message([(1, "SYNTHS/A.XML")], fx_song="SONGS/S.XML", editor_channel=15)
@@ -58,6 +58,18 @@ class SetupMessageTests(unittest.TestCase):
         self.assertEqual(open_p.open_sound.WhichOneof("source"), "path")
         open_x = engine_client.open_sound_message(xml="<sound/>", name="Rolled")
         self.assertEqual(open_x.open_sound.WhichOneof("source"), "xml")
+        open_k = engine_client.open_sound_message(kit_from_sample="SAMPLES/A.wav")
+        self.assertEqual(open_k.open_sound.WhichOneof("source"), "kit_from_sample")
+        with self.assertRaises(ValueError):
+            engine_client.open_sound_message(path="SYNTHS/A.XML", kit_from_sample="SAMPLES/A.wav")
+
+        # E53: the sample messages.
+        self.assertEqual(engine_client.list_folder_message("SAMPLES").list_folder.path, "SAMPLES")
+        whole = engine_client.get_waveform_message("SAMPLES/A.wav").get_waveform
+        self.assertFalse(whole.HasField("start_frame") or whole.HasField("end_frame"))
+        ranged = engine_client.get_waveform_message("SAMPLES/A.wav", 0, 10).get_waveform
+        self.assertTrue(ranged.HasField("start_frame") and ranged.end_frame == 10)
+        self.assertEqual(engine_client.import_sample_message("/tmp/A.wav").import_sample.host_path, "/tmp/A.wav")
         with self.assertRaises(ValueError):
             engine_client.open_sound_message(path="SYNTHS/A.XML", xml="<sound/>")
         with self.assertRaises(ValueError):

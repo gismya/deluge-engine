@@ -537,6 +537,24 @@ Instrument* newBlankSynth(std::string* error) {
 	return synth;
 }
 
+// The Deluge's own new Kit, not yet in the song (E53): the same function's Kit steps (createNewInstrument's Kit: an
+// unpatched ParamManager with GlobalEffectableForClip::initParams), the KITS folder, the ParamManager backed up for the
+// clip link() makes. It has no drums; on the Deluge a new drum comes with the first sample.
+Instrument* newBlankKit(std::string* error) {
+	ParamManagerForTimeline paramManager;
+	auto* kit = static_cast<Kit*>(StorageManager::createNewInstrument(OutputType::KIT, &paramManager));
+	if (kit == nullptr) {
+		*error = "out of memory for the new Kit";
+		return nullptr;
+	}
+	kit->dirPath.set("KITS");
+	currentSong->backUpParamManager(static_cast<ModControllableAudio*>(kit->toModControllable()), nullptr, &paramManager,
+	                                true);
+	kit->editedByUser = true;
+	kit->mightExistOnCard = false;
+	return kit;
+}
+
 } // namespace
 
 bool loadEditorInstrument(Engine& engine, const std::string& path, bool kit, std::string* error) {
@@ -546,10 +564,11 @@ bool loadEditorInstrument(Engine& engine, const std::string& path, bool kit, std
 	return takeEditorInstrument(loadInstrument(path, kind, error), path, kind, error);
 }
 
-bool loadBlankEditorInstrument(Engine& engine, std::string* error) {
+bool loadBlankEditorInstrument(Engine& engine, std::string* error, bool kit) {
 	enterSetupMode(engine);
-	plat::setFreezeLoadedContext("editor new synth");
-	return takeEditorInstrument(newBlankSynth(error), "", PresetKind::Synth, error);
+	plat::setFreezeLoadedContext(kit ? "editor new kit" : "editor new synth");
+	return takeEditorInstrument(kit ? newBlankKit(error) : newBlankSynth(error), "",
+	                            kit ? PresetKind::Kit : PresetKind::Synth, error);
 }
 
 void releaseEditorInstrument() {

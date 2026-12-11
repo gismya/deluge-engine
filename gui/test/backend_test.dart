@@ -1346,7 +1346,7 @@ os._exit(0)
         }
       });
       await backend.start();
-      expect(backend.hello?.protocolVersion, 3);
+      expect(backend.hello?.protocolVersion, 4);
 
       await backend.openSound(pb.OpenSound(path: 'SYNTHS/A.XML', name: 'A'));
       await backend.closeSound();

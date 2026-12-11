@@ -35,6 +35,13 @@ class StorageLayerTests(unittest.TestCase):
                                timeout=60)
             self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
 
+    def test_sample_files(self):
+        """tests/storage/test_sample_files.cpp (E53): the WAV shapes GetWaveform reads, the import's names."""
+        with tempfile.TemporaryDirectory(prefix="deluge-e53-files-") as tmp:
+            r = subprocess.run([str(build_dir() / "test_sample_files"), tmp], capture_output=True, text=True,
+                               timeout=60)
+            self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+
     def test_card_folder_writes_on_a_fat_volume(self):
         """E45: a card folder on an MS-DOS volume (a mounted SD card) has no RENAME_EXCL: Save as must still work.
         Makes a 16 MB FAT image with hdiutil, mounts it in the test's folder and detaches it at the end."""

@@ -19,8 +19,11 @@ import 'package:protobuf/protobuf.dart' as $pb;
 class ProtocolVersion extends $pb.ProtobufEnum {
   static const ProtocolVersion PROTOCOL_VERSION_UNSPECIFIED = ProtocolVersion._(
       0, _omitEnumNames ? '' : 'PROTOCOL_VERSION_UNSPECIFIED');
+
+  /// 3: Kits in the editor (E52: EditKit, KitChanged, SoundOpened.drums). 4: samples (E53: ListFolder, FolderListing,
+  /// GetWaveform, Waveform, ImportSample, SampleImported, OpenSound.kit_from_sample)
   static const ProtocolVersion PROTOCOL_VERSION_CURRENT =
-      ProtocolVersion._(3, _omitEnumNames ? '' : 'PROTOCOL_VERSION_CURRENT');
+      ProtocolVersion._(4, _omitEnumNames ? '' : 'PROTOCOL_VERSION_CURRENT');
 
   static const $core.List<ProtocolVersion> values = <ProtocolVersion>[
     PROTOCOL_VERSION_UNSPECIFIED,

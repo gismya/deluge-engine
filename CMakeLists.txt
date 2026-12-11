@@ -346,6 +346,8 @@ add_library(engine_server STATIC
   engine/server/live_editor.cpp
   engine/server/live_handler.cpp
   engine/server/card_folder.cpp
+  engine/server/sample_files.cpp
+  engine/server/sample_handler.cpp
   engine/server/send_handler.cpp
   engine/server/roll_messages.cpp)
 set_target_properties(engine_server PROPERTIES CXX_STANDARD 23)
@@ -491,6 +493,12 @@ set_target_properties(test_card_folder PROPERTIES CXX_STANDARD 23)
 target_compile_options(test_card_folder PRIVATE ${ENGINE_WARNINGS} ${SAN_FLAGS})
 target_link_libraries(test_card_folder PRIVATE engine_server)
 target_link_options(test_card_folder PRIVATE ${SAN_FLAGS})
+
+add_executable(test_sample_files tests/storage/test_sample_files.cpp)
+set_target_properties(test_sample_files PROPERTIES CXX_STANDARD 23)
+target_compile_options(test_sample_files PRIVATE ${ENGINE_WARNINGS} ${SAN_FLAGS})
+target_link_libraries(test_sample_files PRIVATE engine_server)
+target_link_options(test_sample_files PRIVATE ${SAN_FLAGS})
 
 add_executable(test_live_unit tests/protocol/test_live_unit.cpp)
 set_target_properties(test_live_unit PROPERTIES CXX_STANDARD 23)

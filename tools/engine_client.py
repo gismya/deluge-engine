@@ -56,6 +56,7 @@ CAPABILITY_ROLL = "roll"
 CAPABILITY_TRY_IN_PIECE = "try_in_piece"
 CAPABILITY_TRY_UNSAVED = "try_unsaved"
 CAPABILITY_KITS = "kits"
+CAPABILITY_SAMPLES = "samples"  # E53: ListFolder, GetWaveform, ImportSample, OpenSound.kit_from_sample
 
 V1_CAPABILITIES = (
     CAPABILITY_SETUPS,
@@ -72,6 +73,7 @@ V2_CAPABILITIES = (
     CAPABILITY_TRY_IN_PIECE,
     CAPABILITY_TRY_UNSAVED,
     CAPABILITY_KITS,
+    CAPABILITY_SAMPLES,
 )
 
 
@@ -123,16 +125,38 @@ def patch_cable_message(source, destination, amount=0, polarity="", depth_of=Non
     return pb.PatchCable(**kwargs)
 
 
-def open_sound_message(*, path=None, xml=None, name="", source_path=""):
-    """Build an OpenSound command (spec-v2 §10.3)."""
-    if path is not None and xml is not None:
-        raise ValueError("OpenSound takes at most one of path or xml")
+def open_sound_message(*, path=None, xml=None, kit_from_sample=None, name="", source_path=""):
+    """Build an OpenSound command (spec-v2 §10.3); `kit_from_sample`: a new Kit playing that card sample (§13.3)."""
+    if sum(x is not None for x in (path, xml, kit_from_sample)) > 1:
+        raise ValueError("OpenSound takes at most one of path, xml or kit_from_sample")
     kwargs = {"name": name, "source_path": source_path}
     if path is not None:
         kwargs["path"] = path
     elif xml is not None:
         kwargs["xml"] = xml
+    elif kit_from_sample is not None:
+        kwargs["kit_from_sample"] = kit_from_sample
     return pb.ToEngine(open_sound=pb.OpenSound(**kwargs))
+
+
+def list_folder_message(path):
+    """Build a ListFolder command (spec-v2 §13.2): a card folder under SAMPLES or DX7."""
+    return pb.ToEngine(list_folder=pb.ListFolder(path=path))
+
+
+def get_waveform_message(path, start_frame=None, end_frame=None):
+    """Build a GetWaveform command (spec-v2 §13.2): the whole file, or the frames [start_frame, end_frame)."""
+    msg = pb.GetWaveform(path=path)
+    if start_frame is not None:
+        msg.start_frame = start_frame
+    if end_frame is not None:
+        msg.end_frame = end_frame
+    return pb.ToEngine(get_waveform=msg)
+
+
+def import_sample_message(host_path):
+    """Build an ImportSample command (spec-v2 §13.3): a file on the computer into SAMPLES/IMPORTED/."""
+    return pb.ToEngine(import_sample=pb.ImportSample(host_path=str(host_path)))
 
 
 def close_sound_message():

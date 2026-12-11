@@ -25,6 +25,7 @@ inline constexpr const char* kRoll = "roll";
 inline constexpr const char* kTryInPiece = "try_in_piece";
 inline constexpr const char* kTryUnsaved = "try_unsaved";
 inline constexpr const char* kKits = "kits";
+inline constexpr const char* kSamples = "samples"; // E53: ListFolder, GetWaveform, ImportSample, kit_from_sample
 } // namespace capabilities
 
 struct HeartbeatStats {

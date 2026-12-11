@@ -195,6 +195,7 @@ void LiveHandler::handle(const proto::ToEngine& msg, MessageSender& sender) {
 	case proto::ToEngine::kEditKit:
 	case proto::ToEngine::kGetSoundXml:
 	case proto::ToEngine::kSaveSound:
+	case proto::ToEngine::kImportSample:
 	case proto::ToEngine::kRenderPiece:
 	case proto::ToEngine::kCancelRender:
 	case proto::ToEngine::kRoll:

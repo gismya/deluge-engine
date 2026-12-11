@@ -403,8 +403,8 @@ An **area roll** draws one area of the sound again and keeps the rest. The areas
 
 ### 10.1 Version and capabilities
 
-- `protocol_version` is **2** (E41). Later additions follow v1 §7.6: a new kind of message raises it again, and the implementer writes it into this section in the same PR. **The Kits-and-samples messages of §13** (`EditKit`, `KitChanged`, `ListFolder`, `FolderListing`, `GetWaveform`, `Waveform`, `ImportSample`, `SampleImported`, `ListDx7Bank`, `Dx7Bank`, `LoadDx7Patch`, `SliceSample`, and the new fields `OpenSound.kit_from_sample`, `SoundOpened.drums[]`, `Audition.start_frame` and `end_frame`) aren't in E41: E52, E53, E54 and E58 add them, each raising `protocol_version` (§13.0 says which ticket takes which). **E52 raised it to 3** (`EditKit`, `KitChanged`, `SoundOpened.drums[]`; §10.7).
-- New capabilities: `editor`, `save`, `send_to_deluge`, `roll`, `try_in_piece`, `try_unsaved` (§15), and `kits` (§13). The GUI hides what the Backend doesn't offer. E41 lands the schema of §10.3 to §10.6 and answers every new command with `ErrorReply` (unimplemented) until its ticket implements it.
+- `protocol_version` is **2** (E41). Later additions follow v1 §7.6: a new kind of message raises it again, and the implementer writes it into this section in the same PR. **The Kits-and-samples messages of §13** (`EditKit`, `KitChanged`, `ListFolder`, `FolderListing`, `GetWaveform`, `Waveform`, `ImportSample`, `SampleImported`, `ListDx7Bank`, `Dx7Bank`, `LoadDx7Patch`, `SliceSample`, and the new fields `OpenSound.kit_from_sample`, `SoundOpened.drums[]`, `Audition.start_frame` and `end_frame`) aren't in E41: E52, E53, E54 and E58 add them, each raising `protocol_version` (§13.0 says which ticket takes which). **E52 raised it to 3** (`EditKit`, `KitChanged`, `SoundOpened.drums[]`; §10.7), **E53 to 4** (`ListFolder`, `FolderListing`, `GetWaveform`, `Waveform`, `ImportSample`, `SampleImported`, `OpenSound.kit_from_sample`; §10.8).
+- New capabilities: `editor`, `save`, `send_to_deluge`, `roll`, `try_in_piece`, `try_unsaved` (§15), `kits` (§13), and `samples` (§13.2, §13.3: the browser's messages, `ImportSample` and `kit_from_sample`; E53). The GUI hides what the Backend doesn't offer. E41 lands the schema of §10.3 to §10.6 and answers every new command with `ErrorReply` (unimplemented) until its ticket implements it.
 - A Deluge bridge (v1 §7.8) could take the edit messages too: they name Deluge things (Setting names and stored values), never Engine internals.
 
 ### 10.2 State: the one exception
@@ -521,6 +521,27 @@ An XML pick's XML comes back in `RenderDone.recipe` byte for byte as sent, so th
 - **`SaveSound` of a Kit** takes `KITS/` only (§6.1), with the same path rules.
 - **`Note` on channel 0 with all 16 channels bound** plays nothing for a Kit (a Synth's pad audition has no Kit form here).
 - **Try in a Piece and an area roll take a Synth:** with a Kit open, an `editor` pick answers `RenderFailed` and an area `Roll` answers `RollFailed`, both "the open sound is a Kit: this takes a Synth".
+
+### 10.8 Messages: samples (E53)
+
+| Direction | Message | Fields |
+|---|---|---|
+| GUI → Engine | `ListFolder` | `path`: `SAMPLES` or `DX7`, or a folder under one |
+| Engine → GUI | `FolderListing` | `path` (as sent), `folders[]{name, file_count}`, `files[]{name, size}` |
+| GUI → Engine | `GetWaveform` | `path, start_frame?, end_frame?` (`end_frame` exclusive) |
+| Engine → GUI | `Waveform` | `path, frames, sample_rate, start_frame, end_frame, peaks[]{min, max}, cycle_frames` |
+| GUI → Engine | `ImportSample` | `host_path` (absolute) |
+| Engine → GUI | `SampleImported` | `card_path, ok, error, host_path` (as sent). Then `CardStatus`, `Catalog` … as after a save |
+| GUI → Engine | `OpenSound` | gains `kit_from_sample` (a card path) in its `source` oneof |
+
+§13.2 and §13.3 hold the rules. What E53 added:
+
+- **One reply per request, in the order they came:** `ListFolder` gets `FolderListing` or `ErrorReply{list_folder}`, `GetWaveform` gets `Waveform` or `ErrorReply{get_waveform}`. Both run on a thread of their own, from the current card's folder on the computer (the Backend's, v1 §7.3; never a card image), so a long file's waveform doesn't hold the Engine's other replies; with no card, `ErrorReply` "no card: send SetCard first". A refusal of `ListFolder`: a path outside `SAMPLES` and `DX7`, through `..` or a symlink, or no such folder.
+- **A listing** has the folders and the files right in the folder, each sorted by name without case; names starting with a dot and symlinks are left out. Files are the samples (`.WAV`, `.AIF`, `.AIFF`) under `SAMPLES` and the banks (`.SYX`) under `DX7`; a folder's `file_count` counts those right in it.
+- **A waveform** is every channel's min and max in -1 to 1 (as `RenderDone`'s peaks), about 2000 pairs (2000 when the range holds more frames, one per frame when fewer). `GetWaveform` reads WAVs (PCM 8 to 32 bits, float 32 and 64 bits, `WAVE_FORMAT_EXTENSIBLE`); an AIFF is refused. A range given by one end alone takes the file's start or end for the other. `cycle_frames` is 0 (E54 gives a wavetable's).
+- **`ImportSample`** takes a WAV or an AIFF (by its header) of up to 128 MB. The name is the file's own, with the characters FAT refuses (`\ : * ? " < > |`, control characters) as `_`, no leading dot and no trailing dot or space, at most 100 characters; a name taken in any case gets " 2", " 3" … before its extension. It writes through a temporary file and an exclusive rename, as a save does, so nothing is overwritten. It runs in the editor's queue (§10.3); with no card it is `ErrorReply{import_sample}`, and a file that can't be imported is `SampleImported{ok: false, error}`.
+- **`OpenSound{kit_from_sample}`** answers `SoundOpened` like every `OpenSound` (§10.3). Its `name` is the sample's file name without the extension, then " Kit" (`GEN Ride 1 Kit`); the request's `name` and `source_path` are ignored, and `source_path` is empty. The Kit is the firmware's new Kit with the firmware's new sample drum, selected, and the sample assigned as an `osc1.fileName` edit assigns it (so the drum takes the file's name). A sample the card image hasn't got is copied in first when the card folder has it (§6.3); one that isn't there, or doesn't load, answers `SoundOpened{ok: false}` and the sound open before stays.
+- **An `Edit` that sets an `osc<n>.fileName`** copies a late sample into the overlay first (§6.3).
 
 ## 11. The GUI
 
@@ -921,6 +942,7 @@ The decisions (#143 to #157) left these open. This spec took a default for each,
 | §13.2 | the four markers, named after the file's `zone` attributes; `GetWaveform` takes a frame range and gives `cycle_frames`; multisample oscillators read-only |
 | §13.3 | New Kit from a sample as `OpenSound{kit_from_sample}`, named "<sample name> Kit", from the firmware's new-drum defaults |
 | §13.4 | DX7 banks listed from `DX7/` with `ListFolder`; DX7 Settings `osc1.dx7patch.<param>` and `osc1.dx7patch.op<k>.<param>`, the DX7's own parameter names in camelCase, the full list in E54's catalogue |
+| §10.8 | (E53) `FolderListing.folders[]` carry a file count; a listing is sorted by name without case; `GetWaveform` reads WAVs only; an imported name's FAT-refused characters become `_`; `kit_from_sample`'s Kit is named "<file name> Kit"; capability `samples` |
 | §13.2 | (E53) a file set by an edit loads as a sample, never a wavetable; an empty file takes the oscillator's range away; `osc<n>.sampleRanges` says how many ranges; an oscillator's markers in one edit apply together and keep their order |
 | §13.3 | imports go to `SAMPLES/IMPORTED/` with " 2" … on a taken name |
 | §13.5 | a sample at the same path with another size stops the send; the way out is a copy under a free name (Add sample…); Send is disabled while a send runs |
