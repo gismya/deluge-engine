@@ -362,7 +362,8 @@ CLASSES: dict[str, dict] = {
                               "the oscillator becomes a Sample, its markers the whole file, its repeat mode and "
                               "pitch the browser's). Empty: no file. Reads empty when the oscillator holds no "
                               "single sample (another type, or a multisample)",
-                         per_name={"osc{n}.sampleRanges": dict(
+                         per_name={"osc{n}.fileName": dict(pad=None),  # the File pad is the browser: an action
+                                   "osc{n}.sampleRanges": dict(
                              value_type="number", display="int", range=[0, INT32_MAX], cuts_voices=False, pad=None,
                              read_only="the number of sample ranges: a multisample (more than 1) is edited on the "
                                        "Deluge, and its file and markers are read-only",
@@ -404,12 +405,14 @@ CLASSES: dict[str, dict] = {
                                        "Sinc: 0 means the attribute is absent"),
     "sample::Start": dict(kind="source", names=["osc{n}.zone.startSamplePos", "osc{n}.zone.startLoopPos"],
                           route="loop_point", display="int", range=[0, INT32_MAX],
+                          per_name={"osc{n}.zone.startLoopPos": dict(pad=None)},  # the pad opens the start marker
                           shown="Subtractive, a Sample with a file loaded", hidden="Only a Sample oscillator",
                           note="a marker in sample frames (MarkerType START, LOOP_START: the marker editor this item "
                                "opens sets both). The Engine sets it on the SampleHolder as the marker editor does "
                                "(E53); a loop point of 0 is none"),
     "sample::End": dict(kind="source", names=["osc{n}.zone.endSamplePos", "osc{n}.zone.endLoopPos"],
                         route="loop_point", display="int", range=[0, INT32_MAX],
+                        per_name={"osc{n}.zone.endLoopPos": dict(pad=None)},  # the pad opens the end marker
                         shown="Subtractive, a Sample with a file loaded", hidden="Only a Sample oscillator",
                         note="a marker in sample frames (MarkerType END, LOOP_END: the marker editor this item "
                              "opens sets both). The Engine sets it on the SampleHolder as the marker editor does "

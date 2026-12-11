@@ -466,17 +466,19 @@ void main() {
       expect(e.selected, before);
     });
 
-    testWidgets('a read-only pad is greyed, as its row', (tester) async {
+    testWidgets('the sample start pad is editable once a sample shows (E53)', (
+      tester,
+    ) async {
       final env = await _pads(tester);
       final e = env.model.editor;
       const start = 'osc1.zone.startSamplePos';
-      expect(settingNamed(start)!.readOnly, isTrue);
+      expect(settingNamed(start)!.readOnly, isFalse);
       await e.setValue('osc1.type', pb.Value(text: 'sample'));
       await env.settle();
       expect(e.hidden.containsKey(start), isFalse);
-      expect(tester.widget<Opacity>(_key('pad-dim-0-7')).opacity, lessThan(1));
+      expect(tester.widget<Opacity>(_key('pad-dim-0-7')).opacity, 1);
       await env.tap(_key('pad-0-7'));
-      expect(_note(tester), contains('Not editable in the app yet'));
+      expect(_note(tester), isNot(contains('Not editable in the app yet')));
     });
 
     testWidgets('a grid that scrolls sideways shows its scrollbar', (

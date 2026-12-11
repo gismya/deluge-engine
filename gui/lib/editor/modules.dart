@@ -177,10 +177,22 @@ final List<EditorModule> editorModules = [
       icon: r.icon,
       settings: _ownMenuFirst([
         for (final s in catalogueSettings)
-          if (!s.notInPreset && r.test(s) && _firstRule(s) == r) s,
+          if (!s.notInPreset &&
+              !isOnTheWaveform(s) &&
+              r.test(s) &&
+              _firstRule(s) == r)
+            s,
       ]),
     ),
 ];
+
+/// E53's sample Settings that are no row: an oscillator's file, its range
+/// count and its loop markers. G32 shows them, with start and end, on the
+/// sample's waveform (spec-v2 §13.2).
+bool isOnTheWaveform(CatalogueSetting s) =>
+    s.route == 'sample_file' ||
+    s.name.endsWith('.zone.startLoopPos') ||
+    s.name.endsWith('.zone.endLoopPos');
 
 /// [settings] with those from the module's own menu first, in menu order,
 /// then the ones it borrows (the Mixer's noise level, from FX).
