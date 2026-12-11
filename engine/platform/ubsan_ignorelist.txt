@@ -38,3 +38,10 @@ src:*/src/deluge/model/sample/sample_low_level_reader.cpp
 src:*/src/deluge/dsp/dx/fm_core.cpp
 src:*/src/deluge/dsp/dx/EngineMkI.cpp
 src:*/src/deluge/dsp/dx/fm_op_kernel.cpp
+
+# sample.cpp:1415 (Sample::determinePitch, the sample browser's pitch detection, which an `osc<n>.fileName` edit runs,
+# E53) reads a frame through cluster->data[(offset & (Cluster::size - 1)) - 4 + byteDepth]: at a cluster's first frame
+# the unsigned index wraps to -2, into Cluster::dummy, the member the firmware keeps right before `data` for such reads
+# ("MUST BE THE LAST TWO MEMBERS"). The address is inside the Cluster on both CPUs.
+[pointer-overflow]
+src:*/src/deluge/model/sample/sample.cpp
