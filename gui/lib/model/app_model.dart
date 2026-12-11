@@ -645,6 +645,7 @@ class AppModel extends ChangeNotifier {
           case pb.CardStatus_State.ready:
             _cardState = CardState.ready;
             editor.samples.cardChanged(newCard: true);
+            editor.dx7.cardChanged();
             // The card's Catalog is new: the window-active SetCard waits
             // its interval from here.
             _lastCardRefresh = _now();
@@ -745,7 +746,8 @@ class AppModel extends ChangeNotifier {
       case pb.FromEngine_Kind.error:
         final answers = msg.error.answers;
         if (answers == pb.ToEngine_Kind.listFolder ||
-            answers == pb.ToEngine_Kind.getWaveform) {
+            answers == pb.ToEngine_Kind.getWaveform ||
+            answers == pb.ToEngine_Kind.listDx7Bank) {
           // The browser and the sample panel say so where they show it.
           editor.handleEvent(msg);
           break;
@@ -801,8 +803,9 @@ class AppModel extends ChangeNotifier {
       case pb.FromEngine_Kind.waveform:
       case pb.FromEngine_Kind.sampleImported:
         editor.handleEvent(msg);
-      // DX7 banks (E54): G33 shows them.
+      // DX7 banks (spec-v2 §13.4): the editor's bank picker.
       case pb.FromEngine_Kind.dx7Bank:
+        editor.handleEvent(msg);
       case pb.FromEngine_Kind.notSet:
         break;
     }

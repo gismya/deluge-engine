@@ -17,6 +17,7 @@ abstract final class Capabilities {
   static const String tryUnsaved = 'try_unsaved';
   static const String kits = 'kits';
   static const String samples = 'samples';
+  static const String dx7Banks = 'dx7_banks';
 }
 
 /// Lifecycle state of a [Backend] connection (spec §7.2, §7.7).
@@ -262,6 +263,16 @@ extension BackendCommands on Backend {
 
   Future<void> importSample(String hostPath) =>
       send(pb.ToEngine(importSample: pb.ImportSample(hostPath: hostPath)));
+
+  /// ListDx7Bank (spec-v2 §13.4): a `.syx` file under `DX7/`. One reply:
+  /// Dx7Bank or ErrorReply{list_dx7_bank}.
+  Future<void> listDx7Bank(String path) =>
+      send(pb.ToEngine(listDx7Bank: pb.ListDx7Bank(path: path)));
+
+  /// LoadDx7Patch (spec-v2 §13.4): an edit, answered in the editor's queue
+  /// by SoundChanged (with [load]'s seq) or ErrorReply{load_dx7_patch}.
+  Future<void> loadDx7Patch(pb.LoadDx7Patch load) =>
+      send(pb.ToEngine(loadDx7Patch: load));
 
   Future<void> getSoundXml() =>
       send(pb.ToEngine(getSoundXml: pb.GetSoundXml()));

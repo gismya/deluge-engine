@@ -6,6 +6,7 @@ import 'package:deluge_engine_gui/editor/detail_pane.dart';
 import 'package:deluge_engine_gui/editor/drums.dart';
 import 'package:deluge_engine_gui/editor/module_list.dart';
 import 'package:deluge_engine_gui/editor/pad_view.dart';
+import 'package:deluge_engine_gui/editor/dx7_bank_view.dart';
 import 'package:deluge_engine_gui/editor/sample_browser.dart';
 import 'package:deluge_engine_gui/editor/save_dialog.dart';
 import 'package:deluge_engine_gui/editor/send_dialog.dart';
@@ -52,6 +53,7 @@ class EditorScreen extends StatelessWidget {
         model.editor,
         model.saving,
         model.editor.samples,
+        model.editor.dx7,
       ]),
       builder: (context, _) {
         final e = model.editor;
@@ -258,9 +260,9 @@ class _Modules extends StatelessWidget {
   Widget build(BuildContext context) => LayoutBuilder(
     builder: (context, box) {
       if (editor.isKit) return _kit(context, box);
-      // The sample browser takes the module list's and pane's place
-      // (spec-v2 §13.0).
-      if (editor.samples.browser != null) return _browser(context);
+      // The sample browser and the DX7 bank picker take the module list's
+      // and pane's place (spec-v2 §13.0, §13.4).
+      if (_browsing) return _browser(context);
       final narrow = box.maxWidth < kEditorNarrow;
       final pane = DetailPane(
         editor: editor,
@@ -302,10 +304,15 @@ class _Modules extends StatelessWidget {
     },
   );
 
-  Widget _browser(BuildContext context) => SampleBrowserView(
-    editor: editor,
-    confirmDiscard: () => confirmDiscard(context, editor),
-  );
+  bool get _browsing =>
+      editor.samples.browser != null || editor.dx7.picker != null;
+
+  Widget _browser(BuildContext context) => editor.dx7.picker != null
+      ? Dx7BankView(editor: editor)
+      : SampleBrowserView(
+          editor: editor,
+          confirmDiscard: () => confirmDiscard(context, editor),
+        );
 
   /// A Kit (spec-v2 §13.0): the drum column (or its rail) left of the
   /// module list, the drum bar over the editing area. Under 900 dp the drum
@@ -326,7 +333,7 @@ class _Modules extends StatelessWidget {
     );
     final list = ModuleList(editor: e);
     final pane = DetailPane(editor: e);
-    final browsing = e.samples.browser != null;
+    final browsing = _browsing;
     if (narrow && browsing) {
       // The drum list stays usable beside the browser.
       return Column(

@@ -380,7 +380,37 @@ String? sectionOf(CatalogueSetting s, {EditorModule? inModule}) {
 /// A Setting's name on its row. A transpose is two Settings with one menu
 /// item, so they read Transpose and Cents.
 String rowLabel(CatalogueSetting s) => switch (s.display) {
+  _ when isInTheDx7View(s) => dx7Label(s),
   'semitones' => 'Transpose',
   'cents' => 'Cents',
   _ => s.label,
 };
+
+/// The DX7 Setting [s]'s row label: its DX7 parameter name in words
+/// (`op3.outputLevel`: Output level, `lfoSpeed`: LFO speed), as spec-v2
+/// §13.4 names them, not the firmware's menu's.
+String dx7Label(CatalogueSetting s) {
+  final last = s.name.split('.').last;
+  const named = {
+    'algorithm': 'Algorithm',
+    'feedback': 'Feedback',
+    'oscKeySync': 'Osc key sync',
+    'dx7randomdetune': 'Random detune',
+    'lfoSpeed': 'LFO speed',
+    'lfoDelay': 'LFO delay',
+    'lfoPitchModDepth': 'LFO pitch mod depth',
+    'lfoAmpModDepth': 'LFO amp mod depth',
+    'lfoWaveform': 'LFO wave',
+    'lfoKeySync': 'LFO key sync',
+    'oscMode': 'Frequency mode',
+    'freqCoarse': 'Frequency coarse',
+    'freqFine': 'Frequency fine',
+  };
+  if (named[last] case final n?) return n;
+  // camelCase and digits to words: rateScaling → Rate scaling, rate1 →
+  // Rate 1.
+  final words = last
+      .replaceAllMapped(RegExp(r'([a-z])([A-Z0-9])'), (m) => '${m[1]} ${m[2]}')
+      .toLowerCase();
+  return words[0].toUpperCase() + words.substring(1);
+}
