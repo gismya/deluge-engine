@@ -79,6 +79,7 @@ bool LiveEditor::handle(const proto::ToEngine& msg, MessageSender& sender) {
 		return true;
 	case proto::ToEngine::kSliceSample:
 		live_.enqueue([this, request = msg.slice_sample()] { runSliceSample(request); });
+		return true;
 	// A DX7 bank's voice (E54): an edit, in the queue with them.
 	case proto::ToEngine::kLoadDx7Patch:
 		live_.enqueue([this, request = msg.load_dx7_patch()] { runLoadDx7Patch(request); });
