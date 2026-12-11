@@ -6446,7 +6446,7 @@ class KitChanged extends $pb.GeneratedMessage {
   $pb.PbList<SettingOptions> get options => $_getList(5);
 
   /// One per removed_xml: whether that drum was the Kit's selected drum. Its undo is add_drum{xml, selected}, so the
-  /// Kit comes back byte for byte (the file stores the selection as <selectedDrumIndex>).
+  /// Kit comes back byte for byte (the file stores the selection as its selectedDrumIndex).
   @$pb.TagNumber(7)
   $pb.PbList<$core.bool> get removedSelected => $_getList(6);
 }
