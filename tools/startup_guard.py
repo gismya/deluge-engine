@@ -50,13 +50,14 @@ COPIES = {
                 "hashes": "engine/core/fx_song_hashes.json",
                 "note": "Song::readFromFile is hashed by part, not whole (it is long and changes often): its `case "
                         "0x65766572` (\"reve\": the reverb branch and the exitTag after it) and the songCompressor, "
-                        "timePerTimerTick, timerTickFraction, inputTickMagnitude and songParams branches. Not hashed: "
-                        "what readSongFxInto follows outside the tag loop, the (uint64_t)1 << 32 starting tempo and "
+                        "timePerTimerTick, timerTickFraction, inputTickMagnitude and songParams branches. Not hashed:"
+                        " what readSongFxInto follows outside the tag loop, the (uint64_t)1 << 32 starting tempo and "
                         "the model = FREEVERB fallback before it, the pre-1.2 compensateVolumeForResonance and the "
                         "closing setTimePerTimerTick / setBPM(calculateBPM()) after it; and inside the loop, the "
                         "unknownTag branch's firmwareVersion / earliestCompatibleFirmware "
-                        "(tryReadingFirmwareTagFromFile(tag, false), then exitTag) and the closing globalEffectable.readTagFromFile fallback (the host "
-                        "passes readAutomationUpToPos 0 where the firmware passes 2147483647, on purpose).",
+                        "(tryReadingFirmwareTagFromFile(tag, false), then exitTag) and the closing "
+                        "globalEffectable.readTagFromFile fallback (the host passes readAutomationUpToPos 0 where the"
+                        " firmware passes 2147483647, on purpose).",
                 "follows": [*[(SONG_CPP, f"Song::readFromFile:{part}")
                               for part in ("case 0x65766572", "songCompressor", "timePerTimerTick", "timerTickFraction",
                                            "inputTickMagnitude", "songParams")],
