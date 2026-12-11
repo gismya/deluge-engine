@@ -9,15 +9,18 @@ import os
 import re
 import shutil
 import subprocess
+import sys
 import tempfile
 import unittest
 from pathlib import Path
 from unittest import mock
 
-from tests.core.test_engine import make_cc0_card_with_kit
-from tools.parity import driver, metrics, script, songfx, tier, wavfile
-
 ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(ROOT))  # run as a script too: `tests` and `tools` import from the repo root
+from tests.core.test_engine import make_cc0_card_with_kit  # noqa: E402
+from tests.helpers import build_dir  # noqa: E402
+from tools.parity import driver, metrics, script, songfx, tier, wavfile  # noqa: E402
+
 FIRMWARE = Path(os.environ.get("DELUGE_FIRMWARE_DIR", ROOT / "firmware"))
 SINE = "SYNTHS/GENERATIVE/GEN Sine Sub.XML"
 TIMEOUT_S = 180
@@ -25,7 +28,7 @@ SILENT = 1e-4  # of full scale
 
 
 def engine_binary():
-    return Path(os.environ.get("DELUGE_ENGINE_BUILD", ROOT / "build" / "release")) / "deluge-engine"
+    return build_dir() / "deluge-engine"
 
 
 def rms(left, rate, a, b):

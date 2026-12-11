@@ -23,6 +23,7 @@ import wave
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(ROOT))  # run as a script too: `tests` and `tools` import from the repo root
 sys.path.insert(0, str(ROOT / "tools"))
 
 import engine_client  # noqa: E402
@@ -30,6 +31,7 @@ from tests.core.test_engine import make_din_mpe_card  # noqa: E402
 from tests.pump.midi_sender import MidiSender  # noqa: E402
 from tests.setup.test_fx_song import FX_SONG, make_fx_song_card  # noqa: E402
 from proto_gen import engine_pb2 as pb  # noqa: E402
+from tests.helpers import build_dir  # noqa: E402
 
 FIRMWARE = Path(os.environ.get("DELUGE_FIRMWARE_DIR", ROOT / "firmware"))  # tools/check.py --firmware-dir
 PACK = FIRMWARE / "pack"
@@ -41,10 +43,6 @@ DUB = "SYNTHS/GENERATIVE/GEN Dub Sub.XML"
 MELODICA = "SYNTHS/GENERATIVE/GEN Melodica.XML"
 FREEZE_NOTE = 1
 STALL_NOTE = 2
-
-
-def build_dir():
-    return Path(os.environ.get("DELUGE_ENGINE_BUILD", ROOT / "build/release"))
 
 
 def engine_binary():
@@ -111,6 +109,13 @@ class Live:
             self.times.append(time.monotonic())
             if predicate(msg):
                 return msg
+
+    def ended(self, job_id, kinds, timeout):
+        """The message of one of `kinds` (a job's ends, such as roll_done and roll_failed) whose `id` is `job_id`:
+        already in `seen` (jobs run side by side and finish in either order), or else waited for."""
+        def ends(m):
+            return kind(m) in kinds and getattr(m, kind(m)).id == job_id
+        return next((m for m in self.seen if ends(m)), None) or self.recv_until(ends, timeout=timeout)
 
     def set_card(self, folder=PACK):
         self.send(pb.ToEngine(set_card=pb.SetCard(folder=str(folder))))
@@ -188,7 +193,7 @@ class LiveServeTests(unittest.TestCase):
             # Unbound now (it failed): a Note on channel 2 plays nothing.
             live.send(note(2, 50, True))
             time.sleep(0.5)
-            live.send(pb.ToEngine(set_setup=pb.SetSetup()))  # empty: everything released
+            live.send(engine_client.setup_message([]))  # empty: everything released
             self.assertEqual(live.recv_until(lambda m: kind(m) == "setup_applied").setup_applied.results, [])
             errors = [m for m in live.seen if kind(m) == "error"]
             self.assertEqual([e.error.command for e in errors], ["note"], errors)
@@ -678,7 +683,7 @@ class LiveMidiTests(unittest.TestCase):
                     live.heartbeats_until(lambda h: h.voices > 0)
                     sender.send("80 3C 00")
                 # A name that isn't there: an error now, it connects when it appears.
-                live.send(pb.ToEngine(set_devices=pb.SetDevices(midi_inputs=["no such input " + name])))
+                live.send(engine_client.set_devices_message(midi_inputs=["no such input " + name]))
                 reply = live.recv_until(lambda m: kind(m) == "error")
                 self.assertEqual(reply.error.command, "set_devices")
                 client.shutdown(timeout=20)

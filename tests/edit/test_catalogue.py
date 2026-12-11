@@ -6,17 +6,16 @@ committed catalogue's.
 """
 
 import json
-import os
 import subprocess
+import sys
 import unittest
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(ROOT))  # run as a script too: `tests` and `tools` import from the repo root
+from tests.helpers import build_dir  # noqa: E402
+
 TIMEOUT_S = 60
-
-
-def build_dir():
-    return Path(os.environ.get("DELUGE_ENGINE_BUILD", ROOT / "build/release"))
 
 
 class CatalogueTable(unittest.TestCase):

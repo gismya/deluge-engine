@@ -6,12 +6,16 @@
 import os
 import shutil
 import subprocess
+import sys
 import tempfile
 import unittest
 import wave
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(ROOT))  # run as a script too: `tests` and `tools` import from the repo root
+from tests.helpers import build_dir  # noqa: E402
+
 FIRMWARE = Path(os.environ.get("DELUGE_FIRMWARE_DIR", ROOT / "firmware"))
 TIMEOUT_S = 180
 LOAD_MANY_TIMEOUT_S = 600  # ~200 loads with a note each, under ASan
@@ -189,10 +193,6 @@ def wav_peak(path: Path) -> int:
         raw = w.readframes(w.getnframes())
     return max((abs(int.from_bytes(raw[i:i + width], "little", signed=True)) for i in range(0, len(raw), width)),
                default=0)
-
-
-def build_dir():
-    return Path(os.environ.get("DELUGE_ENGINE_BUILD", ROOT / "build/release"))
 
 
 def test_binary():

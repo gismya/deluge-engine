@@ -19,19 +19,17 @@ import wave
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(ROOT))  # run as a script too: `tests` and `tools` import from the repo root
 sys.path.insert(0, str(ROOT / "tools"))
 
 import engine_client  # noqa: E402
 from proto_gen import engine_pb2 as pb  # noqa: E402
+from tests.helpers import build_dir  # noqa: E402
 
 SAMPLE_RATE = 44100
 TIMEOUT_S = 30
 NO_SUCH_OUTPUT = "deluge-engine test: no such output"
 MARK_A, MARK_B, MARK_SAMPLE = 7, -7, 3
-
-
-def build_dir():
-    return Path(os.environ.get("DELUGE_ENGINE_BUILD", ROOT / "build/release"))
 
 
 def engine_binary():

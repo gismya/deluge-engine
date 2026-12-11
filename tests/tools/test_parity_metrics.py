@@ -4,9 +4,13 @@ follow the calibration (self-variation above half a tolerance listens, never pas
 
 import math
 import random
+import sys
 import unittest
+from pathlib import Path
 
-from tools.parity import metrics, script
+ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(ROOT))  # run as a script too: `tests` and `tools` import from the repo root
+from tools.parity import metrics, script  # noqa: E402
 
 RATE = metrics.RATE
 SYNTH = script.build("synth", "SYNTHS/X.XML")

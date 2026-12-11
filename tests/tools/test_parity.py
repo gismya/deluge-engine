@@ -16,9 +16,10 @@ from pathlib import Path
 from types import SimpleNamespace
 from unittest import mock
 
-from tools.parity import driver, firmware, procs, reference, script, wavfile
-
 ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(ROOT))  # run as a script too: `tests` and `tools` import from the repo root
+from tools.parity import driver, firmware, procs, reference, script, wavfile  # noqa: E402
+
 FIRMWARE = Path(os.environ.get("DELUGE_FIRMWARE_DIR", ROOT / "firmware"))
 SINE = FIRMWARE / "pack" / "SYNTHS" / "GENERATIVE" / "GEN Sine Sub.XML"
 
