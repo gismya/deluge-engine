@@ -675,10 +675,13 @@ class EditorModel extends ChangeNotifier {
         _xmlWaiters.remove(waiter);
         return recoveryFiles.read();
       }
+      final ask = _XmlAsk(waiter);
+      _xmlAsks.add(ask);
       try {
         await backend.getSoundXml();
       } catch (e) {
         _xmlWaiters.remove(waiter);
+        _xmlAsks.remove(ask);
         onStatus?.call(
           "Couldn't ask for $_name as it is now ($e): kept its last copy, "
           'which can miss the edits of the last second',
@@ -700,6 +703,36 @@ class EditorModel extends ChangeNotifier {
 
   /// [currentXml]s waiting for their `SoundXml`.
   final List<_XmlWaiter> _xmlWaiters = [];
+
+  /// The `GetSoundXml`s sent and not answered yet, oldest first: the Engine
+  /// answers them in order, with `SoundXml` or `ErrorReply{get_sound_xml}`.
+  /// A `SoundXml` the Engine sends by itself (its recovery copy) can't be
+  /// told from a reply, so it takes the oldest ask too: then a later
+  /// refusal can end the waiter of the ask after the one it answers, which
+  /// returns the recovery copy and says so.
+  final List<_XmlAsk> _xmlAsks = [];
+
+  /// A refused `GetSoundXml`: ends the waiter whose ask it answers, none
+  /// for the output drums' ask ([_askDrumOutputs]). With no ask known (one
+  /// taken by the Engine's own `SoundXml`) it ends every waiter.
+  void _xmlRefused(String message) {
+    final ask = _xmlAsks.isEmpty ? null : _xmlAsks.removeAt(0);
+    if (ask != null && ask.waiter == null) return;
+    final ended = ask == null
+        ? List.of(_xmlWaiters)
+        : [if (_xmlWaiters.contains(ask.waiter)) ask.waiter!];
+    if (ended.isEmpty) return;
+    onStatus?.call(
+      "Couldn't get $_name as it is now ($message): kept its last copy, "
+      'which can miss the edits of the last second',
+      error: true,
+    );
+    final copy = recoveryFiles.read();
+    for (final w in ended) {
+      _xmlWaiters.remove(w);
+      w.done.complete(copy);
+    }
+  }
 
   /// Answers the waiters whose edits all have their replies with [xml].
   void _answerXmlWaiters(String xml) {
@@ -1228,7 +1261,13 @@ class EditorModel extends ChangeNotifier {
         backend.status != BackendStatus.running) {
       return;
     }
-    unawaited(backend.getSoundXml().catchError((Object _) {}));
+    final ask = _XmlAsk(null);
+    _xmlAsks.add(ask);
+    unawaited(
+      backend.getSoundXml().catchError((Object _) {
+        _xmlAsks.remove(ask);
+      }),
+    );
   }
 
   void _onKitChanged(pb.KitChanged k, _Sent? sent) {
@@ -1364,6 +1403,7 @@ class EditorModel extends ChangeNotifier {
         // The recovery copy (spec-v2 §11.8); one for a sound since closed
         // isn't kept.
         if (_open && _recovery != null) recoveryFiles.write(msg.soundXml.xml);
+        if (_xmlAsks.isNotEmpty) _xmlAsks.removeAt(0);
         final outputs = _readDrumOutputs(msg.soundXml.xml);
         _answerXmlWaiters(msg.soundXml.xml);
         if (outputs) _notify();
@@ -1387,15 +1427,7 @@ class EditorModel extends ChangeNotifier {
             if (i >= 0) _replayFailed(_inFlight.removeAt(i));
             _pumpReplays();
           case pb.ToEngine_Kind.getSoundXml:
-            if (_xmlWaiters.isNotEmpty) {
-              onStatus?.call(
-                "Couldn't get $_name as it is now (${msg.error.message}): "
-                'kept its last copy, which can miss the edits of the last '
-                'second',
-                error: true,
-              );
-            }
-            _endXmlWaiters();
+            _xmlRefused(msg.error.message);
             return;
           default:
             return;
@@ -1663,6 +1695,8 @@ class EditorModel extends ChangeNotifier {
   /// Forgets the sound, as an Engine restart does (spec-v2 §5.1). The undo
   /// stack, the recovery copy and the Binding the sound came from stay.
   void reset() {
+    // The Engine that had the asks is gone.
+    _xmlAsks.clear();
     if (!_open && _pendingOpens.isEmpty) return;
     _pendingOpens.clear();
     _clear();
@@ -1836,6 +1870,12 @@ class _XmlWaiter {
   _XmlWaiter(this.target);
   final int target;
   final Completer<String?> done = Completer<String?>();
+}
+
+/// A `GetSoundXml` sent: for [waiter], or (null) for the output drums.
+class _XmlAsk {
+  _XmlAsk(this.waiter);
+  final _XmlWaiter? waiter;
 }
 
 /// An undo or redo waiting for the edits before it to be answered.

@@ -765,19 +765,13 @@ class OutputDrumPanel extends StatelessWidget {
               ),
             ],
           ),
-          if (output != null) ...[
-            const SizedBox(height: 6),
-            Text(
-              output,
-              key: const ValueKey('drum-output'),
-              style: t.bodyM.copyWith(color: t.text2),
-            ),
-          ],
           const SizedBox(height: 8),
           Text(
-            'It sends ${gate ? 'a gate' : 'MIDI'} instead of making a sound. '
-            'The app keeps it in the Kit, on its note, and saves it as it '
-            'was. Edit it on the Deluge.',
+            // The output in the sentence once the Kit's XML has given it.
+            'It sends ${output ?? (gate ? 'a gate' : 'MIDI')} instead of '
+            'making a sound. The app keeps it in the Kit, on its note, and '
+            'saves it as it was. Edit it on the Deluge.',
+            key: const ValueKey('drum-output'),
             style: t.small,
           ),
         ],
