@@ -281,7 +281,8 @@ void main() {
     expect(byKey('slice-view'), findsOneWidget);
     e.slicer.setCount(4);
     await tester.pump(const Duration(milliseconds: 300));
-    await tap(byKey('slice-play'));
+    // At 1024 × 640 the view's lazy list hasn't built the hear bar: play through the model (the widget tests tap).
+    e.slicer.audition(1);
     await tester.pump(const Duration(milliseconds: 500));
     expect(model.lastError, isNull);
     await listChange('4 slices', byKey('slice-go'));
