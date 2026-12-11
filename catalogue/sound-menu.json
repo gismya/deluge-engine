@@ -6,7 +6,7 @@
   "not_in_preset": 15,
   "read_only": 8,
   "kit_row_settings": 6,
-  "kit_fx_settings": 78,
+  "kit_fx_settings": 73,
   "not_settings": 28,
   "cable_destinations": 56,
   "patched_params": 55,
@@ -7700,6 +7700,7 @@
    "value_type": "text",
    "display": "text",
    "shown": "always",
+   "shown_if": "True",
    "hidden_reason": null,
    "route": "drum_name",
    "read_only": false,
@@ -7709,7 +7710,7 @@
    "cable_destination": false,
    "pad": null,
    "not_in_preset": false,
-   "note": "the drum's name (<name>), which its row shows; the Engine sets it (Drum::name), not the rename action"
+   "note": "the drum's name (<name>), which its row shows; the Engine sets it (Drum::drumName), not the rename action"
   },
   {
    "name": "arpeggiator.noteMode",
@@ -7760,6 +7761,7 @@
     }
    ],
    "shown": "always",
+   "shown_if": "True",
    "hidden_reason": null,
    "route": "menu",
    "read_only": false,
@@ -7829,6 +7831,7 @@
     }
    ],
    "shown": "always",
+   "shown_if": "True",
    "hidden_reason": null,
    "route": "menu",
    "read_only": false,
@@ -7868,6 +7871,7 @@
     }
    ],
    "shown": "always",
+   "shown_if": "True",
    "hidden_reason": null,
    "route": "menu",
    "read_only": false,
@@ -7901,6 +7905,7 @@
    ],
    "display": "half50",
    "shown": "always",
+   "shown_if": "True",
    "hidden_reason": null,
    "route": "menu",
    "read_only": false,
@@ -7945,6 +7950,7 @@
     "255": 60
    },
    "shown": "always",
+   "shown_if": "True",
    "hidden_reason": null,
    "route": "menu",
    "read_only": false,
@@ -7985,6 +7991,7 @@
     50
    ],
    "shown": "always",
+   "shown_if": "True",
    "hidden_reason": null,
    "route": "unpatched",
    "read_only": false,
@@ -8023,6 +8030,7 @@
     25
    ],
    "shown": "always",
+   "shown_if": "True",
    "hidden_reason": null,
    "route": "unpatched",
    "read_only": false,
@@ -8060,6 +8068,7 @@
     50
    ],
    "shown": "always",
+   "shown_if": "True",
    "hidden_reason": null,
    "route": "unpatched",
    "read_only": false,
@@ -8106,12 +8115,13 @@
     }
    ],
    "shown": "always",
+   "shown_if": "True",
    "hidden_reason": null,
    "route": "menu",
    "read_only": false,
    "roll_area": null,
    "cuts_voices": false,
-   "changes_shown": false,
+   "changes_shown": true,
    "cable_destination": false,
    "pad": null,
    "not_in_preset": true,
@@ -8145,6 +8155,7 @@
     50
    ],
    "shown": "always",
+   "shown_if": "True",
    "hidden_reason": null,
    "route": "unpatched",
    "read_only": false,
@@ -8174,6 +8185,7 @@
    "value_type": "text",
    "display": "sync",
    "shown": "always",
+   "shown_if": "True",
    "hidden_reason": null,
    "route": "menu",
    "read_only": false,
@@ -8213,6 +8225,7 @@
     50
    ],
    "shown": "always",
+   "shown_if": "True",
    "hidden_reason": null,
    "route": "unpatched",
    "read_only": false,
@@ -8223,43 +8236,6 @@
    "pad": null,
    "not_in_preset": false,
    "note": "the Kit arpeggiator's rate: an unpatched param of the Kit (Kit FX only)"
-  },
-  {
-   "name": "clip.arpeggiator.numOctaves",
-   "label": "Octaves",
-   "menu_path": [
-    "Kit Arpeggiator",
-    "Pattern",
-    "Octaves"
-   ],
-   "menu_item": {
-    "var": "arpOctavesMenu",
-    "class": "deluge::gui::menu_item::arpeggiator::Octaves",
-    "namespace": "",
-    "decl": "src/deluge/gui/ui/menus.cpp:258"
-   },
-   "source": 0,
-   "stored_in": "clip",
-   "value_type": "number",
-   "range": [
-    1,
-    8
-   ],
-   "display": "int",
-   "display_range": [
-    1,
-    8
-   ],
-   "shown": "always",
-   "hidden_reason": null,
-   "route": "menu",
-   "read_only": false,
-   "roll_area": null,
-   "cuts_voices": false,
-   "changes_shown": false,
-   "cable_destination": false,
-   "pad": null,
-   "not_in_preset": true
   },
   {
    "name": "clip.arpeggiator.stepRepeat",
@@ -8288,65 +8264,7 @@
     8
    ],
    "shown": "always",
-   "hidden_reason": null,
-   "route": "menu",
-   "read_only": false,
-   "roll_area": null,
-   "cuts_voices": false,
-   "changes_shown": false,
-   "cable_destination": false,
-   "pad": null,
-   "not_in_preset": true
-  },
-  {
-   "name": "clip.arpeggiator.octaveMode",
-   "label": "Octave Mode",
-   "menu_path": [
-    "Kit Arpeggiator",
-    "Pattern",
-    "Octave Mode"
-   ],
-   "menu_item": {
-    "var": "arpOctaveModeMenu",
-    "class": "deluge::gui::menu_item::arpeggiator::OctaveMode",
-    "namespace": "",
-    "decl": "src/deluge/gui/ui/menus.cpp:259"
-   },
-   "source": 0,
-   "stored_in": "clip",
-   "value_type": "number",
-   "range": [
-    0,
-    4
-   ],
-   "display": "enum",
-   "display_range": [
-    0,
-    4
-   ],
-   "options": [
-    {
-     "value": 0,
-     "label": "Up"
-    },
-    {
-     "value": 1,
-     "label": "Down"
-    },
-    {
-     "value": 2,
-     "label": "Up & Down"
-    },
-    {
-     "value": 3,
-     "label": "Alternate"
-    },
-    {
-     "value": 4,
-     "label": "Random"
-    }
-   ],
-   "shown": "always",
+   "shown_if": "True",
    "hidden_reason": null,
    "route": "menu",
    "read_only": false,
@@ -8421,8 +8339,9 @@
      "label": "Pattern"
     }
    ],
-   "shown": "not a Kit row",
-   "hidden_reason": "Shown when not a Kit row",
+   "shown": "always",
+   "shown_if": "True",
+   "hidden_reason": null,
    "route": "menu",
    "read_only": false,
    "roll_area": null,
@@ -8666,6 +8585,7 @@
     }
    ],
    "shown": "always",
+   "shown_if": "True",
    "hidden_reason": null,
    "route": "unpatched",
    "read_only": false,
@@ -8705,6 +8625,7 @@
     50
    ],
    "shown": "always",
+   "shown_if": "True",
    "hidden_reason": null,
    "route": "unpatched",
    "read_only": false,
@@ -8752,6 +8673,7 @@
     }
    ],
    "shown": "always",
+   "shown_if": "True",
    "hidden_reason": null,
    "route": "menu",
    "read_only": false,
@@ -8790,44 +8712,7 @@
     50
    ],
    "shown": "Velocity spread, Note and Reverse probability: always; the rest: arp on",
-   "hidden_reason": "Only does something with the arpeggiator on",
-   "route": "unpatched",
-   "read_only": false,
-   "roll_area": null,
-   "cuts_voices": false,
-   "changes_shown": false,
-   "cable_destination": false,
-   "pad": null,
-   "not_in_preset": false
-  },
-  {
-   "name": "defaultParams.spreadOctave",
-   "label": "Octave Spread",
-   "menu_path": [
-    "Kit Arpeggiator",
-    "Randomizer",
-    "Octave Spread"
-   ],
-   "menu_item": {
-    "var": "spreadOctaveMenu",
-    "class": "deluge::gui::menu_item::randomizer::RandomizerSoundOnlyUnpatchedParam",
-    "namespace": "",
-    "decl": "src/deluge/gui/ui/menus.cpp:299"
-   },
-   "source": 0,
-   "stored_in": "unpatched",
-   "param": "UNPATCHED_ARP_SPREAD_OCTAVE",
-   "value_type": "number",
-   "range": [
-    -2147483648,
-    2147483647
-   ],
-   "display": "std50",
-   "display_range": [
-    0,
-    50
-   ],
-   "shown": "arp on",
+   "shown_if": "name in ('defaultParams.spreadVelocity', 'defaultParams.noteProbability', 'defaultParams.reverseProbability') or arpMode != 'off'",
    "hidden_reason": "Only does something with the arpeggiator on",
    "route": "unpatched",
    "read_only": false,
@@ -8866,6 +8751,7 @@
     50
    ],
    "shown": "Velocity spread, Note and Reverse probability: always; the rest: arp on",
+   "shown_if": "name in ('defaultParams.spreadVelocity', 'defaultParams.noteProbability', 'defaultParams.reverseProbability') or arpMode != 'off'",
    "hidden_reason": "Only does something with the arpeggiator on",
    "route": "unpatched",
    "read_only": false,
@@ -8904,6 +8790,7 @@
     50
    ],
    "shown": "Velocity spread, Note and Reverse probability: always; the rest: arp on",
+   "shown_if": "name in ('defaultParams.spreadVelocity', 'defaultParams.noteProbability', 'defaultParams.reverseProbability') or arpMode != 'off'",
    "hidden_reason": "Only does something with the arpeggiator on",
    "route": "unpatched",
    "read_only": false,
@@ -8942,82 +8829,7 @@
     50
    ],
    "shown": "Velocity spread, Note and Reverse probability: always; the rest: arp on",
-   "hidden_reason": "Only does something with the arpeggiator on",
-   "route": "unpatched",
-   "read_only": false,
-   "roll_area": null,
-   "cuts_voices": false,
-   "changes_shown": false,
-   "cable_destination": false,
-   "pad": null,
-   "not_in_preset": false
-  },
-  {
-   "name": "defaultParams.chordPolyphony",
-   "label": "Chord Polyphony",
-   "menu_path": [
-    "Kit Arpeggiator",
-    "Randomizer",
-    "Chord Polyphony"
-   ],
-   "menu_item": {
-    "var": "chordPolyphonyMenu",
-    "class": "deluge::gui::menu_item::randomizer::RandomizerNonKitSoundUnpatchedParam",
-    "namespace": "",
-    "decl": "src/deluge/gui/ui/menus.cpp:316"
-   },
-   "source": 0,
-   "stored_in": "unpatched",
-   "param": "UNPATCHED_ARP_CHORD_POLYPHONY",
-   "value_type": "number",
-   "range": [
-    -2147483648,
-    2147483647
-   ],
-   "display": "std50",
-   "display_range": [
-    0,
-    50
-   ],
-   "shown": "arp on, not in a Kit",
-   "hidden_reason": "Only does something with the arpeggiator on",
-   "route": "unpatched",
-   "read_only": false,
-   "roll_area": null,
-   "cuts_voices": false,
-   "changes_shown": false,
-   "cable_destination": false,
-   "pad": null,
-   "not_in_preset": false
-  },
-  {
-   "name": "defaultParams.chordProbability",
-   "label": "Chord Probability",
-   "menu_path": [
-    "Kit Arpeggiator",
-    "Randomizer",
-    "Chord Probability"
-   ],
-   "menu_item": {
-    "var": "chordProbabilityMenu",
-    "class": "deluge::gui::menu_item::randomizer::RandomizerNonKitSoundUnpatchedParam",
-    "namespace": "",
-    "decl": "src/deluge/gui/ui/menus.cpp:320"
-   },
-   "source": 0,
-   "stored_in": "unpatched",
-   "param": "UNPATCHED_ARP_CHORD_PROBABILITY",
-   "value_type": "number",
-   "range": [
-    -2147483648,
-    2147483647
-   ],
-   "display": "std50",
-   "display_range": [
-    0,
-    50
-   ],
-   "shown": "arp on, not in a Kit",
+   "shown_if": "name in ('defaultParams.spreadVelocity', 'defaultParams.noteProbability', 'defaultParams.reverseProbability') or arpMode != 'off'",
    "hidden_reason": "Only does something with the arpeggiator on",
    "route": "unpatched",
    "read_only": false,
@@ -9056,6 +8868,7 @@
     50
    ],
    "shown": "Velocity spread, Note and Reverse probability: always; the rest: arp on",
+   "shown_if": "name in ('defaultParams.spreadVelocity', 'defaultParams.noteProbability', 'defaultParams.reverseProbability') or arpMode != 'off'",
    "hidden_reason": "Only does something with the arpeggiator on",
    "route": "unpatched",
    "read_only": false,
@@ -9094,6 +8907,7 @@
     50
    ],
    "shown": "Velocity spread, Note and Reverse probability: always; the rest: arp on",
+   "shown_if": "name in ('defaultParams.spreadVelocity', 'defaultParams.noteProbability', 'defaultParams.reverseProbability') or arpMode != 'off'",
    "hidden_reason": "Only does something with the arpeggiator on",
    "route": "unpatched",
    "read_only": false,
@@ -9132,6 +8946,7 @@
     50
    ],
    "shown": "Velocity spread, Note and Reverse probability: always; the rest: arp on",
+   "shown_if": "name in ('defaultParams.spreadVelocity', 'defaultParams.noteProbability', 'defaultParams.reverseProbability') or arpMode != 'off'",
    "hidden_reason": "Only does something with the arpeggiator on",
    "route": "unpatched",
    "read_only": false,
@@ -9170,6 +8985,7 @@
     50
    ],
    "shown": "Velocity spread, Note and Reverse probability: always; the rest: arp on",
+   "shown_if": "name in ('defaultParams.spreadVelocity', 'defaultParams.noteProbability', 'defaultParams.reverseProbability') or arpMode != 'off'",
    "hidden_reason": "Only does something with the arpeggiator on",
    "route": "unpatched",
    "read_only": false,
@@ -9208,6 +9024,7 @@
     50
    ],
    "shown": "Velocity spread, Note and Reverse probability: always; the rest: arp on",
+   "shown_if": "name in ('defaultParams.spreadVelocity', 'defaultParams.noteProbability', 'defaultParams.reverseProbability') or arpMode != 'off'",
    "hidden_reason": "Only does something with the arpeggiator on",
    "route": "unpatched",
    "read_only": false,
@@ -9245,6 +9062,7 @@
     50
    ],
    "shown": "always",
+   "shown_if": "True",
    "hidden_reason": null,
    "route": "unpatched",
    "read_only": false,
@@ -9281,6 +9099,7 @@
     128
    ],
    "shown": "always",
+   "shown_if": "True",
    "hidden_reason": null,
    "route": "menu",
    "read_only": false,
@@ -9318,6 +9137,7 @@
     128
    ],
    "shown": "always",
+   "shown_if": "True",
    "hidden_reason": null,
    "route": "menu",
    "read_only": false,
@@ -9355,6 +9175,7 @@
     128
    ],
    "shown": "always",
+   "shown_if": "True",
    "hidden_reason": null,
    "route": "menu",
    "read_only": false,
@@ -9392,6 +9213,7 @@
     128
    ],
    "shown": "always",
+   "shown_if": "True",
    "hidden_reason": null,
    "route": "menu",
    "read_only": false,
@@ -9429,6 +9251,7 @@
     128
    ],
    "shown": "always",
+   "shown_if": "True",
    "hidden_reason": null,
    "route": "menu",
    "read_only": false,
@@ -9485,6 +9308,7 @@
     }
    ],
    "shown": "always",
+   "shown_if": "True",
    "hidden_reason": null,
    "route": "menu",
    "read_only": false,
@@ -9523,6 +9347,7 @@
     50
    ],
    "shown": "the filter's mode != Off",
+   "shown_if": "(hpfMode if '.hpf' in name else lpfMode) != 'Off'",
    "hidden_reason": "The filter is off",
    "route": "unpatched",
    "read_only": false,
@@ -9561,6 +9386,7 @@
     50
    ],
    "shown": "the filter's mode != Off",
+   "shown_if": "(hpfMode if '.hpf' in name else lpfMode) != 'Off'",
    "hidden_reason": "The filter is off",
    "route": "unpatched",
    "read_only": false,
@@ -9599,6 +9425,7 @@
     50
    ],
    "shown": "the filter's mode != Off",
+   "shown_if": "(hpfMode if '.hpf' in name else lpfMode) != 'Off'",
    "hidden_reason": "The filter is off",
    "route": "unpatched",
    "read_only": false,
@@ -9646,6 +9473,7 @@
     }
    ],
    "shown": "always",
+   "shown_if": "True",
    "hidden_reason": null,
    "route": "menu",
    "read_only": false,
@@ -9684,6 +9512,7 @@
     50
    ],
    "shown": "the filter's mode != Off",
+   "shown_if": "(hpfMode if '.hpf' in name else lpfMode) != 'Off'",
    "hidden_reason": "The filter is off",
    "route": "unpatched",
    "read_only": false,
@@ -9722,6 +9551,7 @@
     50
    ],
    "shown": "the filter's mode != Off",
+   "shown_if": "(hpfMode if '.hpf' in name else lpfMode) != 'Off'",
    "hidden_reason": "The filter is off",
    "route": "unpatched",
    "read_only": false,
@@ -9760,6 +9590,7 @@
     50
    ],
    "shown": "the filter's mode != Off",
+   "shown_if": "(hpfMode if '.hpf' in name else lpfMode) != 'Off'",
    "hidden_reason": "The filter is off",
    "route": "unpatched",
    "read_only": false,
@@ -9802,6 +9633,7 @@
     }
    ],
    "shown": "always",
+   "shown_if": "True",
    "hidden_reason": null,
    "route": "menu",
    "read_only": false,
@@ -9840,6 +9672,7 @@
     50
    ],
    "shown": "always",
+   "shown_if": "True",
    "hidden_reason": null,
    "route": "unpatched",
    "read_only": false,
@@ -9878,6 +9711,7 @@
     50
    ],
    "shown": "always",
+   "shown_if": "True",
    "hidden_reason": null,
    "route": "unpatched",
    "read_only": false,
@@ -9916,6 +9750,7 @@
     50
    ],
    "shown": "always",
+   "shown_if": "True",
    "hidden_reason": null,
    "route": "unpatched",
    "read_only": false,
@@ -9954,6 +9789,7 @@
     50
    ],
    "shown": "always",
+   "shown_if": "True",
    "hidden_reason": null,
    "route": "unpatched",
    "read_only": false,
@@ -9992,6 +9828,7 @@
     50
    ],
    "shown": "always",
+   "shown_if": "True",
    "hidden_reason": null,
    "route": "unpatched",
    "read_only": false,
@@ -10035,6 +9872,7 @@
     }
    ],
    "shown": "always",
+   "shown_if": "True",
    "hidden_reason": null,
    "route": "menu",
    "read_only": false,
@@ -10068,6 +9906,7 @@
    "value_type": "text",
    "display": "sync",
    "shown": "always",
+   "shown_if": "True",
    "hidden_reason": null,
    "route": "menu",
    "read_only": false,
@@ -10107,6 +9946,7 @@
     50
    ],
    "shown": "always",
+   "shown_if": "True",
    "hidden_reason": null,
    "route": "unpatched",
    "read_only": false,
@@ -10146,6 +9986,7 @@
     }
    ],
    "shown": "always",
+   "shown_if": "True",
    "hidden_reason": null,
    "route": "menu",
    "read_only": false,
@@ -10184,6 +10025,7 @@
     50
    ],
    "shown": "always",
+   "shown_if": "True",
    "hidden_reason": null,
    "route": "unpatched",
    "read_only": false,
@@ -10221,6 +10063,7 @@
     50
    ],
    "shown": "always",
+   "shown_if": "True",
    "hidden_reason": null,
    "route": "menu",
    "read_only": false,
@@ -10258,6 +10101,7 @@
     50
    ],
    "shown": "always",
+   "shown_if": "True",
    "hidden_reason": null,
    "route": "menu",
    "read_only": false,
@@ -10295,6 +10139,7 @@
     50
    ],
    "shown": "always",
+   "shown_if": "True",
    "hidden_reason": null,
    "route": "menu",
    "read_only": false,
@@ -10347,6 +10192,7 @@
     }
    ],
    "shown": "always",
+   "shown_if": "True",
    "hidden_reason": null,
    "route": "menu",
    "read_only": false,
@@ -10384,6 +10230,7 @@
     25
    ],
    "shown": "always",
+   "shown_if": "True",
    "hidden_reason": null,
    "route": "menu",
    "read_only": false,
@@ -10496,6 +10343,7 @@
     50
    ],
    "shown": "always",
+   "shown_if": "True",
    "hidden_reason": null,
    "route": "menu",
    "read_only": false,
@@ -10682,6 +10530,7 @@
     50
    ],
    "shown": "always",
+   "shown_if": "True",
    "hidden_reason": null,
    "route": "unpatched",
    "read_only": false,
@@ -10734,6 +10583,7 @@
     }
    ],
    "shown": "always",
+   "shown_if": "True",
    "hidden_reason": null,
    "route": "menu",
    "read_only": false,
@@ -10778,6 +10628,7 @@
     }
    ],
    "shown": "a stutter direction is chosen in the menu (not Use Song Settings)",
+   "shown_if": "not useSongStutter",
    "hidden_reason": "The sound follows the song's stutter (Use Song Settings)",
    "route": "menu",
    "read_only": false,
@@ -10842,6 +10693,7 @@
     }
    ],
    "shown": "always",
+   "shown_if": "True",
    "hidden_reason": null,
    "route": "menu",
    "read_only": false,
@@ -10880,6 +10732,7 @@
     50
    ],
    "shown": "mod FX is Chorus, Stereo chorus, Grain, Phaser, Warble or Dimension",
+   "shown_if": "modFXType in ('chorus', 'StereoChorus', 'grainFX', 'phaser', 'TapeWarble', 'dimension')",
    "hidden_reason": "This Mod-FX type has no depth",
    "route": "unpatched",
    "read_only": false,
@@ -10918,6 +10771,7 @@
     50
    ],
    "shown": "mod FX != None",
+   "shown_if": "modFXType != 'none'",
    "hidden_reason": "Mod-FX is off",
    "route": "unpatched",
    "read_only": false,
@@ -10956,6 +10810,7 @@
     50
    ],
    "shown": "mod FX is Flanger, Phaser, Grain or Warble",
+   "shown_if": "modFXType in ('flanger', 'phaser', 'grainFX', 'TapeWarble')",
    "hidden_reason": "This Mod-FX type has no feedback",
    "route": "unpatched",
    "read_only": false,
@@ -10994,6 +10849,7 @@
     50
    ],
    "shown": "mod FX is Chorus, Stereo chorus, Grain, Warble or Dimension",
+   "shown_if": "modFXType in ('chorus', 'StereoChorus', 'grainFX', 'TapeWarble', 'dimension')",
    "hidden_reason": "This Mod-FX type has no offset",
    "route": "unpatched",
    "read_only": false,
@@ -11032,6 +10888,7 @@
     50
    ],
    "shown": "always",
+   "shown_if": "True",
    "hidden_reason": null,
    "route": "unpatched",
    "read_only": false,
@@ -11070,6 +10927,7 @@
     50
    ],
    "shown": "always",
+   "shown_if": "True",
    "hidden_reason": null,
    "route": "unpatched",
    "read_only": false,
@@ -11107,6 +10965,7 @@
     50
    ],
    "shown": "always",
+   "shown_if": "True",
    "hidden_reason": null,
    "route": "unpatched",
    "read_only": false,
@@ -11139,6 +10998,7 @@
    "value_type": "text",
    "display": "sync",
    "shown": "always",
+   "shown_if": "True",
    "hidden_reason": null,
    "route": "menu",
    "read_only": false,
@@ -11177,6 +11037,7 @@
     50
    ],
    "shown": "always",
+   "shown_if": "True",
    "hidden_reason": null,
    "route": "unpatched",
    "read_only": false,
@@ -11266,6 +11127,7 @@
     256
    ],
    "shown": "always",
+   "shown_if": "True",
    "hidden_reason": null,
    "route": "menu",
    "read_only": false,
@@ -11356,6 +11218,7 @@
     256
    ],
    "shown": "always",
+   "shown_if": "True",
    "hidden_reason": null,
    "route": "menu",
    "read_only": false,
@@ -16738,6 +16601,7 @@
   "src/deluge/modulation/patch/patch_cable_set.cpp": "b5b9c156a9a3f5e7",
   "src/deluge/processing/sound/sound.cpp": "1426605bee13f6d7",
   "src/deluge/util/functions.cpp": "535409d3fc97d984",
-  "src/deluge/util/lookuptables/lookuptables.cpp": "f47318b17c3b5ec5"
+  "src/deluge/util/lookuptables/lookuptables.cpp": "f47318b17c3b5ec5",
+  "src/deluge/util/lookuptables/lookuptables.h": "99d52cbb09082d1d"
  }
 }
