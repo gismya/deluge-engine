@@ -2097,6 +2097,8 @@ void testEditorTakesAndPassesOn() {
 	CHECK(rig.live.queued() == 4 && rig.sender.size() == 0 && rig.firmware.ran().empty());
 	CHECK(rig.live.run() == 4);
 	CHECK((rig.sent() == std::vector<std::string>{"opened ok", "changed 1", "xml <sound v=2/> 1"}));
+	// The fake logs a job after its done() returns, so the last one can still be on its way: wait for it.
+	CHECK(rig.firmware.waitRan(4));
 	CHECK((rig.firmware.ran() == std::vector<std::string>{"open SYNTHS/A.XML", "edit 1", "write _ENGINE/EDITOR.XML",
 	                                                      "close"}));
 }
@@ -2224,6 +2226,7 @@ void testEditorAcrossAPiece() {
 	CHECK((rig.sent(2) == std::vector<std::string>{"xml <sound v=4/> 1"}));
 	CHECK(!rig.editor->readBeforeSetup()); // away: a Setup's load reports nothing for it
 	rig.live.piece = true;
+	CHECK(rig.firmware.waitRan(3)); // open, edit, the kept sound's write: the last can still be on its way
 	const size_t writes = countRan(rig.firmware.ran(), "write ");
 	rig.getSoundXml();
 	rig.edit(2, "v", 9);
@@ -2234,7 +2237,7 @@ void testEditorAcrossAPiece() {
 	CHECK((rig.rolls == std::vector<std::pair<std::string, std::string>>{{"A", "<sound v=4/>"}}));
 	rig.live.piece = false;
 	rig.editor->reopenKeptSound();
-	CHECK(rig.firmware.ran().back() == "open xml <sound v=4/>");
+	CHECK(rig.firmware.waitRan(4) && rig.firmware.ran().back() == "open xml <sound v=4/>");
 	CHECK(rig.sender.size() == 5); // no SoundOpened
 	CHECK(rig.editor->readBeforeSetup().has_value());
 
