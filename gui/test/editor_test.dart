@@ -398,6 +398,37 @@ void main() {
     expect(env.model.editor.value('lpfMode')!.text, 'Off');
   });
 
+  // G36: at 1100 × 720 and 800 × 1280 Redo sat past the bar's end, out of
+  // sight in its scrolling row. v1's four sizes, and the narrowest one row.
+  for (final size in const [
+    Size(1440, 900),
+    Size(1100, 720),
+    Size(1280, 800),
+    Size(800, 1280),
+    Size(PresetBar.oneRowFrom, 720),
+  ]) {
+    testWidgets('every preset bar button shows whole at '
+        '${size.width.toInt()} × ${size.height.toInt()}', (tester) async {
+      await pumpEditor(tester, size: size, open: _nightBass);
+      final bar = tester.getRect(find.byType(PresetBar));
+      final buttons = find.descendant(
+        of: find.byType(PresetBar),
+        matching: find.byWidgetPredicate(
+          (w) => w is AppButton || w is AppIconButton,
+        ),
+      );
+      expect(buttons, findsAtLeast(9));
+      for (final b in buttons.evaluate()) {
+        final r = tester.getRect(find.byWidget(b.widget));
+        expect(
+          r.left >= bar.left + 16 && r.right <= bar.right - 16,
+          isTrue,
+          reason: '${b.widget.key} at $r, the bar $bar',
+        );
+      }
+    });
+  }
+
   testWidgets('⌘Z and ⇧⌘Z undo and redo', (tester) async {
     final env = await pumpEditor(tester, open: _nightBass);
     await env.model.editor.setValue('lpfMode', pb.Value(text: 'Off'));
