@@ -116,7 +116,8 @@ class RollServeTests(unittest.TestCase):
             listed = live.card_with_templates(self.card)
             self.assertEqual(kind(listed), "templates", listed)
             templates = {t.id: t for t in listed.templates.templates}
-            self.assertEqual(len(templates), 9)
+            self.assertEqual(len(templates), 12)  # §8.1's nine and §13.7's three (E56)
+            self.assertEqual(list(templates["kit"].areas), [])  # a Kit roll is always whole
             self.assertEqual(list(templates["blank"].areas), ["oscillators", "filter", "envelopes"])
 
             # No sound open: refused by its id.
