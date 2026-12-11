@@ -6,8 +6,9 @@
 // legacy `songCompressor` are read inline in Song::readFromFile, with no function of their own to call, so they are
 // read here tag by tag as it reads them. It stops at the first clip or instrument tag: nothing of those is read,
 // nothing loads.
-// readReverb, readLegacyCompressor, bpmOf and pushReverb are small host copies (spec-v2 §2): the text-hash guard
-// engine/core/fx_song_hashes.json (tools/startup_guard.py --copy fx-song) covers the firmware code each follows.
+// readSongFxInto, readReverb, readLegacyCompressor, bpmOf and pushReverb are small host copies (spec-v2 §2): the
+// text-hash guard engine/core/fx_song_hashes.json (tools/startup_guard.py --copy fx-song) covers the firmware code each
+// follows, and its note says what of Song::readFromFile it doesn't.
 //
 // The file is read into a scratch blank song, not the live one: reading yields on card reads, and the live song
 // mustn't play half a change, or the blank defaults in between. Then every Song FX setting and param is copied onto
@@ -270,7 +271,8 @@ void freeScratchSong(Song* song) {
 }
 
 // Reads `path`'s song-level part into `song` (a scratch song: it yields on card reads, and the live song mustn't play
-// half of it). `bpm` gets the file's tempo, or stays as it was when the file has none.
+// half of it). `bpm` gets the file's tempo, or stays as it was when the file has none. Follows Song::readFromFile
+// (model/song/song.cpp, firmware fc5aa8f67): its tempo, songParams and pre-1.2 steps.
 bool readSongFxInto(Song* song, const std::string& path, float* bpm, std::string* error) {
 	FilePointer fp;
 	if (!StorageManager::fileExists(path.c_str(), &fp)) {

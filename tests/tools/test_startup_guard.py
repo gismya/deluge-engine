@@ -49,6 +49,7 @@ Error Song::readFromFile(Deserializer& reader) {
 			else {
 				goto unknownTag;
 			}
+			reader.exitTag(nullptr, true); // exit value object
 			break;
 		default:
 			if (!strcmp(tagName, "xScroll")) {
@@ -57,6 +58,9 @@ Error Song::readFromFile(Deserializer& reader) {
 			else if (!strcmp(tagName, "songCompressor")) {
 				// a } in a comment
 				reader.exitTag("songCompressor");
+			}
+			else if (!strcmp(tagName, "timerTickFraction")) {
+				newTimePerTimerTick = (uint64_t)(uint32_t)reader.readTagOrAttributeValueInt();
 			}
 			else if (!strcmp(tagName, "twice")) {}
 			else if (!strcmp(tagName, "twice")) {}
@@ -106,7 +110,8 @@ class StartupGuard(unittest.TestCase):
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
 
     def test_the_pinned_firmware_matches_every_copys_hashes(self):
-        """Each small host copy (spec-v2 §2) against the firmware text it follows, as check.py's guards step runs it."""
+        """Each small host copy (spec-v2 §2) against the firmware text it follows, as check.py's guards step runs
+        it."""
         firmware = Path(os.environ.get("DELUGE_FIRMWARE_DIR", ROOT / "firmware"))
         self.assertIn("fx-song", startup_guard.COPIES)
         for name in startup_guard.COPIES:
@@ -130,7 +135,8 @@ class StartupGuard(unittest.TestCase):
             self.assertIn("--function other --host 'my/copy.cpp' --update", r.stderr)
 
     def test_a_qualified_name_and_an_overload(self):
-        self.assertTrue(startup_guard.function_text(SONG_CPP, "Song::readFromFile").startswith("Error Song::readFromFile("))
+        self.assertTrue(startup_guard.function_text(SONG_CPP, "Song::readFromFile")
+                        .startswith("Error Song::readFromFile("))
         self.assertEqual(startup_guard.function_text(SONG_CPP, "calculateBPM(float t)"),
                          "\tfloat calculateBPM(float t) {\n\t\treturn 110250 / t;\n\t}")
         self.assertIn("float calculateBPM() {", startup_guard.function_text(SONG_CPP, "calculateBPM"))
@@ -148,6 +154,39 @@ class StartupGuard(unittest.TestCase):
             startup_guard.function_text(SONG_CPP, "Song::readFromFile:delay")
         with self.assertRaises(startup_guard.GuardError):  # twice: which one the copy follows is unclear
             startup_guard.function_text(SONG_CPP, "Song::readFromFile:twice")
+
+    def test_a_case_of_a_reader(self):
+        """NAME:case LABEL is a `case LABEL:` of NAME's tag switch, from its line to the `break;` that ends it."""
+        case = startup_guard.function_text(SONG_CPP, "Song::readFromFile:case 0x65766572")
+        self.assertTrue(case.startswith("\t\tcase 0x65766572:\n\t\t\tif (!strcmp(tagName, \"reverb\")) {"), case)
+        self.assertTrue(case.endswith("reader.exitTag(nullptr, true); // exit value object\n\t\t\tbreak;"), case)
+        with self.assertRaises(startup_guard.GuardError):
+            startup_guard.function_text(SONG_CPP, "Song::readFromFile:case 0x12345678")
+        with self.assertRaises(startup_guard.GuardError):  # `default:` holds no break before the switch closes
+            startup_guard.function_text("void f() {\n\tswitch (x) {\n\tcase 1: {\n\t\tbreak;\n\t}\n\t}\n}\n",
+                                        "f:case 1")
+
+    def test_an_edit_inside_any_hashed_branch_fails(self):
+        """Each branch of a copy is hashed on its own: an edit in one fails (#250's review: timerTickFraction)."""
+        with tempfile.TemporaryDirectory() as d:
+            firmware, stored = Path(d) / "fw", Path(d) / "copy_hashes.json"
+            (firmware / "src").mkdir(parents=True)
+            (firmware / "src/song.cpp").write_text(SONG_CPP)
+            follows = [("src/song.cpp", f"Song::readFromFile:{t}")
+                       for t in ("case 0x65766572", "songCompressor", "timerTickFraction")]
+            copy = {"host": "my/fx.cpp", "hashes": str(stored), "follows": follows}
+            args = ["--copy", "test", "--firmware-dir", str(firmware)]
+            edits = {"timerTickFraction": ("(uint64_t)(uint32_t)reader", "(uint64_t)reader"),
+                     "case 0x65766572": ("reader.exitTag(nullptr, true);", "reader.exitTag(nullptr, false);")}
+            with unittest.mock.patch.dict(startup_guard.COPIES, {"test": copy}):
+                self.assertEqual(startup_guard.main(args + ["--update"]), 0)
+                for branch, (old, new) in edits.items():
+                    with self.subTest(branch=branch):
+                        (firmware / "src/song.cpp").write_text(SONG_CPP.replace(old, new))
+                        err = io.StringIO()
+                        with contextlib.redirect_stderr(err):
+                            self.assertEqual(startup_guard.main(args), 1)
+                        self.assertIn(f"Song::readFromFile:{branch} (src/song.cpp) changed", err.getvalue())
 
     def test_a_copy_fails_on_edited_text_and_update_stores_new_hashes(self):
         with tempfile.TemporaryDirectory() as d:
@@ -187,6 +226,7 @@ class StartupGuard(unittest.TestCase):
                 self.assertTrue((ROOT / copy["host"].split(" ")[0]).exists(), copy["host"])
                 stored = json.loads((ROOT / copy["hashes"]).read_text())
                 self.assertEqual(set(stored) - {"checked_at_firmware", "note"}, {f for _, f in copy["follows"]})
+                self.assertEqual(stored.get("note"), copy.get("note"))
 
 
 if __name__ == "__main__":

@@ -18,8 +18,9 @@ follows and keeps its own hashes file beside the host code. check.py's guards st
     tools/startup_guard.py --copy fx-song --update                         after checking the copy against the new text
     tools/startup_guard.py --source FILE --hashes JSON --function NAME ... --host PATH   the same for one ad-hoc file
 
-A function is NAME, Class::NAME, NAME(params) for one overload (the parameter list as written), or NAME:TAG for one
-branch of a tag reader: the `if (!strcmp(tagName, "TAG")) {...}` in NAME, from its line to its closing brace.
+A function is NAME, Class::NAME, NAME(params) for one overload (the parameter list as written), NAME:TAG for one
+branch of a tag reader (the `if (!strcmp(tagName, "TAG")) {...}` in NAME, from its line to its closing brace), or
+NAME:case LABEL for one case of its tag switch (from the `case LABEL:` line to the `break;` that ends it).
 """
 
 import argparse
@@ -43,13 +44,19 @@ COPIES = {
     # Blank's new synth (E50).
     "blank-synth": {"host": "engine/core/setup.cpp (newBlankSynth)", "hashes": "engine/roll/blank_synth_hashes.json",
                     "follows": [("src/deluge/model/clip/instrument_clip_minder.cpp", "createNewInstrument")]},
-    # The FX song reader (E36, #224). Song::readFromFile is long and changes often: only the two tag branches the
-    # copies follow are hashed.
-    "fx-song": {"host": "engine/core/fx_song.cpp (readReverb, readLegacyCompressor, bpmOf, pushReverb)",
+    # The FX song reader (E36, #224). Song::readFromFile is long and changes often: only the parts the copies follow are
+    # hashed (the note says what isn't).
+    "fx-song": {"host": "engine/core/fx_song.cpp (readSongFxInto, readReverb, readLegacyCompressor, bpmOf, pushReverb)",
                 "hashes": "engine/core/fx_song_hashes.json",
-                "note": "Song::readFromFile:TAG hashes only that tag's `if` branch, not the whole function (it is "
-                        "long and changes often); the reverb case's exitTag(nullptr, true) after it is not covered.",
-                "follows": [(SONG_CPP, "Song::readFromFile:reverb"), (SONG_CPP, "Song::readFromFile:songCompressor"),
+                "note": "Song::readFromFile is hashed by part, not whole (it is long and changes often): its `case "
+                        "0x65766572` (\"reve\": the reverb branch and the exitTag after it) and the songCompressor, "
+                        "timePerTimerTick, timerTickFraction, inputTickMagnitude and songParams branches. Not hashed: "
+                        "what readSongFxInto follows outside the tag loop, the (uint64_t)1 << 32 starting tempo and "
+                        "the model = FREEVERB fallback before it, the pre-1.2 compensateVolumeForResonance and the "
+                        "closing setTimePerTimerTick / setBPM(calculateBPM()) after it.",
+                "follows": [*[(SONG_CPP, f"Song::readFromFile:{part}")
+                              for part in ("case 0x65766572", "songCompressor", "timePerTimerTick", "timerTickFraction",
+                                           "inputTickMagnitude", "songParams")],
                             ("src/deluge/model/song/song.h", "calculateBPM(float timePerTimerTick)"),
                             ("src/deluge/processing/engines/audio_engine.cpp", "getReverbParamsFromSong")]},
     # The Editor's save (E44's overlay writer, E45's naming).
@@ -58,7 +65,7 @@ COPIES = {
                     "follows": [("src/deluge/gui/ui/save/save_instrument_preset_ui.cpp",
                                  "SaveInstrumentPresetUI::performSave")]},
 }
-TOKEN = re.compile(r'//[^\n]*|/\*.*?\*/|"(?:\\.|[^"\\\n])*"|\'(?:\\.|[^\'\\\n])*\'|[{}]', re.S)
+TOKEN = re.compile(r'//[^\n]*|/\*.*?\*/|"(?:\\.|[^"\\\n])*"|\'(?:\\.|[^\'\\\n])*\'|[{}]|\bbreak\s*;', re.S)
 
 
 class GuardError(Exception):
@@ -70,6 +77,8 @@ def function_text(text, name):
     character literals don't count). `name` may be Class::NAME, NAME(params) or NAME:TAG (see the docstring)."""
     if ":" in name.replace("::", ""):
         function, tag = name.rsplit(":", 1)
+        if tag.startswith("case "):
+            return case_block(function_text(text, function), tag[len("case "):], name)
         return tag_branch(function_text(text, function), tag, name)
     base, paren, params = name.partition("(")
     params = re.escape(paren + params) if paren else r"\([^;{]*\)"
@@ -86,6 +95,25 @@ def tag_branch(text, tag, name):
     if len(found) != 1:
         raise GuardError(f"{name}: {len(found)} branches for the tag (one expected)")
     return block(text, found[0].start(), found[0].end() - 1, name)
+
+
+def case_block(text, label, name):
+    """`case LABEL:` up to the `break;` that ends it, at the case's own brace depth (not one in a nested block)."""
+    found = list(re.finditer(rf"^[^\n]*\bcase\s+{re.escape(label)}\s*:", text, re.M))
+    if len(found) != 1:
+        raise GuardError(f"{name}: {len(found)} such cases (one expected)")
+    depth, i = 0, found[0].end()
+    while True:
+        t = TOKEN.search(text, i)
+        if not t or depth < 0:
+            raise GuardError(f"{name}: no break; ends the case")
+        if t.group() == "{":
+            depth += 1
+        elif t.group() == "}":
+            depth -= 1
+        elif depth == 0 and t.group().startswith("break"):
+            return text[found[0].start():t.end()]
+        i = t.end()
 
 
 def block(text, start, brace, name):
@@ -130,7 +158,8 @@ def check_copy(name, firmware, update):
         print(f"startup_guard: stored hashes in {hashes}")
         return 0
     stored = json.loads(hashes.read_text()) if hashes.exists() else {}
-    changed = [f"{function} ({source})" for source, function in copy["follows"] if stored.get(function) != now[function]]
+    changed = [f"{function} ({source})" for source, function in copy["follows"]
+               if stored.get(function) != now[function]]
     if changed:
         print(f"startup_guard: {', '.join(changed)} changed since the host copy was checked (at firmware "
               f"{stored.get('checked_at_firmware', '?')}). Compare the host copy ({copy['host']}) with the new text, "
@@ -160,7 +189,8 @@ def main(argv=None):
         print(f"startup_guard: {e}", file=sys.stderr)
         return 1
     if a.update:
-        a.hashes.write_text(json.dumps({**now, "checked_at_firmware": firmware_commit(a.source.parent)}, indent=2) + "\n")
+        a.hashes.write_text(json.dumps({**now, "checked_at_firmware": firmware_commit(a.source.parent)}, indent=2)
+                            + "\n")
         print(f"startup_guard: stored hashes in {a.hashes}")
         return 0
     stored = json.loads(a.hashes.read_text()) if a.hashes.exists() else {}
