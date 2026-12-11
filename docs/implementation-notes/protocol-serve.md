@@ -28,7 +28,7 @@ Part of the [implementation notes](../implementation-notes.md): `proto/engine.pr
 - **A CancelRender for an unknown id gets no reply:** the GUI cancels what it thinks is pending on every new Seed, and
   a RenderDone may be on its way. (E15)
 - **A CancelRender can come while a RenderPiece with an `editor` pick still waits in the live queue,** where the
-  PiecesHandler doesn't know its id yet and stays silent. The LiveHandler keeps those ids and hands each render on with
+  PiecesHandler doesn't know its id yet and stays silent. The LiveEditor keeps those ids and hands each render on with
   `editorRendersMutex_` held, so a cancel finds it in one place or the other. (E47)
 - **Two renders started together finish in either order:** a test waiting for each in turn must look at what it has
   already received, or it waits out its timeout for a RenderDone it read while waiting for the other. (E47)
@@ -38,7 +38,7 @@ Part of the [implementation notes](../implementation-notes.md): `proto/engine.pr
 - **Renders wait while the `list` helper runs:** a worker on the card being built waits on the image's lock and sends
   nothing, and was killed as HANG. (E15)
 
-## The live firmware in serve (`LiveHandler`, `ServeLive`)
+## The live firmware in serve (`LiveHandler`, `LiveEditor`, `ServeLive`)
 
 - **The firmware boots once per process,** so a `SetCard` naming another folder makes serve exit 75 for a restart.
   A boot that fails before the firmware starts must leave nothing behind (`ServeLive` drops its `Pump` and

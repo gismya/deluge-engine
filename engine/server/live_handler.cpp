@@ -1,11 +1,7 @@
 // `serve`'s live firmware (E12). See live_handler.h.
 #include "server/live_handler.h"
 
-#include "core/sound_diff.h"
-
-#include "server/editor_messages.h"
 #include "server/render_messages.h"
-#include "server/roll_messages.h"
 
 #include <algorithm>
 #include <cctype>
@@ -58,45 +54,8 @@ std::vector<std::string> names(const std::vector<pump::MidiInputDevice>& inputs)
 	return out;
 }
 
-// The live thread's wait for a command the engine thread runs: the outcome, or a stop.
-template <typename T>
-struct Outcome {
-	std::mutex mutex;
-	std::condition_variable cv;
-	std::optional<T> value;
-
-	void set(T v) {
-		{
-			std::lock_guard<std::mutex> lock(mutex);
-			value = std::move(v);
-		}
-		cv.notify_all();
-	}
-};
-
-constexpr const char* kEditorXml = "_ENGINE/EDITOR.XML"; // the recovery copy (spec-v2 §5.7, §5.8)
-constexpr const char* kSaveXml = "_ENGINE/SAVE.XML";     // a save's bytes, before they reach the card folder (E45)
-constexpr const char* kNotRunning = "the live Engine isn't running: send SetCard first";
-
-bool hasEditorPick(const proto::ToEngine& msg) {
-	if (!msg.has_render_piece()) {
-		return false;
-	}
-	const auto& picks = msg.render_piece().recipe().picks();
-	return std::any_of(picks.begin(), picks.end(), [](const proto::SoundPick& p) { return p.has_editor(); });
-}
-
 // A late file bigger than this isn't copied (presets and songs are far smaller).
 constexpr size_t kLateFileLimit = 16u << 20;
-
-proto::FromEngine soundSaved(const std::string& path, bool ok, const std::string& error) {
-	proto::FromEngine out;
-	auto* saved = out.mutable_sound_saved();
-	saved->set_path(path);
-	saved->set_ok(ok);
-	saved->set_error(error);
-	return out;
-}
 
 } // namespace
 
@@ -109,7 +68,8 @@ bool LiveHandler::InputSink::push(const uint8_t* bytes, size_t len) {
 }
 
 LiveHandler::LiveHandler(LiveFirmware& firmware, LiveConfig config, RequestHandler& next)
-    : firmware_(firmware), config_(std::move(config)), next_(next) {
+    : firmware_(firmware), config_(std::move(config)), next_(next),
+      editor_(firmware, *this, next, LiveEditorConfig{config_.recoveryDelay, config_.roll}) {
 	if (!config_.devices) {
 		config_.devices = std::make_shared<DevicesReporter>();
 	}
@@ -133,6 +93,9 @@ LiveHandler::~LiveHandler() {
 }
 
 bool LiveHandler::takes(const proto::ToEngine& msg) {
+	if (LiveEditor::takes(msg)) {
+		return true;
+	}
 	switch (msg.kind_case()) {
 	case proto::ToEngine::kSetCard:
 	case proto::ToEngine::kSetSetup:
@@ -140,14 +103,7 @@ bool LiveHandler::takes(const proto::ToEngine& msg) {
 	case proto::ToEngine::kSetDevices:
 	case proto::ToEngine::kPlayPiece:
 	case proto::ToEngine::kStopPiece:
-	case proto::ToEngine::kOpenSound:
-	case proto::ToEngine::kCloseSound:
-	case proto::ToEngine::kEdit:
-	case proto::ToEngine::kGetSoundXml:
-	case proto::ToEngine::kSaveSound:
 		return true;
-	case proto::ToEngine::kRenderPiece:
-		return hasEditorPick(msg);
 	case proto::ToEngine::kAudition:
 		return !endsWithWav(msg.audition().path());
 	default:
@@ -224,24 +180,19 @@ void LiveHandler::handle(const proto::ToEngine& msg, MessageSender& sender) {
 		enqueue([this, setup = std::move(setup)] { runSetup(setup); });
 		return;
 	}
-	// The editor (E44): live-thread jobs in the queue's order, so every Edit's one reply comes in turn.
+	// The editor (E44, E45, E47, E50): its jobs go in this queue, so every Edit's one reply comes in turn.
 	case proto::ToEngine::kOpenSound:
-		enqueue([this, request = openSoundRequestFrom(msg.open_sound())] { runOpenSound(request); });
-		return;
 	case proto::ToEngine::kCloseSound:
-		enqueue([this] { runCloseSound(); });
-		return;
 	case proto::ToEngine::kEdit:
-		enqueue([this, request = editRequestFrom(msg.edit())] { runEdit(request); });
-		return;
 	case proto::ToEngine::kGetSoundXml:
-		enqueue([this] { runGetSoundXml(); });
-		return;
 	case proto::ToEngine::kSaveSound:
-		enqueue([this, path = msg.save_sound().path(), overwrite = msg.save_sound().overwrite()] {
-			runSaveSound(path, overwrite);
-		});
-		return;
+	case proto::ToEngine::kRenderPiece:
+	case proto::ToEngine::kCancelRender:
+	case proto::ToEngine::kRoll:
+		if (editor_.handle(msg, sender)) {
+			return;
+		}
+		break;
 	case proto::ToEngine::kNote:
 		note(msg.note(), sender);
 		return;
@@ -258,60 +209,6 @@ void LiveHandler::handle(const proto::ToEngine& msg, MessageSender& sender) {
 	case proto::ToEngine::kStopPiece:
 		enqueue([this] { runStopPiece(); });
 		return;
-	// Try in a Piece (E47): an editor pick becomes the Editor sound's XML when its turn comes in the queue, so it holds
-	// every Edit sent before it. A render with none goes straight on to the PiecesHandler.
-	case proto::ToEngine::kRenderPiece:
-		if (hasEditorPick(msg)) {
-			uint64_t ticket = 0;
-			{
-				std::lock_guard<std::mutex> lock(editorRendersMutex_);
-				const std::string& id = msg.render_piece().id();
-				if (editorRenders_.count(id) != 0) {
-					// As the PiecesHandler refuses an id it already holds.
-					sender.send(makeErrorReply("render_piece", "a render with id '" + id + "' is already running"));
-					return;
-				}
-				ticket = ++editorRenderTickets_;
-				editorRenders_[id] = ticket;
-			}
-			enqueue([this, request = msg.render_piece(), ticket] { runEditorRender(request, ticket); });
-			return;
-		}
-		break;
-	case proto::ToEngine::kCancelRender: {
-		bool queued = false;
-		{
-			// Held by the job while it hands its render on: a cancel then finds it in the PiecesHandler.
-			std::lock_guard<std::mutex> lock(editorRendersMutex_);
-			queued = editorRenders_.erase(msg.cancel_render().id()) != 0;
-		}
-		if (queued) {
-			// Answered now, not when its turn comes (that can be a card boot away); its job then ends with no reply.
-			sender.send(renderFailedMessage(msg.cancel_render().id(), "cancelled", ""));
-			return;
-		}
-		break;
-	}
-	case proto::ToEngine::kRoll: {
-		// The newest Roll is the one the user wants (spec-v2 §10.5): an area roll still queued is cancelled now.
-		const proto::Roll& roll = msg.roll();
-		std::optional<QueuedRoll> cancelled;
-		{
-			std::lock_guard<std::mutex> lock(areaRollMutex_);
-			cancelled.swap(areaRoll_);
-			if (roll.has_area() && config_.roll && rollRequestProblem(roll).empty()) {
-				areaRoll_ = QueuedRoll{roll.id(), ++areaRollTickets_};
-				enqueue([this, roll, ticket = areaRoll_->ticket] { runAreaRoll(roll, ticket); });
-			}
-		}
-		if (cancelled) {
-			sender.send(rollFailedMessage(cancelled->id, "cancelled", ""));
-		}
-		if (roll.has_area() && config_.roll && rollRequestProblem(roll).empty()) {
-			return;
-		}
-		break;
-	}
 	case proto::ToEngine::kSetDevices:
 		setDevices(msg.set_devices(), sender);
 		next_.handle(msg, sender); // the audio half
@@ -430,12 +327,28 @@ void LiveHandler::enqueue(Job job) {
 	jobsCv_.notify_all();
 }
 
+bool LiveHandler::stopping() {
+	std::lock_guard<std::mutex> lock(jobsMutex_);
+	return stopping_;
+}
+
+void LiveHandler::overlayHolds(const std::string& path, std::optional<card_folder::Stamp> stamp) {
+	const std::string key = card_folder::foldCase(path);
+	if (stamp) {
+		overlayFiles_[key] = *stamp;
+	}
+	else {
+		overlayFiles_.erase(key);
+	}
+}
+
 void LiveHandler::runJobs() {
 	std::unique_lock<std::mutex> lock(jobsMutex_);
 	for (;;) {
-		// recoveryDue_ is this thread's own: set by the jobs below, read here.
-		if (recoveryDue_) {
-			jobsCv_.wait_until(lock, *recoveryDue_, [&] { return stopping_ || !jobs_.empty(); });
+		// The editor's recovery copy is this thread's own: set by the jobs below, read here.
+		const std::optional<std::chrono::steady_clock::time_point> recoveryDue = editor_.recoveryDue();
+		if (recoveryDue) {
+			jobsCv_.wait_until(lock, *recoveryDue, [&] { return stopping_ || !jobs_.empty(); });
 		}
 		else {
 			jobsCv_.wait(lock, [&] { return stopping_ || !jobs_.empty(); });
@@ -443,11 +356,10 @@ void LiveHandler::runJobs() {
 		if (stopping_) {
 			return;
 		}
-		if (recoveryDue_ && std::chrono::steady_clock::now() >= *recoveryDue_) {
+		if (recoveryDue && std::chrono::steady_clock::now() >= *recoveryDue) {
 			// Due: before the next job (a run of jobs never puts it off for long).
-			recoveryDue_.reset();
 			lock.unlock();
-			runRecoveryCopy();
+			editor_.runRecoveryCopy();
 			lock.lock();
 			continue;
 		}
@@ -533,19 +445,6 @@ void LiveHandler::runSetup(const LiveSetup& setup) {
 	applySetup(setup);
 }
 
-template <typename T>
-bool LiveHandler::await(const std::shared_ptr<T>& outcome) {
-	std::unique_lock<std::mutex> wait(outcome->mutex);
-	while (!outcome->value) {
-		outcome->cv.wait_for(wait, std::chrono::milliseconds(50));
-		std::lock_guard<std::mutex> lock(jobsMutex_);
-		if (stopping_) {
-			return false; // shutting down: the engine thread may never get to it
-		}
-	}
-	return true;
-}
-
 std::optional<LiveSetupResult> LiveHandler::loadSetup(const LiveSetup& setup, std::optional<core::SoundState>* before) {
 	for (const LiveBinding& b : setup.bindings) {
 		if (!bringInLateFile(b.path)) {
@@ -557,8 +456,8 @@ std::optional<LiveSetupResult> LiveHandler::loadSetup(const LiveSetup& setup, st
 	}
 	// An FX song change puts the Song's reverb back (spec-v2 §15): the GUI hears what moved. Not while the sound is
 	// away for a Piece; reopenKeptSound reports that.
-	if (before != nullptr && sound_.open && !keptSound_) {
-		*before = readSound();
+	if (before != nullptr) {
+		*before = editor_.readBeforeSetup();
 	}
 	auto outcome = std::make_shared<Outcome<LiveSetupResult>>();
 	firmware_.setSetup(setup, [outcome](LiveSetupResult r) { outcome->set(std::move(r)); });
@@ -608,10 +507,7 @@ bool LiveHandler::applySetup(const LiveSetup& setup, bool reloadOnRefusal) {
 	applied->set_editor_all_channels(result->editorAllChannels);
 	send(out);
 	if (before) {
-		const std::optional<core::SoundState> after = readSound();
-		if (after) {
-			reportChangesWithoutEdit(*before, *after);
-		}
+		editor_.reportChangesSince(*before);
 	}
 	return true;
 }
@@ -642,7 +538,7 @@ void LiveHandler::runPlayPiece(const core::PieceRequest& piece) {
 	else {
 		// The Editor sound leaves with the Setup (spec-v2 §5.8): its bytes first, or the Piece doesn't play.
 		std::string why;
-		if (!keepSoundForPiece(&why)) {
+		if (!editor_.keepSoundForPiece(&why)) {
 			if (!why.empty()) {
 				std::fprintf(stderr, "serve: live Piece: not played: %s\n", why.c_str());
 				send(makeErrorReply("play_piece", why));
@@ -697,7 +593,7 @@ bool LiveHandler::leaveAndReloadSetup() {
 	if (!(pending ? applySetup(*pending, true) : applySetup(setup_))) {
 		return false;
 	}
-	reopenKeptSound();
+	editor_.reopenKeptSound();
 	return true;
 }
 
@@ -726,244 +622,6 @@ void LiveHandler::runAudition(const std::string& path, uint8_t noteNumber, uint8
 		return;
 	}
 	std::fprintf(stderr, "serve: audition: %s on channel %u\n", path.c_str(), channel);
-}
-
-void LiveHandler::runOpenSound(const core::OpenSoundRequest& request) {
-	if (!booted_.load(std::memory_order_acquire)) {
-		send(makeErrorReply("open_sound", kNotRunning));
-		return;
-	}
-	if (piece_) {
-		send(makeErrorReply("open_sound", "a Piece plays live: stop it to open a sound"));
-		return;
-	}
-	if (request.xml.empty()) {
-		const std::optional<std::string> late = bringInLateFile(request.path);
-		if (!late) {
-			return;
-		}
-		if (!late->empty()) {
-			core::SoundState failed;
-			failed.error = *late;
-			send(soundOpenedFrom(failed, request));
-			return;
-		}
-	}
-	auto outcome = std::make_shared<Outcome<core::SoundState>>();
-	firmware_.openSound(request, [outcome](core::SoundState s) { outcome->set(std::move(s)); });
-	if (!await(outcome)) {
-		return;
-	}
-	if (outcome->value->ok) {
-		// A new sound: nothing of the old one's recovery copy is due.
-		sound_ = EditorSound{true, request.name, request.sourcePath, 0, false};
-		recoveryDue_.reset();
-	}
-	else {
-		std::fprintf(stderr, "serve: editor: open failed: %s\n", outcome->value->error.c_str());
-	}
-	send(soundOpenedFrom(*outcome->value, request));
-}
-
-void LiveHandler::runCloseSound() {
-	if (!booted_.load(std::memory_order_acquire)) {
-		return; // nothing is open
-	}
-	recoveryDue_.reset();
-	if (piece_) {
-		// Unloaded already: it doesn't come back after the Piece.
-		keptSound_.reset();
-		keptState_.reset();
-		sound_ = EditorSound{};
-		return;
-	}
-	auto outcome = std::make_shared<Outcome<std::pair<bool, std::string>>>();
-	firmware_.closeSound([outcome](bool ok, std::string err) { outcome->set({ok, std::move(err)}); });
-	if (!await(outcome)) {
-		return;
-	}
-	if (outcome->value->first || !sound_.open) {
-		sound_ = EditorSound{}; // closed, or nothing was open (no reply)
-		return;
-	}
-	send(makeErrorReply("close_sound", outcome->value->second)); // still open (busy)
-}
-
-void LiveHandler::runEdit(const core::EditRequest& request) {
-	// Whole-edit refusals are ErrorReply{edit}, here in the queue's order (spec-v2 §10.3).
-	if (!booted_.load(std::memory_order_acquire)) {
-		send(makeErrorReply("edit", kNotRunning));
-		return;
-	}
-	if (piece_) {
-		send(makeErrorReply("edit", "a Piece plays live: stop it to edit the sound"));
-		return;
-	}
-	auto outcome = std::make_shared<Outcome<core::EditResult>>();
-	firmware_.edit(request, [outcome](core::EditResult r) { outcome->set(std::move(r)); });
-	if (!await(outcome)) {
-		return;
-	}
-	const core::EditResult& r = *outcome->value;
-	if (!r.ok) {
-		send(makeErrorReply("edit", r.error));
-		return;
-	}
-	sound_.lastSeq = r.seq;
-	if (core::changesThePreset(r)) { // the values §15 lets the user try are never in the file
-		sound_.dirty = true;
-	}
-	if (sound_.dirty) {
-		recoveryDue_ = std::chrono::steady_clock::now() + config_.recoveryDelay;
-	}
-	send(soundChangedFrom(r));
-}
-
-std::optional<LiveHandler::Written> LiveHandler::writeEditorXml() {
-	auto outcome = std::make_shared<Outcome<Written>>();
-	firmware_.writeSound(kEditorXml, [outcome](bool ok, std::string xml, std::string err) {
-		outcome->set({ok, std::move(xml), std::move(err)});
-	});
-	if (!await(outcome)) {
-		return std::nullopt;
-	}
-	return std::move(*outcome->value);
-}
-
-std::optional<LiveHandler::Written> LiveHandler::currentSoundXml() {
-	if (piece_) {
-		// Unloaded for the Piece: the bytes it left with.
-		return keptSound_ ? Written{true, keptSound_->xml, ""} : Written{};
-	}
-	if (!booted_.load(std::memory_order_acquire) || !sound_.open) {
-		return Written{};
-	}
-	return writeEditorXml();
-}
-
-void LiveHandler::runGetSoundXml() {
-	if (!booted_.load(std::memory_order_acquire)) {
-		send(makeErrorReply("get_sound_xml", kNotRunning));
-		return;
-	}
-	const std::optional<Written> now = currentSoundXml();
-	if (!now) {
-		return;
-	}
-	if (!now->ok) {
-		send(makeErrorReply("get_sound_xml", now->error.empty() ? core::kNoSoundOpen : now->error));
-		return;
-	}
-	if (!piece_) { // the GUI has what the overlay holds: nothing is due for recovery
-		sound_.dirty = false;
-		recoveryDue_.reset();
-	}
-	send(soundXmlFrom(now->xml, sound_.lastSeq));
-}
-
-void LiveHandler::runEditorRender(proto::RenderPiece request, uint64_t ticket) {
-	// Still this job's render: a CancelRender that answered it took it out (and a later render may reuse the id, with
-	// its own ticket). Call with editorRendersMutex_ held.
-	auto ours = [this, &request, ticket] {
-		const auto it = editorRenders_.find(request.id());
-		return it != editorRenders_.end() && it->second == ticket;
-	};
-	// Ends the render here (no sound, a failed write), unless a cancel has answered it already.
-	auto finish = [this, &request, &ours](const std::string& error) {
-		{
-			std::lock_guard<std::mutex> lock(editorRendersMutex_);
-			if (!ours()) {
-				return;
-			}
-			editorRenders_.erase(request.id());
-		}
-		send(renderFailedMessage(request.id(), error, ""));
-	};
-	{
-		std::lock_guard<std::mutex> lock(editorRendersMutex_);
-		if (!ours()) {
-			return; // cancelled while it waited: already answered
-		}
-	}
-	const std::optional<Written> now = currentSoundXml();
-	if (!now) {
-		return; // shutting down
-	}
-	if (!now->ok) {
-		finish(now->error.empty() ? core::kNoSoundOpen : "the Editor sound couldn't be written: " + now->error);
-		return;
-	}
-	const std::string& xml = now->xml;
-	for (proto::SoundPick& pick : *request.mutable_recipe()->mutable_picks()) {
-		if (pick.has_editor()) {
-			pick.mutable_xml()->set_name(sound_.name);
-			pick.mutable_xml()->set_xml(xml);
-		}
-	}
-	MessageSender* sender = sender_.load();
-	std::lock_guard<std::mutex> lock(editorRendersMutex_);
-	if (!ours()) {
-		return; // cancelled meanwhile: already answered
-	}
-	editorRenders_.erase(request.id());
-	if (sender == nullptr) {
-		return; // no client to render for
-	}
-	// Handed on with the lock held, so a CancelRender that no longer finds it here finds it in the PiecesHandler.
-	proto::ToEngine msg;
-	*msg.mutable_render_piece() = std::move(request);
-	next_.handle(msg, *sender);
-}
-
-void LiveHandler::runAreaRoll(proto::Roll request, uint64_t ticket) {
-	auto ours = [this, ticket] { return areaRoll_ && areaRoll_->ticket == ticket; };
-	{
-		std::lock_guard<std::mutex> lock(areaRollMutex_);
-		if (!ours()) {
-			return; // a newer Roll answered it
-		}
-	}
-	// No sound open: no base, and the PiecesHandler refuses an area roll without one.
-	const std::optional<Written> now = currentSoundXml();
-	if (!now) {
-		return; // shutting down
-	}
-	const std::string xml = now->ok ? now->xml : std::string();
-	std::string error;
-	if (!now->ok && !now->error.empty()) {
-		error = "the Editor sound couldn't be written: " + now->error;
-	}
-	MessageSender* sender = sender_.load();
-	std::lock_guard<std::mutex> lock(areaRollMutex_);
-	if (!ours()) {
-		return; // cancelled meanwhile: already answered
-	}
-	areaRoll_.reset();
-	if (sender == nullptr) {
-		return; // no client to roll for
-	}
-	if (!error.empty()) {
-		sender->send(rollFailedMessage(request.id(), error, ""));
-		return;
-	}
-	// Handed on with the lock held, so a newer Roll that no longer finds it here finds it in the PiecesHandler.
-	config_.roll(request, xml, *sender);
-}
-
-void LiveHandler::runRecoveryCopy() {
-	if (!sound_.open || !sound_.dirty || piece_ || !booted_.load(std::memory_order_acquire)) {
-		return;
-	}
-	const std::optional<Written> w = writeEditorXml();
-	if (!w) {
-		return;
-	}
-	if (!w->ok) {
-		std::fprintf(stderr, "serve: editor: the recovery copy failed: %s\n", w->error.c_str());
-		return;
-	}
-	sound_.dirty = false;
-	send(soundXmlFrom(w->xml, sound_.lastSeq));
 }
 
 std::optional<std::string> LiveHandler::bringInLateFile(const std::string& cardPath) {
@@ -1004,187 +662,6 @@ std::optional<std::string> LiveHandler::bringInLateFile(const std::string& cardP
 	overlayFiles_[key] = now;
 	std::fprintf(stderr, "serve: late file: %s copied into the overlay\n", r.path.c_str());
 	return std::string();
-}
-
-void LiveHandler::runSaveSound(const std::string& path, bool overwrite) {
-	// Refusals of the whole save (spec-v2 §5.8 for the Piece) are ErrorReply{save_sound}; a save that was tried
-	// answers SoundSaved.
-	if (!booted_.load(std::memory_order_acquire)) {
-		send(makeErrorReply("save_sound", kNotRunning));
-		return;
-	}
-	if (piece_) {
-		send(makeErrorReply("save_sound", "a Piece plays live: stop it to save"));
-		return;
-	}
-	if (!sound_.open) {
-		send(makeErrorReply("save_sound", core::kNoSoundOpen));
-		return;
-	}
-	auto fail = [&](const std::string& why) {
-		std::fprintf(stderr, "serve: save %s: %s\n", path.c_str(), why.c_str());
-		send(soundSaved(path, false, why));
-	};
-	if (const std::string why = card_folder::checkSavePath(path); !why.empty()) {
-		fail(why);
-		return;
-	}
-	const card_folder::Resolved r = card_folder::resolve(liveCard_, path);
-	if (!r.ok) {
-		fail(r.error);
-		return;
-	}
-	if (r.exists && !r.isFile) {
-		fail(r.path + " isn't a file");
-		return;
-	}
-	if (r.exists && !overwrite) {
-		fail("exists");
-		return;
-	}
-	// The firmware's writer, into the overlay at _ENGINE/SAVE.XML; its bytes reach the file's own overlay path only
-	// once they are in the card folder, so a save that fails never leaves the live Engine playing bytes the folder,
-	// the render workers and Send don't have.
-	auto written = std::make_shared<Outcome<Written>>();
-	firmware_.writeSound(kSaveXml, [written](bool ok, std::string xml, std::string err) {
-		written->set({ok, std::move(xml), std::move(err)});
-	});
-	if (!await(written)) {
-		return;
-	}
-	if (!written->value->ok) {
-		fail(written->value->error);
-		return;
-	}
-	const card_folder::Saved saved = card_folder::save(liveCard_, r.path, written->value->xml, overwrite);
-	if (!saved.ok) {
-		fail(saved.error);
-		return;
-	}
-	const std::string key = card_folder::foldCase(saved.path);
-	auto put = std::make_shared<Outcome<std::pair<bool, std::string>>>();
-	firmware_.putCardFile(saved.path, written->value->xml,
-	                      [put](bool ok, std::string err) { put->set({ok, std::move(err)}); });
-	if (!await(put)) {
-		overlayFiles_.erase(key);
-		return;
-	}
-	if (put->value->first) {
-		overlayFiles_[key] = saved.stamp; // the overlay holds the folder's bytes
-	}
-	else {
-		// Saved, but the overlay may hold part of it: the late-file check copies the folder's file when it's named.
-		overlayFiles_.erase(key);
-		std::fprintf(stderr, "serve: save %s: into the overlay: %s\n", saved.path.c_str(), put->value->second.c_str());
-	}
-	const std::string file = saved.path.substr(saved.path.rfind('/') + 1);
-	const std::string name = file.substr(0, file.size() - 4); // checkSavePath: it ends in .XML
-	auto named = std::make_shared<Outcome<std::pair<bool, std::string>>>();
-	firmware_.nameSound(name, saved.path, [named](bool ok, std::string err) { named->set({ok, std::move(err)}); });
-	if (!await(named)) {
-		return;
-	}
-	if (!named->value->first) {
-		std::fprintf(stderr, "serve: save %s: naming the sound: %s\n", saved.path.c_str(), named->value->second.c_str());
-	}
-	sound_.name = name;
-	sound_.sourcePath = saved.path;
-	std::fprintf(stderr, "serve: saved %s (%llu bytes)\n", saved.path.c_str(),
-	             static_cast<unsigned long long>(saved.stamp.size));
-	send(soundSaved(saved.path, true, ""));
-	// The card image refreshes as a same-folder SetCard does: its CardStatus, Catalog and Genres come after SoundSaved.
-	if (MessageSender* sender = sender_.load()) {
-		proto::ToEngine refresh;
-		refresh.mutable_set_card()->set_folder(liveCard_);
-		next_.handle(refresh, *sender);
-	}
-}
-
-bool LiveHandler::keepSoundForPiece(std::string* error) {
-	keptSound_.reset();
-	keptState_.reset();
-	if (!sound_.open) {
-		return true;
-	}
-	keptState_ = readSound();
-	const std::optional<Written> w = writeEditorXml();
-	if (!w) {
-		error->clear(); // shutting down
-		return false;
-	}
-	if (!w->ok) {
-		*error = "the Editor sound couldn't be kept for after the Piece: " + w->error;
-		return false;
-	}
-	recoveryDue_.reset();
-	if (sound_.dirty) {
-		sound_.dirty = false;
-		send(soundXmlFrom(w->xml, sound_.lastSeq)); // the GUI's copy holds every edit while the sound is away
-	}
-	core::OpenSoundRequest kept;
-	kept.xml = w->xml;
-	kept.name = sound_.name;
-	kept.sourcePath = sound_.sourcePath;
-	keptSound_ = std::move(kept);
-	return true;
-}
-
-void LiveHandler::reopenKeptSound() {
-	if (!keptSound_) {
-		return;
-	}
-	const core::OpenSoundRequest request = std::move(*keptSound_);
-	keptSound_.reset();
-	auto outcome = std::make_shared<Outcome<core::SoundState>>();
-	firmware_.openSound(request, [outcome](core::SoundState s) { outcome->set(std::move(s)); });
-	if (!await(outcome)) {
-		return;
-	}
-	if (outcome->value->ok) {
-		// The preset's values are the same: no SoundOpened, so the GUI's undo stays as it is. What the XML doesn't
-		// hold came back as the Song and a new clip have it (spec-v2 §15): the GUI hears what moved.
-		if (keptState_) {
-			reportChangesWithoutEdit(*keptState_, *outcome->value);
-		}
-		keptState_.reset();
-		return;
-	}
-	keptState_.reset();
-	std::fprintf(stderr, "serve: editor: the sound didn't load again after the Piece: %s\n",
-	             outcome->value->error.c_str());
-	sound_ = EditorSound{};
-	core::SoundState failed = *outcome->value;
-	failed.error = "it didn't load again after the Piece: " + failed.error;
-	proto::FromEngine dropped = soundOpenedFrom(failed, request);
-	dropped.mutable_sound_opened()->set_engine_initiated(true); // answers no OpenSound (spec-v2 §10.3)
-	send(dropped);
-}
-
-std::optional<core::SoundState> LiveHandler::readSound() {
-	auto outcome = std::make_shared<Outcome<core::SoundState>>();
-	firmware_.soundState([outcome](core::SoundState s) { outcome->set(std::move(s)); });
-	if (!await(outcome) || !outcome->value->ok) {
-		return std::nullopt;
-	}
-	return std::move(*outcome->value);
-}
-
-// With the reverb's ducking at Auto, the AudioEngine copies the sidechain's attack, release and sync from the sound
-// sending the most reverb at its next reverb update (a render), so those three hidden values in `after` can be one
-// update stale; the next report or Edit reply carries the move.
-void LiveHandler::reportChangesWithoutEdit(const core::SoundState& before, const core::SoundState& after) {
-	core::EditResult r;
-	r.ok = true;
-	r.seq = 0; // answers no Edit
-	core::diffSound(before, after, &r);
-	if (r.changes.empty() && r.cableChanges.empty() && !r.hiddenChanged && r.options.empty()) {
-		return;
-	}
-	if (core::changesThePreset(r)) {
-		sound_.dirty = true;
-		recoveryDue_ = std::chrono::steady_clock::now() + config_.recoveryDelay;
-	}
-	send(soundChangedFrom(r));
 }
 
 void LiveHandler::markActivity(const uint8_t* bytes, size_t len) {
