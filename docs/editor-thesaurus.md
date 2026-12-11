@@ -213,13 +213,36 @@ How the firmware calculates the in-between values when it plays audio at another
 - Shown in Subtractive for a Sample oscillator with a file loaded, or for an Input oscillator.
 - Not confirmed: whether it applies only when timestretching, as the firmware docs say, or whenever audio plays at another speed.
 
+#### File
+
+`osc1.fileName` · `osc2.fileName`
+
+Also called: sample, file browser, sample path.
+
+The sample the oscillator plays, as its path on the card (`SAMPLES/DRUMS/Kick/Kick 1.wav`). Choosing one loads it as the Deluge's file browser does: the oscillator becomes a Sample, the start and end take the whole file, and the repeat mode follows its length (Once under 2 seconds, else Cut). In a Kit the drum takes the file's name.
+
+- Shown in Subtractive (and in Ringmod for a Wavetable oscillator, whose file the app doesn't set yet).
+
+#### Sample ranges
+
+`osc1.sampleRanges` · `osc2.sampleRanges`
+
+Also called: multisample, zones, key ranges.
+
+How many samples the oscillator spreads across the keyboard. 1 is an ordinary sample. More is a multisample, set up on the Deluge: the app shows "Multisample, N zones: edit on the Deluge" and leaves its file and markers alone.
+
+- Read only.
+
 #### Start-point
 
 `osc1.zone.startSamplePos` · `osc2.zone.startSamplePos`
 
 Also called: sample start, start marker.
 
-Where in the file the sample starts. On the Deluge you set it in the waveform editor. The Editor shows it greyed, with "Not editable in the app yet".
+Where in the file the sample starts, in sample frames. On the Deluge you set it in the waveform editor; the app sets it the same way.
+
+- Range: 0 to the file's length, and before the end.
+- Shown in Subtractive for a Sample oscillator with a file loaded.
 
 #### End-point
 
@@ -227,7 +250,32 @@ Where in the file the sample starts. On the Deluge you set it in the waveform ed
 
 Also called: sample end, end marker.
 
-Where in the file the sample ends. Greyed in the app, like Start-point.
+Where in the file the sample ends, in sample frames. Only a time-stretched sample playing forwards may end past the file's end.
+
+- Range: after the start, to the file's length.
+- Shown in Subtractive for a Sample oscillator with a file loaded.
+
+#### Loop start
+
+`osc1.zone.startLoopPos` · `osc2.zone.startLoopPos`
+
+Also called: loop point, loop in, sustain loop start.
+
+Where a looping sample jumps back to, in sample frames. 0 is none: the loop starts at the start.
+
+- Range: 0, or between the start and the loop end.
+- Shown in Subtractive for a Sample oscillator with a file loaded.
+
+#### Loop end
+
+`osc1.zone.endLoopPos` · `osc2.zone.endLoopPos`
+
+Also called: loop point, loop out, sustain loop end.
+
+Where a looping sample jumps back from, in sample frames. 0 is none: the loop ends at the end.
+
+- Range: 0, or between the loop start and the end.
+- Shown in Subtractive for a Sample oscillator with a file loaded.
 
 ### FM modulator 1 and FM modulator 2
 
