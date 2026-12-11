@@ -8,11 +8,16 @@ import 'package:material_ui/material_ui.dart';
 
 /// Sends the Editor sound's saved file to the Deluge (spec-v2 §11.11). A
 /// clash asks Replace or Keep both, then sends again with the answer.
-/// Progress, "Sent" and errors show in the preset bar and the status line.
+/// Progress and the end show in the send dock (spec-v2 §13.5), "Sent" in
+/// the preset bar, and errors in the status line too.
 Future<void> sendToDeluge(BuildContext context, AppModel model) async {
   final send = model.delugeSend;
   final first = await send.send();
-  if (first.end != FlowEnd.clash || !context.mounted) return;
+  if (first.end != FlowEnd.clash) return;
+  if (!context.mounted) {
+    send.notSent(first.path);
+    return;
+  }
   final answer = await showDialog<pb.SendToDeluge_OnClash>(
     context: context,
     builder: (context) => SendClashDialog(path: first.path),
@@ -76,9 +81,9 @@ class SendClashDialog extends StatelessWidget {
   }
 }
 
-/// The preset bar's Send to Deluge (spec-v2 §11.11): the button, and a
-/// short progress indicator in its place while a send runs. "Sent" is
-/// [SentTag], beside the file.
+/// The preset bar's Send to Deluge (spec-v2 §11.11): disabled while a send
+/// runs, whose progress is the send dock's (§13.5). "Sent" is [SentTag],
+/// beside the file.
 class SendButton extends StatelessWidget {
   const SendButton({super.key, required this.model, required this.short});
 
@@ -93,9 +98,10 @@ class SendButton extends StatelessWidget {
     builder: (context, _) {
       final send = model.delugeSend;
       final e = model.editor;
-      if (send.busy) return _Sending(progress: send.progress, short: short);
       final String tooltip;
-      if (e.sourcePath.isEmpty) {
+      if (send.busy) {
+        tooltip = 'A send is under way: one at a time';
+      } else if (e.sourcePath.isEmpty) {
         tooltip = 'Save the sound first: Send sends its file';
       } else if (e.edited) {
         tooltip = 'Send the saved file, without the unsaved edits';
@@ -139,50 +145,4 @@ class SentTag extends StatelessWidget {
       );
     },
   );
-}
-
-/// A send under way: a small ring that fills, and the share sent.
-class _Sending extends StatelessWidget {
-  const _Sending({required this.progress, required this.short});
-
-  final double progress;
-
-  /// Only the share, no wider than Send, for a narrow bar (G36).
-  final bool short;
-
-  @override
-  Widget build(BuildContext context) {
-    final t = AppTokens.of(context);
-    return Container(
-      key: const ValueKey('editor-send-progress'),
-      height: t.ctl,
-      padding: const EdgeInsets.symmetric(horizontal: 14),
-      decoration: BoxDecoration(
-        color: t.bg2,
-        borderRadius: BorderRadius.circular(8),
-      ),
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          SizedBox(
-            width: 14,
-            height: 14,
-            child: CircularProgressIndicator(
-              value: progress,
-              strokeWidth: 2,
-              color: t.accent,
-              backgroundColor: t.bg3,
-            ),
-          ),
-          const SizedBox(width: 8),
-          Text(
-            short
-                ? '${(progress * 100).round()}%'
-                : 'Sending ${(progress * 100).round()}%',
-            style: t.bodyM,
-          ),
-        ],
-      ),
-    );
-  }
 }

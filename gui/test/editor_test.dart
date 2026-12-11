@@ -543,7 +543,9 @@ void main() {
               await env.settle();
               expect(_key('editor-sent'), findsOneWidget);
             } else {
-              expect(_key('editor-send-progress'), findsOneWidget);
+              // The send dock shows it; Send stays in the bar, disabled.
+              expect(_key('send-dock'), findsOneWidget);
+              expect(env.model.delugeSend.busy, isTrue);
             }
           case 'rolling':
             env.backend.holdRolls = true;
@@ -558,8 +560,7 @@ void main() {
             (w) =>
                 w is AppButton ||
                 w is AppIconButton ||
-                w is Tag ||
-                w.key == const ValueKey('editor-send-progress'),
+                w is Tag,
           ),
         );
         expect(parts, findsAtLeast(9));

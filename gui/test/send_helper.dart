@@ -19,6 +19,7 @@ Future<EditorEnv> pumpSend(
   String delugePort = '',
   List<String> capabilities = editorScreenCapabilities,
   String? open = nightBass2,
+  DateTime Function()? now,
 }) async {
   tester.view.physicalSize = size;
   tester.view.devicePixelRatio = 1;
@@ -40,6 +41,7 @@ Future<EditorEnv> pumpSend(
         delugePort: delugePort,
       ),
     ),
+    now: now,
   )..setMode(AppMode.editor);
   await tester.pumpWidget(DelugeEngineApp(model: model, ownsModel: true));
   final env = EditorEnv(tester, backend, model);

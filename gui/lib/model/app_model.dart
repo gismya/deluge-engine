@@ -96,6 +96,7 @@ class AppModel extends ChangeNotifier {
     backend: backend,
     editor: editor,
     onStatus: _editorStatus,
+    now: _now,
   );
 
   /// Starting sounds: templates, rolls and the roll history (spec-v2 §8,
