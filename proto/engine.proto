@@ -526,6 +526,7 @@ message Drum {
 message AddDrum {
   int32 after = 1;         // the new drum goes after drum `after`; -1 puts it first
   optional string xml = 2; // one drum element (a removed_xml, to put it back); absent: the firmware's new drum
+  bool selected = 3;       // make it the Kit's selected drum (the undo of removing the selected one: removed_selected)
 }
 
 message RemoveDrum {
@@ -557,6 +558,9 @@ message KitChanged {
   repeated PatchCable cables = 4;
   repeated HiddenSetting hidden = 5;
   repeated SettingOptions options = 6;
+  // One per removed_xml: whether that drum was the Kit's selected drum. Its undo is add_drum{xml, selected}, so the
+  // Kit comes back byte for byte (the file stores the selection as <selectedDrumIndex>).
+  repeated bool removed_selected = 7;
 }
 
 // ---- v2: Saving and sending (spec-v2 §10.4) ----

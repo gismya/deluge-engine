@@ -135,6 +135,7 @@ core::EditKitRequest editKitRequestFrom(const proto::EditKit& msg) {
 		r.after = msg.add_drum().after();
 		r.hasXml = msg.add_drum().has_xml();
 		r.xml = msg.add_drum().xml();
+		r.selected = msg.add_drum().selected();
 		break;
 	case proto::EditKit::kRemoveDrum:
 		r.op = core::EditKitRequest::Op::RemoveDrum;
@@ -157,6 +158,9 @@ proto::FromEngine kitChangedFrom(const core::KitChangeResult& result) {
 	addWholeSound(k, result.state);
 	for (const std::string& xml : result.removedXml) {
 		k->add_removed_xml(xml);
+	}
+	for (const bool selected : result.removedSelected) {
+		k->add_removed_selected(selected);
 	}
 	return out;
 }

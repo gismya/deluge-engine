@@ -157,10 +157,11 @@ def get_sound_xml_message():
     return pb.ToEngine(get_sound_xml=pb.GetSoundXml())
 
 
-def add_drum_message(after=-1, xml=None):
+def add_drum_message(after=-1, xml=None, selected=False):
     """Build an EditKit that adds a drum after drum `after` (-1: first), from `xml` (one drum element) or, without,
-    the firmware's new drum (spec-v2 §13.1, E52)."""
-    add = pb.AddDrum(after=after)
+    the firmware's new drum (spec-v2 §13.1, E52); `selected` makes it the Kit's selected drum (the undo of removing
+    the selected one passes back KitChanged.removed_selected)."""
+    add = pb.AddDrum(after=after, selected=selected)
     if xml is not None:
         add.xml = xml
     return pb.ToEngine(edit_kit=pb.EditKit(add_drum=add))

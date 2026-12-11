@@ -6046,10 +6046,12 @@ class AddDrum extends $pb.GeneratedMessage {
   factory AddDrum({
     $core.int? after,
     $core.String? xml,
+    $core.bool? selected,
   }) {
     final result = AddDrum._();
     if (after != null) result.after = after;
     if (xml != null) result.xml = xml;
+    if (selected != null) result.selected = selected;
     return result;
   }
 
@@ -6069,6 +6071,7 @@ class AddDrum extends $pb.GeneratedMessage {
       createEmptyInstance: AddDrum.$_createMessage)
     ..aI(1, _omitFieldNames ? '' : 'after')
     ..aOS(2, _omitFieldNames ? '' : 'xml')
+    ..aOB(3, _omitFieldNames ? '' : 'selected')
     ..hasRequiredFields = false;
 
   @$core.Deprecated('See https://github.com/google/protobuf.dart/issues/998.')
@@ -6108,6 +6111,15 @@ class AddDrum extends $pb.GeneratedMessage {
   $core.bool hasXml() => $_has(1);
   @$pb.TagNumber(2)
   void clearXml() => $_clearField(2);
+
+  @$pb.TagNumber(3)
+  $core.bool get selected => $_getBF(2);
+  @$pb.TagNumber(3)
+  set selected($core.bool value) => $_setBool(2, value);
+  @$pb.TagNumber(3)
+  $core.bool hasSelected() => $_has(2);
+  @$pb.TagNumber(3)
+  void clearSelected() => $_clearField(3);
 }
 
 class RemoveDrum extends $pb.GeneratedMessage {
@@ -6353,6 +6365,7 @@ class KitChanged extends $pb.GeneratedMessage {
     $core.Iterable<PatchCable>? cables,
     $core.Iterable<HiddenSetting>? hidden,
     $core.Iterable<SettingOptions>? options,
+    $core.Iterable<$core.bool>? removedSelected,
   }) {
     final result = KitChanged._();
     if (drums != null) result.drums.addAll(drums);
@@ -6361,6 +6374,7 @@ class KitChanged extends $pb.GeneratedMessage {
     if (cables != null) result.cables.addAll(cables);
     if (hidden != null) result.hidden.addAll(hidden);
     if (options != null) result.options.addAll(options);
+    if (removedSelected != null) result.removedSelected.addAll(removedSelected);
     return result;
   }
 
@@ -6389,6 +6403,8 @@ class KitChanged extends $pb.GeneratedMessage {
         subBuilder: HiddenSetting.$_createMessage)
     ..pPM<SettingOptions>(6, _omitFieldNames ? '' : 'options',
         subBuilder: SettingOptions.$_createMessage)
+    ..p<$core.bool>(
+        7, _omitFieldNames ? '' : 'removedSelected', $pb.PbFieldType.KB)
     ..hasRequiredFields = false;
 
   @$core.Deprecated('See https://github.com/google/protobuf.dart/issues/998.')
@@ -6428,6 +6444,11 @@ class KitChanged extends $pb.GeneratedMessage {
 
   @$pb.TagNumber(6)
   $pb.PbList<SettingOptions> get options => $_getList(5);
+
+  /// One per removed_xml: whether that drum was the Kit's selected drum. Its undo is add_drum{xml, selected}, so the
+  /// Kit comes back byte for byte (the file stores the selection as <selectedDrumIndex>).
+  @$pb.TagNumber(7)
+  $pb.PbList<$core.bool> get removedSelected => $_getList(6);
 }
 
 class SaveSound extends $pb.GeneratedMessage {

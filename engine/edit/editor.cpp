@@ -267,9 +267,6 @@ struct EditorSound {
 	std::vector<Ramp> ramps;
 	// A Kit's hidden lists by target (Kit FX, then each drum), so an Edit to one reports the whole list (E52).
 	std::vector<std::vector<HiddenSetting>> kitHidden;
-	// The element of the selected drum a remove_drum took (the Kit has none selected since, as Kit::removeDrum
-	// leaves it): an add_drum of the same bytes, its undo, selects it again, so the file comes back byte for byte.
-	std::string removedSelectedDrum;
 };
 
 EditorSound gEditor;
@@ -1315,8 +1312,9 @@ namespace {
 // the drum steps of InstrumentClipView::enterDrumCreator (gui/views/instrument_clip_view.cpp, firmware fc5aa8f67; the
 // text-hash guard engine/edit/new_drum_hashes.json covers it): the name "U" made unique in the Kit, a SoundDrum on a
 // ParamManager with patching and Sound::initParams, setupAsSample, the name. The UI's parts (backing up the
-// ParamManager for a NoteRow, the browser it opens) aren't the drum's: the drum is written with SoundDrum::writeToFile
-// (the Kit writer's own call for each drum) and freed, and the Kit reads it back with the rest.
+// ParamManager for a NoteRow, setSelectedDrum(newDrum), the browser it opens) aren't the drum's and are skipped: the
+// new drum isn't selected (add_drum{selected} selects one), and it is written with SoundDrum::writeToFile (the Kit
+// writer's own call for each drum) and freed, and the Kit reads it back with the rest.
 bool newDrumXml(std::string* xml, std::string* error) {
 	String soundName;
 	soundName.set("U");
@@ -1386,9 +1384,9 @@ KitChangeResult Engine::editKit(const EditKitRequest& request) {
 	}
 	std::vector<std::string>& drums = kitXml.drums;
 	const auto n = static_cast<int32_t>(drums.size());
-	// The selected drum's index moves with its drum (the writer writes it after the list; kit_xml.h).
+	// The selected drum's index moves with its drum (the writer writes it after the list; kit_xml.h). Nothing is
+	// remembered here: a remove says whether its drum was the selected one, and its undo's add passes that back.
 	int32_t selected = edit::selectedDrumIndex(kitXml.tail);
-	std::string removedSelected = gEditor.removedSelectedDrum;
 	auto inRange = [n](int32_t i) { return i >= 0 && i < n; };
 	switch (request.op) {
 	case EditKitRequest::Op::AddDrum: {
@@ -1403,11 +1401,7 @@ KitChangeResult Engine::editKit(const EditKitRequest& request) {
 			return result;
 		}
 		const int32_t at = request.after + 1;
-		selected = edit::selectionAfterAdd(selected, at);
-		if (selected < 0 && !removedSelected.empty() && element == removedSelected) {
-			selected = at;
-			removedSelected.clear();
-		}
+		selected = request.selected ? at : edit::selectionAfterAdd(selected, at);
 		drums.insert(drums.begin() + at, std::move(element));
 		break;
 	}
@@ -1421,9 +1415,7 @@ KitChangeResult Engine::editKit(const EditKitRequest& request) {
 			return result;
 		}
 		result.removedXml.push_back(drums[request.index]);
-		if (selected == request.index) {
-			removedSelected = drums[request.index];
-		}
+		result.removedSelected.push_back(selected == request.index);
 		selected = edit::selectionAfterRemove(selected, request.index);
 		drums.erase(drums.begin() + request.index);
 		break;
@@ -1443,6 +1435,7 @@ KitChangeResult Engine::editKit(const EditKitRequest& request) {
 	detail::SetupBusy busy;
 	if (!openBytes(*this, edit::joinKitXml(kitXml), &result.error)) {
 		result.removedXml.clear();
+		result.removedSelected.clear();
 		return result;
 	}
 	const std::string name = gEditor.name;
@@ -1451,7 +1444,6 @@ KitChangeResult Engine::editKit(const EditKitRequest& request) {
 	gEditor.open = true;
 	gEditor.name = name;
 	gEditor.sourcePath = sourcePath;
-	gEditor.removedSelectedDrum = std::move(removedSelected);
 	result.ok = true;
 	result.state = stateNow(false);
 	return result;

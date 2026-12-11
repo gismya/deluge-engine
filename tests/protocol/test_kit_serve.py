@@ -23,6 +23,7 @@ sys.path.insert(0, str(ROOT / "tests/protocol"))
 
 import cc0_card  # noqa: E402
 import engine_client  # noqa: E402
+import test_pieces  # noqa: E402  (its CC0 picks)
 from tests.protocol.test_editor_serve import EditorLive, value  # noqa: E402
 from tests.protocol.test_live import PACK, kind  # noqa: E402
 from proto_gen import engine_pb2 as pb  # noqa: E402
@@ -151,6 +152,53 @@ class KitServeTests(unittest.TestCase):
             self.assertTrue(again.ok, again.error)
             self.assertEqual(again.kind, "kit")
             self.assertEqual(live.sound_xml().xml, on_card)
+
+    def kit_with_selected(self, index):
+        """The CC0 Kit's file with drum `index` selected (the writer's <selectedDrumIndex>, after </soundSources>)."""
+        xml = (self.card / KIT).read_text()
+        self.assertNotIn("<selectedDrumIndex>", xml)
+        return xml.replace("</soundSources>", f"</soundSources>\n\t<selectedDrumIndex>{index}</selectedDrumIndex>", 1)
+
+    def open_selected(self, live, xml):
+        live.set_card(self.card)
+        live.setup_applied()
+        opened = live.open(engine_client.open_sound_message(xml=xml, name="E52 CC0 KIT"))
+        self.assertTrue(opened.ok, opened.error)
+        return live.sound_xml().xml
+
+    def test_undoing_the_selected_drums_remove_across_a_live_piece(self):
+        """§5.8 keeps the Editor sound across a Piece so the GUI's undo stays valid: the remove's removed_selected,
+        passed back as add_drum{selected}, puts the Kit back byte for byte with nothing kept in the Engine."""
+        with KitLive(self.tmp) as live:
+            original = self.open_selected(live, self.kit_with_selected(1))
+            self.assertIn("<selectedDrumIndex>1</selectedDrumIndex>", original)
+            live.send(engine_client.remove_drum_message(1))
+            removed = live.replies(1)[0].kit_changed
+            self.assertEqual((len(removed.removed_xml), list(removed.removed_selected)), (1, [True]))
+            self.assertNotIn("<selectedDrumIndex>", live.sound_xml().xml)
+
+            live.send(pb.ToEngine(play_piece=pb.PlayPiece(recipe=test_pieces.recipe(1))))
+            live.send(pb.ToEngine(stop_piece=pb.StopPiece()))
+            live.recv_until(lambda m: kind(m) == "setup_applied")
+
+            live.send(engine_client.add_drum_message(0, removed.removed_xml[0], selected=removed.removed_selected[0]))
+            back = live.replies(1)[0]
+            self.assertEqual(kind(back), "kit_changed", back)
+            self.assertEqual(live.sound_xml().xml, original)
+
+    def test_undoing_the_selected_drums_remove_after_a_restart(self):
+        """A restarted serve reopens the recovery copy (spec-v2 §5.7); the GUI's undo stack still undoes the remove."""
+        with KitLive(self.tmp) as live:
+            original = self.open_selected(live, self.kit_with_selected(3))
+            live.send(engine_client.remove_drum_message(3))
+            removed = live.replies(1)[0].kit_changed
+            self.assertEqual(list(removed.removed_selected), [True])
+            recovery = live.sound_xml().xml
+        with KitLive(self.tmp) as live:
+            self.open_selected(live, recovery)
+            live.send(engine_client.add_drum_message(2, removed.removed_xml[0], selected=True))
+            self.assertEqual(kind(live.replies(1)[0]), "kit_changed")
+            self.assertEqual(live.sound_xml().xml, original)
 
 
 if __name__ == "__main__":

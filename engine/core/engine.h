@@ -390,18 +390,20 @@ struct EditKitRequest {
 	int32_t after = -1;  // AddDrum: the new drum goes after this one; -1 puts it first
 	bool hasXml = false; // AddDrum: the drum's XML (a removed drum's, to put it back); without: the firmware's new drum
 	std::string xml;
+	bool selected = false; // AddDrum: the new drum becomes the selected one (the undo of removing the selected drum)
 	int32_t index = 0;   // RemoveDrum
 	int32_t from = 0;    // MoveDrum
 	int32_t to = 0;
 };
 
 // The reply (KitChanged): the whole Kit as SoundOpened gives it, under the new names, and the XML of every drum the
-// change removed.
+// change removed, with whether it was the selected drum (its undo passes that back as EditKitRequest::selected).
 struct KitChangeResult {
 	bool ok = false; // false: refused as a whole, nothing changed (error says why)
 	std::string error;
 	SoundState state;
 	std::vector<std::string> removedXml;
+	std::vector<bool> removedSelected; // one per removedXml
 };
 
 // "1=SYNTHS/A.XML,10=KITS/B.XML": CHANNEL=PATH items separated by commas. A comma starts a new item only when a

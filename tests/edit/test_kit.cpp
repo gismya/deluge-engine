@@ -347,10 +347,11 @@ core::KitChangeResult remove(core::Engine& engine, int32_t index) {
 	return engine.editKit(r);
 }
 
-core::KitChangeResult add(core::Engine& engine, int32_t after, const std::string* xml) {
+core::KitChangeResult add(core::Engine& engine, int32_t after, const std::string* xml, bool selected = false) {
 	core::EditKitRequest r;
 	r.op = core::EditKitRequest::Op::AddDrum;
 	r.after = after;
+	r.selected = selected;
 	if (xml != nullptr) {
 		r.hasXml = true;
 		r.xml = *xml;
@@ -466,26 +467,41 @@ int32_t selectedIn(const std::string& xml) {
 	return edit::splitKitXml(xml, &k, &error) ? edit::selectedDrumIndex(k.tail) : -2;
 }
 
-// The selected drum follows its drum through EditKit, so each change's undo gives the Kit back byte for byte: here
-// with the last drum selected (an index past the end reads as the first drum, Kit::getDrumFromIndex).
-void testSelectedDrum(core::Engine& engine) {
-	std::string xml = written(engine);
+// Opens the Kit the Engine writes now with <selectedDrumIndex> set to `selected` (inserted after </soundSources>) and
+// gives what it writes then.
+std::string openWithSelected(core::Engine& engine, const std::string& xml0, int32_t selected) {
+	std::string xml = xml0;
 	const size_t list = xml.find("</soundSources>");
-	CHECK(list != std::string::npos && selectedIn(xml) == -1);
+	CHECK(list != std::string::npos);
 	if (list == std::string::npos) {
-		return;
+		return {};
 	}
-	xml.insert(list + std::strlen("</soundSources>"), "\n\t<selectedDrumIndex>3</selectedDrumIndex>");
+	const size_t old = xml.find("<selectedDrumIndex>");
+	if (old != std::string::npos) {
+		xml.erase(old, xml.find("</selectedDrumIndex>") + std::strlen("</selectedDrumIndex>") - old);
+	}
+	xml.insert(list + std::strlen("</soundSources>"),
+	           "\n\t<selectedDrumIndex>" + std::to_string(selected) + "</selectedDrumIndex>");
 	core::OpenSoundRequest r;
 	r.xml = xml;
 	r.name = "selected";
-	CHECK_MSG(engine.openSound(r).ok, "the Kit with drum 3 selected opens");
-	const std::string start = written(engine);
+	CHECK_MSG(engine.openSound(r).ok, "the Kit with a drum selected opens");
+	return written(engine);
+}
+
+// The selected drum follows its drum through EditKit, and a remove says whether it took the selected drum, which its
+// undo passes back (add_drum{selected}): each change's undo gives the Kit back byte for byte, with nothing kept in the
+// Engine. Here with the last drum selected (an index past the end reads as the first drum, Kit::getDrumFromIndex).
+void testSelectedDrum(core::Engine& engine) {
+	const std::string plain = written(engine);
+	CHECK(selectedIn(plain) == -1);
+	const std::string start = openWithSelected(engine, plain, 3);
 	CHECK_MSG(selectedIn(start) == 3, std::to_string(selectedIn(start)));
 
 	// Remove a drum before it, and undo.
 	core::KitChangeResult rm = remove(engine, 0);
 	CHECK_MSG(rm.ok, rm.error);
+	CHECK(rm.removedSelected.size() == 1 && !rm.removedSelected[0]);
 	CHECK_MSG(selectedIn(written(engine)) == 2, std::to_string(selectedIn(written(engine))));
 	if (rm.removedXml.size() == 1) {
 		CHECK(add(engine, -1, &rm.removedXml[0]).ok);
@@ -494,21 +510,64 @@ void testSelectedDrum(core::Engine& engine) {
 	// Remove the selected drum: none is selected (Kit::removeDrum); its undo selects it again.
 	rm = remove(engine, 3);
 	CHECK_MSG(rm.ok, rm.error);
-	CHECK_MSG(selectedIn(written(engine)) == -1, std::to_string(selectedIn(written(engine))));
+	CHECK(rm.removedSelected.size() == 1 && rm.removedSelected[0]);
+	const std::string without = written(engine);
+	CHECK_MSG(selectedIn(without) == -1, std::to_string(selectedIn(without)));
 	if (rm.removedXml.size() == 1) {
-		const core::KitChangeResult back = add(engine, 2, &rm.removedXml[0]);
+		// Nothing is remembered: the Kit reopened from its own bytes (a Piece, a restart) undoes the same way.
+		core::OpenSoundRequest again;
+		again.xml = without;
+		again.name = "reopened";
+		CHECK(engine.openSound(again).ok);
+		const core::KitChangeResult back = add(engine, 2, &rm.removedXml[0], rm.removedSelected[0]);
 		CHECK_MSG(back.ok, back.error);
 		CHECK_MSG(written(engine) == start, "removing the selected drum and its undo give the Kit it was");
 	}
+	// An add without `selected` leaves the selection with its drum; with it, the new drum is the selected one.
+	const core::KitChangeResult made = add(engine, 0, nullptr, true);
+	CHECK_MSG(made.ok, made.error);
+	CHECK_MSG(selectedIn(written(engine)) == 1, std::to_string(selectedIn(written(engine))));
+	const core::KitChangeResult unmade = remove(engine, 1);
+	CHECK(unmade.ok && unmade.removedSelected.size() == 1 && unmade.removedSelected[0]);
 	// Move the selected drum, and back; move another drum past it, and back.
+	const std::string moves = openWithSelected(engine, start, 3);
 	CHECK(move(engine, 3, 0).ok);
 	CHECK_MSG(selectedIn(written(engine)) == 0, std::to_string(selectedIn(written(engine))));
 	CHECK(move(engine, 0, 3).ok);
-	CHECK_MSG(written(engine) == start, "a move of the selected drum and its undo give the Kit it was");
+	CHECK_MSG(written(engine) == moves, "a move of the selected drum and its undo give the Kit it was");
 	CHECK(move(engine, 0, 3).ok);
 	CHECK_MSG(selectedIn(written(engine)) == 2, std::to_string(selectedIn(written(engine))));
 	CHECK(move(engine, 3, 0).ok);
-	CHECK_MSG(written(engine) == start, "a move past the selected drum and its undo give the Kit it was");
+	CHECK_MSG(written(engine) == moves, "a move past the selected drum and its undo give the Kit it was");
+}
+
+// Two drums with the same bytes, the first selected: removing both and undoing each in turn gives back each state,
+// because the flag travels with each remove, not with the bytes.
+void testSelectedTwin(core::Engine& engine) {
+	const std::string plain = written(engine);
+	edit::KitXml k;
+	std::string error;
+	CHECK_MSG(edit::splitKitXml(plain, &k, &error), error);
+	if (k.drums.size() < 2) {
+		return;
+	}
+	// [d0, d1, d1 (a byte copy), d2, ...] with the first d1 selected.
+	const core::KitChangeResult copy = add(engine, 1, &k.drums[1]);
+	CHECK_MSG(copy.ok, copy.error);
+	const std::string start = openWithSelected(engine, written(engine), 1);
+	CHECK_MSG(selectedIn(start) == 1, std::to_string(selectedIn(start)));
+	const core::KitChangeResult first = remove(engine, 1);
+	CHECK(first.ok && first.removedSelected.size() == 1 && first.removedSelected[0]);
+	const std::string afterFirst = written(engine);
+	const core::KitChangeResult second = remove(engine, 1);
+	CHECK(second.ok && second.removedSelected.size() == 1 && !second.removedSelected[0]);
+	if (first.removedXml.size() == 1 && second.removedXml.size() == 1) {
+		CHECK(first.removedXml[0] == second.removedXml[0]);
+		CHECK(add(engine, 0, &second.removedXml[0], second.removedSelected[0]).ok);
+		CHECK_MSG(written(engine) == afterFirst, "undoing the copy's remove leaves none selected");
+		CHECK(add(engine, 0, &first.removedXml[0], first.removedSelected[0]).ok);
+		CHECK_MSG(written(engine) == start, "undoing the selected one's remove selects drum 1 again");
+	}
 }
 
 // EditKit on a Synth, or with nothing open, is refused.
@@ -621,6 +680,7 @@ int runEngineTests(const std::string& card, const std::string& tmp) {
 	testNotes(engine);
 	testRewrite(engine);
 	testSelectedDrum(engine);
+	testSelectedTwin(engine);
 	testRefusals(engine);
 	renderUntil(engine, 10.0, [&] { return engine.voiceCount() == 0; });
 	CHECK(engine.voiceCount() == 0);

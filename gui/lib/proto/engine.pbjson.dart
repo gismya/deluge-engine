@@ -1873,6 +1873,7 @@ const AddDrum$json = {
   '2': [
     {'1': 'after', '3': 1, '4': 1, '5': 5, '10': 'after'},
     {'1': 'xml', '3': 2, '4': 1, '5': 9, '9': 0, '10': 'xml', '17': true},
+    {'1': 'selected', '3': 3, '4': 1, '5': 8, '10': 'selected'},
   ],
   '8': [
     {'1': '_xml'},
@@ -1881,8 +1882,8 @@ const AddDrum$json = {
 
 /// Descriptor for `AddDrum`. Decode as a `google.protobuf.DescriptorProto`.
 final $typed_data.Uint8List addDrumDescriptor = $convert.base64Decode(
-    'CgdBZGREcnVtEhQKBWFmdGVyGAEgASgFUgVhZnRlchIVCgN4bWwYAiABKAlIAFIDeG1siAEBQg'
-    'YKBF94bWw=');
+    'CgdBZGREcnVtEhQKBWFmdGVyGAEgASgFUgVhZnRlchIVCgN4bWwYAiABKAlIAFIDeG1siAEBEh'
+    'oKCHNlbGVjdGVkGAMgASgIUghzZWxlY3RlZEIGCgRfeG1s');
 
 @$core.Deprecated('Use removeDrumDescriptor instead')
 const RemoveDrum$json = {
@@ -1999,6 +2000,7 @@ const KitChanged$json = {
       '6': '.deluge.engine.proto.SettingOptions',
       '10': 'options'
     },
+    {'1': 'removed_selected', '3': 7, '4': 3, '5': 8, '10': 'removedSelected'},
   ],
 };
 
@@ -2009,7 +2011,8 @@ final $typed_data.Uint8List kitChangedDescriptor = $convert.base64Decode(
     'IS5kZWx1Z2UuZW5naW5lLnByb3RvLlNldHRpbmdWYWx1ZVIGdmFsdWVzEjcKBmNhYmxlcxgEIA'
     'MoCzIfLmRlbHVnZS5lbmdpbmUucHJvdG8uUGF0Y2hDYWJsZVIGY2FibGVzEjoKBmhpZGRlbhgF'
     'IAMoCzIiLmRlbHVnZS5lbmdpbmUucHJvdG8uSGlkZGVuU2V0dGluZ1IGaGlkZGVuEj0KB29wdG'
-    'lvbnMYBiADKAsyIy5kZWx1Z2UuZW5naW5lLnByb3RvLlNldHRpbmdPcHRpb25zUgdvcHRpb25z');
+    'lvbnMYBiADKAsyIy5kZWx1Z2UuZW5naW5lLnByb3RvLlNldHRpbmdPcHRpb25zUgdvcHRpb25z'
+    'EikKEHJlbW92ZWRfc2VsZWN0ZWQYByADKAhSD3JlbW92ZWRTZWxlY3RlZA==');
 
 @$core.Deprecated('Use saveSoundDescriptor instead')
 const SaveSound$json = {
