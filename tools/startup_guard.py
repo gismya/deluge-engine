@@ -53,7 +53,10 @@ COPIES = {
                         "timePerTimerTick, timerTickFraction, inputTickMagnitude and songParams branches. Not hashed: "
                         "what readSongFxInto follows outside the tag loop, the (uint64_t)1 << 32 starting tempo and "
                         "the model = FREEVERB fallback before it, the pre-1.2 compensateVolumeForResonance and the "
-                        "closing setTimePerTimerTick / setBPM(calculateBPM()) after it.",
+                        "closing setTimePerTimerTick / setBPM(calculateBPM()) after it; and inside the loop, the "
+                        "unknownTag branch's firmwareVersion / earliestCompatibleFirmware (tryReadingFirmwareTagFromFile(tag, "
+                        "false), then exitTag) and the closing globalEffectable.readTagFromFile fallback (the host "
+                        "passes readAutomationUpToPos 0 where the firmware passes 2147483647, on purpose).",
                 "follows": [*[(SONG_CPP, f"Song::readFromFile:{part}")
                               for part in ("case 0x65766572", "songCompressor", "timePerTimerTick", "timerTickFraction",
                                            "inputTickMagnitude", "songParams")],
@@ -65,6 +68,8 @@ COPIES = {
                     "follows": [("src/deluge/gui/ui/save/save_instrument_preset_ui.cpp",
                                  "SaveInstrumentPresetUI::performSave")]},
 }
+# What follows a case's own break;: comments and whitespace, then the next case, default or the switch's end.
+CASE_END = re.compile(r"(?:\s+|//[^\n]*|/\*.*?\*/)*(?:\bcase\b|\bdefault\b|\})", re.S)
 TOKEN = re.compile(r'//[^\n]*|/\*.*?\*/|"(?:\\.|[^"\\\n])*"|\'(?:\\.|[^\'\\\n])*\'|[{}]|\bbreak\s*;', re.S)
 
 
@@ -74,7 +79,8 @@ class GuardError(Exception):
 
 def function_text(text, name):
     """The definition of `name`, from the start of its line to its closing brace (braces in comments, strings and
-    character literals don't count). `name` may be Class::NAME, NAME(params) or NAME:TAG (see the docstring)."""
+    character literals don't count). `name` may be Class::NAME, NAME(params), NAME:TAG or NAME:case LABEL (see
+    the docstring)."""
     if ":" in name.replace("::", ""):
         function, tag = name.rsplit(":", 1)
         if tag.startswith("case "):
@@ -98,7 +104,9 @@ def tag_branch(text, tag, name):
 
 
 def case_block(text, label, name):
-    """`case LABEL:` up to the `break;` that ends it, at the case's own brace depth (not one in a nested block)."""
+    """`case LABEL:` up to the `break;` that ends it, at the case's own brace depth (not one in a nested block). That
+    break; must be followed by the next case, default or the switch's closing brace: one of an unbraced loop or `if`
+    (`while (a) if (b) break;`) is refused, not taken for the case's end."""
     found = list(re.finditer(rf"^[^\n]*\bcase\s+{re.escape(label)}\s*:", text, re.M))
     if len(found) != 1:
         raise GuardError(f"{name}: {len(found)} such cases (one expected)")
@@ -112,6 +120,9 @@ def case_block(text, label, name):
         elif t.group() == "}":
             depth -= 1
         elif depth == 0 and t.group().startswith("break"):
+            if not CASE_END.match(text, t.end()):
+                raise GuardError(f"{name}: a break; at the case's depth is followed by more code (an unbraced loop or "
+                                 "if's break?)")
             return text[found[0].start():t.end()]
         i = t.end()
 

@@ -165,6 +165,16 @@ class StartupGuard(unittest.TestCase):
         with self.assertRaises(startup_guard.GuardError):  # `default:` holds no break before the switch closes
             startup_guard.function_text("void f() {\n\tswitch (x) {\n\tcase 1: {\n\t\tbreak;\n\t}\n\t}\n}\n",
                                         "f:case 1")
+        # A break; of an unbraced loop or if would end the hash early: the case's own break; is followed by the next
+        # case, default or the switch's closing brace.
+        unbraced = ("void f() {\n\tswitch (x) {\n\tcase 1: while (a) if (b) break; y(); break;\n\tcase 2: break;\n"
+                    "\t}\n}\n")
+        with self.assertRaises(startup_guard.GuardError):
+            startup_guard.function_text(unbraced, "f:case 1")
+        self.assertEqual(startup_guard.function_text(unbraced, "f:case 2"), "\tcase 2: break;")
+        last = "void f() {\n\tswitch (x) {\n\tcase 1: y(); break; // done\n\t/* end */ default: break;\n\t}\n}\n"
+        self.assertEqual(startup_guard.function_text(last, "f:case 1"), "\tcase 1: y(); break;")
+        self.assertEqual(startup_guard.function_text(last, "f:case 1").count("break"), 1)
 
     def test_an_edit_inside_any_hashed_branch_fails(self):
         """Each branch of a copy is hashed on its own: an edit in one fails (#250's review: timerTickFraction)."""
