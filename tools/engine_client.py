@@ -57,6 +57,7 @@ CAPABILITY_TRY_IN_PIECE = "try_in_piece"
 CAPABILITY_TRY_UNSAVED = "try_unsaved"
 CAPABILITY_KITS = "kits"
 CAPABILITY_SAMPLES = "samples"  # E53: ListFolder, GetWaveform, ImportSample, OpenSound.kit_from_sample
+CAPABILITY_DX7_BANKS = "dx7_banks"  # E54: ListDx7Bank, LoadDx7Patch
 
 V1_CAPABILITIES = (
     CAPABILITY_SETUPS,
@@ -74,6 +75,7 @@ V2_CAPABILITIES = (
     CAPABILITY_TRY_UNSAVED,
     CAPABILITY_KITS,
     CAPABILITY_SAMPLES,
+    CAPABILITY_DX7_BANKS,
 )
 
 
@@ -157,6 +159,19 @@ def get_waveform_message(path, start_frame=None, end_frame=None):
 def import_sample_message(host_path):
     """Build an ImportSample command (spec-v2 §13.3): a file on the computer into SAMPLES/IMPORTED/."""
     return pb.ToEngine(import_sample=pb.ImportSample(host_path=str(host_path)))
+
+
+def list_dx7_bank_message(path):
+    """Build a ListDx7Bank command (spec-v2 §13.4): a .syx file's voice names."""
+    return pb.ToEngine(list_dx7_bank=pb.ListDx7Bank(path=path))
+
+
+def load_dx7_patch_message(path, index, seq=0, drum=None):
+    """Build a LoadDx7Patch command (spec-v2 §13.4): voice `index` of a .syx bank into oscillator 1 (a Kit's `drum`)."""
+    msg = pb.LoadDx7Patch(seq=seq, osc=1, path=path, index=index)
+    if drum is not None:
+        msg.drum = drum
+    return pb.ToEngine(load_dx7_patch=msg)
 
 
 def close_sound_message():

@@ -48,6 +48,16 @@ const char* commandName(const proto::ToEngine& msg) {
 		return "cancel_send";
 	case proto::ToEngine::kRoll:
 		return "roll";
+	case proto::ToEngine::kListFolder:
+		return "list_folder";
+	case proto::ToEngine::kGetWaveform:
+		return "get_waveform";
+	case proto::ToEngine::kImportSample:
+		return "import_sample";
+	case proto::ToEngine::kListDx7Bank:
+		return "list_dx7_bank";
+	case proto::ToEngine::kLoadDx7Patch:
+		return "load_dx7_patch";
 	case proto::ToEngine::KIND_NOT_SET:
 		return "unknown";
 	}

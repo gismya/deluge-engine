@@ -1,8 +1,9 @@
 // The DX7 route (E54): see dx7_route.h. The host copies follow firmware b48f32701 (the pin E54 builds on):
 // - kInitVoice: dx7note.cpp's init_voice, the voice DxPatch::DxPatch gives a new patch (random detune 0, engine mode
 //   0), which a DX7 Setting reads while the oscillator has no patch;
-// - readBank: cartridge.cpp's openFile (at most 8192 bytes read, DX7Cartridge::load, every error but a checksum's
-//   refused), without its popups;
+// - readBank: cartridge.cpp's openFile (DX7Cartridge::load, every error but a checksum's refused), without its
+//   popups. The copy fixes openFile's overflow: openFile reads `filesize` bytes into a buffer of
+//   min(filesize, 8192), past its end for a file over 8 KiB; the copy stops at the buffer's 8192 bytes;
 // - dx7LoadPatch: DxCartridge::loadPatch, without the instrument's rename (below).
 // tools/startup_guard.py's `dx7` row hashes each: a pin move that changes one fails the guards step until the copy is
 // brought up to date.
@@ -10,6 +11,7 @@
 
 #include "dsp/dx/dx7note.h"
 #include "gui/l10n/l10n.h"
+#include "gui/l10n/language.h"
 #include "gui/menu_item/dx/engine_select.h"
 #include "gui/menu_item/dx/param.h"
 #include "gui/ui/sound_editor.h"
@@ -40,17 +42,12 @@ constexpr std::array<uint8_t, 156> kInitVoice = {
     7,  99, 99, 99, 99, 99, 99, 99, 00, 0,  0,  0,  0,  0,  0,  0,  0,  99, 0,  1,  0,  7,  99, 99, 99, 99,
     50, 50, 50, 50, 0,  0,  1,  35, 0,  0,  0,  1,  0,  3,  24, 73, 78, 73, 84, 32, 86, 79, 73, 67, 69, 63};
 
-// The DX7's parameter names (the catalogue's DX7_OP_NAMES and DX7_VOICE_NAMES, tools/sound_catalogue.py): index i
-// of kOpNames is byte i of an operator's 21, index i of kVoiceNames byte 126 + i.
-constexpr std::array<std::string_view, 21> kOpNames = {
-    "rate1",     "rate2",      "rate3",      "rate4",       "level1",      "level2",
-    "level3",    "level4",     "breakPoint", "leftDepth",   "rightDepth",  "leftCurve",
-    "rightCurve", "rateScaling", "ampModSensitivity", "velocitySensitivity", "outputLevel", "oscMode",
-    "freqCoarse", "freqFine",  "detune"};
-constexpr std::array<std::string_view, 18> kVoiceNames = {
-    "pitchRate1", "pitchRate2", "pitchRate3", "pitchRate4", "pitchLevel1", "pitchLevel2",
-    "pitchLevel3", "pitchLevel4", "algorithm", "feedback", "oscKeySync", "lfoSpeed",
-    "lfoDelay",   "lfoPitchModDepth", "lfoAmpModDepth", "lfoKeySync", "lfoWaveform", "pitchModSensitivity"};
+// The DX7's parameter names, generated from the catalogue's DX7_OP_NAMES and DX7_VOICE_NAMES.
+#define CATALOGUE_DX7_NAMES
+#include "edit/catalogue.g.inc"
+#undef CATALOGUE_DX7_NAMES
+constexpr const auto& kOpNames = kDx7OpNames;
+constexpr const auto& kVoiceNames = kDx7VoiceNames;
 
 constexpr int32_t kOps = 6;
 constexpr int32_t kOpBytes = 21;
@@ -150,7 +147,8 @@ const DxPatch* patchOf(const Sound& sound) {
 	return sound.sources[0].dxPatch;
 }
 
-// The firmware's reader on at most kMaxBankRead bytes of the file (openFile). The buffer is zero-padded to the cap:
+// The firmware's reader on at most kMaxBankRead bytes of the file (openFile, with its overflow fixed: openFile reads
+// the whole file into its 8192-byte buffer; this copies only what fits). The buffer is zero-padded to the cap:
 // DX7Cartridge::load copies 4096 bytes from a file that doesn't start a sysex, whatever its size (a host addition,
 // so a short file's refusal reads no further than the buffer).
 std::string readBank(std::span<const std::byte> file, DX7Cartridge* cartridge) {
@@ -160,7 +158,10 @@ std::string readBank(std::span<const std::byte> file, DX7Cartridge* cartridge) {
 	const deluge::l10n::String error = cartridge->load(std::span<std::byte>(buffer.data(), readsize));
 	// Loading goes on after a checksum error, as on the Deluge; any other refuses the file.
 	if (error != deluge::l10n::String::EMPTY_STRING && error != deluge::l10n::String::STRING_FOR_DX_ERROR_CHECKSUM_FAIL) {
-		return std::string("not a DX7 bank or voice the Deluge loads: ") + deluge::l10n::get(error);
+		// English, not the chosen language: this runs on the sample thread too, maybe before the live firmware's boot
+		// sets l10n::chosenLanguage (nullptr until then).
+		return std::string("not a DX7 bank or voice the Deluge loads: ")
+		       + deluge::l10n::get(deluge::l10n::built_in::english, error);
 	}
 	return {};
 }

@@ -125,6 +125,7 @@ std::vector<std::string> LiveHandler::capabilities() const {
 	caps.emplace_back(capabilities::kPlayLive);
 	caps.emplace_back(capabilities::kEditor);
 	caps.emplace_back(capabilities::kKits);
+	caps.emplace_back(capabilities::kDx7Banks);
 	caps.emplace_back(capabilities::kSave);
 	caps.emplace_back(capabilities::kTryInPiece);
 	caps.emplace_back(capabilities::kTryUnsaved);
@@ -193,6 +194,7 @@ void LiveHandler::handle(const proto::ToEngine& msg, MessageSender& sender) {
 	case proto::ToEngine::kCloseSound:
 	case proto::ToEngine::kEdit:
 	case proto::ToEngine::kEditKit:
+	case proto::ToEngine::kLoadDx7Patch:
 	case proto::ToEngine::kGetSoundXml:
 	case proto::ToEngine::kSaveSound:
 	case proto::ToEngine::kImportSample:

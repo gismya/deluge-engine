@@ -77,6 +77,13 @@ Part of the [implementation notes](../implementation-notes.md): the settings cat
   1+3+3 (an odd pitch-mod sensitivity lands in the LFO wave, up to 15). The Engine follows the firmware: a test
   mustn't expect a bank voice's right depth, LFO wave or sensitivity, and the route takes an LFO wave up to 15 so an
   undo of a load puts one back. (E54)
+- **A voice from a bank that fails its checksum can hold values over DxParam's limits** (the Deluge loads it anyway):
+  the DX7 Settings read them as they are, but a later edit of one goes through DxParam and clamps it, so an undo of
+  that edit sets the clamped value, not the bank's. (E54)
+- **The firmware can't read back a multi-wavetable as it writes one:** reading `type="wavetable"` runs
+  `Source::setOscType`, which makes a first range (top note 32767), and the writer gives the last
+  `wavetableRange` no `rangeTopNote`, so it duplicates that range and the load fails with FILE_CORRUPTED. A test's
+  multi-wavetable names every top note and gets one range more. (E54)
 - **Each open of a preset that stores no arpeggiator note pattern draws a new one** (`notePattern`): a test that
   compares written bytes compares writes of the same open. (E54)
 

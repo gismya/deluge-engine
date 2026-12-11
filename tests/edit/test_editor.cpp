@@ -456,7 +456,7 @@ void testOpenAndEdit(core::Engine& engine) {
 	bad.drag = true;
 	CHECK(engine.edit(settings({num("defaultParams.oscAPulseWidth", 0x10000000)}, true)).errors.empty());
 	bad.settings = {num("no.such.setting", 1), {"defaultParams.lpfResonance", core::EditValue::ofText("loud")},
-	                num("osc1.dx7patch", 1), num("mode", 1), num("defaultParams.hpfFrequency", 0x10000000),
+	                num("osc1.sampleRanges", 1), num("mode", 1), num("defaultParams.hpfFrequency", 0x10000000),
 	                num("defaultParams.oscAPulseWidth", -5), num("defaultParams.pan", int64_t{1} << 40)};
 	bad.cables = {cable("envelope1", "defaultParams.volume", 0x10000000),   // envelopes on volume: refused
 	              cable("velocity", "cable.localVolume", 0x10000000),       // the wrong source for that name
@@ -467,7 +467,7 @@ void testOpenAndEdit(core::Engine& engine) {
 	CHECK_MSG(r.ok, describe(r));
 	CHECK(errorOf(r, "no.such.setting") != nullptr);
 	CHECK(errorOf(r, "defaultParams.lpfResonance") != nullptr);
-	CHECK(errorOf(r, "osc1.dx7patch") != nullptr);
+	CHECK(errorOf(r, "osc1.sampleRanges") != nullptr);
 	CHECK(errorOf(r, "mode") != nullptr);
 	CHECK(errorOf(r, "envelope1->defaultParams.volume") != nullptr);
 	CHECK(errorOf(r, "velocity->cable.localVolume") != nullptr);

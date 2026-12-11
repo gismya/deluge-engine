@@ -162,7 +162,7 @@ class LiveServeTests(unittest.TestCase):
         with Live(self.tmp) as live:
             self.assertEqual(list(live.client.hello.capabilities),
                              ["pieces", "render", "roll", "samples", "setups", "audition", "play_live", "editor",
-                              "kits", "save", "try_in_piece", "try_unsaved"])
+                              "kits", "dx7_banks", "save", "try_in_piece", "try_unsaved"])
             # Before the card, a Note can't play.
             live.send(note(1, 48, True))
             reply = live.recv_until(lambda m: kind(m) == "error")

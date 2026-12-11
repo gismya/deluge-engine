@@ -47,6 +47,8 @@ enum ToEngine_Kind {
   listFolder,
   getWaveform,
   importSample,
+  listDx7Bank,
+  loadDx7Patch,
   notSet
 }
 
@@ -77,6 +79,8 @@ class ToEngine extends $pb.GeneratedMessage {
     ListFolder? listFolder,
     GetWaveform? getWaveform,
     ImportSample? importSample,
+    ListDx7Bank? listDx7Bank,
+    LoadDx7Patch? loadDx7Patch,
   }) {
     final result = ToEngine._();
     if (setCard != null) result.setCard = setCard;
@@ -104,6 +108,8 @@ class ToEngine extends $pb.GeneratedMessage {
     if (listFolder != null) result.listFolder = listFolder;
     if (getWaveform != null) result.getWaveform = getWaveform;
     if (importSample != null) result.importSample = importSample;
+    if (listDx7Bank != null) result.listDx7Bank = listDx7Bank;
+    if (loadDx7Patch != null) result.loadDx7Patch = loadDx7Patch;
     return result;
   }
 
@@ -142,6 +148,8 @@ class ToEngine extends $pb.GeneratedMessage {
     23: ToEngine_Kind.listFolder,
     24: ToEngine_Kind.getWaveform,
     25: ToEngine_Kind.importSample,
+    27: ToEngine_Kind.listDx7Bank,
+    28: ToEngine_Kind.loadDx7Patch,
     0: ToEngine_Kind.notSet
   };
   static final $pb.BuilderInfo _i = $pb.BuilderInfo(
@@ -174,7 +182,9 @@ class ToEngine extends $pb.GeneratedMessage {
       22,
       23,
       24,
-      25
+      25,
+      27,
+      28
     ])
     ..aOM<SetCard>(1, _omitFieldNames ? '' : 'setCard',
         subBuilder: SetCard.$_createMessage)
@@ -226,6 +236,10 @@ class ToEngine extends $pb.GeneratedMessage {
         subBuilder: GetWaveform.$_createMessage)
     ..aOM<ImportSample>(25, _omitFieldNames ? '' : 'importSample',
         subBuilder: ImportSample.$_createMessage)
+    ..aOM<ListDx7Bank>(27, _omitFieldNames ? '' : 'listDx7Bank',
+        subBuilder: ListDx7Bank.$_createMessage)
+    ..aOM<LoadDx7Patch>(28, _omitFieldNames ? '' : 'loadDx7Patch',
+        subBuilder: LoadDx7Patch.$_createMessage)
     ..hasRequiredFields = false;
 
   @$core.Deprecated('See https://github.com/google/protobuf.dart/issues/998.')
@@ -273,6 +287,8 @@ class ToEngine extends $pb.GeneratedMessage {
   @$pb.TagNumber(23)
   @$pb.TagNumber(24)
   @$pb.TagNumber(25)
+  @$pb.TagNumber(27)
+  @$pb.TagNumber(28)
   ToEngine_Kind whichKind() => _ToEngine_KindByTag[$_whichOneof(0)]!;
   @$pb.TagNumber(1)
   @$pb.TagNumber(2)
@@ -299,6 +315,8 @@ class ToEngine extends $pb.GeneratedMessage {
   @$pb.TagNumber(23)
   @$pb.TagNumber(24)
   @$pb.TagNumber(25)
+  @$pb.TagNumber(27)
+  @$pb.TagNumber(28)
   void clearKind() => $_clearField($_whichOneof(0));
 
   /// Card, Setup, devices, lifecycle (spec §7.4)
@@ -582,6 +600,29 @@ class ToEngine extends $pb.GeneratedMessage {
   void clearImportSample() => $_clearField(25);
   @$pb.TagNumber(25)
   ImportSample ensureImportSample() => $_ensure(24);
+
+  /// DX7 banks (spec-v2 §13.4, §10.9; E54). 26 is E58's SliceSample.
+  @$pb.TagNumber(27)
+  ListDx7Bank get listDx7Bank => $_getN(25);
+  @$pb.TagNumber(27)
+  set listDx7Bank(ListDx7Bank value) => $_setField(27, value);
+  @$pb.TagNumber(27)
+  $core.bool hasListDx7Bank() => $_has(25);
+  @$pb.TagNumber(27)
+  void clearListDx7Bank() => $_clearField(27);
+  @$pb.TagNumber(27)
+  ListDx7Bank ensureListDx7Bank() => $_ensure(25);
+
+  @$pb.TagNumber(28)
+  LoadDx7Patch get loadDx7Patch => $_getN(26);
+  @$pb.TagNumber(28)
+  set loadDx7Patch(LoadDx7Patch value) => $_setField(28, value);
+  @$pb.TagNumber(28)
+  $core.bool hasLoadDx7Patch() => $_has(26);
+  @$pb.TagNumber(28)
+  void clearLoadDx7Patch() => $_clearField(28);
+  @$pb.TagNumber(28)
+  LoadDx7Patch ensureLoadDx7Patch() => $_ensure(26);
 }
 
 enum FromEngine_Kind {
@@ -613,6 +654,7 @@ enum FromEngine_Kind {
   folderListing,
   waveform,
   sampleImported,
+  dx7Bank,
   notSet
 }
 
@@ -646,6 +688,7 @@ class FromEngine extends $pb.GeneratedMessage {
     FolderListing? folderListing,
     Waveform? waveform,
     SampleImported? sampleImported,
+    Dx7Bank? dx7Bank,
   }) {
     final result = FromEngine._();
     if (hello != null) result.hello = hello;
@@ -676,6 +719,7 @@ class FromEngine extends $pb.GeneratedMessage {
     if (folderListing != null) result.folderListing = folderListing;
     if (waveform != null) result.waveform = waveform;
     if (sampleImported != null) result.sampleImported = sampleImported;
+    if (dx7Bank != null) result.dx7Bank = dx7Bank;
     return result;
   }
 
@@ -717,6 +761,7 @@ class FromEngine extends $pb.GeneratedMessage {
     26: FromEngine_Kind.folderListing,
     27: FromEngine_Kind.waveform,
     28: FromEngine_Kind.sampleImported,
+    29: FromEngine_Kind.dx7Bank,
     0: FromEngine_Kind.notSet
   };
   static final $pb.BuilderInfo _i = $pb.BuilderInfo(
@@ -752,7 +797,8 @@ class FromEngine extends $pb.GeneratedMessage {
       25,
       26,
       27,
-      28
+      28,
+      29
     ])
     ..aOM<Hello>(1, _omitFieldNames ? '' : 'hello',
         subBuilder: Hello.$_createMessage)
@@ -810,6 +856,8 @@ class FromEngine extends $pb.GeneratedMessage {
         subBuilder: Waveform.$_createMessage)
     ..aOM<SampleImported>(28, _omitFieldNames ? '' : 'sampleImported',
         subBuilder: SampleImported.$_createMessage)
+    ..aOM<Dx7Bank>(29, _omitFieldNames ? '' : 'dx7Bank',
+        subBuilder: Dx7Bank.$_createMessage)
     ..hasRequiredFields = false;
 
   @$core.Deprecated('See https://github.com/google/protobuf.dart/issues/998.')
@@ -860,6 +908,7 @@ class FromEngine extends $pb.GeneratedMessage {
   @$pb.TagNumber(26)
   @$pb.TagNumber(27)
   @$pb.TagNumber(28)
+  @$pb.TagNumber(29)
   FromEngine_Kind whichKind() => _FromEngine_KindByTag[$_whichOneof(0)]!;
   @$pb.TagNumber(1)
   @$pb.TagNumber(2)
@@ -889,6 +938,7 @@ class FromEngine extends $pb.GeneratedMessage {
   @$pb.TagNumber(26)
   @$pb.TagNumber(27)
   @$pb.TagNumber(28)
+  @$pb.TagNumber(29)
   void clearKind() => $_clearField($_whichOneof(0));
 
   /// Session, card, Setup, devices, status (spec §7.2, §7.4, §7.7)
@@ -1206,6 +1256,18 @@ class FromEngine extends $pb.GeneratedMessage {
   void clearSampleImported() => $_clearField(28);
   @$pb.TagNumber(28)
   SampleImported ensureSampleImported() => $_ensure(27);
+
+  /// DX7 banks (spec-v2 §13.4, §10.9; E54)
+  @$pb.TagNumber(29)
+  Dx7Bank get dx7Bank => $_getN(28);
+  @$pb.TagNumber(29)
+  set dx7Bank(Dx7Bank value) => $_setField(29, value);
+  @$pb.TagNumber(29)
+  $core.bool hasDx7Bank() => $_has(28);
+  @$pb.TagNumber(29)
+  void clearDx7Bank() => $_clearField(29);
+  @$pb.TagNumber(29)
+  Dx7Bank ensureDx7Bank() => $_ensure(28);
 }
 
 class SetCard extends $pb.GeneratedMessage {
@@ -6861,9 +6923,9 @@ class FolderListing extends $pb.GeneratedMessage {
   $pb.PbList<FileEntry> get files => $_getList(2);
 }
 
-/// A WAV's waveform over a range of its frames (the whole file without one). Answered by Waveform, or
-/// ErrorReply{get_waveform} for a range outside the file or start_frame >= end_frame (never clamped), one per request in
-/// the order they came.
+/// A WAV's or a plain AIFF's (E54) waveform over a range of its frames (the whole file without one). Answered by
+/// Waveform, or ErrorReply{get_waveform} for a range outside the file or start_frame >= end_frame (never clamped), one
+/// per request in the order they came.
 class GetWaveform extends $pb.GeneratedMessage {
   factory GetWaveform({
     $core.String? path,
@@ -7082,6 +7144,7 @@ class Waveform extends $pb.GeneratedMessage {
   @$pb.TagNumber(7)
   void clearCycleFrames() => $_clearField(7);
 
+  /// 2048-frame cycles; 0 for a sample
   @$pb.TagNumber(8)
   $core.int get channels => $_getIZ(7);
   @$pb.TagNumber(8)
@@ -7245,6 +7308,239 @@ class SampleImported extends $pb.GeneratedMessage {
   $core.bool hasHostPath() => $_has(3);
   @$pb.TagNumber(4)
   void clearHostPath() => $_clearField(4);
+}
+
+/// A .syx file's voice names, read by the firmware's DX7Cartridge from the card folder (as ListFolder reads it).
+/// Answered by Dx7Bank, or ErrorReply{list_dx7_bank} (no card, a path outside DX7, a file the reader refuses), one per
+/// request in the order they came, beside ListFolder and GetWaveform.
+class ListDx7Bank extends $pb.GeneratedMessage {
+  factory ListDx7Bank({
+    $core.String? path,
+  }) {
+    final result = ListDx7Bank._();
+    if (path != null) result.path = path;
+    return result;
+  }
+
+  ListDx7Bank._();
+
+  factory ListDx7Bank.fromBuffer($core.List<$core.int> data,
+          [$pb.ExtensionRegistry registry = $pb.ExtensionRegistry.EMPTY]) =>
+      ListDx7Bank()..mergeFromBuffer(data, registry);
+  factory ListDx7Bank.fromJson($core.String json,
+          [$pb.ExtensionRegistry registry = $pb.ExtensionRegistry.EMPTY]) =>
+      ListDx7Bank()..mergeFromJson(json, registry);
+
+  static final $pb.BuilderInfo _i = $pb.BuilderInfo(
+      _omitMessageNames ? '' : 'ListDx7Bank',
+      package:
+          const $pb.PackageName(_omitMessageNames ? '' : 'deluge.engine.proto'),
+      createEmptyInstance: ListDx7Bank.$_createMessage)
+    ..aOS(1, _omitFieldNames ? '' : 'path')
+    ..hasRequiredFields = false;
+
+  @$core.Deprecated('See https://github.com/google/protobuf.dart/issues/998.')
+  ListDx7Bank clone() => deepCopy();
+  @$core.Deprecated('See https://github.com/google/protobuf.dart/issues/998.')
+  ListDx7Bank copyWith(void Function(ListDx7Bank) updates) =>
+      super.copyWith((message) => updates(message as ListDx7Bank))
+          as ListDx7Bank;
+
+  @$core.override
+  $pb.BuilderInfo get info_ => _i;
+
+  @$core.pragma('dart2js:noInline')
+  @$core.Deprecated('Use ListDx7Bank() / ListDx7Bank.new instead')
+  static ListDx7Bank create() => ListDx7Bank._();
+  static $pb.GeneratedMessage $_createMessage() => ListDx7Bank._();
+  @$core.override
+  ListDx7Bank createEmptyInstance() => ListDx7Bank._();
+  @$core.pragma('dart2js:noInline')
+  static ListDx7Bank getDefault() =>
+      _defaultInstance ??= $pb.GeneratedMessage.$_defaultFor<ListDx7Bank>(
+          ListDx7Bank.$_createMessage);
+  static ListDx7Bank? _defaultInstance;
+
+  @$pb.TagNumber(1)
+  $core.String get path => $_getSZ(0);
+  @$pb.TagNumber(1)
+  set path($core.String value) => $_setString(0, value);
+  @$pb.TagNumber(1)
+  $core.bool hasPath() => $_has(0);
+  @$pb.TagNumber(1)
+  void clearPath() => $_clearField(1);
+}
+
+class Dx7Bank extends $pb.GeneratedMessage {
+  factory Dx7Bank({
+    $core.String? path,
+    $core.Iterable<$core.String>? names,
+  }) {
+    final result = Dx7Bank._();
+    if (path != null) result.path = path;
+    if (names != null) result.names.addAll(names);
+    return result;
+  }
+
+  Dx7Bank._();
+
+  factory Dx7Bank.fromBuffer($core.List<$core.int> data,
+          [$pb.ExtensionRegistry registry = $pb.ExtensionRegistry.EMPTY]) =>
+      Dx7Bank()..mergeFromBuffer(data, registry);
+  factory Dx7Bank.fromJson($core.String json,
+          [$pb.ExtensionRegistry registry = $pb.ExtensionRegistry.EMPTY]) =>
+      Dx7Bank()..mergeFromJson(json, registry);
+
+  static final $pb.BuilderInfo _i = $pb.BuilderInfo(
+      _omitMessageNames ? '' : 'Dx7Bank',
+      package:
+          const $pb.PackageName(_omitMessageNames ? '' : 'deluge.engine.proto'),
+      createEmptyInstance: Dx7Bank.$_createMessage)
+    ..aOS(1, _omitFieldNames ? '' : 'path')
+    ..pPS(2, _omitFieldNames ? '' : 'names')
+    ..hasRequiredFields = false;
+
+  @$core.Deprecated('See https://github.com/google/protobuf.dart/issues/998.')
+  Dx7Bank clone() => deepCopy();
+  @$core.Deprecated('See https://github.com/google/protobuf.dart/issues/998.')
+  Dx7Bank copyWith(void Function(Dx7Bank) updates) =>
+      super.copyWith((message) => updates(message as Dx7Bank)) as Dx7Bank;
+
+  @$core.override
+  $pb.BuilderInfo get info_ => _i;
+
+  @$core.pragma('dart2js:noInline')
+  @$core.Deprecated('Use Dx7Bank() / Dx7Bank.new instead')
+  static Dx7Bank create() => Dx7Bank._();
+  static $pb.GeneratedMessage $_createMessage() => Dx7Bank._();
+  @$core.override
+  Dx7Bank createEmptyInstance() => Dx7Bank._();
+  @$core.pragma('dart2js:noInline')
+  static Dx7Bank getDefault() => _defaultInstance ??=
+      $pb.GeneratedMessage.$_defaultFor<Dx7Bank>(Dx7Bank.$_createMessage);
+  static Dx7Bank? _defaultInstance;
+
+  @$pb.TagNumber(1)
+  $core.String get path => $_getSZ(0);
+  @$pb.TagNumber(1)
+  set path($core.String value) => $_setString(0, value);
+  @$pb.TagNumber(1)
+  $core.bool hasPath() => $_has(0);
+  @$pb.TagNumber(1)
+  void clearPath() => $_clearField(1);
+
+  @$pb.TagNumber(2)
+  $pb.PbList<$core.String> get names => $_getList(1);
+}
+
+/// Loads voice `index` of a .syx bank into a DX7 oscillator, as the Deluge's cartridge menu does. An edit: answered in
+/// the editor's queue by SoundChanged (every DX7 Setting the voice changed, so its old values undo it), or
+/// ErrorReply{load_dx7_patch}, which changes nothing.
+class LoadDx7Patch extends $pb.GeneratedMessage {
+  factory LoadDx7Patch({
+    $fixnum.Int64? seq,
+    $core.int? osc,
+    $core.String? path,
+    $core.int? index,
+    $core.int? drum,
+  }) {
+    final result = LoadDx7Patch._();
+    if (seq != null) result.seq = seq;
+    if (osc != null) result.osc = osc;
+    if (path != null) result.path = path;
+    if (index != null) result.index = index;
+    if (drum != null) result.drum = drum;
+    return result;
+  }
+
+  LoadDx7Patch._();
+
+  factory LoadDx7Patch.fromBuffer($core.List<$core.int> data,
+          [$pb.ExtensionRegistry registry = $pb.ExtensionRegistry.EMPTY]) =>
+      LoadDx7Patch()..mergeFromBuffer(data, registry);
+  factory LoadDx7Patch.fromJson($core.String json,
+          [$pb.ExtensionRegistry registry = $pb.ExtensionRegistry.EMPTY]) =>
+      LoadDx7Patch()..mergeFromJson(json, registry);
+
+  static final $pb.BuilderInfo _i = $pb.BuilderInfo(
+      _omitMessageNames ? '' : 'LoadDx7Patch',
+      package:
+          const $pb.PackageName(_omitMessageNames ? '' : 'deluge.engine.proto'),
+      createEmptyInstance: LoadDx7Patch.$_createMessage)
+    ..a<$fixnum.Int64>(1, _omitFieldNames ? '' : 'seq', $pb.PbFieldType.OU6,
+        defaultOrMaker: $fixnum.Int64.ZERO)
+    ..aI(2, _omitFieldNames ? '' : 'osc', fieldType: $pb.PbFieldType.OU3)
+    ..aOS(3, _omitFieldNames ? '' : 'path')
+    ..aI(4, _omitFieldNames ? '' : 'index', fieldType: $pb.PbFieldType.OU3)
+    ..aI(5, _omitFieldNames ? '' : 'drum', fieldType: $pb.PbFieldType.OU3)
+    ..hasRequiredFields = false;
+
+  @$core.Deprecated('See https://github.com/google/protobuf.dart/issues/998.')
+  LoadDx7Patch clone() => deepCopy();
+  @$core.Deprecated('See https://github.com/google/protobuf.dart/issues/998.')
+  LoadDx7Patch copyWith(void Function(LoadDx7Patch) updates) =>
+      super.copyWith((message) => updates(message as LoadDx7Patch))
+          as LoadDx7Patch;
+
+  @$core.override
+  $pb.BuilderInfo get info_ => _i;
+
+  @$core.pragma('dart2js:noInline')
+  @$core.Deprecated('Use LoadDx7Patch() / LoadDx7Patch.new instead')
+  static LoadDx7Patch create() => LoadDx7Patch._();
+  static $pb.GeneratedMessage $_createMessage() => LoadDx7Patch._();
+  @$core.override
+  LoadDx7Patch createEmptyInstance() => LoadDx7Patch._();
+  @$core.pragma('dart2js:noInline')
+  static LoadDx7Patch getDefault() =>
+      _defaultInstance ??= $pb.GeneratedMessage.$_defaultFor<LoadDx7Patch>(
+          LoadDx7Patch.$_createMessage);
+  static LoadDx7Patch? _defaultInstance;
+
+  @$pb.TagNumber(1)
+  $fixnum.Int64 get seq => $_getI64(0);
+  @$pb.TagNumber(1)
+  set seq($fixnum.Int64 value) => $_setInt64(0, value);
+  @$pb.TagNumber(1)
+  $core.bool hasSeq() => $_has(0);
+  @$pb.TagNumber(1)
+  void clearSeq() => $_clearField(1);
+
+  @$pb.TagNumber(2)
+  $core.int get osc => $_getIZ(1);
+  @$pb.TagNumber(2)
+  set osc($core.int value) => $_setUnsignedInt32(1, value);
+  @$pb.TagNumber(2)
+  $core.bool hasOsc() => $_has(1);
+  @$pb.TagNumber(2)
+  void clearOsc() => $_clearField(2);
+
+  @$pb.TagNumber(3)
+  $core.String get path => $_getSZ(2);
+  @$pb.TagNumber(3)
+  set path($core.String value) => $_setString(2, value);
+  @$pb.TagNumber(3)
+  $core.bool hasPath() => $_has(2);
+  @$pb.TagNumber(3)
+  void clearPath() => $_clearField(3);
+
+  @$pb.TagNumber(4)
+  $core.int get index => $_getIZ(3);
+  @$pb.TagNumber(4)
+  set index($core.int value) => $_setUnsignedInt32(3, value);
+  @$pb.TagNumber(4)
+  $core.bool hasIndex() => $_has(3);
+  @$pb.TagNumber(4)
+  void clearIndex() => $_clearField(4);
+
+  @$pb.TagNumber(5)
+  $core.int get drum => $_getIZ(4);
+  @$pb.TagNumber(5)
+  set drum($core.int value) => $_setUnsignedInt32(4, value);
+  @$pb.TagNumber(5)
+  $core.bool hasDrum() => $_has(4);
+  @$pb.TagNumber(5)
+  void clearDrum() => $_clearField(5);
 }
 
 class SaveSound extends $pb.GeneratedMessage {

@@ -801,6 +801,8 @@ class AppModel extends ChangeNotifier {
       case pb.FromEngine_Kind.waveform:
       case pb.FromEngine_Kind.sampleImported:
         editor.handleEvent(msg);
+      // DX7 banks (E54): G33 shows them.
+      case pb.FromEngine_Kind.dx7Bank:
       case pb.FromEngine_Kind.notSet:
         break;
     }

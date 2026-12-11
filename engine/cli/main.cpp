@@ -15,6 +15,7 @@
 //   list   --card FOLDER [--card-cache DIR]   the Catalog and Genres as protocol frames (E15, spec §6.3)
 
 #include "cli/audio_cmd.h"
+#include "core/engine.h"
 #include "cli/serve_live.h"
 #include "cli/piece_cmd.h"
 #include "cli/play_cmd.h"
@@ -309,9 +310,10 @@ int cmdServe(int argc, char** argv) {
 	                                   deluge::engine::server::MessageSender& sender) {
 		piecesHandler.roll(msg, baseXml, sender);
 	};
-	// The sample browser's reads (E53): from the current card's folder, on a thread of their own.
+	// The sample browser's reads (E53): from the current card's folder, on a thread of their own; with a .syx bank's
+	// names (E54), which the firmware's DX7Cartridge reads.
 	deluge::engine::server::SampleHandler sampleHandler([&piecesHandler] { return piecesHandler.cardFolder(); },
-	                                                    playerHandler);
+	                                                    playerHandler, &deluge::engine::core::Engine::dx7BankNames);
 	deluge::engine::server::LiveHandler liveHandler(live, std::move(liveConfig), sampleHandler);
 
 	// Send to a Deluge (E61, spec-v2 §7.1): over UDP to a fake Deluge with --deluge-udp (CoreMIDI off for it), else

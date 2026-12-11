@@ -20,14 +20,14 @@ const ProtocolVersion$json = {
   '1': 'ProtocolVersion',
   '2': [
     {'1': 'PROTOCOL_VERSION_UNSPECIFIED', '2': 0},
-    {'1': 'PROTOCOL_VERSION_CURRENT', '2': 4},
+    {'1': 'PROTOCOL_VERSION_CURRENT', '2': 5},
   ],
 };
 
 /// Descriptor for `ProtocolVersion`. Decode as a `google.protobuf.EnumDescriptorProto`.
 final $typed_data.Uint8List protocolVersionDescriptor = $convert.base64Decode(
     'Cg9Qcm90b2NvbFZlcnNpb24SIAocUFJPVE9DT0xfVkVSU0lPTl9VTlNQRUNJRklFRBAAEhwKGF'
-    'BST1RPQ09MX1ZFUlNJT05fQ1VSUkVOVBAE');
+    'BST1RPQ09MX1ZFUlNJT05fQ1VSUkVOVBAF');
 
 @$core.Deprecated('Use toEngineDescriptor instead')
 const ToEngine$json = {
@@ -258,6 +258,24 @@ const ToEngine$json = {
       '9': 0,
       '10': 'importSample'
     },
+    {
+      '1': 'list_dx7_bank',
+      '3': 27,
+      '4': 1,
+      '5': 11,
+      '6': '.deluge.engine.proto.ListDx7Bank',
+      '9': 0,
+      '10': 'listDx7Bank'
+    },
+    {
+      '1': 'load_dx7_patch',
+      '3': 28,
+      '4': 1,
+      '5': 11,
+      '6': '.deluge.engine.proto.LoadDx7Patch',
+      '9': 0,
+      '10': 'loadDx7Patch'
+    },
   ],
   '8': [
     {'1': 'kind'},
@@ -294,7 +312,10 @@ final $typed_data.Uint8List toEngineDescriptor = $convert.base64Decode(
     'VsdWdlLmVuZ2luZS5wcm90by5MaXN0Rm9sZGVySABSCmxpc3RGb2xkZXISRQoMZ2V0X3dhdmVm'
     'b3JtGBggASgLMiAuZGVsdWdlLmVuZ2luZS5wcm90by5HZXRXYXZlZm9ybUgAUgtnZXRXYXZlZm'
     '9ybRJICg1pbXBvcnRfc2FtcGxlGBkgASgLMiEuZGVsdWdlLmVuZ2luZS5wcm90by5JbXBvcnRT'
-    'YW1wbGVIAFIMaW1wb3J0U2FtcGxlQgYKBGtpbmQ=');
+    'YW1wbGVIAFIMaW1wb3J0U2FtcGxlEkYKDWxpc3RfZHg3X2JhbmsYGyABKAsyIC5kZWx1Z2UuZW'
+    '5naW5lLnByb3RvLkxpc3REeDdCYW5rSABSC2xpc3REeDdCYW5rEkkKDmxvYWRfZHg3X3BhdGNo'
+    'GBwgASgLMiEuZGVsdWdlLmVuZ2luZS5wcm90by5Mb2FkRHg3UGF0Y2hIAFIMbG9hZER4N1BhdG'
+    'NoQgYKBGtpbmQ=');
 
 @$core.Deprecated('Use fromEngineDescriptor instead')
 const FromEngine$json = {
@@ -552,6 +573,15 @@ const FromEngine$json = {
       '9': 0,
       '10': 'sampleImported'
     },
+    {
+      '1': 'dx7_bank',
+      '3': 29,
+      '4': 1,
+      '5': 11,
+      '6': '.deluge.engine.proto.Dx7Bank',
+      '9': 0,
+      '10': 'dx7Bank'
+    },
   ],
   '8': [
     {'1': 'kind'},
@@ -593,7 +623,8 @@ final $typed_data.Uint8List fromEngineDescriptor = $convert.base64Decode(
     'ZxgaIAEoCzIiLmRlbHVnZS5lbmdpbmUucHJvdG8uRm9sZGVyTGlzdGluZ0gAUg1mb2xkZXJMaX'
     'N0aW5nEjsKCHdhdmVmb3JtGBsgASgLMh0uZGVsdWdlLmVuZ2luZS5wcm90by5XYXZlZm9ybUgA'
     'Ugh3YXZlZm9ybRJOCg9zYW1wbGVfaW1wb3J0ZWQYHCABKAsyIy5kZWx1Z2UuZW5naW5lLnByb3'
-    'RvLlNhbXBsZUltcG9ydGVkSABSDnNhbXBsZUltcG9ydGVkQgYKBGtpbmQ=');
+    'RvLlNhbXBsZUltcG9ydGVkSABSDnNhbXBsZUltcG9ydGVkEjkKCGR4N19iYW5rGB0gASgLMhwu'
+    'ZGVsdWdlLmVuZ2luZS5wcm90by5EeDdCYW5rSABSB2R4N0JhbmtCBgoEa2luZA==');
 
 @$core.Deprecated('Use setCardDescriptor instead')
 const SetCard$json = {
@@ -2247,6 +2278,52 @@ final $typed_data.Uint8List sampleImportedDescriptor = $convert.base64Decode(
     'Cg5TYW1wbGVJbXBvcnRlZBIbCgljYXJkX3BhdGgYASABKAlSCGNhcmRQYXRoEg4KAm9rGAIgAS'
     'gIUgJvaxIUCgVlcnJvchgDIAEoCVIFZXJyb3ISGwoJaG9zdF9wYXRoGAQgASgJUghob3N0UGF0'
     'aA==');
+
+@$core.Deprecated('Use listDx7BankDescriptor instead')
+const ListDx7Bank$json = {
+  '1': 'ListDx7Bank',
+  '2': [
+    {'1': 'path', '3': 1, '4': 1, '5': 9, '10': 'path'},
+  ],
+};
+
+/// Descriptor for `ListDx7Bank`. Decode as a `google.protobuf.DescriptorProto`.
+final $typed_data.Uint8List listDx7BankDescriptor =
+    $convert.base64Decode('CgtMaXN0RHg3QmFuaxISCgRwYXRoGAEgASgJUgRwYXRo');
+
+@$core.Deprecated('Use dx7BankDescriptor instead')
+const Dx7Bank$json = {
+  '1': 'Dx7Bank',
+  '2': [
+    {'1': 'path', '3': 1, '4': 1, '5': 9, '10': 'path'},
+    {'1': 'names', '3': 2, '4': 3, '5': 9, '10': 'names'},
+  ],
+};
+
+/// Descriptor for `Dx7Bank`. Decode as a `google.protobuf.DescriptorProto`.
+final $typed_data.Uint8List dx7BankDescriptor = $convert.base64Decode(
+    'CgdEeDdCYW5rEhIKBHBhdGgYASABKAlSBHBhdGgSFAoFbmFtZXMYAiADKAlSBW5hbWVz');
+
+@$core.Deprecated('Use loadDx7PatchDescriptor instead')
+const LoadDx7Patch$json = {
+  '1': 'LoadDx7Patch',
+  '2': [
+    {'1': 'seq', '3': 1, '4': 1, '5': 4, '10': 'seq'},
+    {'1': 'osc', '3': 2, '4': 1, '5': 13, '10': 'osc'},
+    {'1': 'path', '3': 3, '4': 1, '5': 9, '10': 'path'},
+    {'1': 'index', '3': 4, '4': 1, '5': 13, '10': 'index'},
+    {'1': 'drum', '3': 5, '4': 1, '5': 13, '9': 0, '10': 'drum', '17': true},
+  ],
+  '8': [
+    {'1': '_drum'},
+  ],
+};
+
+/// Descriptor for `LoadDx7Patch`. Decode as a `google.protobuf.DescriptorProto`.
+final $typed_data.Uint8List loadDx7PatchDescriptor = $convert.base64Decode(
+    'CgxMb2FkRHg3UGF0Y2gSEAoDc2VxGAEgASgEUgNzZXESEAoDb3NjGAIgASgNUgNvc2MSEgoEcG'
+    'F0aBgDIAEoCVIEcGF0aBIUCgVpbmRleBgEIAEoDVIFaW5kZXgSFwoEZHJ1bRgFIAEoDUgAUgRk'
+    'cnVtiAEBQgcKBV9kcnVt');
 
 @$core.Deprecated('Use saveSoundDescriptor instead')
 const SaveSound$json = {

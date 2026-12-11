@@ -17,6 +17,7 @@
 #include <chrono>
 #include <condition_variable>
 #include <cstdio>
+#include <cstdlib>
 #include <deque>
 #include <filesystem>
 #include <fstream>
@@ -313,6 +314,22 @@ public:
 			}
 			done(std::move(r));
 		});
+	}
+	void loadDx7Patch(const core::Dx7LoadRequest& request, std::function<void(core::EditResult)> done) override {
+		post("load_dx7 " + std::to_string(request.index) + " " + request.bank + " " + std::to_string(request.drum),
+		     [this, request, done = std::move(done)] {
+			     core::EditResult r;
+			     r.seq = request.seq;
+			     if (!soundOpen) {
+				     r.error = "no sound is open";
+			     }
+			     else {
+				     r.ok = true;
+				     r.changes.push_back({"osc1.dx7patch.algorithm", core::EditValue::ofNumber(0),
+				                          core::EditValue::ofNumber(request.index)});
+			     }
+			     done(std::move(r));
+		     });
 	}
 	void edit(const core::EditRequest& request, std::function<void(core::EditResult)> done) override {
 		post("edit " + std::to_string(request.seq), [this, request, done = std::move(done)] {
@@ -618,8 +635,8 @@ void testCapabilitiesAndBeforeTheCard() {
 	Rig rig;
 	const std::vector<std::string> caps = rig.handler->capabilities();
 	CHECK((caps
-	       == std::vector<std::string>{"pieces", "render", "setups", "audition", "play_live", "editor", "kits", "save",
-	                                   "try_in_piece", "try_unsaved"}));
+	       == std::vector<std::string>{"pieces", "render", "setups", "audition", "play_live", "editor", "kits",
+	                                   "dx7_banks", "save", "try_in_piece", "try_unsaved"}));
 	CHECK(rig.handler->heartbeatStats().voices == 0); // next's until the firmware runs
 
 	// Devices at connect carries both lists.
@@ -2085,7 +2102,49 @@ struct EditorRig {
 		m.mutable_cancel_render()->set_id(id);
 		return send(m);
 	}
+	bool loadDx7Patch(uint64_t seq, const std::string& path, uint32_t index, uint32_t osc = 1) {
+		epb::ToEngine m;
+		m.mutable_load_dx7_patch()->set_seq(seq);
+		m.mutable_load_dx7_patch()->set_osc(osc);
+		m.mutable_load_dx7_patch()->set_path(path);
+		m.mutable_load_dx7_patch()->set_index(index);
+		return send(m);
+	}
 };
+
+// LoadDx7Patch (E54): a job in the editor's queue, answered by SoundChanged with its seq in turn with Edits; the bank's
+// bytes come from the live card's folder. A path outside DX7/, a missing file or another oscillator than 1 is
+// ErrorReply{load_dx7_patch} and asks the firmware nothing.
+void testEditorLoadDx7Patch() {
+	EditorRig rig;
+	char tmpl[] = "/tmp/e54-live-XXXXXX";
+	CHECK(mkdtemp(tmpl) != nullptr);
+	rig.live.card = tmpl;
+	CHECK(mkdir((rig.live.card + "/DX7").c_str(), 0755) == 0);
+	{
+		std::FILE* f = std::fopen((rig.live.card + "/DX7/BANK.SYX").c_str(), "wb");
+		CHECK(f != nullptr);
+		if (f != nullptr) {
+			std::fputs("SYX", f);
+			std::fclose(f);
+		}
+	}
+	CHECK(srv::LiveEditor::takes([] {
+		epb::ToEngine m;
+		m.mutable_load_dx7_patch();
+		return m;
+	}()));
+	CHECK(rig.openSound() && rig.edit(1, "v", 2) && rig.loadDx7Patch(2, "dx7/bank.syx", 3)
+	      && rig.loadDx7Patch(3, "SAMPLES/BANK.SYX", 0) && rig.loadDx7Patch(4, "DX7/NONE.SYX", 0)
+	      && rig.loadDx7Patch(5, "DX7/BANK.SYX", 0, 2) && rig.edit(6, "v", 3));
+	CHECK(rig.live.run() == 7);
+	CHECK((rig.sent() == std::vector<std::string>{"opened ok", "changed 1", "changed 2", "error load_dx7_patch",
+	                                              "error load_dx7_patch", "error load_dx7_patch", "changed 6"}));
+	CHECK(rig.firmware.waitRan(4));
+	CHECK((rig.firmware.ran() == std::vector<std::string>{"open SYNTHS/A.XML", "edit 1", "load_dx7 3 SYX -1",
+	                                                      "edit 6"}));
+	std::filesystem::remove_all(rig.live.card);
+}
 
 // What the editor takes, and what it hands back to the LiveHandler to pass on: a RenderPiece with no editor pick, a
 // CancelRender of none queued, a whole roll and a wrong area roll. Its own messages wait in the queue: nothing goes out
@@ -2338,6 +2397,7 @@ int main() {
 	testEditorAcrossAPiece();
 	testEditorSaveTellsTheOverlay();
 	testEditorStopsWaiting();
+	testEditorLoadDx7Patch();
 	if (gFailures != 0) {
 		std::fprintf(stderr, "test_live_unit: %d failure(s)\n", gFailures);
 		return 1;
