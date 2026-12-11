@@ -22,6 +22,11 @@ src:*/src/deluge/modulation/automation/auto_param.cpp
 # at any byte offset (stepping by byteDepth = 2 or 3) and masks with bitMask. Both CPUs allow unaligned plain loads.
 src:*/src/deluge/model/sample/sample_low_level_reader.cpp
 
+# wave_table.cpp:501 (WaveTable::setup, reading a wavetable file's cycles into its bands, E54) reads 16-bit and 24-bit
+# samples via *(int32_t*) at any byte offset (it misaligns the source on purpose, needToMisalignData, and steps by
+# byteDepth). Both CPUs allow unaligned plain loads.
+src:*/src/deluge/storage/wave_table/wave_table.cpp
+
 # sample_low_level_reader.cpp:435,690,875 (bufferZeroForInterpolation) resets currentPlayPos = nullptr when a sample
 # finishes and increments currentPlayPos++ as an integer count of buffered trailing zeroes (never dereferenced while
 # clusters[0] == nullptr), comparing (uintptr_t)currentPlayPos >= interpolationBufferSize.
@@ -46,3 +51,9 @@ src:*/src/deluge/dsp/dx/fm_op_kernel.cpp
 # name (float Sample::determinePitch(bool, float, float, bool)): the rest of sample.cpp stays checked.
 [pointer-overflow]
 fun:_ZN6Sample14determinePitchEbffb
+
+# NE10_fft_int32.neonintrinsic.c:1716 and on (the int32 FFT, which WaveTable::setup runs to make a wavetable's bands,
+# E54) left-shifts negative int32 samples to scale them. Both compilers emit a plain shift, which is a multiply by a
+# power of two for two's complement values on both CPUs.
+[shift-base]
+src:*/src/NE10/modules/dsp/NE10_fft_int32.neonintrinsic.c
