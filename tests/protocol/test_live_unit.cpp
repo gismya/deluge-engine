@@ -293,6 +293,27 @@ public:
 			done(was, was ? "" : "no sound is open");
 		});
 	}
+	void editKit(const core::EditKitRequest& request, std::function<void(core::KitChangeResult)> done) override {
+		post("edit_kit", [this, request, done = std::move(done)] {
+			core::KitChangeResult r;
+			if (!soundOpen) {
+				r.error = "no sound is open";
+			}
+			else if (request.op == core::EditKitRequest::Op::RemoveDrum && request.index == 99) {
+				r.error = "index out of range";
+			}
+			else {
+				r.ok = true;
+				r.state = state();
+				r.state.kind = "kit";
+				r.state.drums.push_back({"KICK", "sound", "SAMPLES/K.wav"});
+				if (request.op == core::EditKitRequest::Op::RemoveDrum) {
+					r.removedXml.push_back("<sound><name>SNARE</name></sound>");
+				}
+			}
+			done(std::move(r));
+		});
+	}
 	void edit(const core::EditRequest& request, std::function<void(core::EditResult)> done) override {
 		post("edit " + std::to_string(request.seq), [this, request, done = std::move(done)] {
 			core::EditResult r;
@@ -597,7 +618,7 @@ void testCapabilitiesAndBeforeTheCard() {
 	Rig rig;
 	const std::vector<std::string> caps = rig.handler->capabilities();
 	CHECK((caps
-	       == std::vector<std::string>{"pieces", "render", "setups", "audition", "play_live", "editor", "save",
+	       == std::vector<std::string>{"pieces", "render", "setups", "audition", "play_live", "editor", "kits", "save",
 	                                   "try_in_piece", "try_unsaved"}));
 	CHECK(rig.handler->heartbeatStats().voices == 0); // next's until the firmware runs
 
@@ -1190,6 +1211,76 @@ void testEditRepliesOnePerEditInOrder() {
 	}
 	rig.firmware.hold(false);
 	CHECK(rig.editReplies(want.size(), burst) == want);
+}
+
+// E52: every EditKit gets one reply, KitChanged or ErrorReply{edit_kit}, in queue order with Edits; KitChanged carries
+// the drums, the removed XML and the whole sound; it makes the recovery copy due.
+void testEditKitRepliesInOrderWithEdits() {
+	Rig rig;
+	rig.setCard("/cards/pack");
+	CHECK(rig.waitBooted());
+	epb::FromEngine msg;
+	auto editKit = [&rig](uint32_t removeIndex) {
+		epb::ToEngine m;
+		m.mutable_edit_kit()->mutable_remove_drum()->set_index(removeIndex);
+		rig.send(m);
+	};
+	// No sound open: refused by the Engine.
+	size_t at = rig.sender.size();
+	editKit(0);
+	CHECK(rig.sender.waitFor(epb::FromEngine::kError, &msg, &at));
+	CHECK(msg.error().command() == "edit_kit" && msg.error().message() == "no sound is open");
+	// No change named: refused before the Engine.
+	at = rig.sender.size();
+	rig.send([] {
+		epb::ToEngine m;
+		m.mutable_edit_kit();
+		return m;
+	}());
+	CHECK(rig.sender.waitFor(epb::FromEngine::kError, &msg, &at));
+	CHECK(msg.error().command() == "edit_kit");
+
+	rig.firmware.hold(true);
+	const size_t from = rig.sender.size();
+	rig.openSound("KITS/A.XML");
+	rig.edit(1, "v", 2);
+	editKit(0);
+	rig.edit(2, "v", 3);
+	editKit(99);
+	rig.edit(3, "v", 4);
+	rig.firmware.hold(false);
+	std::vector<std::string> order;
+	size_t scan = from;
+	while (order.size() < 6) {
+		if (!rig.sender.waitFor(epb::FromEngine::KIND_NOT_SET, &msg, &scan, 10s, [](const epb::FromEngine& m) {
+			    return m.kind_case() == epb::FromEngine::kSoundOpened || m.kind_case() == epb::FromEngine::kSoundChanged
+			           || m.kind_case() == epb::FromEngine::kKitChanged || m.kind_case() == epb::FromEngine::kError;
+		    })) {
+			break;
+		}
+		switch (msg.kind_case()) {
+		case epb::FromEngine::kSoundOpened:
+			order.push_back("opened");
+			break;
+		case epb::FromEngine::kSoundChanged:
+			order.push_back(std::to_string(msg.sound_changed().seq()));
+			break;
+		case epb::FromEngine::kKitChanged: {
+			const epb::KitChanged& k = msg.kit_changed();
+			CHECK(k.drums_size() == 1 && k.drums(0).name() == "KICK" && k.drums(0).kind() == "sound"
+			      && k.drums(0).sample_path() == "SAMPLES/K.wav");
+			CHECK(k.removed_xml_size() == 1 && k.removed_xml(0) == "<sound><name>SNARE</name></sound>");
+			CHECK(k.values_size() == 2 && k.cables_size() == 1 && k.hidden_size() == 1 && k.options_size() == 1);
+			order.push_back("kit");
+			break;
+		}
+		default:
+			order.push_back(msg.error().command());
+		}
+	}
+	CHECK((order == std::vector<std::string>{"opened", "1", "kit", "2", "edit_kit", "3"}));
+	// A KitChanged makes the recovery copy due, as a SoundChanged does.
+	CHECK(rig.sender.waitFor(epb::FromEngine::kSoundXml, &msg, &scan));
 }
 
 // SoundOpened and SoundChanged carry what the Engine reported; OpenSound, CloseSound, GetSoundXml; Note channel 0.
@@ -2206,6 +2297,7 @@ int main() {
 	testPieceLive();
 	testFxSong();
 	testEditRepliesOnePerEditInOrder();
+	testEditKitRepliesInOrderWithEdits();
 	testEditorMessages();
 	testEditorChannel();
 	testRefusedSetupIsNotKept();

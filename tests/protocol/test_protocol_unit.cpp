@@ -306,14 +306,14 @@ void testFormatTrace() {
 	msg.mutable_hello()->set_engine_version("v2");
 	std::string text = srv::formatTrace(msg);
 	CHECK(text.find("hello") != std::string::npos);
-	CHECK(text.find("protocol_version: 2") != std::string::npos);
+	CHECK(text.find("protocol_version: 3") != std::string::npos);
 	CHECK(text.find('\n') == std::string::npos);
 }
 
 // E41 (spec-v2 §10.1, §10.3-§10.6): round-trip every v2 message, Value oneof, SoundPick oneof, and verify
 // RequestHandler answers every new command with ErrorReply naming it.
 void testProtocolV2MessagesAndUnimplemented() {
-	CHECK(epb::PROTOCOL_VERSION_CURRENT == 2);
+	CHECK(epb::PROTOCOL_VERSION_CURRENT == 3); // 3: E52's Kits
 	CHECK(std::string(srv::capabilities::kEditor) == "editor");
 	CHECK(std::string(srv::capabilities::kSave) == "save");
 	CHECK(std::string(srv::capabilities::kSendToDeluge) == "send_to_deluge");
@@ -646,6 +646,12 @@ void testProtocolV2MessagesAndUnimplemented() {
 		checkUnimplemented(m, "cancel_send");
 		m.mutable_roll();
 		checkUnimplemented(m, "roll");
+	}
+	{
+		epb::ToEngine m;
+		m.mutable_edit_kit()->mutable_move_drum()->set_from_index(2);
+		m.mutable_edit_kit()->mutable_move_drum()->set_to_index(0);
+		checkUnimplemented(m, "edit_kit"); // the base handler; the LiveHandler takes it (E52)
 	}
 }
 

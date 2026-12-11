@@ -224,6 +224,17 @@ void ServeLive::edit(const core::EditRequest& request, std::function<void(core::
 	pump->post([this, request, done = std::move(done)] { done(engine_.edit(request)); });
 }
 
+void ServeLive::editKit(const core::EditKitRequest& request, std::function<void(core::KitChangeResult)> done) {
+	pump::Pump* pump = running_.load(std::memory_order_acquire);
+	if (pump == nullptr) {
+		core::KitChangeResult r;
+		r.error = "the live Engine isn't running";
+		done(std::move(r));
+		return;
+	}
+	pump->post([this, request, done = std::move(done)] { done(engine_.editKit(request)); });
+}
+
 void ServeLive::soundState(std::function<void(core::SoundState)> done) {
 	pump::Pump* pump = running_.load(std::memory_order_acquire);
 	if (pump == nullptr) {

@@ -54,12 +54,12 @@ class ProtocolServeTests(unittest.TestCase):
             # send_to_deluge (E61) isn't here either: EngineClient sets DELUGE_ENGINE_NO_DELUGE_MIDI, so this serve,
             # with MIDI and without --deluge-udp, has no route to a Deluge.
             self.assertEqual(list(hello.capabilities),
-                             ["pieces", "render", "roll", "setups", "audition", "play_live", "editor", "save",
-                              "try_in_piece", "try_unsaved"])
+                             ["pieces", "render", "roll", "setups", "audition", "play_live", "editor", "kits",
+                              "save", "try_in_piece", "try_unsaved"])
             for v2_cap in engine_client.V2_CAPABILITIES:
                 if v2_cap not in (engine_client.CAPABILITY_EDITOR, engine_client.CAPABILITY_SAVE,
                                   engine_client.CAPABILITY_TRY_IN_PIECE, engine_client.CAPABILITY_ROLL,
-                                  engine_client.CAPABILITY_TRY_UNSAVED):
+                                  engine_client.CAPABILITY_TRY_UNSAVED, engine_client.CAPABILITY_KITS):
                     self.assertNotIn(v2_cap, hello.capabilities)
 
             # E16: Devices goes out right after Hello (spec §7.4).

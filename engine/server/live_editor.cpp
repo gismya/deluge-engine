@@ -44,6 +44,7 @@ bool LiveEditor::takes(const proto::ToEngine& msg) {
 	case proto::ToEngine::kOpenSound:
 	case proto::ToEngine::kCloseSound:
 	case proto::ToEngine::kEdit:
+	case proto::ToEngine::kEditKit:
 	case proto::ToEngine::kGetSoundXml:
 	case proto::ToEngine::kSaveSound:
 		return true;
@@ -65,6 +66,9 @@ bool LiveEditor::handle(const proto::ToEngine& msg, MessageSender& sender) {
 		return true;
 	case proto::ToEngine::kEdit:
 		live_.enqueue([this, request = editRequestFrom(msg.edit())] { runEdit(request); });
+		return true;
+	case proto::ToEngine::kEditKit:
+		live_.enqueue([this, request = msg.edit_kit()] { runEditKit(request); });
 		return true;
 	case proto::ToEngine::kGetSoundXml:
 		live_.enqueue([this] { runGetSoundXml(); });
@@ -180,7 +184,7 @@ void LiveEditor::runOpenSound(const core::OpenSoundRequest& request) {
 	}
 	if (outcome->value->ok) {
 		// A new sound: nothing of the old one's recovery copy is due.
-		sound_ = EditorSound{true, request.name, request.sourcePath, 0, false};
+		sound_ = EditorSound{true, request.name, request.sourcePath, 0, false, outcome->value->kind == "kit"};
 		recoveryDue_.reset();
 	}
 	else {
@@ -241,6 +245,36 @@ void LiveEditor::runEdit(const core::EditRequest& request) {
 		recoveryDue_ = std::chrono::steady_clock::now() + config_.recoveryDelay;
 	}
 	send(soundChangedFrom(r));
+}
+
+void LiveEditor::runEditKit(const proto::EditKit& request) {
+	// Exactly one reply, KitChanged or ErrorReply{edit_kit}, in the queue's order with Edits (spec-v2 §13.1).
+	if (!live_.booted()) {
+		send(makeErrorReply("edit_kit", kNotRunning));
+		return;
+	}
+	if (live_.piecePlaying()) {
+		send(makeErrorReply("edit_kit", "a Piece plays live: stop it to edit the sound"));
+		return;
+	}
+	if (request.change_case() == proto::EditKit::CHANGE_NOT_SET) {
+		send(makeErrorReply("edit_kit", "an EditKit names its change: add_drum, remove_drum or move_drum"));
+		return;
+	}
+	auto outcome = std::make_shared<Outcome<core::KitChangeResult>>();
+	firmware_.editKit(editKitRequestFrom(request), [outcome](core::KitChangeResult r) { outcome->set(std::move(r)); });
+	if (!await(outcome)) {
+		return;
+	}
+	const core::KitChangeResult& r = *outcome->value;
+	if (!r.ok) {
+		send(makeErrorReply("edit_kit", r.error));
+		return;
+	}
+	// Every list change is in the file: the recovery copy is due, as after a SoundChanged.
+	sound_.dirty = true;
+	recoveryDue_ = std::chrono::steady_clock::now() + config_.recoveryDelay;
+	send(kitChangedFrom(r));
 }
 
 std::optional<LiveEditor::Written> LiveEditor::writeEditorXml() {
@@ -409,7 +443,7 @@ void LiveEditor::runSaveSound(const std::string& path, bool overwrite) {
 		std::fprintf(stderr, "serve: save %s: %s\n", path.c_str(), why.c_str());
 		send(soundSaved(path, false, why));
 	};
-	if (const std::string why = card_folder::checkSavePath(path); !why.empty()) {
+	if (const std::string why = card_folder::checkSavePath(path, sound_.kit); !why.empty()) {
 		fail(why);
 		return;
 	}

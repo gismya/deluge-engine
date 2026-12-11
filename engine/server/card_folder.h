@@ -36,11 +36,11 @@ struct Stamp {
 // `text` with ASCII letters upper-cased: FAT's compare for the names a card holds.
 std::string foldCase(std::string_view text);
 
-// SaveSound's path rules (spec-v2 §6.1): under `SYNTHS/`, ends in `.XML`, no `..`, and no part holding
+// SaveSound's path rules (spec-v2 §6.1): under `SYNTHS/` (a Kit: `KITS/`, E52), ends in `.XML`, no `..`, and no part holding
 // `\ : * ? " < > |` or a control character, starting with a dot (the card image skips those) or ending in a dot or a
 // space (FAT drops those); the name, `.XML` included, at most kMaxNameChars characters. Empty when it passes, else
 // why not.
-std::string checkSavePath(std::string_view path);
+std::string checkSavePath(std::string_view path, bool kit = false);
 
 // A card path inside `folder`, each part that exists found without case.
 struct Resolved {

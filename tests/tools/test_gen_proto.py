@@ -64,7 +64,7 @@ class GenProtoTests(unittest.TestCase):
         sys.path.insert(0, str(ROOT / "tools"))
         from proto_gen import engine_pb2  # noqa: PLC0415
 
-        self.assertEqual(engine_pb2.PROTOCOL_VERSION_CURRENT, 2)
+        self.assertEqual(engine_pb2.PROTOCOL_VERSION_CURRENT, 3)
 
         expected_to = {
             "set_card", "set_setup", "audition", "note", "set_devices", "shutdown",

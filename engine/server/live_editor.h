@@ -99,6 +99,7 @@ private:
 	void runOpenSound(const core::OpenSoundRequest& request);
 	void runCloseSound();
 	void runEdit(const core::EditRequest& request);
+	void runEditKit(const proto::EditKit& request);
 	void runGetSoundXml();
 	void runSaveSound(const std::string& path, bool overwrite);
 	// Live thread (E47): a RenderPiece whose editor picks become the Editor sound's XML, passed on to `next`.
@@ -159,6 +160,7 @@ private:
 		std::string sourcePath;
 		uint64_t lastSeq = 0; // the last Edit that ran: what a SoundXml holds
 		bool dirty = false;   // an edit changed it since the last SoundXml
+		bool kit = false;     // a Kit (E52): saved under KITS/
 	} sound_;
 	std::optional<core::OpenSoundRequest> keptSound_;
 	// Live thread only (E51): the sound as the GUI knew it when it left for a Piece, to report what its reload changed.
