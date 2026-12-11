@@ -155,7 +155,10 @@ void main() {
     expect(env.model.statusMessage, 'The drum on C#1 plays Snare Loose.wav');
     await e.undo();
     await pumpEventQueue();
-    expect(e.value('osc1.fileName')!.text, 'SAMPLES/Tape Snares/Snare Tight.wav');
+    expect(
+      e.value('osc1.fileName')!.text,
+      'SAMPLES/Tape Snares/Snare Tight.wav',
+    );
     expect(e.drumName(1), 'Snare Tight');
     // The undo sets the old file and what the load reset (E53's carried
     // Settings), in one edit.
@@ -223,11 +226,10 @@ void main() {
     );
     const landed = 'SAMPLES/IMPORTED/Field Clap 2.wav';
     final b = s.browser!;
-    expect((b.folder, b.highlighted, b.added), (
-      kImportedFolder,
-      landed,
-      landed,
-    ));
+    expect(
+      (b.folder, b.highlighted, b.added),
+      (kImportedFolder, landed, landed),
+    );
     expect(b.message, contains('the drum on E1 plays it now'));
     expect(env.e.value('osc1.fileName')!.text, landed);
     expect(env.model.statusMessage, contains('("Field Clap.wav" was taken)'));
