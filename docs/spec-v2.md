@@ -528,6 +528,7 @@ The Editor screen follows the prototype on branch `prototype/editor` at 06117e0,
 
 - Settings the Engine reports hidden leave their module, and the module ends with what it hides and why (the reason from `SoundChanged.hidden`). A module with nothing to show leaves the list with a one-line reason.
 - **Show hidden** brings them back greyed and read-only.
+- **The list of what a module hides** is a disclosure, collapsed at first: a chevron, "Hidden in <mode> · N", opened by a click, Enter or Space. One open/closed flag holds for every module for the session; edits don't reset it. Show hidden brings the Settings back as rows, so the list isn't shown then, and its flag stays as it was (G38).
 - **Not in the preset:** the Song's reverb and its sidechain (all but reverb amount), the clip's bend ranges and play direction are left out of the editor (#147). The stretch goal (§15) brings the reverb and the bend ranges back, marked not saved.
 
 ### 11.5 Patch cables, both ways
@@ -883,6 +884,7 @@ The decisions (#143 to #157) left these open. This spec took a default for each,
 | §9 | XML picks at `SYNTHS/_EDITOR/PART_<index>.XML`; Synth Parts are the Parts with no lanes; with no A, A renders first |
 | §10.5 | a second `Roll` cancels the first |
 | §11.2 | "Discard unsaved changes?" on opening another sound or closing one, not on a roll |
+| §11.4 | the hidden list starts collapsed; one flag for every module, kept for the session; Show hidden leaves the flag alone (G38) |
 | §11.7 | 200 undo steps; a drag is one step; opening a sound clears the stack |
 | §11.8 | the recovery copy across quits (judged simple) in Application Support; Save as names with " 2", " 3" … in `SYNTHS/` |
 | §11.9 | the roll history lasts the session, plus "Before rolling"; a roll is named "<Template> <Roll number>" and auditions C3 for 1 s; past 10 it keeps more only while no entry can be dropped without losing something |

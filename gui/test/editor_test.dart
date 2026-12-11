@@ -164,6 +164,7 @@ void main() {
 
     await env.tap(_key('choice-lpfMode:Off'));
     expect(_key(freq), findsNothing);
+    await env.tap(_key('editor-hidden-list'));
     expect(_key('hidden-defaultParams.lpfFrequency'), findsOneWidget);
     expect(
       find.textContaining('The filter is off', findRichText: true),
@@ -180,6 +181,67 @@ void main() {
     await tester.tap(bar, warnIfMissed: false);
     await env.settle();
     expect(env.sent(pb.ToEngine_Kind.edit).length, before);
+  });
+
+  testWidgets('the hidden list starts collapsed and opens on a click, Enter '
+      'or Space; one flag for every module', (tester) async {
+    final env = await pumpEditor(tester, open: _nightBass);
+    final e = env.model.editor;
+    e.selectModule('Filters');
+    await env.settle();
+    await env.tap(_key('choice-lpfMode:Off'));
+    final header = _key('editor-hidden-list');
+    final rowFreq = _key('hidden-defaultParams.lpfFrequency');
+    final count = hiddenSettings(e, moduleNamed('Filters')!).length;
+    expect(count, greaterThan(1));
+
+    // Collapsed: the label and count, no rows.
+    expect(header, findsOneWidget);
+    expect(
+      find.descendant(
+        of: header,
+        matching: find.text(
+          'HIDDEN IN ${modeName(e).toUpperCase()}  ·  '
+          '$count',
+        ),
+      ),
+      findsOneWidget,
+    );
+    expect(rowFreq, findsNothing);
+
+    // A click opens it and closes it.
+    await env.tap(header);
+    expect(rowFreq, findsOneWidget);
+    expect(
+      find.byKey(const ValueKey('hidden-defaultParams.lpfResonance')),
+      findsOneWidget,
+    );
+    await env.tap(header);
+    expect(rowFreq, findsNothing);
+
+    // The keyboard: focusable, Enter and Space.
+    final icon = find.descendant(of: header, matching: find.byType(Icon));
+    Focus.of(tester.element(icon.first)).requestFocus();
+    await env.settle();
+    await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+    await env.settle();
+    expect(rowFreq, findsOneWidget);
+    await tester.sendKeyEvent(LogicalKeyboardKey.space);
+    await env.settle();
+    expect(rowFreq, findsNothing);
+
+    // One flag: open stays open in another module, and after an edit.
+    await env.tap(header);
+    e.selectModule('Oscillator 1');
+    await env.settle();
+    // Night Bass's Osc 1 is no sample: its sample Settings are hidden.
+    expect(_key('hidden-osc1.reversed'), findsOneWidget);
+    e.selectModule('Filters');
+    await env.settle();
+    expect(rowFreq, findsOneWidget);
+    await env.tap(_key('choice-lpfMode:24dB'));
+    await env.tap(_key('choice-lpfMode:Off'));
+    expect(rowFreq, findsOneWidget);
   });
 
   testWidgets('a module with nothing to show leaves the list with a reason', (
