@@ -220,12 +220,16 @@ void main() {
       final search = find.descendant(of: byKey('picker-search'), matching: find.byType(EditableText));
 
       /// Types [text] into the picker's search. The field is tapped first: once the picker has moved to another
-      /// channel, enterText alone doesn't reach the new field.
+      /// channel, enterText alone doesn't reach the new field. The picker can rebuild its field just after the tap,
+      /// so the text can land in the old one: it types again until the field holds it.
       Future<void> searchFor(String text) async {
-        await tester.tap(search);
-        await tester.pump(const Duration(milliseconds: 100));
-        await tester.enterText(search, text);
-        await tester.pump(const Duration(milliseconds: 300));
+        for (var attempt = 0; attempt < 5; attempt++) {
+          await tester.tap(search);
+          await tester.pump(const Duration(milliseconds: 100));
+          await tester.enterText(search, text);
+          await tester.pump(const Duration(milliseconds: 300));
+          if (tester.widget<EditableText>(search).controller.text == text) break;
+        }
         expect(tester.widget<EditableText>(search).controller.text, text);
       }
 

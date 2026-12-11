@@ -526,7 +526,9 @@ message Drum {
 message AddDrum {
   int32 after = 1;         // the new drum goes after drum `after`; -1 puts it first
   optional string xml = 2; // one drum element (a removed_xml, to put it back); absent: the firmware's new drum
-  bool selected = 3;       // make it the Kit's selected drum (the undo of removing the selected one: removed_selected)
+  // Make it the Kit's selected drum, replacing any current selection. Meant only for the undo of a remove (pass back
+  // removed_selected): never set it for a copy, a new drum or a redo of an add.
+  bool selected = 3;
 }
 
 message RemoveDrum {

@@ -1,3 +1,4 @@
+import 'package:deluge_engine_gui/backend/fake_kit.dart';
 import 'package:deluge_engine_gui/catalogue/cables.dart';
 import 'package:deluge_engine_gui/catalogue/catalogue.g.dart';
 import 'package:deluge_engine_gui/catalogue/values.dart';
@@ -59,7 +60,19 @@ class FakeEditor {
   bool tryUnsaved = false;
 
   /// Whether a sound is open.
-  bool get isOpen => _open;
+  bool get isOpen => _open || _kit != null;
+
+  /// The open Kit (spec-v2 §13.1), or null for a Synth or none.
+  FakeKit? get kit => _kit;
+  FakeKit? _kit;
+
+  /// Whether the open sound is a Kit.
+  bool get isKit => _kit != null;
+
+  /// Why a Kit can't do what takes a Synth (Try in a Piece, an area roll;
+  /// spec-v2 §10.7).
+  static const String kitRefusal =
+      'the open sound is a Kit: this takes a Synth';
 
   /// The sound as an XML pick, as serve replaces an `editor` pick with it
   /// (spec-v2 §9); null with no sound open.
@@ -77,9 +90,17 @@ class FakeEditor {
   /// The sound was saved to card [path]: it takes the file's name and path,
   /// as serve's SaveSound does (E45).
   void saved(String path) {
-    if (!_open) return;
     final file = path.substring(path.lastIndexOf('/') + 1);
-    _name = file.substring(0, file.length - 4); // the path ends in .XML
+    final name = file.substring(0, file.length - 4); // the path ends in .XML
+    final kit = _kit;
+    if (kit != null) {
+      kit
+        ..name = name
+        ..sourcePath = path;
+      return;
+    }
+    if (!_open) return;
+    _name = name;
     _sourcePath = path;
   }
 
@@ -87,12 +108,12 @@ class FakeEditor {
   /// the Engine says so with `SoundOpened{ok: false}` and the sound's name
   /// and source path. Null with no sound open.
   pb.SoundOpened? dropAfterPiece(String error) {
-    if (!_open) return null;
+    if (!isOpen) return null;
     final dropped = pb.SoundOpened(
       ok: false,
       engineInitiated: true,
-      name: _name,
-      sourcePath: _sourcePath,
+      name: _kit?.name ?? _name,
+      sourcePath: _kit?.sourcePath ?? _sourcePath,
       error: "it didn't load again after the Piece: $error",
     );
     reset();
@@ -101,6 +122,7 @@ class FakeEditor {
 
   /// Forgets the sound, as an Engine restart does.
   void reset() {
+    _kit = null;
     _open = false;
     _values.clear();
     _cables.clear();
@@ -115,9 +137,21 @@ class FakeEditor {
         reset();
         return const [];
       case pb.ToEngine_Kind.edit:
+        if (_kit case final kit?) {
+          return [pb.FromEngine(soundChanged: kit.edit(msg.edit))];
+        }
         if (!_open) return [_error('edit', 'no sound is open')];
         return [pb.FromEngine(soundChanged: _edit(msg.edit))];
+      case pb.ToEngine_Kind.editKit:
+        if (_kit case final kit?) return [kit.editKit(msg.editKit)];
+        return [
+          _error(
+            'edit_kit',
+            _open ? "the open sound isn't a Kit" : 'no sound is open',
+          ),
+        ];
       case pb.ToEngine_Kind.getSoundXml:
+        if (_kit case final kit?) return [kit.soundXml()];
         if (!_open) return [_error('get_sound_xml', 'no sound is open')];
         return [
           pb.FromEngine(
@@ -149,6 +183,13 @@ class FakeEditor {
         error: fail,
       );
     }
+    final kitPath = path.toUpperCase().startsWith('KITS/');
+    if (kitPath || (req.hasXml() && FakeKit.isKitXml(req.xml))) {
+      reset();
+      final kit = _kit = FakeKit.open(req);
+      return kit.opened();
+    }
+    _kit = null;
     final fm =
         '$path $name'.toUpperCase().contains('FM') ||
         (req.hasXml() && req.xml.contains('mode="fm"'));
@@ -167,23 +208,27 @@ class FakeEditor {
     _name = name;
     _sourcePath = req.sourcePath;
     _lastSeq = 0;
-    return pb.SoundOpened(
-      ok: true,
-      name: name,
-      sourcePath: req.sourcePath,
-      kind: 'synth',
-      values: [
-        for (final e in _values.entries)
-          pb.SettingValue(name: e.key, value: e.value),
-      ],
-      cables: _cables,
-      hidden: _hiddenList(_hidden()),
-      options: [
-        for (final e in _options().entries)
-          pb.SettingOptions(name: e.key, choices: e.value),
-      ],
-    );
+    return snapshot();
   }
+
+  /// The open sound as a `SoundOpened` would report it now: its values,
+  /// cables, hidden Settings and options. [FakeKit] reads each drum so.
+  pb.SoundOpened snapshot() => pb.SoundOpened(
+    ok: true,
+    name: _name,
+    sourcePath: _sourcePath,
+    kind: 'synth',
+    values: [
+      for (final e in _values.entries)
+        pb.SettingValue(name: e.key, value: e.value),
+    ],
+    cables: _cables,
+    hidden: _hiddenList(_hidden()),
+    options: [
+      for (final e in _options().entries)
+        pb.SettingOptions(name: e.key, choices: e.value),
+    ],
+  );
 
   static String _nameOf(String path) {
     final file = path.split('/').last;
@@ -277,6 +322,10 @@ class FakeEditor {
               : numberValue(storedNumber(s, shown[s.name]!)),
     };
   }
+
+  /// [s]'s value in a new fake sound: its first option, or the middle of
+  /// its range. [FakeKit] starts Kit FX so.
+  static pb.Value plainDefault(CatalogueSetting s) => _plainDefault(s);
 
   static pb.Value _plainDefault(CatalogueSetting s) {
     if (s.display == 'sync') return pb.Value(text: '0:0');
@@ -482,6 +531,9 @@ class FakeEditor {
     }
     return out;
   }
+
+  /// A sync's options, the first [count] (all with null).
+  static List<pb.OptionChoice> syncOptions(int? count) => _syncOptions(count);
 
   static List<pb.OptionChoice> _syncOptions(int? count) {
     const levels = [
@@ -881,6 +933,7 @@ class FakeEditor {
           'area',
         );
       }
+      if (_kit != null) return failed(kitRefusal);
       if (!_open) return failed('no sound is open');
     }
     final number = roll.hasRollNumber() ? roll.rollNumber : _rollNumber++;

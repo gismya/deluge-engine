@@ -4,6 +4,9 @@ library;
 /// The card folder a Synth saves under (spec-v2 §6.1).
 const String kSynthsFolder = 'SYNTHS';
 
+/// The card folder a Kit saves under (spec-v2 §13.1).
+const String kKitsFolder = 'KITS';
+
 /// The longest file name the Engine takes, `.XML` included (spec-v2 §6.1).
 const int kMaxFileNameLength = 100;
 
@@ -81,9 +84,13 @@ String folderOfPath(String path) {
 
 /// Whether [folder] is `SYNTHS` or under it, with no `..` (spec-v2 §6.1) and
 /// no part ending in a dot or a space, which FAT would drop.
-bool isSynthFolder(String folder) {
+bool isSynthFolder(String folder) => isPresetFolder(folder, kSynthsFolder);
+
+/// Whether [folder] is [root] (`SYNTHS` or `KITS`) or under it, as
+/// [isSynthFolder].
+bool isPresetFolder(String folder, String root) {
   final parts = folder.split('/');
-  if (parts.first.toUpperCase() != kSynthsFolder) return false;
+  if (parts.first.toUpperCase() != root) return false;
   return parts
       .skip(1)
       .every(
@@ -125,9 +132,10 @@ String nextFreeName(String folder, String name, Iterable<String> taken) {
   required String sourcePath,
   required bool sourceIsOwn,
   required Iterable<String> taken,
+  String root = kSynthsFolder,
 }) {
   final own = sourceIsOwn ? folderOfPath(sourcePath) : '';
-  final folder = own.isNotEmpty && isSynthFolder(own) ? own : kSynthsFolder;
+  final folder = own.isNotEmpty && isPresetFolder(own, root) ? own : root;
   var clean = name
       .replaceAll(_refused, ' ')
       .replaceAll(RegExp(r'\s+'), ' ')
@@ -185,11 +193,14 @@ SaveAsCheck checkSaveAs({
   required String name,
   required Iterable<String> taken,
   required bool Function(String path) isOwn,
+  String root = kSynthsFolder,
 }) {
-  if (!isSynthFolder(folder)) {
-    return const SaveAsCheck(
+  if (!isPresetFolder(folder, root)) {
+    return SaveAsCheck(
       SaveAsVerdict.invalid,
-      message: 'A Synth saves in SYNTHS/ or a folder in it',
+      message:
+          'A ${root == kKitsFolder ? 'Kit' : 'Synth'} saves in $root/ or a '
+          'folder in it',
     );
   }
   final error = saveNameError(name);

@@ -5,6 +5,7 @@ import 'package:deluge_engine_gui/backend/commands.dart';
 import 'package:deluge_engine_gui/catalogue/cables.dart' as cables_rules;
 import 'package:deluge_engine_gui/catalogue/catalogue.g.dart';
 import 'package:deluge_engine_gui/catalogue/values.dart';
+import 'package:deluge_engine_gui/model/kit_xml.dart';
 import 'package:deluge_engine_gui/model/recovery_copy.dart';
 import 'package:deluge_engine_gui/model/sound_paths.dart';
 import 'package:deluge_engine_gui/model/undo_stack.dart';
@@ -15,6 +16,16 @@ import 'package:flutter/foundation.dart';
 /// The shortest time between two drag edits: at most 60 a second (spec-v2
 /// §5.6).
 const Duration kDragInterval = Duration(microseconds: 16667);
+
+/// [EditorModel.selectDrum]'s Kit FX, before the drums.
+const int kKitFx = -1;
+
+/// The MIDI note drum 0 plays on; drum i plays on this + i (spec-v2 §13.1).
+const int kFirstDrumNote = 36;
+
+/// The oscillator type a synth drum starts with: the firmware's default
+/// source type, which a new drum's oscillator 2 already has (G31).
+const String kSynthDrumOscType = 'square';
 
 /// The Editor sound's GUI state (spec-v2 §11.12). The Engine owns the sound
 /// (ADR 0001): this model shows what `SoundOpened` and `SoundChanged` report,
@@ -66,6 +77,19 @@ class EditorModel extends ChangeNotifier {
   final Map<String, String> _hidden = {};
   final Map<String, List<pb.OptionChoice>> _options = {};
   List<String> _warnings = const [];
+
+  // ---- A Kit (spec-v2 §13.1) ----
+  List<pb.Drum> _drums = const [];
+
+  /// What the editor shows in a Kit: Kit FX ([kKitFx]) or drum i.
+  int _target = 0;
+
+  /// Goes up with every `KitChanged`: drum indexes from before it are stale.
+  int _kitGeneration = 0;
+
+  /// The seqs of edits that belong to the list change before them (a synth
+  /// drum's oscillator type): their replies aren't undo steps.
+  final Set<int> _kitFollowSeqs = {};
 
   /// Values sent and not answered yet, so a control follows the finger.
   final Map<String, pb.Value> _local = {};
@@ -122,14 +146,122 @@ class EditorModel extends ChangeNotifier {
   bool _pickerOpen = false;
   bool _showHidden = false;
   String _module = 'Synth mode';
+
+  /// The module Kit FX shows (spec-v2 §13.0: a drum's stays when another
+  /// drum is picked).
+  String _fxModule = 'Master';
   int? _lastNote;
   int? _lastVelocity;
 
   bool get isOpen => _open;
 
   /// Whether the Backend offers the stretch goal's Not saved values
-  /// (`try_unsaved`, spec-v2 §15).
-  bool get tryUnsaved => backend.hasCapability(Capabilities.tryUnsaved);
+  /// (`try_unsaved`, spec-v2 §15). A Kit offers none of them (§10.7).
+  bool get tryUnsaved =>
+      !isKit && backend.hasCapability(Capabilities.tryUnsaved);
+
+  // ---- A Kit (spec-v2 §13.0, §13.1) ----
+
+  /// Whether the open sound is a Kit.
+  bool get isKit => _open && _kind == 'kit';
+
+  /// The Kit's drums in file order (every kind; drum i plays on note 36 + i),
+  /// each with its name now (a rename's reply comes as a `SoundChanged`).
+  /// Built once per change.
+  List<pb.Drum> get drums => _drumsView ??= List.unmodifiable([
+    for (var i = 0; i < _drums.length; i++)
+      _drums[i].kind == 'sound'
+          ? (_drums[i].deepCopy()..name = drumName(i))
+          : _drums[i],
+  ]);
+  List<pb.Drum>? _drumsView;
+
+  /// How many drums the Kit has (0 for a Synth).
+  int get drumCount => _drums.length;
+
+  /// Drum [i] as [drums] has it.
+  pb.Drum drumAt(int i) => drums[i];
+
+  /// What MIDI or gate drum [i] sends, `MIDI ch 10 · note 56` or `Gate 3`
+  /// (spec-v2 §13.1), read from the Kit's XML; null for a sound drum, or
+  /// before that XML has come.
+  String? drumOutput(int i) {
+    final o = _drumOutputs[i];
+    return o == null ? null : drumOutputLabel(o);
+  }
+
+  /// The output drums' outputs by drum index, from the last Kit XML whose
+  /// drums match [_drums].
+  Map<int, DrumOutput> _drumOutputs = const {};
+
+  /// Drum [i]'s name now.
+  String drumName(int i) {
+    if (i < 0 || i >= _drums.length) return '';
+    return _values['soundSources.$i.name']?.text ?? _drums[i].name;
+  }
+
+  /// Whether drum [i] is a MIDI or gate drum: listed, played, moved and
+  /// removed, never edited (spec-v2 §13.1).
+  bool isOutputDrum(int i) =>
+      i >= 0 && i < _drums.length && _drums[i].kind != 'sound';
+
+  /// The drum the editor shows, or null (Kit FX, or a Synth).
+  int? get drum => isKit && _target >= 0 ? _target : null;
+
+  /// Whether the editor shows Kit FX.
+  bool get kitFx => isKit && _target == kKitFx;
+
+  /// Whether an `EditKit` waits for its reply: no `Edit` goes until it
+  /// comes, since the names may shift (spec-v2 §13.1).
+  bool get kitPending => _inFlight.any((x) => x.kit != null);
+
+  /// Whether the drum column is a rail (spec-v2 §13.0): kept for the
+  /// session, whatever sound is open.
+  bool get drumsCollapsed => _drumsCollapsed;
+  bool _drumsCollapsed = false;
+
+  void setDrumsCollapsed(bool collapsed) {
+    if (_drumsCollapsed == collapsed) return;
+    _drumsCollapsed = collapsed;
+    _notify();
+  }
+
+  /// Whether the drum column shows Add's three choices (spec-v2 §13.0).
+  bool get addDrumOpen => _addDrumOpen && isKit;
+  bool _addDrumOpen = false;
+
+  void setAddDrumOpen(bool open) {
+    if (_addDrumOpen == open) return;
+    _addDrumOpen = open;
+    _notify();
+  }
+
+  /// Shows drum [i] (or Kit FX, [kKitFx]). The drum's module stays, so two
+  /// drums' filters compare in one tap (spec-v2 §13.0).
+  void selectDrum(int i) {
+    if (!isKit || i < kKitFx || i >= _drums.length || i == _target) return;
+    _flushDrag();
+    _target = i;
+    _clearSelection();
+    _notify();
+  }
+
+  /// The prefix of the shown target's names (spec-v2 §13.1).
+  String get _prefix => drum == null ? '' : 'soundSources.$drum.';
+
+  /// [name] (a Setting's, or a cable key) under the shown target's prefix.
+  String _full(String name) {
+    final p = _prefix;
+    if (p.isEmpty) return name;
+    if (cables_rules.isCableKey(name)) {
+      final (source, destination, depthOf) = cables_rules.parseCableKey(name);
+      return cables_rules.cableKey(source, '$p$destination', depthOf);
+    }
+    return '$p$name';
+  }
+
+  /// Whether [name], a full name, is Kit FX's (no drum prefix).
+  static bool _isFxName(String name) => !name.startsWith('soundSources.');
 
   /// Goes up when another sound opens or the sound closes, not when a
   /// restart reopens the same sound from its recovery copy.
@@ -153,17 +285,47 @@ class EditorModel extends ChangeNotifier {
   BindingOrigin? get fromBinding => _fromBinding;
   List<String> get warnings => _warnings;
 
-  /// Hidden Settings and why, as the Engine reported them (spec-v2 §5.5).
-  Map<String, String> get hidden => Map.unmodifiable(_hidden);
+  /// Hidden Settings and why, as the Engine reported them (spec-v2 §5.5):
+  /// in a Kit, the shown target's, under its own names.
+  Map<String, String> get hidden => _hiddenView ??= Map.unmodifiable(
+    !isKit
+        ? _hidden
+        : {
+            for (final e in _hidden.entries)
+              if (_inView(e.key)) _relative(e.key): e.value,
+          },
+  );
+  Map<String, String>? _hiddenView;
 
-  List<pb.PatchCable> get cables => List.unmodifiable(_cables);
+  /// The sound's cables: in a Kit, the shown drum's, named as a Synth's.
+  List<pb.PatchCable> get cables => _cablesView ??= List.unmodifiable(
+    !isKit
+        ? _cables
+        : [
+            for (final c in _cables)
+              if (drum != null && c.cable.destination.startsWith(_prefix))
+                c.deepCopy()
+                  ..cable.destination = c.cable.destination.substring(
+                    _prefix.length,
+                  ),
+          ],
+  );
+  List<pb.PatchCable>? _cablesView;
+
+  /// Whether full name [name] belongs to the shown target.
+  bool _inView(String name) {
+    final p = _prefix;
+    return p.isEmpty ? _isFxName(name) : name.startsWith(p);
+  }
+
+  String _relative(String name) => name.substring(_prefix.length);
   bool get showHidden => _showHidden;
 
   /// Whether the Open picker shows.
   bool get pickerOpen => _pickerOpen;
 
-  /// The module the detail pane shows.
-  String get module => _module;
+  /// The module the detail pane shows (Kit FX keeps its own).
+  String get module => kitFx ? _fxModule : _module;
   int? get lastNote => _lastNote;
 
   /// What `state.json` keeps beside the recovery copy, or null with no sound.
@@ -178,19 +340,20 @@ class EditorModel extends ChangeNotifier {
 
   /// Setting [name]'s value now: one being sent wins over the last reply.
   pb.Value? value(String name) {
-    final local = _local[name] ?? _values[name];
+    final full = _full(name);
+    final local = _local[full] ?? _values[full];
     if (local != null) return local;
     if (cables_rules.isCableKey(name)) return numberValue(cableAmount(name));
     return null;
   }
 
   /// The options the Engine sent for choice Setting [name], or null.
-  List<pb.OptionChoice>? optionsFor(String name) => _options[name];
+  List<pb.OptionChoice>? optionsFor(String name) => _options[_full(name)];
 
   /// The cable [key] names ([cables_rules.cableKey]; a cable-row Setting such as
   /// Vibrato goes by its cable's key), or null.
   pb.PatchCable? cableNamed(String key) {
-    for (final c in _cables) {
+    for (final c in cables) {
       if (cables_rules.keyOf(c) == key) return c;
     }
     return null;
@@ -199,7 +362,9 @@ class EditorModel extends ChangeNotifier {
   /// Cable [key]'s amount now: one being sent wins over the last reply; 0
   /// for no cable.
   int cableAmount(String key) =>
-      _local[key]?.number.toInt() ?? cableNamed(key)?.amount.toInt() ?? 0;
+      _local[_full(key)]?.number.toInt() ??
+      cableNamed(key)?.amount.toInt() ??
+      0;
 
   /// Why the firmware refuses cable [key] in the sound as it is now, or
   /// null (spec-v2 §5.4). A refused cable kept from a file can only be
@@ -228,7 +393,7 @@ class EditorModel extends ChangeNotifier {
     final s = settingNamed(name);
     final target = s == null ? name : cables_rules.patchTargetOf(s);
     return [
-      for (final c in _cables)
+      for (final c in cables)
         if (c.cable.destination == target && !c.hasDepthOf()) c,
     ];
   }
@@ -272,8 +437,12 @@ class EditorModel extends ChangeNotifier {
 
   /// Opens module [key]. Another module clears the selected Setting.
   void selectModule(String key) {
-    if (_module == key) return;
-    _module = key;
+    if (module == key) return;
+    if (kitFx) {
+      _fxModule = key;
+    } else {
+      _module = key;
+    }
     _selected = null;
     _notify();
   }
@@ -286,7 +455,13 @@ class EditorModel extends ChangeNotifier {
   /// Selects Setting [name] (null: none), in [module] if given (a pad's
   /// Setting opens its module).
   void selectSetting(String? name, {String? module}) {
-    if (module != null) _module = module;
+    if (module != null) {
+      if (kitFx) {
+        _fxModule = module;
+      } else {
+        _module = module;
+      }
+    }
     if (_selected == name && module == null) return;
     _selected = name;
     _notify();
@@ -294,7 +469,7 @@ class EditorModel extends ChangeNotifier {
 
   /// Whether the pad grid shows instead of the module list (spec-v2
   /// §11.6).
-  bool get padView => _padView;
+  bool get padView => _padView && !isKit;
   bool _padView = false;
 
   void setPadView(bool pads) {
@@ -439,10 +614,10 @@ class EditorModel extends ChangeNotifier {
 
   /// Sets Setting [name] to [v] in one non-drag `Edit`.
   Future<void> setValue(String name, pb.Value v) async {
-    if (_opening) return;
+    if (_opening || kitPending) return;
     _flushDrag();
     final edit = _newEdit(drag: false);
-    _addTo(edit, name, v);
+    _addTo(edit, _full(name), v);
     _notify();
     await _sendEdit(edit);
   }
@@ -451,7 +626,7 @@ class EditorModel extends ChangeNotifier {
   /// seq: an area roll's `RollDone.area_edit` (spec-v2 §8.5). Its reply is
   /// one undo step.
   Future<void> applyEdit(pb.Edit edit) async {
-    if (!_open || _opening) return;
+    if (!_open || _opening || kitPending) return;
     _flushDrag();
     final out = _newEdit(drag: false);
     for (final sv in edit.settings) {
@@ -484,12 +659,15 @@ class EditorModel extends ChangeNotifier {
   /// it says so and returns the recovery copy. If the sound goes first (an
   /// open, a close, an Engine restart) it returns the recovery copy; the
   /// caller checks whether the sound is still open.
-  Future<String?> currentXml() async {
+  ///
+  /// With [fresh] it asks the Engine even without edits: a Kit's drum
+  /// copy needs the writer's own elements (spec-v2 §13.0).
+  Future<String?> currentXml({bool fresh = false}) async {
     String? xml;
     for (var round = 0; round < 3; round++) {
       if (!_open) return recoveryFiles.read();
       _flushDrag();
-      if (!_edited && _inFlight.isEmpty) return recoveryFiles.read();
+      if (!fresh && !_edited && _inFlight.isEmpty) return recoveryFiles.read();
       final target = _seq;
       final waiter = _XmlWaiter(target);
       _xmlWaiters.add(waiter);
@@ -546,7 +724,8 @@ class EditorModel extends ChangeNotifier {
   /// went out in the last [dragInterval], else combined with the next steps
   /// and sent when it ends (spec-v2 §5.6).
   void dragValue(String name, pb.Value v) {
-    if (_opening) return;
+    if (_opening || kitPending) return;
+    final key = _full(name);
     final drag = _drag ??= _DragGroup();
     if (_pendingGroup != drag &&
         (_dragPending.isNotEmpty || _dragCables.isNotEmpty)) {
@@ -561,11 +740,11 @@ class EditorModel extends ChangeNotifier {
       var amount = v.number.toInt();
       if (amount == 0) amount = cableAmount(name) < 0 ? -1 : 1;
       v = numberValue(amount);
-      _dragCables[name] = _cableEdit(name, amount);
+      _dragCables[key] = _cableEdit(key, amount);
     } else {
-      _dragPending[name] = v;
+      _dragPending[key] = v;
     }
-    _local[name] = v;
+    _local[key] = v;
     _notify();
     if (_dragTimer == null) _sendDragNow();
   }
@@ -660,6 +839,14 @@ class EditorModel extends ChangeNotifier {
     }
     final step = back ? _undo.undo() : _undo.redo();
     if (step == null) return;
+    final kit = step.kit;
+    if (kit != null) {
+      await _sendKit(
+        back ? kit.back : kit.forward,
+        replay: _Replay(step, back: back),
+      );
+      return;
+    }
     final edit = step.edit(back: back, seq: ++_seq);
     final seq = edit.seq.toInt();
     _replaySeqs.add(seq);
@@ -814,12 +1001,13 @@ class EditorModel extends ChangeNotifier {
 
   /// Sets cable [key]'s polarity, keeping its amount.
   Future<void> setCablePolarity(String key, String polarity) async {
-    if (_opening) return;
+    if (_opening || kitPending) return;
     _flushDrag();
     final edit = _newEdit(drag: false);
-    edit.cables.add(_cableEdit(key, cableAmount(key), polarity: polarity));
-    _localSeq[key] = edit.seq.toInt();
-    _local[key] = numberValue(cableAmount(key));
+    final full = _full(key);
+    edit.cables.add(_cableEdit(full, cableAmount(key), polarity: polarity));
+    _localSeq[full] = edit.seq.toInt();
+    _local[full] = numberValue(cableAmount(key));
     _notify();
     await _sendEdit(edit);
   }
@@ -830,11 +1018,335 @@ class EditorModel extends ChangeNotifier {
     await setValue(key, numberValue(0));
   }
 
+  // ---- The drum list (spec-v2 §13.0, §13.1) ----
+
+  /// The drum Add puts a new one after: the shown drum, or the last with
+  /// Kit FX shown.
+  int get _addAfter => drum ?? _drums.length - 1;
+
+  /// Whether the list can change now: a Kit, no list change waiting, no
+  /// sound opening.
+  bool get canEditKit => isKit && !_opening && !kitPending;
+
+  /// Add, from a sample: the firmware's new drum, a sample drum with no
+  /// sample yet, after the shown drum (G32 opens the sample browser on it).
+  Future<void> addSampleDrum() {
+    final after = _addAfter;
+    return _sendKit(
+      pb.EditKit(addDrum: pb.AddDrum(after: after)),
+      then: (k) => onStatus?.call(
+        'Added ${_nameIn(k, after + 1)} on ${drumNoteName(after + 1)}: '
+        'a sample drum with no sample yet',
+      ),
+    );
+  }
+
+  /// Add, a synth drum: the firmware's new drum with its oscillators
+  /// playing [kSynthDrumOscType], one undo step.
+  Future<void> addSynthDrum() {
+    final after = _addAfter;
+    return _sendKit(
+      pb.EditKit(addDrum: pb.AddDrum(after: after)),
+      then: (k) {
+        final i = after + 1;
+        // Part of the list change: undo removes the drum, and the redo
+        // adds back the element the undo removed, type and all.
+        final edit = _newEdit(drag: false);
+        _addTo(
+          edit,
+          'soundSources.$i.osc1.type',
+          pb.Value(text: kSynthDrumOscType),
+        );
+        _kitFollowSeqs.add(edit.seq.toInt());
+        unawaited(_sendEdit(edit));
+        onStatus?.call(
+          'Added ${_nameIn(k, i)} on ${drumNoteName(i)}: a synth drum',
+        );
+      },
+    );
+  }
+
+  /// Add, a copy of the shown drum, after it: its element from the Kit as
+  /// the Engine holds it now, under a name no other drum has (`add_drum`
+  /// doesn't check names, E52).
+  Future<void> copyDrum() async {
+    final i = drum;
+    if (i == null || isOutputDrum(i) || !canEditKit) return;
+    final kitGeneration = _kitGeneration;
+    final soundGeneration = _soundGeneration;
+    final from = drumName(i);
+    final xml = await currentXml(fresh: true);
+    if (_disposed ||
+        xml == null ||
+        !isKit ||
+        kitGeneration != _kitGeneration ||
+        soundGeneration != _soundGeneration) {
+      return;
+    }
+    final element = drumElementAt(xml, i);
+    if (element == null) {
+      onStatus?.call(
+        "Couldn't copy $from: it isn't in the Kit's file",
+        error: true,
+      );
+      return;
+    }
+    final name = freeDrumName(from, [
+      for (var j = 0; j < _drums.length; j++) drumName(j),
+    ]);
+    await _sendKit(
+      pb.EditKit(
+        addDrum: pb.AddDrum(after: i, xml: withDrumName(element, name)),
+      ),
+      then: (_) => onStatus?.call(
+        'Added $name on ${drumNoteName(i + 1)}, a copy of $from',
+      ),
+    );
+  }
+
+  /// Removes the shown drum. A Kit keeps at least one drum.
+  Future<void> removeDrum() {
+    final i = drum;
+    if (i == null || _drums.length <= 1) return Future<void>.value();
+    final name = drumName(i);
+    return _sendKit(
+      pb.EditKit(removeDrum: pb.RemoveDrum(index: i)),
+      then: (_) => onStatus?.call(
+        'Removed $name. Undo puts it back. The drums after it move down a '
+        'note.',
+      ),
+    );
+  }
+
+  /// Moves the shown drum [by] places (-1 up a note, 1 down).
+  Future<void> moveDrum(int by) {
+    final i = drum;
+    if (i == null) return Future<void>.value();
+    final to = i + by;
+    if (to < 0 || to >= _drums.length) return Future<void>.value();
+    final name = drumName(i);
+    return _sendKit(
+      pb.EditKit(
+        moveDrum: pb.MoveDrum(fromIndex: i, toIndex: to),
+      ),
+      then: (_) => onStatus?.call('Moved $name to ${drumNoteName(to)}'),
+    );
+  }
+
+  /// Why [name] can't be drum [i]'s name, or null: a drum's name refuses
+  /// another drum's in any case, as the firmware's rename does.
+  String? drumNameError(int i, String name) {
+    final n = name.trim();
+    if (n.isEmpty) return 'Give the drum a name';
+    for (var j = 0; j < _drums.length; j++) {
+      if (j != i && drumName(j).toUpperCase() == n.toUpperCase()) {
+        return 'Another drum is called ${drumName(j)}';
+      }
+    }
+    return null;
+  }
+
+  /// Renames the shown drum: its Setting `soundSources.<i>.name`, an edit
+  /// and one undo step.
+  Future<void> renameDrum(String name) async {
+    final i = drum;
+    if (i == null || isOutputDrum(i) || drumNameError(i, name) != null) return;
+    if (name.trim() == drumName(i)) return;
+    await setValue('name', pb.Value(text: name.trim()));
+  }
+
+  String _nameIn(pb.KitChanged k, int i) => i >= 0 && i < k.drums.length
+      ? (k.values
+                .where((v) => v.name == 'soundSources.$i.name')
+                .firstOrNull
+                ?.value
+                .text ??
+            k.drums[i].name)
+      : '';
+
+  /// Sends list change [k]: one at a time, while no sound opens; the
+  /// `Edit`s wait until its reply (spec-v2 §13.1). [replay] is set for an
+  /// undo or a redo; [then] runs on its `KitChanged`.
+  Future<void> _sendKit(
+    pb.EditKit k, {
+    _Replay? replay,
+    void Function(pb.KitChanged changed)? then,
+  }) async {
+    if (_disposed ||
+        !isKit ||
+        _opening ||
+        (replay == null && kitPending) ||
+        backend.status != BackendStatus.running) {
+      if (replay != null) _undo.putBack(replay.step, back: replay.back);
+      return;
+    }
+    _flushDrag();
+    final sent = _Sent(++_seq, replay, kit: k, then: then);
+    if (replay != null) _replaySeqs.add(sent.seq);
+    _inFlight.add(sent);
+    _notify();
+    try {
+      await backend.send(pb.ToEngine(editKit: k));
+    } catch (e) {
+      if (_disposed) return;
+      if (_inFlight.remove(sent)) _replayFailed(sent);
+      onStatus?.call('Failed to change the drums: $e', error: true);
+      _notify();
+      _pumpReplays();
+    }
+  }
+
+  /// A list change's reply (spec-v2 §13.1): the whole Kit under its new
+  /// names replaces what the model holds, the sound is Edited, and the
+  /// change is one undo step (an undo's or a redo's updates its step).
+  /// Reads the output drums' outputs from Kit [xml] (spec-v2 §13.1), if its
+  /// drums are [_drums] (the Engine answers in order, so a `SoundXml` is
+  /// the Kit as the last reply left it). Returns whether they changed.
+  bool _readDrumOutputs(String xml) {
+    if (!isKit || !_drums.any((d) => d.kind != 'sound')) return false;
+    final elements = drumElements(xml).toList();
+    if (elements.length != _drums.length) return false;
+    final outputs = <int, DrumOutput>{};
+    for (var i = 0; i < elements.length; i++) {
+      final o = drumOutputOf(elements[i]);
+      final kind = o == null ? 'sound' : (o.gate ? 'gate' : 'midi');
+      if (kind != _drums[i].kind) return false;
+      if (o != null) outputs[i] = o;
+    }
+    if (mapEquals(outputs, _drumOutputs)) return false;
+    _drumOutputs = Map.unmodifiable(outputs);
+    return true;
+  }
+
+  /// Asks the Engine for the Kit's XML when it has an output drum, whose
+  /// output the `Drum` message doesn't carry: [_readDrumOutputs] reads the
+  /// `SoundXml` that answers.
+  void _askDrumOutputs() {
+    if (_disposed ||
+        !isKit ||
+        !_drums.any((d) => d.kind != 'sound') ||
+        backend.status != BackendStatus.running) {
+      return;
+    }
+    unawaited(backend.getSoundXml().catchError((Object _) {}));
+  }
+
+  void _onKitChanged(pb.KitChanged k, _Sent? sent) {
+    if (!isKit) return;
+    _kitGeneration++;
+    _drums = List.unmodifiable(k.drums);
+    // Drum indexes moved: the outputs come again with the Kit's XML.
+    _drumOutputs = const {};
+    _askDrumOutputs();
+    _values
+      ..clear()
+      ..addEntries(k.values.map((v) => MapEntry(v.name, v.value)));
+    _cables
+      ..clear()
+      ..addAll(k.cables);
+    _hidden
+      ..clear()
+      ..addEntries(k.hidden.map((h) => MapEntry(h.name, h.reason)));
+    _options
+      ..clear()
+      ..addEntries(
+        k.options.map((o) => MapEntry(o.name, List.unmodifiable(o.choices))),
+      );
+    // Every edit before it has its reply (queue order), and none went
+    // after it.
+    _local.clear();
+    _localSeq.clear();
+    _clearSelection();
+    _edited = true;
+    final r = _recovery;
+    if (r != null && !r.edited) _setRecovery(r.copyWith(edited: true));
+    final change = sent?.kit;
+    if (change != null) {
+      _target = _drumAfter(change, k.drums.length);
+      final replay = sent!.replay;
+      if (replay != null) {
+        _replaySeqs.remove(sent.seq);
+        _updateKitStep(replay, change, k);
+      } else {
+        _undo.push(
+          UndoStep()..kit = KitStep(forward: change, back: _inverse(change, k)),
+        );
+      }
+    }
+    if (_target >= _drums.length) _target = _drums.length - 1;
+    sent?.then?.call(k);
+  }
+
+  /// The drum to show after list change [k]: the one it added or moved, or
+  /// the one now in a removed drum's place.
+  static int _drumAfter(pb.EditKit k, int count) => switch (k.whichChange()) {
+    pb.EditKit_Change.addDrum => k.addDrum.after + 1,
+    pb.EditKit_Change.removeDrum =>
+      k.removeDrum.index < count ? k.removeDrum.index : count - 1,
+    pb.EditKit_Change.moveDrum => k.moveDrum.toIndex,
+    pb.EditKit_Change.notSet => 0,
+  };
+
+  /// The undo of list change [k], answered by [reply]. The undo of a remove
+  /// puts back the element it removed, selected as it was (E52): the Kit
+  /// comes back byte for byte.
+  static pb.EditKit _inverse(pb.EditKit k, pb.KitChanged reply) =>
+      switch (k.whichChange()) {
+        pb.EditKit_Change.addDrum => pb.EditKit(
+          removeDrum: pb.RemoveDrum(index: k.addDrum.after + 1),
+        ),
+        pb.EditKit_Change.removeDrum => _putBack(
+          k.removeDrum.index,
+          reply,
+          selected: true,
+        ),
+        pb.EditKit_Change.moveDrum => pb.EditKit(
+          moveDrum: pb.MoveDrum(
+            fromIndex: k.moveDrum.toIndex,
+            toIndex: k.moveDrum.fromIndex,
+          ),
+        ),
+        pb.EditKit_Change.notSet => k,
+      };
+
+  /// `add_drum` of the element [reply] removed from place [index]. Only the
+  /// undo of a remove passes its selection back ([selected]); a redo of an
+  /// add never sets it (E52).
+  static pb.EditKit _putBack(
+    int index,
+    pb.KitChanged reply, {
+    required bool selected,
+  }) => pb.EditKit(
+    addDrum: pb.AddDrum(
+      after: index - 1,
+      xml: reply.removedXml.firstOrNull ?? '',
+      selected: selected && (reply.removedSelected.firstOrNull ?? false),
+    ),
+  );
+
+  /// An undo or a redo of a list change came back: a remove it made gives
+  /// the other way its element (the redo of an add then adds the very drum
+  /// the undo removed).
+  static void _updateKitStep(_Replay replay, pb.EditKit sent, pb.KitChanged k) {
+    final step = replay.step.kit;
+    if (step == null || !sent.hasRemoveDrum()) return;
+    final index = sent.removeDrum.index;
+    if (replay.back) {
+      // The undo of an add: its redo adds the removed element.
+      step.forward = _putBack(index, k, selected: false);
+    } else {
+      // The redo of a remove: its undo puts this element back.
+      step.back = _putBack(index, k, selected: true);
+    }
+  }
+
   // ---- Replies ----
 
   /// Takes one message from the Engine; the editor's change this model.
   void handleEvent(pb.FromEngine msg) {
     if (_disposed) return;
+    _hiddenView = null;
+    _cablesView = null;
     switch (msg.whichKind()) {
       case pb.FromEngine_Kind.soundOpened:
         _onOpened(msg.soundOpened);
@@ -843,11 +1355,18 @@ class EditorModel extends ChangeNotifier {
         _inFlight.removeWhere((x) => x.seq <= seq);
         _onChanged(msg.soundChanged);
         _pumpReplays();
+      case pb.FromEngine_Kind.kitChanged:
+        final i = _inFlight.indexWhere((x) => x.kit != null);
+        final sent = i >= 0 ? _inFlight.removeAt(i) : null;
+        _onKitChanged(msg.kitChanged, sent);
+        _pumpReplays();
       case pb.FromEngine_Kind.soundXml:
         // The recovery copy (spec-v2 §11.8); one for a sound since closed
         // isn't kept.
         if (_open && _recovery != null) recoveryFiles.write(msg.soundXml.xml);
+        final outputs = _readDrumOutputs(msg.soundXml.xml);
         _answerXmlWaiters(msg.soundXml.xml);
+        if (outputs) _notify();
         return;
       case pb.FromEngine_Kind.error:
         switch (msg.error.answers) {
@@ -859,7 +1378,13 @@ class EditorModel extends ChangeNotifier {
             _localSeq.clear();
             // It answers the oldest edit waiting (the Engine answers in
             // order).
-            if (_inFlight.isNotEmpty) _replayFailed(_inFlight.removeAt(0));
+            final i = _inFlight.indexWhere((x) => x.kit == null);
+            if (i >= 0) _replayFailed(_inFlight.removeAt(i));
+            _pumpReplays();
+          case pb.ToEngine_Kind.editKit:
+            // The oldest list change waiting: refused, it changed nothing.
+            final i = _inFlight.indexWhere((x) => x.kit != null);
+            if (i >= 0) _replayFailed(_inFlight.removeAt(i));
             _pumpReplays();
           case pb.ToEngine_Kind.getSoundXml:
             if (_xmlWaiters.isNotEmpty) {
@@ -944,14 +1469,29 @@ class EditorModel extends ChangeNotifier {
       _options[opt.name] = List.unmodifiable(opt.choices);
     }
     _warnings = List.unmodifiable(o.warnings);
+    _drums = List.unmodifiable(o.drums);
+    final openedXml = opening?.xml;
+    if (openedXml == null || !_readDrumOutputs(openedXml)) _askDrumOutputs();
+    // A reopened Kit keeps the drum it showed; another sound shows its
+    // first drum.
+    if (restore == null || _target >= _drums.length) _target = 0;
+    // A drum's synth mode hides behind its Sample oscillator: a Kit opens on
+    // Oscillator 1, as the prototype's does.
+    if (o.kind == 'kit' && _module == 'Synth mode') _module = 'Oscillator 1';
     final opened = restore == null
         ? 'Opened ${o.name}'
         : opening!.lostEdits
         ? 'Reopened ${o.name} from its file: the edits made just before the '
               'Engine stopped were lost'
         : 'Reopened ${o.name} from its recovery copy';
+    final kitLine = o.kind == 'kit' && restore == null && o.warnings.isEmpty
+        ? ': ${_drums.length == 1 ? '1 drum' : '${_drums.length} drums'}. '
+              'MIDI note $kFirstDrumNote (${drumNoteName(0)}) plays the first.'
+        : '';
     onStatus?.call(
-      o.warnings.isEmpty ? opened : '$opened: ${o.warnings.join('; ')}',
+      o.warnings.isEmpty
+          ? '$opened$kitLine'
+          : '$opened: ${o.warnings.join('; ')}',
     );
     opening?.onOpened?.call();
   }
@@ -1045,6 +1585,7 @@ class EditorModel extends ChangeNotifier {
     final seq = c.seq.toInt();
     final group = _seqGroup.remove(seq);
     if (_replaySeqs.remove(seq)) return;
+    if (_kitFollowSeqs.remove(seq)) return;
     if (c.changes.isEmpty && c.cableChanges.isEmpty) return;
     final step = group?.step;
     if (step != null && _undo.holds(step)) {
@@ -1153,12 +1694,28 @@ class EditorModel extends ChangeNotifier {
     _local.clear();
     _localSeq.clear();
     _warnings = const [];
+    _drums = const [];
+    _drumOutputs = const {};
+    _addDrumOpen = false;
+    _kitFollowSeqs.clear();
+    _patchingInto = null;
+    _editingCable = null;
+    _newCableSource = null;
+  }
+
+  /// Forgets the selected Setting and what was open under it: names that
+  /// may mean another drum now.
+  void _clearSelection() {
+    _selected = null;
     _patchingInto = null;
     _editingCable = null;
     _newCableSource = null;
   }
 
   void _notify() {
+    _hiddenView = null;
+    _cablesView = null;
+    _drumsView = null;
     if (!_disposed) notifyListeners();
   }
 
@@ -1169,6 +1726,29 @@ class EditorModel extends ChangeNotifier {
     super.dispose();
   }
 }
+
+/// The name of MIDI [note] as the Deluge shows it, where 60 is C3 (spec-v2
+/// §13.0's drum notes: note 36 is C1).
+String delugeNoteName(int note) {
+  const names = [
+    'C',
+    'C#',
+    'D',
+    'D#',
+    'E',
+    'F',
+    'F#',
+    'G',
+    'G#',
+    'A',
+    'A#',
+    'B',
+  ];
+  return '${names[note % 12]}${note ~/ 12 - 2}';
+}
+
+/// The note drum [i] plays on, as the Deluge names it (drum 0: C1).
+String drumNoteName(int i) => delugeNoteName(kFirstDrumNote + i);
 
 /// A Setup Binding: channel [channel] plays [path].
 class BindingOrigin {
@@ -1235,13 +1815,19 @@ class _Replay {
   final bool back;
 }
 
-/// An edit sent and not answered yet.
+/// An edit (or a list change) sent and not answered yet.
 class _Sent {
-  const _Sent(this.seq, this.replay);
+  const _Sent(this.seq, this.replay, {this.kit, this.then});
   final int seq;
 
   /// Set for an undo or a redo.
   final _Replay? replay;
+
+  /// The `EditKit` sent, for a list change.
+  final pb.EditKit? kit;
+
+  /// Runs when the list change's `KitChanged` comes.
+  final void Function(pb.KitChanged changed)? then;
 }
 
 /// A [EditorModel.currentXml] waiting for a `SoundXml` that comes once
