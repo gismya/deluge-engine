@@ -1572,6 +1572,7 @@ void testOneSampleNamedTwoWaysIsSentOnce() {
 	// "SAMPLES//E55" isn't a card path the sender takes: the send refuses it before the link.
 	CHECK(res.status == snd::SendStatus::Error && mock.sessionCalls == 0);
 	const std::string text2 = "<sound><osc1 fileName=\"/SAMPLES/E55/Kick.wav\"/>"
+	                          "<osc2 fileName=\"samples/e55/KICK.WAV\"/>"
 	                          "<osc3 fileName=\"SAMPLES/E55/Kick.wav\"/></sound>";
 	card.put("SYNTHS/E55 Twice.XML", textBytes(text2));
 	const auto res2 = snd::sendCardFileVia(forwardTo(mock), card.dir.string(), "SYNTHS/E55 Twice.XML", opts);
@@ -1579,6 +1580,71 @@ void testOneSampleNamedTwoWaysIsSentOnce() {
 	CHECK(res2.sent == (std::vector<std::string>{"SAMPLES/E55/Kick.wav", "SYNTHS/E55 Twice.XML"}));
 	CHECK(res2.bytesSent == kick.size() + text2.size());
 	CHECK(mock.writeOpenCalls == 2);
+}
+
+void testPresetThatAppearsDuringTheSamplesIsNeverWrittenOver() {
+	const auto kick = pattern(1300, 1);
+	const auto snare = pattern(1100, 2);
+	const auto preset = textBytes(kTwoSamplePreset);
+	TempCard card("presetlate", {{"SAMPLES/E55/Kick.wav", kick}, {"SAMPLES/E55/Snare.wav", snare},
+	                             {"SYNTHS/E55 Two.XML", preset}});
+	const std::vector<uint8_t> theirs(321, 0x5A); // what the mock's late file holds
+	snd::SendOptions opts;
+	opts.timeout = std::chrono::milliseconds(20);
+
+	// Ask: the path was free at the clash check, and a file came there while the samples went.
+	for (const auto policy : {snd::ClashPolicy::Ask, snd::ClashPolicy::Fail}) {
+		MockDelugeLink ask;
+		ask.faults.appearsAfterProbe = "/SYNTHS/E55 Two.XML";
+		opts.onClash = policy;
+		const auto res = snd::sendCardFileVia(forwardTo(ask), card.dir.string(), "SYNTHS/E55 Two.XML", opts);
+		CHECK(res.status == snd::SendStatus::Clash);
+		CHECK(res.delugePath == "SYNTHS/E55 Two.XML");
+		CHECK(res.sent == (std::vector<std::string>{"SAMPLES/E55/Kick.wav", "SAMPLES/E55/Snare.wav"}));
+		CHECK(res.error.find("the preset wasn't sent; 2 samples sent before it stay on the Deluge")
+		      != std::string::npos);
+		CHECK(logIndex(ask, "open_w:/SYNTHS") == -1);
+		CHECK(ask.files["/SYNTHS/E55 Two.XML"] == theirs);
+		// The resend finds the samples there and asks about the preset only.
+		const auto again = snd::sendCardFileVia(forwardTo(ask), card.dir.string(), "SYNTHS/E55 Two.XML", opts);
+		CHECK(again.status == snd::SendStatus::Clash && again.sent.empty() && again.present.size() == 2);
+	}
+
+	// Keep both: the free name it chose was taken meanwhile; the next free one is taken instead.
+	MockDelugeLink keep;
+	keep.files["/SYNTHS/E55 Two.XML"] = textBytes("old");
+	keep.faults.appearsAfterProbe = "/SYNTHS/E55 Two 2.XML";
+	opts.onClash = snd::ClashPolicy::KeepBoth;
+	std::vector<std::string> lastPaths;
+	opts.onProgress = [&](const snd::SendProgress& p) {
+		if (p.plan != nullptr && !p.plan->files.empty()) {
+			lastPaths.push_back(p.plan->files.back().cardPath);
+		}
+	};
+	const auto kept = snd::sendCardFileVia(forwardTo(keep), card.dir.string(), "SYNTHS/E55 Two.XML", opts);
+	CHECK(kept.status == snd::SendStatus::Ok);
+	CHECK(kept.delugePath == "SYNTHS/E55 Two 3.XML");
+	CHECK(kept.sent.size() == 3 && kept.sent.back() == "SYNTHS/E55 Two 3.XML");
+	CHECK(keep.files["/SYNTHS/E55 Two 2.XML"] == theirs);
+	CHECK(keep.files["/SYNTHS/E55 Two 3.XML"] == preset);
+	CHECK(keep.files["/SYNTHS/E55 Two.XML"] == textBytes("old"));
+	CHECK(!lastPaths.empty() && lastPaths.front() == "SYNTHS/E55 Two 2.XML"
+	      && lastPaths.back() == "SYNTHS/E55 Two 3.XML");
+
+	// The check fails (no answer): the preset isn't written, and the samples stay.
+	MockDelugeLink silent;
+	opts.onClash = snd::ClashPolicy::Ask;
+	opts.onProgress = [&](const snd::SendProgress& p) {
+		if (p.plan != nullptr && p.current == 1 && p.fileDoneBytes == p.plan->files[1].size) {
+			silent.faults.lostReplyVerb = "open_r";
+			silent.faults.lostReplies = 2;
+		}
+	};
+	const auto lost = snd::sendCardFileVia(forwardTo(silent), card.dir.string(), "SYNTHS/E55 Two.XML", opts);
+	CHECK(lost.status == snd::SendStatus::Error);
+	CHECK(lost.error.find("the preset wasn't sent; 2 samples sent before it stay on the Deluge") != std::string::npos);
+	CHECK(lost.sent.size() == 2);
+	CHECK(logIndex(silent, "open_w:/SYNTHS") == -1);
 }
 
 void testCancelWhileCheckingASampleSaysCancelled() {
@@ -1643,6 +1709,7 @@ int main() {
 	testSampleTheListingMissedIsNeverTruncated();
 	testOneSampleNamedTwoWaysIsSentOnce();
 	testCancelWhileCheckingASampleSaysCancelled();
+	testPresetThatAppearsDuringTheSamplesIsNeverWrittenOver();
 
 	if (gFailures != 0) {
 		std::fprintf(stderr, "test_send_unit: %d failure(s)\n", gFailures);

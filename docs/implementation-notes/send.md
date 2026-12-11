@@ -26,7 +26,8 @@ Part of the [implementation notes](../implementation-notes.md): `engine/send/`, 
   the sender falls back to `open` per sample when a folder won't list. (E55)
 - **`open` with `write: 1` always truncates:** `openFile` reads `write` into a `bool`, so `openFIL`'s
   `forWrite == 1` test never sees another value and there is no create-new mode. Check a path with `open` for
-  reading before writing a file that must not replace one. (E55)
+  reading before writing a file that must not replace one, and check again right before the write when other files
+  went first: a sample upload takes minutes. (E55)
 - **`dir` keeps one cursor for every client** (`activeDirName`, `dirOffsetCounter`): always pass `offset`; the
   firmware reopens and skips ahead when it isn't where its last listing stopped. (E55)
 

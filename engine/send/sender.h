@@ -134,8 +134,10 @@ using LinkFactory = std::function<std::unique_ptr<SysexLink>(std::string* err)>;
 // - One session. A `dir` of each sample folder on the Deluge judges each sample by path and size. One there at another
 //   size (sizeClashes), or one neither has (missing), stops the send before anything is written.
 // - Then the preset's clash check (`onClash`, which never applies to a sample), the samples the Deluge lacks, and the
-//   preset last, so a preset never lands without its samples. A failure or a cancel stops after removing the partial
-//   file: the samples already sent stay, and the preset isn't sent.
+//   preset last, so a preset never lands without its samples. When samples went first, the preset's path is checked
+//   again just before its write (but with Replace), by the same rule: a file that came meanwhile is never truncated.
+//   A failure or a cancel stops after removing the partial file: the samples already sent stay, and the preset isn't
+//   sent.
 SendResult sendCardFileVia(const LinkFactory& openLink, std::string_view cardFolder, std::string_view cardPath,
                            const SendOptions& options = {});
 

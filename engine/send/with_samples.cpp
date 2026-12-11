@@ -324,7 +324,8 @@ SendResult sendCardFileVia(const LinkFactory& openLink, std::string_view cardFol
 		return stop(SendStatus::Error, nothingSentReason(res));
 	}
 
-	// 3. The preset's own clash (Ask, Replace, Keep both, Fail), before any sample goes.
+	// 3. The preset's own clash (Ask, Replace, Keep both, Fail), before any sample goes; checked again before the
+	// preset's write when samples went first.
 	const detail::Target target = detail::resolveTarget(client, preset.cardPath, options);
 	res.delugePath = target.path;
 	if (target.status != SendStatus::Ok) {
@@ -374,6 +375,20 @@ SendResult sendCardFileVia(const LinkFactory& openLink, std::string_view cardFol
 				                                  + " bytes); a sample is never replaced";
 				return stop(SendStatus::Error, why + "; the preset wasn't sent" + samplesStay(res.sent.size()));
 			}
+		}
+		if (isPreset && i > 0 && options.onClash != ClashPolicy::Replace) {
+			// The samples took a while, and a file may have come to the preset's path meanwhile (the user saved one on
+			// the Deluge): `write: 1` would truncate it. Step 3's rule again: Ask and Fail stop with a clash (a resend
+			// finds the samples there), Keep both picks the first free name again.
+			const detail::Target again = detail::resolveTarget(client, preset.cardPath, options);
+			if (again.status == SendStatus::Cancelled) {
+				break;
+			}
+			res.delugePath = again.path;
+			if (again.status != SendStatus::Ok) {
+				return stop(again.status, again.error + "; the preset wasn't sent" + samplesStay(res.sent.size()));
+			}
+			plan.files[i].cardPath = again.path;
 		}
 		progress(0);
 		const detail::Written written =
