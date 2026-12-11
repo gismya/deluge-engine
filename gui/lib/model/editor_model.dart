@@ -81,9 +81,10 @@ class EditorModel extends ChangeNotifier {
   EditorRecovery? _recovery;
 
   /// The opens waiting for their `SoundOpened` (or `ErrorReply{open_sound}`),
-  /// oldest first: the Engine answers them in order.
+  /// oldest first: the Engine answers them in order (spec-v2 §10.3). Only a
+  /// restart ([reset]) empties it; [close] cancels what waits.
   final List<_Opening> _pendingOpens = [];
-  bool get _opening => _pendingOpens.isNotEmpty;
+  bool get _opening => _pendingOpens.any((o) => !o.cancelled);
 
   /// When the app last sent the recovery copy to the Engine.
   DateTime? _recoveryOpenedAt;
@@ -321,26 +322,28 @@ class EditorModel extends ChangeNotifier {
     } else {
       request.xml = xml ?? '';
     }
-    _pendingOpens.add(
-      _Opening(
-        request.name,
-        request.sourcePath,
-        xml: path == null ? request.xml : null,
-        template: template,
-        rollNumber: rollNumber,
-        fromBinding: fromBinding,
-        edited: edited,
-        onOpened: onOpened,
-      ),
+    final opening = _Opening(
+      request.name,
+      request.sourcePath,
+      xml: path == null ? request.xml : null,
+      template: template,
+      rollNumber: rollNumber,
+      fromBinding: fromBinding,
+      edited: edited,
+      onOpened: onOpened,
     );
-    _notify();
-    await _send(() => backend.openSound(request), 'open the sound');
+    await _sendOpen(opening, request, 'open the sound');
   }
 
   /// Releases and frees the sound, and deletes its recovery copy.
   Future<void> close() async {
     _soundGeneration++;
     _selected = null;
+    // The Engine answers the opens still waiting before it closes: their
+    // replies open nothing.
+    for (final o in _pendingOpens) {
+      o.cancelled = true;
+    }
     _clear();
     _fromBinding = null;
     _undo.clear();
@@ -380,17 +383,28 @@ class EditorModel extends ChangeNotifier {
       _setRecovery(null);
       return;
     }
-    _pendingOpens.add(
-      _Opening(
-        request.name,
-        request.sourcePath,
-        restore: r,
-        lostEdits: lostEdits,
-      ),
+    final opening = _Opening(
+      request.name,
+      request.sourcePath,
+      restore: r,
+      lostEdits: lostEdits,
     );
     _recoveryOpenedAt = _now();
+    await _sendOpen(opening, request, 'reopen the sound');
+  }
+
+  /// Queues [opening] and sends [request]. An open that didn't go out
+  /// (no Engine running, a failed send) gets no reply, so it leaves the
+  /// queue at once.
+  Future<void> _sendOpen(
+    _Opening opening,
+    pb.OpenSound request,
+    String what,
+  ) async {
+    _pendingOpens.add(opening);
     _notify();
-    await _send(() => backend.openSound(request), 'reopen the sound');
+    if (await _send(() => backend.openSound(request), what)) return;
+    if (_pendingOpens.remove(opening)) _notify();
   }
 
   /// The Engine failed (froze, crashed or exited; not a planned restart).
@@ -720,13 +734,16 @@ class EditorModel extends ChangeNotifier {
     );
   }
 
-  Future<void> _send(Future<void> Function() send, String what) async {
-    if (_disposed || backend.status != BackendStatus.running) return;
+  /// Sends with [send]; whether it went out.
+  Future<bool> _send(Future<void> Function() send, String what) async {
+    if (_disposed || backend.status != BackendStatus.running) return false;
     try {
       await send();
+      return true;
     } catch (e) {
-      if (_disposed) return;
+      if (_disposed) return false;
       onStatus?.call('Failed to $what: $e', error: true);
+      return false;
     }
   }
 
@@ -857,6 +874,8 @@ class EditorModel extends ChangeNotifier {
     }
     final opening = _pendingOpens.firstOrNull;
     if (opening != null) _pendingOpens.removeAt(0);
+    // Closed before its reply came: the Engine closes it next.
+    if (opening != null && opening.cancelled) return;
     final restore = opening?.restore;
     if (!o.ok) {
       onStatus?.call(
@@ -935,11 +954,9 @@ class EditorModel extends ChangeNotifier {
       return;
     }
     final name = _name;
-    final pending = List.of(_pendingOpens);
     _soundGeneration++;
     _selected = null;
     _clear();
-    _pendingOpens.addAll(pending);
     _fromBinding = null;
     _undo.clear();
     _recoveryOpenedAt = null;
@@ -1090,7 +1107,8 @@ class EditorModel extends ChangeNotifier {
   /// Forgets the sound, as an Engine restart does (spec-v2 §5.1). The undo
   /// stack, the recovery copy and the Binding the sound came from stay.
   void reset() {
-    if (!_open && !_opening) return;
+    if (!_open && _pendingOpens.isEmpty) return;
+    _pendingOpens.clear();
     _clear();
     _notify();
   }
@@ -1109,7 +1127,6 @@ class EditorModel extends ChangeNotifier {
     _inFlight.clear();
     _dropQueuedReplays();
     _open = false;
-    _pendingOpens.clear();
     _name = '';
     _sourcePath = '';
     _kind = '';
@@ -1154,7 +1171,7 @@ class _DragGroup {
 
 /// What an [EditorModel.open] or [EditorModel.reopenRecovery] waits for.
 class _Opening {
-  const _Opening(
+  _Opening(
     this.name,
     this.sourcePath, {
     this.xml,
@@ -1175,6 +1192,9 @@ class _Opening {
 
   /// The Setup Binding the sound is opened from (Edit on a Setup pad).
   final BindingOrigin? fromBinding;
+
+  /// [EditorModel.close] came after it: its reply opens nothing.
+  bool cancelled = false;
 
   /// The OpenSound's name and source path, which its `SoundOpened` echoes.
   final String name;

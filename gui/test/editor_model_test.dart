@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:deluge_engine_gui/backend/backend.dart';
 import 'package:deluge_engine_gui/backend/fake_backend.dart';
 import 'package:deluge_engine_gui/catalogue/cables.dart';
@@ -35,6 +37,24 @@ class _TimedBackend extends FakeBackend {
   @override
   Future<void> send(pb.ToEngine message) {
     if (message.hasEdit() && message.edit.drag) dragSentAt.add(now());
+    return super.send(message);
+  }
+}
+
+/// A FakeBackend whose OpenSound sends fail.
+class _FailingOpenBackend extends FakeBackend {
+  _FailingOpenBackend()
+    : super(
+        capabilities: editorCapabilities,
+        stepDelay: Duration.zero,
+        restartDelay: Duration.zero,
+      );
+
+  @override
+  Future<void> send(pb.ToEngine message) {
+    if (message.hasOpenSound()) {
+      return Future<void>.error(StateError('socket closed'));
+    }
     return super.send(message);
   }
 }
@@ -693,5 +713,93 @@ void main() {
         expect(env.editor.edited, isFalse);
       },
     );
+
+    test(
+      'of two opens back to back, the second keeps its place: an edit '
+      'after the first reply sends nothing, and it keeps its Binding',
+      () async {
+        final env = _Env();
+        await env.start();
+        await env.editor.open(path: nightBass);
+        await pumpEventQueue();
+        final sent = env.edits.length;
+        const acid = 'SYNTHS/Acid Lead.XML';
+        final a = env.editor.open(
+          path: 'SYNTHS/FM Bell.XML',
+          // Runs once FM Bell has opened, while Acid Lead's open still waits.
+          onOpened: () {
+            expect(env.editor.opening, isTrue);
+            unawaited(env.editor.setValue('lpfMode', pb.Value(text: 'Off')));
+          },
+        );
+        final b = env.editor.open(
+          path: acid,
+          fromBinding: const BindingOrigin(5, acid),
+        );
+        await a;
+        await b;
+        await pumpEventQueue();
+        expect(env.edits, hasLength(sent));
+        expect(env.editor.opening, isFalse);
+        expect(env.editor.name, 'Acid Lead');
+        expect(env.editor.fromBinding?.channel, 5);
+        expect(env.editor.canUndo, isFalse);
+        expect(env.editor.edited, isFalse);
+      },
+    );
+
+    test('a close while an open waits: nothing ends up open', () async {
+      final env = _Env();
+      await env.start();
+      await env.editor.open(path: nightBass);
+      await pumpEventQueue();
+      final open = env.editor.open(path: 'SYNTHS/FM Bell.XML');
+      final close = env.editor.close();
+      expect(env.editor.opening, isFalse);
+      await open;
+      await close;
+      await pumpEventQueue();
+      expect(env.backend.editor.isOpen, isFalse);
+      expect(env.editor.isOpen, isFalse);
+      expect(env.editor.opening, isFalse);
+      expect(env.editor.recovery, isNull);
+    });
+
+    test('an open after a close that crossed an open opens', () async {
+      final env = _Env();
+      await env.start();
+      await env.editor.open(path: nightBass);
+      await pumpEventQueue();
+      final a = env.editor.open(path: 'SYNTHS/FM Bell.XML');
+      final close = env.editor.close();
+      const acid = 'SYNTHS/Acid Lead.XML';
+      final b = env.editor.open(
+        path: acid,
+        fromBinding: const BindingOrigin(5, acid),
+      );
+      await a;
+      await close;
+      await b;
+      await pumpEventQueue();
+      expect(env.editor.isOpen, isTrue);
+      expect(env.editor.name, 'Acid Lead');
+      expect(env.editor.fromBinding?.channel, 5);
+    });
+
+    test('an open that isn\'t sent doesn\'t wait', () async {
+      final env = _Env();
+      // Not started: the Backend isn't running.
+      await env.editor.open(path: nightBass);
+      expect(env.editor.opening, isFalse);
+    });
+
+    test('an open whose send fails doesn\'t wait', () async {
+      final env = _Env(using: _FailingOpenBackend());
+      await env.start();
+      await env.editor.open(path: nightBass);
+      await pumpEventQueue();
+      expect(env.editor.opening, isFalse);
+      expect(env.model.statusMessage, contains('socket closed'));
+    });
   });
 }
