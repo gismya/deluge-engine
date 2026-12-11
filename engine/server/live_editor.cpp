@@ -7,6 +7,7 @@
 #include "server/render_messages.h"
 #include "server/roll_messages.h"
 #include "server/sample_files.h"
+#include "server/utf8_text.h"
 
 #include <algorithm>
 #include <cstdio>
@@ -554,7 +555,7 @@ void LiveEditor::runImportSample(const std::string& hostPath) {
 	auto* r = reply.mutable_sample_imported();
 	r->set_host_path(hostPath);
 	r->set_ok(imported.ok);
-	r->set_error(imported.error);
+	r->set_error(utf8_text::valid(imported.error)); // card_folder's errors may name what's on the disk
 	r->set_card_path(imported.cardPath);
 	if (!imported.ok) {
 		std::fprintf(stderr, "serve: import %s: %s\n", hostPath.c_str(), imported.error.c_str());

@@ -3,6 +3,7 @@
 //
 //   test_sample_files TMP      (exit 1 on a failure)
 #include "server/sample_files.h"
+#include "server/utf8_text.h"
 
 #include <cmath>
 #include <cstdio>
@@ -14,6 +15,7 @@
 
 namespace fs = std::filesystem;
 namespace sf = deluge::engine::server::sample_files;
+namespace u8 = deluge::engine::server::utf8_text;
 
 namespace {
 
@@ -79,6 +81,19 @@ bool near(float a, float b) {
 	return std::fabs(a - b) < 1e-4f;
 }
 
+std::string repeat(std::string_view s, int n) {
+	std::string out;
+	for (int i = 0; i < n; ++i) {
+		out += s;
+	}
+	return out;
+}
+
+const char* const kE = "\xC3\xA9";         // é, precomposed (NFC): 2 bytes, 1 character
+const char* const kNfdE = "e\xCC\x81";      // é as e and U+0301 (NFD): 3 bytes, 2 characters
+const char* const kA = "\xE3\x81\x82";      // あ: 3 bytes
+const char* const kSmile = "\xF0\x9F\x98\x80"; // U+1F600: 4 bytes
+
 void testWaveforms(const fs::path& card) {
 	// 8-bit mono: 0, 64, 192, 255 -> -1, -0.5, 0.5, ~1.
 	write(card / "SAMPLES/W/u8.wav", wav(1, 1, 8, std::string("\x00\x40\xC0\xFF", 4)));
@@ -143,6 +158,61 @@ void testWaveforms(const fs::path& card) {
 	CHECK(!sf::waveform(card.string(), "SAMPLES/W", std::nullopt, std::nullopt).ok);
 }
 
+// Overs, -inf and NaN in a float file; a 65,535-channel header; a chunk size of 0xFFFFFFFF.
+void testOddWavs(const fs::path& card) {
+	std::string df;
+	for (float v : {2.0f, -INFINITY, NAN, 0.5f}) {
+		char b[4];
+		std::memcpy(b, &v, 4);
+		df.append(b, 4);
+	}
+	write(card / "SAMPLES/X/over.wav", wav(3, 1, 32, df));
+	sf::Waveform w = sf::waveform(card.string(), "SAMPLES/X/over.wav", std::nullopt, std::nullopt);
+	CHECK_MSG(w.ok && w.peaks.size() == 4, w.error);
+	if (w.peaks.size() == 4) {
+		CHECK(w.peaks[0].first == 1.0f && w.peaks[0].second == 1.0f);
+		CHECK(w.peaks[1].first == -1.0f && w.peaks[1].second == -1.0f);
+		CHECK(w.peaks[2].first == 0.0f && w.peaks[2].second == 0.0f);
+		CHECK(near(w.peaks[3].second, 0.5f));
+	}
+	std::string wide(65535 * 2, '\x80');
+	wide[0] = '\xFF';
+	write(card / "SAMPLES/X/wide.wav", wav(1, 65535, 8, wide));
+	w = sf::waveform(card.string(), "SAMPLES/X/wide.wav", std::nullopt, std::nullopt);
+	CHECK_MSG(w.ok && w.frames == 2 && w.peaks.size() == 2, w.error);
+	if (w.peaks.size() == 2) {
+		CHECK(near(w.peaks[0].second, 127 / 128.0f) && near(w.peaks[1].second, 0.0f));
+	}
+	// A chunk of 0xFFFFFFFF bytes runs past the end; in uint32_t its size and pad byte came to 0, and the fmt and data
+	// inside it were read as the file's.
+	const std::string inner = wav(1, 1, 16, std::string(8, '\0')).substr(12);
+	std::string huge = "RIFF";
+	put32(huge, static_cast<uint32_t>(4 + 8 + inner.size()));
+	huge += "WAVEjunk";
+	put32(huge, 0xFFFFFFFFu);
+	huge += inner;
+	write(card / "SAMPLES/X/huge.wav", huge);
+	CHECK(!sf::waveform(card.string(), "SAMPLES/X/huge.wav", std::nullopt, std::nullopt).ok);
+}
+
+void testUtf8() {
+	CHECK(u8::isValid(std::string("caf") + kE + kA + kSmile + kNfdE));
+	CHECK(!u8::isValid("a\xFF"));
+	CHECK(!u8::isValid("\xC3"));             // cut short
+	CHECK(!u8::isValid("\xC0\xAF"));         // overlong
+	CHECK(!u8::isValid("\xED\xA0\x80"));     // a surrogate
+	CHECK(u8::valid("a\xFF" "b") == "a\xEF\xBF\xBD" "b");
+	CHECK(u8::valid("a\xE3\x81", "_") == "a__");
+	CHECK(u8::characters(repeat(kE, 3)) == 3);
+	// Never inside a character, never between one and its mark, by characters and by bytes.
+	CHECK(u8::cut(repeat(kE, 5), 3) == repeat(kE, 3));
+	CHECK(u8::cut(repeat(kE, 5), 10, 5) == repeat(kE, 2));
+	CHECK(u8::cut(repeat(kNfdE, 5), 5) == repeat(kNfdE, 2)); // 2 characters each
+	CHECK(u8::cut(repeat(kNfdE, 5), 10, 7) == repeat(kNfdE, 2));
+	CHECK(u8::cut(std::string("x") + kSmile, 2, 4) == "x");
+	CHECK(u8::cut("short", 100) == "short");
+}
+
 void testListing(const fs::path& card) {
 	write(card / "DX7/Banks/rom1a.SYX", "x");
 	write(card / "DX7/readme.txt", "x");
@@ -158,13 +228,29 @@ void testListing(const fs::path& card) {
 }
 
 void testImport(const fs::path& card, const fs::path& tmp) {
-	CHECK(sf::importName("/x/Field Clap.wav") == "Field Clap.wav");
-	CHECK(sf::importName("/x/a:b?c*.wav") == "a_b_c_.wav");
-	CHECK(sf::importName("/x/.secret.wav") == "_secret.wav");
-	CHECK(sf::importName("/x/trail. .") == "trail");
-	CHECK(sf::importName("/x/.wav") == "_wav");
+	CHECK(sf::importName("/x/Field Clap.wav", ".wav") == "Field Clap.wav");
+	CHECK(sf::importName("/x/a:b?c*.wav", ".wav") == "a_b_c_.wav");
+	CHECK(sf::importName("/x/.secret.wav", ".wav") == "_secret.wav");
+	CHECK(sf::importName("/x/Pad.AIFF", ".aif") == "Pad.AIFF");
+	CHECK(sf::importName("/x/odd\x7F\xFF.wav", ".wav") == "odd__.wav");
+	// No sample extension: the header's.
+	CHECK(sf::importName("/x/trail. .", ".wav") == "trail.wav");
+	CHECK(sf::importName("/x/.wav", ".wav") == "_wav.wav");
+	CHECK(sf::importName("/x/clap", ".wav") == "clap.wav");
+	CHECK(sf::importName("/x/pad.mp3", ".aif") == "pad.mp3.aif");
+	// At most 100 characters (code points), room for " 9999" kept, cut between characters.
 	const std::string longName = std::string(150, 'n') + ".wav";
-	CHECK(sf::importName("/x/" + longName).size() <= 97);
+	CHECK(sf::importName("/x/" + longName, ".wav") == std::string(91, 'n') + ".wav");
+	const std::string under = "x" + repeat(kA, 40) + ".wav"; // 45 characters, 125 bytes
+	CHECK(sf::importName("/x/" + under, ".wav") == under);
+	const std::string accents = repeat(kE, 60) + ".wav"; // 64 characters, 124 bytes
+	CHECK(sf::importName("/x/" + accents, ".wav") == accents);
+	std::string cut = sf::importName("/x/" + repeat(kE, 150) + ".wav", ".wav");
+	CHECK_MSG(cut == repeat(kE, 91) + ".wav", cut);
+	cut = sf::importName("/x/" + repeat(kNfdE, 80) + ".wav", ".wav"); // 160 characters: e and its mark go together
+	CHECK_MSG(cut == repeat(kNfdE, 45) + ".wav", cut);
+	cut = sf::importName("/x/" + repeat(kSmile, 99) + ".wav", ".wav"); // 99 characters, 400 bytes
+	CHECK_MSG(u8::isValid(cut) && cut.size() <= sf::kMaxNameBytes - 5 && cut == repeat(kSmile, 61) + ".wav", cut);
 
 	const fs::path source = tmp / "elsewhere/Kick.WAV";
 	write(source, wav(1, 1, 16, std::string(20, '\0')));
@@ -185,6 +271,40 @@ void testImport(const fs::path& card, const fs::path& tmp) {
 	write(tmp / "elsewhere/Pad.aif", std::string("FORM\0\0\0\x04" "AIFF", 12));
 	i = sf::importSample(card.string(), (tmp / "elsewhere/Pad.aif").string());
 	CHECK(i.ok && i.cardPath == "SAMPLES/IMPORTED/Pad.aif");
+	// Multi-byte names come in whole (APFS refuses a name cut inside a character).
+	const std::string tone = wav(1, 1, 16, std::string(4, '\0'));
+	for (const std::string& name : {accents, under, repeat(kNfdE, 40) + ".wav", repeat(kE, 120) + ".wav",
+	                                repeat(kNfdE, 80) + ".wav", repeat(kSmile, 62) + ".wav"}) { // each under 255 bytes
+		write(tmp / "elsewhere" / name, tone);
+		i = sf::importSample(card.string(), (tmp / "elsewhere" / name).string());
+		CHECK_MSG(i.ok && i.cardPath == "SAMPLES/IMPORTED/" + sf::importName(name, ".wav")
+		              && fs::exists(card / i.cardPath),
+		          i.error + " " + i.cardPath);
+	}
+	i = sf::importSample(card.string(), (tmp / "elsewhere" / accents).string());
+	CHECK(i.ok && i.cardPath == "SAMPLES/IMPORTED/" + repeat(kE, 60) + " 2.wav");
+	// A sample without a sample extension takes its header's, so that a listing shows it.
+	write(tmp / "elsewhere/clap", tone);
+	i = sf::importSample(card.string(), (tmp / "elsewhere/clap").string());
+	CHECK(i.ok && i.cardPath == "SAMPLES/IMPORTED/clap.wav");
+	write(tmp / "elsewhere/pad.mp3", std::string("FORM\0\0\0\x04" "AIFF", 12));
+	i = sf::importSample(card.string(), (tmp / "elsewhere/pad.mp3").string());
+	CHECK(i.ok && i.cardPath == "SAMPLES/IMPORTED/pad.mp3.aif");
+	const sf::Listing l = sf::listFolder(card.string(), "SAMPLES/IMPORTED");
+	bool shown = false;
+	for (const sf::FileInfo& f : l.files) {
+		shown = shown || f.name == "clap.wav";
+	}
+	CHECK(shown);
+}
+
+void testKitName() {
+	CHECK(sf::kitNameFromSample("SAMPLES/GEN Ride 1.wav") == "GEN Ride 1 Kit");
+	CHECK(sf::kitNameFromSample("SAMPLES/A/noext") == "noext Kit");
+	// KITS/<name>.XML keeps to 100 characters, cut between characters.
+	CHECK(sf::kitNameFromSample("SAMPLES/" + std::string(120, 'k') + ".wav") == std::string(92, 'k') + " Kit");
+	CHECK(sf::kitNameFromSample("SAMPLES/" + repeat(kE, 120) + ".wav") == repeat(kE, 92) + " Kit");
+	CHECK(sf::kitNameFromSample("SAMPLES/" + repeat(kNfdE, 60) + ".wav") == repeat(kNfdE, 46) + " Kit");
 }
 
 } // namespace
@@ -197,8 +317,11 @@ int main(int argc, char** argv) {
 	const fs::path tmp = argv[1];
 	const fs::path card = tmp / "card";
 	fs::create_directories(card);
+	testUtf8();
 	testWaveforms(card);
+	testOddWavs(card);
 	testListing(card);
+	testKitName();
 	testImport(card, tmp);
 	std::fprintf(stderr, "sample files tests: %d failure(s)\n", gFailures);
 	return gFailures == 0 ? 0 : 1;

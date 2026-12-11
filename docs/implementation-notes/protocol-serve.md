@@ -69,3 +69,7 @@ Part of the [implementation notes](../implementation-notes.md): `proto/engine.pr
   (E24)
 - **Hello's capabilities come in the handler chain's order** (each handler appends its own after its `next`'s), and
   `test_protocol` checks the exact list: a handler added to the chain moves it. (E53)
+- **A name cut by bytes can split a UTF-8 character:** APFS refuses the file (EILSEQ), and a proto string field
+  holding the broken text makes the client fail on the whole frame ("String field had bad UTF-8"). Cut with
+  `utf8_text::cut` (code points, as card_folder counts them, never off a combining mark) and pass text that may hold a
+  disk's bytes through `utf8_text::valid`; APFS also caps a name at 255 bytes, which 100 four-byte characters pass. (E53)

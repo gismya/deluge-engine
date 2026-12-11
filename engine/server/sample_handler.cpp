@@ -2,6 +2,7 @@
 #include "server/sample_handler.h"
 
 #include "server/sample_files.h"
+#include "server/utf8_text.h"
 
 #include <optional>
 
@@ -89,7 +90,7 @@ proto::FromEngine SampleHandler::answer(const proto::ToEngine& msg, const std::s
 		const std::string& path = msg.list_folder().path();
 		const sample_files::Listing l = sample_files::listFolder(cardFolder, path);
 		if (!l.ok) {
-			return makeErrorReply(command, l.error);
+			return makeErrorReply(command, utf8_text::valid(l.error));
 		}
 		proto::FolderListing* reply = out.mutable_folder_listing();
 		reply->set_path(path);
@@ -110,7 +111,7 @@ proto::FromEngine SampleHandler::answer(const proto::ToEngine& msg, const std::s
 	const std::optional<uint64_t> end = g.has_end_frame() ? std::optional<uint64_t>(g.end_frame()) : std::nullopt;
 	const sample_files::Waveform w = sample_files::waveform(cardFolder, g.path(), start, end);
 	if (!w.ok) {
-		return makeErrorReply(command, w.error);
+		return makeErrorReply(command, utf8_text::valid(w.error));
 	}
 	proto::Waveform* reply = out.mutable_waveform();
 	reply->set_path(g.path());

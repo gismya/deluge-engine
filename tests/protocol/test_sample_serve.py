@@ -169,6 +169,15 @@ class SampleServeTests(unittest.TestCase):
             bad = live.imported(text)
             self.assertEqual((bad.ok, bad.error, bad.card_path), (False, "not a WAV or AIFF file", ""))
 
+            # A long name of 2-byte characters is cut between characters, never inside one: the file lands and the
+            # reply parses (a cut inside "é" made the rename fail and the error text invalid UTF-8).
+            accented = self.tmp / "elsewhere" / ("é" * 120 + ".wav")
+            write_tone(accented)
+            cut = live.imported(accented)
+            self.assertTrue(cut.ok, cut.error)
+            self.assertEqual(cut.card_path, "SAMPLES/IMPORTED/" + "é" * 91 + ".wav")
+            self.assertTrue((self.card / cut.card_path).is_file())
+
             # The imported file is in the overlay: an Edit assigns it at once.
             opened = live.open(engine_client.open_sound_message(path=SINE, name="GEN Sine Sub", source_path=SINE))
             self.assertTrue(opened.ok, opened.error)

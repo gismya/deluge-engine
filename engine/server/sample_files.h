@@ -67,10 +67,14 @@ Waveform waveform(const std::string& cardFolder, std::string_view path, std::opt
 inline constexpr const char* kImportFolder = "SAMPLES/IMPORTED";
 inline constexpr size_t kImportLimit = 128u << 20; // the overlay holds a sample in memory
 
-// The name a file from the computer takes on the card: its own, with the characters FAT refuses (`\ : * ? " < > |`
-// and control characters) as `_`, no leading dot, no trailing dot or space, at most 100 characters with its
-// extension (card_folder::kMaxNameChars).
-std::string importName(std::string_view hostFileName);
+inline constexpr size_t kMaxNameBytes = 255; // APFS's limit on a name's UTF-8 bytes
+
+// The name a file from the computer takes on the card: its own, with the characters FAT refuses (`\ : * ? " < > |`,
+// control characters, bytes that aren't UTF-8) as `_`, no leading dot, no trailing dot or space, and `headerExt`
+// (".wav" or ".aif", from the file's header) added when it has no sample extension. At most 100 characters (code
+// points, card_folder::kMaxNameChars) and kMaxNameBytes bytes with its extension and room for " 9999", cut between
+// characters, never inside one or between a character and its combining marks.
+std::string importName(std::string_view hostFileName, std::string_view headerExt);
 
 struct Imported {
 	bool ok = false;
@@ -84,5 +88,12 @@ struct Imported {
 // Copies the WAV or AIFF at `hostPath` into the card folder under kImportFolder (made when missing), never
 // overwriting: a taken name, compared without case, gets " 2", " 3" ... before its extension.
 Imported importSample(const std::string& cardFolder, const std::string& hostPath);
+
+// ---- OpenSound{kit_from_sample}
+
+// The name of the Kit made from the sample at `cardPath` (spec-v2 §13.3): the file's name without its extension,
+// then " Kit" ("GEN Ride 1 Kit"), the name cut between characters so that `KITS/<name>.XML` keeps to
+// card_folder::kMaxNameChars.
+std::string kitNameFromSample(std::string_view cardPath);
 
 } // namespace deluge::engine::server::sample_files

@@ -2,10 +2,12 @@
 #include "server/sample_files.h"
 
 #include "server/card_folder.h"
+#include "server/utf8_text.h"
 
 #include <algorithm>
 #include <array>
 #include <cerrno>
+#include <cmath>
 #include <cstdio>
 #include <cstring>
 #include <dirent.h>
@@ -31,11 +33,16 @@ bool listed(const std::string& top, const std::string& name) {
 	return endsWithFolded(folded, ".WAV") || endsWithFolded(folded, ".AIF") || endsWithFolded(folded, ".AIFF");
 }
 
+// Whether `ext` (".wav" ...) is one a listing of SAMPLES shows.
+bool isSampleName(std::string_view ext) {
+	return listed("SAMPLES", "x" + std::string(ext));
+}
+
 struct DirCloser {
 	void operator()(DIR* d) const { closedir(d); }
 };
 
-// The regular files and folders right inside `dir` (no symlinks, nothing starting with a dot).
+// The regular files and folders right inside `dir` (no symlinks, nothing starting with a dot, names in UTF-8).
 template <typename OnEntry>
 bool eachEntry(const std::string& dir, OnEntry onEntry) {
 	std::unique_ptr<DIR, DirCloser> d(opendir(dir.c_str()));
@@ -44,8 +51,8 @@ bool eachEntry(const std::string& dir, OnEntry onEntry) {
 	}
 	while (const dirent* e = readdir(d.get())) {
 		const std::string name = e->d_name;
-		if (name.empty() || name[0] == '.') {
-			continue;
+		if (name.empty() || name[0] == '.' || !utf8_text::isValid(name)) {
+			continue; // a name that isn't UTF-8 can't go into a proto string, nor come back in a path
 		}
 		struct stat st {};
 		if (lstat((dir + "/" + name).c_str(), &st) != 0) {
@@ -130,7 +137,8 @@ bool readWavFormat(FILE* f, WavFormat* out, std::string* error) {
 				return false;
 			}
 			haveFmt = true;
-			if (std::fseek(f, static_cast<long>(size - want + (size & 1)), SEEK_CUR) != 0) {
+			// uint64_t: a size of 0xFFFFFFFF plus its pad byte wraps to 0 in uint32_t.
+			if (std::fseek(f, static_cast<long>(uint64_t{size} - want + (size & 1)), SEEK_CUR) != 0) {
 				*error = "a WAV file cut short";
 				return false;
 			}
@@ -147,7 +155,7 @@ bool readWavFormat(FILE* f, WavFormat* out, std::string* error) {
 			out->frames = std::min<uint64_t>(size, available) / out->blockAlign;
 			return true;
 		}
-		else if (std::fseek(f, static_cast<long>(size + (size & 1)), SEEK_CUR) != 0) {
+		else if (std::fseek(f, static_cast<long>(uint64_t{size} + (size & 1)), SEEK_CUR) != 0) {
 			*error = "a WAV file cut short";
 			return false;
 		}
@@ -156,14 +164,17 @@ bool readWavFormat(FILE* f, WavFormat* out, std::string* error) {
 
 float sampleAt(const uint8_t* p, const WavFormat& w) {
 	if (w.isFloat) {
+		float v;
 		if (w.bits == 32) {
-			float v;
 			std::memcpy(&v, p, 4);
-			return v;
 		}
-		double v;
-		std::memcpy(&v, p, 8);
-		return static_cast<float>(v);
+		else {
+			double d;
+			std::memcpy(&d, p, 8);
+			v = static_cast<float>(d);
+		}
+		// A peak is -1 to 1 (spec-v2 §10.8): an over is full scale, a NaN silence.
+		return std::isnan(v) ? 0.0f : std::clamp(v, -1.0f, 1.0f);
 	}
 	switch (w.bits) {
 	case 8:
@@ -271,7 +282,10 @@ Waveform waveform(const std::string& cardFolder, std::string_view path, std::opt
 	}
 	out.peaks.reserve(buckets);
 	const size_t sampleBytes = w.bits / 8;
-	std::vector<uint8_t> buffer(static_cast<size_t>(w.blockAlign) * 4096);
+	// At most 1 MiB, or one frame: a 65,535-channel header must not ask for hundreds of MB.
+	const size_t framesPerRead =
+	    std::max<size_t>(1, static_cast<size_t>(std::min<uint64_t>(n, std::max<size_t>(1, (1u << 20) / w.blockAlign))));
+	std::vector<uint8_t> buffer(static_cast<size_t>(w.blockAlign) * framesPerRead);
 	uint64_t frame = 0; // within the range
 	uint64_t bucket = 0;
 	uint64_t bucketEnd = n / buckets; // bucket b covers [b n / buckets, (b + 1) n / buckets)
@@ -303,10 +317,11 @@ Waveform waveform(const std::string& cardFolder, std::string_view path, std::opt
 	return out;
 }
 
-std::string importName(std::string_view hostFileName) {
-	std::string name(hostFileName.substr(hostFileName.rfind('/') + 1));
+std::string importName(std::string_view hostFileName, std::string_view headerExt) {
+	// Bytes that aren't UTF-8 become `_` too: the name goes into SampleImported.card_path.
+	std::string name = utf8_text::valid(hostFileName.substr(hostFileName.rfind('/') + 1), "_");
 	for (char& c : name) {
-		if (static_cast<unsigned char>(c) < 0x20 || std::strchr("\\:*?\"<>|", c) != nullptr) {
+		if (static_cast<unsigned char>(c) < 0x20 || c == 0x7F || std::strchr("\\:*?\"<>|", c) != nullptr) {
 			c = '_';
 		}
 	}
@@ -326,12 +341,23 @@ std::string importName(std::string_view hostFileName) {
 		stem = name; // not an extension
 		ext.clear();
 	}
-	// At most kMaxNameChars with room for " 99" on a taken name.
-	const size_t room = card_folder::kMaxNameChars - 3 - ext.size();
-	if (stem.size() > room) {
-		stem.resize(room);
+	if (!isSampleName(ext)) {
+		// A listing shows a sample by its extension (and the late-file limit goes by it): the header's is added.
+		stem = name.empty() ? std::string("sample") : name;
+		ext = headerExt;
+	}
+	// At most kMaxNameChars characters (as card_folder counts them) and kMaxNameBytes bytes, with room for " 9999"
+	// on a taken name, cut between characters.
+	const size_t suffix = 5;
+	const std::string_view kept = utf8_text::cut(stem, card_folder::kMaxNameChars - suffix - utf8_text::characters(ext),
+	                                             kMaxNameBytes - suffix - ext.size());
+	if (kept.size() < stem.size()) {
+		stem.resize(kept.size());
 		while (!stem.empty() && (stem.back() == ' ' || stem.back() == '.')) {
 			stem.pop_back();
+		}
+		if (stem.empty()) {
+			stem = "sample";
 		}
 	}
 	return stem + ext;
@@ -364,7 +390,7 @@ Imported importSample(const std::string& cardFolder, const std::string& hostPath
 		out.bytes.clear();
 		return out;
 	}
-	const std::string name = importName(hostPath);
+	const std::string name = importName(hostPath, out.bytes.compare(0, 4, "RIFF") == 0 ? ".wav" : ".aif");
 	const size_t dot = name.rfind('.');
 	const std::string stem = dot == std::string::npos ? name : name.substr(0, dot);
 	const std::string ext = dot == std::string::npos ? std::string() : name.substr(dot);
@@ -398,6 +424,17 @@ Imported importSample(const std::string& cardFolder, const std::string& hostPath
 	out.error = "no free name for " + name + " in " + kImportFolder;
 	out.bytes.clear();
 	return out;
+}
+
+std::string kitNameFromSample(std::string_view cardPath) {
+	const std::string_view file = cardPath.substr(cardPath.rfind('/') + 1);
+	const size_t dot = file.rfind('.');
+	const std::string_view stem = dot == std::string_view::npos || dot == 0 ? file : file.substr(0, dot);
+	const std::string_view suffix = " Kit";
+	// Saved as KITS/<name>.XML, the name has at most kMaxNameChars characters with ".XML" (spec-v2 §6.1).
+	std::string name = utf8_text::valid(stem);
+	name.resize(utf8_text::cut(name, card_folder::kMaxNameChars - 4 - suffix.size()).size());
+	return name + std::string(suffix);
 }
 
 } // namespace deluge::engine::server::sample_files
