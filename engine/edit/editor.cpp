@@ -1233,6 +1233,52 @@ std::vector<std::string> oscillatorsLeavingSample(
 	return out;
 }
 
+// E53 (spec-v2 §13.2): a file an edit loads into an oscillator resets what the sample browser sets (loadAsSample):
+// the oscillator's repeat mode, transpose and cents, markers and volume, and a drum's name and sidechain send. The
+// reply carries each of those Settings, changed or not, so that the undo built from it (every old value, the file in
+// the first pass and the rest after) puts them back once it has loaded the old file again. `changes` comes back in the
+// reading's (catalogue) order.
+void addLoadResets(const Snapshot& before, const Snapshot& after, std::vector<SettingChange>* changes) {
+	const std::string pre = prefix();
+	std::vector<std::string> keep;
+	for (const SettingChange& c : *changes) {
+		for (const char* osc : {"osc1.", "osc2."}) {
+			if (c.name == pre + osc + "fileName" && c.newValue.isText && !c.newValue.text.empty()) {
+				for (const char* tail : {"loopMode", "transpose", "cents", "zone.startSamplePos", "zone.startLoopPos",
+				                         "zone.endLoopPos", "zone.endSamplePos"}) {
+					keep.push_back(pre + osc + tail);
+				}
+				keep.push_back(pre + (osc[3] == '1' ? "defaultParams.oscAVolume" : "defaultParams.oscBVolume"));
+				if (gTarget >= 0) {
+					keep.push_back(pre + "name");
+					keep.push_back(pre + "sideChainSend");
+				}
+			}
+		}
+	}
+	if (keep.empty()) {
+		return;
+	}
+	std::vector<SettingChange> out;
+	for (const SettingValue& a : after.values) {
+		const auto changed =
+		    std::find_if(changes->begin(), changes->end(), [&](const SettingChange& c) { return c.name == a.name; });
+		if (changed != changes->end()) {
+			out.push_back(std::move(*changed));
+			continue;
+		}
+		if (std::find(keep.begin(), keep.end(), a.name) == keep.end()) {
+			continue;
+		}
+		const auto b = std::find_if(before.values.begin(), before.values.end(),
+		                            [&](const SettingValue& v) { return v.name == a.name; });
+		if (b != before.values.end()) {
+			out.push_back({a.name, b->value, a.value});
+		}
+	}
+	*changes = std::move(out);
+}
+
 // One target's part of an edit (spec-v2 §5.4), as an Edit of a Synth runs whole: the first pass, the rest in the
 // edit's order, then the cables; its changes and options join `result`. Its hidden list replaces the target's in
 // gEditor.kitHidden for a Kit.
@@ -1303,6 +1349,7 @@ void editTarget(const std::vector<std::pair<const SettingValue*, const SettingEn
 	const Snapshot after = snapshot();
 	EditResult part;
 	diff(before, after, &part);
+	addLoadResets(before, after, &part.changes);
 	std::move(part.changes.begin(), part.changes.end(), std::back_inserter(result->changes));
 	std::move(part.cableChanges.begin(), part.cableChanges.end(), std::back_inserter(result->cableChanges));
 	std::move(part.options.begin(), part.options.end(), std::back_inserter(result->options));
