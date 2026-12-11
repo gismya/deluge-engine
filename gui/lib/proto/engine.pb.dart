@@ -47,6 +47,7 @@ enum ToEngine_Kind {
   listFolder,
   getWaveform,
   importSample,
+  sliceSample,
   listDx7Bank,
   loadDx7Patch,
   notSet
@@ -79,6 +80,7 @@ class ToEngine extends $pb.GeneratedMessage {
     ListFolder? listFolder,
     GetWaveform? getWaveform,
     ImportSample? importSample,
+    SliceSample? sliceSample,
     ListDx7Bank? listDx7Bank,
     LoadDx7Patch? loadDx7Patch,
   }) {
@@ -108,6 +110,7 @@ class ToEngine extends $pb.GeneratedMessage {
     if (listFolder != null) result.listFolder = listFolder;
     if (getWaveform != null) result.getWaveform = getWaveform;
     if (importSample != null) result.importSample = importSample;
+    if (sliceSample != null) result.sliceSample = sliceSample;
     if (listDx7Bank != null) result.listDx7Bank = listDx7Bank;
     if (loadDx7Patch != null) result.loadDx7Patch = loadDx7Patch;
     return result;
@@ -148,6 +151,7 @@ class ToEngine extends $pb.GeneratedMessage {
     23: ToEngine_Kind.listFolder,
     24: ToEngine_Kind.getWaveform,
     25: ToEngine_Kind.importSample,
+    26: ToEngine_Kind.sliceSample,
     27: ToEngine_Kind.listDx7Bank,
     28: ToEngine_Kind.loadDx7Patch,
     0: ToEngine_Kind.notSet
@@ -183,6 +187,7 @@ class ToEngine extends $pb.GeneratedMessage {
       23,
       24,
       25,
+      26,
       27,
       28
     ])
@@ -236,6 +241,8 @@ class ToEngine extends $pb.GeneratedMessage {
         subBuilder: GetWaveform.$_createMessage)
     ..aOM<ImportSample>(25, _omitFieldNames ? '' : 'importSample',
         subBuilder: ImportSample.$_createMessage)
+    ..aOM<SliceSample>(26, _omitFieldNames ? '' : 'sliceSample',
+        subBuilder: SliceSample.$_createMessage)
     ..aOM<ListDx7Bank>(27, _omitFieldNames ? '' : 'listDx7Bank',
         subBuilder: ListDx7Bank.$_createMessage)
     ..aOM<LoadDx7Patch>(28, _omitFieldNames ? '' : 'loadDx7Patch',
@@ -287,6 +294,7 @@ class ToEngine extends $pb.GeneratedMessage {
   @$pb.TagNumber(23)
   @$pb.TagNumber(24)
   @$pb.TagNumber(25)
+  @$pb.TagNumber(26)
   @$pb.TagNumber(27)
   @$pb.TagNumber(28)
   ToEngine_Kind whichKind() => _ToEngine_KindByTag[$_whichOneof(0)]!;
@@ -315,6 +323,7 @@ class ToEngine extends $pb.GeneratedMessage {
   @$pb.TagNumber(23)
   @$pb.TagNumber(24)
   @$pb.TagNumber(25)
+  @$pb.TagNumber(26)
   @$pb.TagNumber(27)
   @$pb.TagNumber(28)
   void clearKind() => $_clearField($_whichOneof(0));
@@ -601,28 +610,40 @@ class ToEngine extends $pb.GeneratedMessage {
   @$pb.TagNumber(25)
   ImportSample ensureImportSample() => $_ensure(24);
 
+  /// The slicer (spec-v2 §13.6)
+  @$pb.TagNumber(26)
+  SliceSample get sliceSample => $_getN(25);
+  @$pb.TagNumber(26)
+  set sliceSample(SliceSample value) => $_setField(26, value);
+  @$pb.TagNumber(26)
+  $core.bool hasSliceSample() => $_has(25);
+  @$pb.TagNumber(26)
+  void clearSliceSample() => $_clearField(26);
+  @$pb.TagNumber(26)
+  SliceSample ensureSliceSample() => $_ensure(25);
+
   /// DX7 banks (spec-v2 §13.4, §10.9; E54). 26 is E58's SliceSample.
   @$pb.TagNumber(27)
-  ListDx7Bank get listDx7Bank => $_getN(25);
+  ListDx7Bank get listDx7Bank => $_getN(26);
   @$pb.TagNumber(27)
   set listDx7Bank(ListDx7Bank value) => $_setField(27, value);
   @$pb.TagNumber(27)
-  $core.bool hasListDx7Bank() => $_has(25);
+  $core.bool hasListDx7Bank() => $_has(26);
   @$pb.TagNumber(27)
   void clearListDx7Bank() => $_clearField(27);
   @$pb.TagNumber(27)
-  ListDx7Bank ensureListDx7Bank() => $_ensure(25);
+  ListDx7Bank ensureListDx7Bank() => $_ensure(26);
 
   @$pb.TagNumber(28)
-  LoadDx7Patch get loadDx7Patch => $_getN(26);
+  LoadDx7Patch get loadDx7Patch => $_getN(27);
   @$pb.TagNumber(28)
   set loadDx7Patch(LoadDx7Patch value) => $_setField(28, value);
   @$pb.TagNumber(28)
-  $core.bool hasLoadDx7Patch() => $_has(26);
+  $core.bool hasLoadDx7Patch() => $_has(27);
   @$pb.TagNumber(28)
   void clearLoadDx7Patch() => $_clearField(28);
   @$pb.TagNumber(28)
-  LoadDx7Patch ensureLoadDx7Patch() => $_ensure(26);
+  LoadDx7Patch ensureLoadDx7Patch() => $_ensure(27);
 }
 
 enum FromEngine_Kind {
@@ -1481,12 +1502,16 @@ class Audition extends $pb.GeneratedMessage {
     $core.int? note,
     $core.int? velocity,
     $core.int? ms,
+    $core.int? startFrame,
+    $core.int? endFrame,
   }) {
     final result = Audition._();
     if (path != null) result.path = path;
     if (note != null) result.note = note;
     if (velocity != null) result.velocity = velocity;
     if (ms != null) result.ms = ms;
+    if (startFrame != null) result.startFrame = startFrame;
+    if (endFrame != null) result.endFrame = endFrame;
     return result;
   }
 
@@ -1508,6 +1533,8 @@ class Audition extends $pb.GeneratedMessage {
     ..aI(2, _omitFieldNames ? '' : 'note', fieldType: $pb.PbFieldType.OU3)
     ..aI(3, _omitFieldNames ? '' : 'velocity', fieldType: $pb.PbFieldType.OU3)
     ..aI(4, _omitFieldNames ? '' : 'ms', fieldType: $pb.PbFieldType.OU3)
+    ..aI(5, _omitFieldNames ? '' : 'startFrame', fieldType: $pb.PbFieldType.OU3)
+    ..aI(6, _omitFieldNames ? '' : 'endFrame', fieldType: $pb.PbFieldType.OU3)
     ..hasRequiredFields = false;
 
   @$core.Deprecated('See https://github.com/google/protobuf.dart/issues/998.')
@@ -1565,6 +1592,27 @@ class Audition extends $pb.GeneratedMessage {
   $core.bool hasMs() => $_has(3);
   @$pb.TagNumber(4)
   void clearMs() => $_clearField(4);
+
+  /// A .wav's frame range, in the file's own frames (spec-v2 §13.6: hearing a slice before slicing). Both 0: the whole
+  /// file, as before; end_frame 0: to the file's end. Refused (ErrorReply{audition}) when start_frame >= end_frame or
+  /// the range passes the file's end. Ignored for a preset path. `ms` still caps how long it plays (0: the whole range).
+  @$pb.TagNumber(5)
+  $core.int get startFrame => $_getIZ(4);
+  @$pb.TagNumber(5)
+  set startFrame($core.int value) => $_setUnsignedInt32(4, value);
+  @$pb.TagNumber(5)
+  $core.bool hasStartFrame() => $_has(4);
+  @$pb.TagNumber(5)
+  void clearStartFrame() => $_clearField(5);
+
+  @$pb.TagNumber(6)
+  $core.int get endFrame => $_getIZ(5);
+  @$pb.TagNumber(6)
+  set endFrame($core.int value) => $_setUnsignedInt32(5, value);
+  @$pb.TagNumber(6)
+  $core.bool hasEndFrame() => $_has(5);
+  @$pb.TagNumber(6)
+  void clearEndFrame() => $_clearField(6);
 }
 
 class Note extends $pb.GeneratedMessage {
@@ -6450,7 +6498,7 @@ class MoveDrum extends $pb.GeneratedMessage {
   void clearToIndex() => $_clearField(2);
 }
 
-enum EditKit_Change { addDrum, removeDrum, moveDrum, notSet }
+enum EditKit_Change { addDrum, removeDrum, moveDrum, setDrums, notSet }
 
 /// Changes the Editor Kit's drum list. Exactly one reply, KitChanged or ErrorReply{edit_kit}, in queue order with Edits.
 class EditKit extends $pb.GeneratedMessage {
@@ -6458,11 +6506,13 @@ class EditKit extends $pb.GeneratedMessage {
     AddDrum? addDrum,
     RemoveDrum? removeDrum,
     MoveDrum? moveDrum,
+    SetDrums? setDrums,
   }) {
     final result = EditKit._();
     if (addDrum != null) result.addDrum = addDrum;
     if (removeDrum != null) result.removeDrum = removeDrum;
     if (moveDrum != null) result.moveDrum = moveDrum;
+    if (setDrums != null) result.setDrums = setDrums;
     return result;
   }
 
@@ -6479,6 +6529,7 @@ class EditKit extends $pb.GeneratedMessage {
     1: EditKit_Change.addDrum,
     2: EditKit_Change.removeDrum,
     3: EditKit_Change.moveDrum,
+    4: EditKit_Change.setDrums,
     0: EditKit_Change.notSet
   };
   static final $pb.BuilderInfo _i = $pb.BuilderInfo(
@@ -6486,13 +6537,15 @@ class EditKit extends $pb.GeneratedMessage {
       package:
           const $pb.PackageName(_omitMessageNames ? '' : 'deluge.engine.proto'),
       createEmptyInstance: EditKit.$_createMessage)
-    ..oo(0, [1, 2, 3])
+    ..oo(0, [1, 2, 3, 4])
     ..aOM<AddDrum>(1, _omitFieldNames ? '' : 'addDrum',
         subBuilder: AddDrum.$_createMessage)
     ..aOM<RemoveDrum>(2, _omitFieldNames ? '' : 'removeDrum',
         subBuilder: RemoveDrum.$_createMessage)
     ..aOM<MoveDrum>(3, _omitFieldNames ? '' : 'moveDrum',
         subBuilder: MoveDrum.$_createMessage)
+    ..aOM<SetDrums>(4, _omitFieldNames ? '' : 'setDrums',
+        subBuilder: SetDrums.$_createMessage)
     ..hasRequiredFields = false;
 
   @$core.Deprecated('See https://github.com/google/protobuf.dart/issues/998.')
@@ -6518,10 +6571,12 @@ class EditKit extends $pb.GeneratedMessage {
   @$pb.TagNumber(1)
   @$pb.TagNumber(2)
   @$pb.TagNumber(3)
+  @$pb.TagNumber(4)
   EditKit_Change whichChange() => _EditKit_ChangeByTag[$_whichOneof(0)]!;
   @$pb.TagNumber(1)
   @$pb.TagNumber(2)
   @$pb.TagNumber(3)
+  @$pb.TagNumber(4)
   void clearChange() => $_clearField($_whichOneof(0));
 
   @$pb.TagNumber(1)
@@ -6556,6 +6611,233 @@ class EditKit extends $pb.GeneratedMessage {
   void clearMoveDrum() => $_clearField(3);
   @$pb.TagNumber(3)
   MoveDrum ensureMoveDrum() => $_ensure(2);
+
+  @$pb.TagNumber(4)
+  SetDrums get setDrums => $_getN(3);
+  @$pb.TagNumber(4)
+  set setDrums(SetDrums value) => $_setField(4, value);
+  @$pb.TagNumber(4)
+  $core.bool hasSetDrums() => $_has(3);
+  @$pb.TagNumber(4)
+  void clearSetDrums() => $_clearField(4);
+  @$pb.TagNumber(4)
+  SetDrums ensureSetDrums() => $_ensure(3);
+}
+
+/// Replaces every drum of the Editor Kit (Kit FX untouched): the undo of a SliceSample (spec-v2 §13.6), and of a
+/// set_drums. Its KitChanged's removed_xml holds every drum it replaced, with removed_selected beside each, so its own
+/// undo is set_drums{xml: removed_xml, selected: the index removed_selected marks}.
+class SetDrums extends $pb.GeneratedMessage {
+  factory SetDrums({
+    $core.Iterable<$core.String>? xml,
+    $core.int? selected,
+  }) {
+    final result = SetDrums._();
+    if (xml != null) result.xml.addAll(xml);
+    if (selected != null) result.selected = selected;
+    return result;
+  }
+
+  SetDrums._();
+
+  factory SetDrums.fromBuffer($core.List<$core.int> data,
+          [$pb.ExtensionRegistry registry = $pb.ExtensionRegistry.EMPTY]) =>
+      SetDrums()..mergeFromBuffer(data, registry);
+  factory SetDrums.fromJson($core.String json,
+          [$pb.ExtensionRegistry registry = $pb.ExtensionRegistry.EMPTY]) =>
+      SetDrums()..mergeFromJson(json, registry);
+
+  static final $pb.BuilderInfo _i = $pb.BuilderInfo(
+      _omitMessageNames ? '' : 'SetDrums',
+      package:
+          const $pb.PackageName(_omitMessageNames ? '' : 'deluge.engine.proto'),
+      createEmptyInstance: SetDrums.$_createMessage)
+    ..pPS(1, _omitFieldNames ? '' : 'xml')
+    ..aI(2, _omitFieldNames ? '' : 'selected')
+    ..hasRequiredFields = false;
+
+  @$core.Deprecated('See https://github.com/google/protobuf.dart/issues/998.')
+  SetDrums clone() => deepCopy();
+  @$core.Deprecated('See https://github.com/google/protobuf.dart/issues/998.')
+  SetDrums copyWith(void Function(SetDrums) updates) =>
+      super.copyWith((message) => updates(message as SetDrums)) as SetDrums;
+
+  @$core.override
+  $pb.BuilderInfo get info_ => _i;
+
+  @$core.pragma('dart2js:noInline')
+  @$core.Deprecated('Use SetDrums() / SetDrums.new instead')
+  static SetDrums create() => SetDrums._();
+  static $pb.GeneratedMessage $_createMessage() => SetDrums._();
+  @$core.override
+  SetDrums createEmptyInstance() => SetDrums._();
+  @$core.pragma('dart2js:noInline')
+  static SetDrums getDefault() => _defaultInstance ??=
+      $pb.GeneratedMessage.$_defaultFor<SetDrums>(SetDrums.$_createMessage);
+  static SetDrums? _defaultInstance;
+
+  @$pb.TagNumber(1)
+  $pb.PbList<$core.String> get xml => $_getList(0);
+
+  @$pb.TagNumber(2)
+  $core.int get selected => $_getIZ(1);
+  @$pb.TagNumber(2)
+  set selected($core.int value) => $_setSignedInt32(1, value);
+  @$pb.TagNumber(2)
+  $core.bool hasSelected() => $_has(1);
+  @$pb.TagNumber(2)
+  void clearSelected() => $_clearField(2);
+}
+
+/// A manual slice point (spec-v2 §13.6): where the slice starts, in the file's frames, and its transpose in semitones
+/// (clamped to -24..+24). Each slice ends where the next starts; the last at the file's end.
+class SlicePoint extends $pb.GeneratedMessage {
+  factory SlicePoint({
+    $core.int? start,
+    $core.int? transpose,
+  }) {
+    final result = SlicePoint._();
+    if (start != null) result.start = start;
+    if (transpose != null) result.transpose = transpose;
+    return result;
+  }
+
+  SlicePoint._();
+
+  factory SlicePoint.fromBuffer($core.List<$core.int> data,
+          [$pb.ExtensionRegistry registry = $pb.ExtensionRegistry.EMPTY]) =>
+      SlicePoint()..mergeFromBuffer(data, registry);
+  factory SlicePoint.fromJson($core.String json,
+          [$pb.ExtensionRegistry registry = $pb.ExtensionRegistry.EMPTY]) =>
+      SlicePoint()..mergeFromJson(json, registry);
+
+  static final $pb.BuilderInfo _i = $pb.BuilderInfo(
+      _omitMessageNames ? '' : 'SlicePoint',
+      package:
+          const $pb.PackageName(_omitMessageNames ? '' : 'deluge.engine.proto'),
+      createEmptyInstance: SlicePoint.$_createMessage)
+    ..aI(1, _omitFieldNames ? '' : 'start', fieldType: $pb.PbFieldType.OU3)
+    ..aI(2, _omitFieldNames ? '' : 'transpose', fieldType: $pb.PbFieldType.OS3)
+    ..hasRequiredFields = false;
+
+  @$core.Deprecated('See https://github.com/google/protobuf.dart/issues/998.')
+  SlicePoint clone() => deepCopy();
+  @$core.Deprecated('See https://github.com/google/protobuf.dart/issues/998.')
+  SlicePoint copyWith(void Function(SlicePoint) updates) =>
+      super.copyWith((message) => updates(message as SlicePoint)) as SlicePoint;
+
+  @$core.override
+  $pb.BuilderInfo get info_ => _i;
+
+  @$core.pragma('dart2js:noInline')
+  @$core.Deprecated('Use SlicePoint() / SlicePoint.new instead')
+  static SlicePoint create() => SlicePoint._();
+  static $pb.GeneratedMessage $_createMessage() => SlicePoint._();
+  @$core.override
+  SlicePoint createEmptyInstance() => SlicePoint._();
+  @$core.pragma('dart2js:noInline')
+  static SlicePoint getDefault() => _defaultInstance ??=
+      $pb.GeneratedMessage.$_defaultFor<SlicePoint>(SlicePoint.$_createMessage);
+  static SlicePoint? _defaultInstance;
+
+  @$pb.TagNumber(1)
+  $core.int get start => $_getIZ(0);
+  @$pb.TagNumber(1)
+  set start($core.int value) => $_setUnsignedInt32(0, value);
+  @$pb.TagNumber(1)
+  $core.bool hasStart() => $_has(0);
+  @$pb.TagNumber(1)
+  void clearStart() => $_clearField(1);
+
+  @$pb.TagNumber(2)
+  $core.int get transpose => $_getIZ(1);
+  @$pb.TagNumber(2)
+  set transpose($core.int value) => $_setSignedInt32(1, value);
+  @$pb.TagNumber(2)
+  $core.bool hasTranspose() => $_has(1);
+  @$pb.TagNumber(2)
+  void clearTranspose() => $_clearField(2);
+}
+
+/// Slices a WAV into the drums of the Editor Kit, which must have one drum (spec-v2 §13.6), as the firmware's slicer
+/// does. Exactly one of: count, 2 to 256 equal slices (region mode); points, 1 to 64 in ascending order, no two equal,
+/// each start below the file's length (manual mode). One reply, KitChanged (removed_xml: the one drum it replaced) or
+/// ErrorReply{slice_sample}, in queue order with Edits and EditKits (§13.1).
+class SliceSample extends $pb.GeneratedMessage {
+  factory SliceSample({
+    $core.String? path,
+    $core.int? count,
+    $core.Iterable<SlicePoint>? points,
+  }) {
+    final result = SliceSample._();
+    if (path != null) result.path = path;
+    if (count != null) result.count = count;
+    if (points != null) result.points.addAll(points);
+    return result;
+  }
+
+  SliceSample._();
+
+  factory SliceSample.fromBuffer($core.List<$core.int> data,
+          [$pb.ExtensionRegistry registry = $pb.ExtensionRegistry.EMPTY]) =>
+      SliceSample()..mergeFromBuffer(data, registry);
+  factory SliceSample.fromJson($core.String json,
+          [$pb.ExtensionRegistry registry = $pb.ExtensionRegistry.EMPTY]) =>
+      SliceSample()..mergeFromJson(json, registry);
+
+  static final $pb.BuilderInfo _i = $pb.BuilderInfo(
+      _omitMessageNames ? '' : 'SliceSample',
+      package:
+          const $pb.PackageName(_omitMessageNames ? '' : 'deluge.engine.proto'),
+      createEmptyInstance: SliceSample.$_createMessage)
+    ..aOS(1, _omitFieldNames ? '' : 'path')
+    ..aI(2, _omitFieldNames ? '' : 'count', fieldType: $pb.PbFieldType.OU3)
+    ..pPM<SlicePoint>(3, _omitFieldNames ? '' : 'points',
+        subBuilder: SlicePoint.$_createMessage)
+    ..hasRequiredFields = false;
+
+  @$core.Deprecated('See https://github.com/google/protobuf.dart/issues/998.')
+  SliceSample clone() => deepCopy();
+  @$core.Deprecated('See https://github.com/google/protobuf.dart/issues/998.')
+  SliceSample copyWith(void Function(SliceSample) updates) =>
+      super.copyWith((message) => updates(message as SliceSample))
+          as SliceSample;
+
+  @$core.override
+  $pb.BuilderInfo get info_ => _i;
+
+  @$core.pragma('dart2js:noInline')
+  @$core.Deprecated('Use SliceSample() / SliceSample.new instead')
+  static SliceSample create() => SliceSample._();
+  static $pb.GeneratedMessage $_createMessage() => SliceSample._();
+  @$core.override
+  SliceSample createEmptyInstance() => SliceSample._();
+  @$core.pragma('dart2js:noInline')
+  static SliceSample getDefault() =>
+      _defaultInstance ??= $pb.GeneratedMessage.$_defaultFor<SliceSample>(
+          SliceSample.$_createMessage);
+  static SliceSample? _defaultInstance;
+
+  @$pb.TagNumber(1)
+  $core.String get path => $_getSZ(0);
+  @$pb.TagNumber(1)
+  set path($core.String value) => $_setString(0, value);
+  @$pb.TagNumber(1)
+  $core.bool hasPath() => $_has(0);
+  @$pb.TagNumber(1)
+  void clearPath() => $_clearField(1);
+
+  @$pb.TagNumber(2)
+  $core.int get count => $_getIZ(1);
+  @$pb.TagNumber(2)
+  set count($core.int value) => $_setUnsignedInt32(1, value);
+  @$pb.TagNumber(2)
+  $core.bool hasCount() => $_has(1);
+  @$pb.TagNumber(2)
+  void clearCount() => $_clearField(2);
+
+  @$pb.TagNumber(3)
+  $pb.PbList<SlicePoint> get points => $_getList(2);
 }
 
 /// The whole Kit after a list change, under the new names (a change renames drums: soundSources.<i> shifts with i),
@@ -7131,10 +7413,12 @@ class Waveform extends $pb.GeneratedMessage {
   @$pb.TagNumber(5)
   void clearEndFrame() => $_clearField(5);
 
+  /// About 2000 min/max pairs over the range (-1..1, every channel); one per frame when the range is shorter.
   @$pb.TagNumber(6)
   $pb.PbList<PeakPair> get peaks => $_getList(5);
 
-  /// the range is shorter
+  /// A wavetable's cycle length (E54): its clm chunk's, else 2048 for a mono WAV of whole 2048-frame cycles; 0 for a
+  /// sample.
   @$pb.TagNumber(7)
   $core.int get cycleFrames => $_getIZ(6);
   @$pb.TagNumber(7)
@@ -7144,7 +7428,6 @@ class Waveform extends $pb.GeneratedMessage {
   @$pb.TagNumber(7)
   void clearCycleFrames() => $_clearField(7);
 
-  /// 2048-frame cycles; 0 for a sample
   @$pb.TagNumber(8)
   $core.int get channels => $_getIZ(7);
   @$pb.TagNumber(8)
@@ -8292,11 +8575,11 @@ class SendDone extends $pb.GeneratedMessage {
   @$pb.TagNumber(4)
   void clearDelugePath() => $_clearField(4);
 
-  /// A send with samples (E55, spec-v2 §13.5):
+  /// A send with samples (E55, spec-v2 §13.5). The files now whole on the Deluge, in the order sent; the preset last,
+  /// only when ok. After a cancel or a failure, the samples that stay there.
   @$pb.TagNumber(5)
   $pb.PbList<$core.String> get sent => $_getList(4);
 
-  /// After a cancel or a failure, the samples that stay there.
   @$pb.TagNumber(6)
   $pb.PbList<$core.String> get present => $_getList(5);
 

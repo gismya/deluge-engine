@@ -136,6 +136,7 @@ bool decodeWav(const uint8_t* bytes, size_t size, WavAudio* out, std::string* er
 	}
 
 	out->sourceRate = rate;
+	out->sourceFrames = srcFrames;
 	out->sourceChannels = channels;
 	out->sourceBits = bits;
 	out->samples.assign(static_cast<size_t>(outFrames) * kChannels, 0);

@@ -9,6 +9,7 @@
 
 #include "server/card_folder.h"
 #include "server/devices.h"
+#include "server/editor_messages.h"
 #include "server/live_editor.h"
 #include "server/live_handler.h"
 
@@ -314,6 +315,28 @@ public:
 			}
 			done(std::move(r));
 		});
+	}
+	void sliceSample(const core::SliceRequest& request, std::function<void(core::KitChangeResult)> done) override {
+		post("slice " + request.path + " " + std::to_string(request.count) + " " + std::to_string(request.points.size()),
+		     [this, request, done = std::move(done)] {
+			     core::KitChangeResult r;
+			     if (!soundOpen) {
+				     r.error = "no sound is open";
+			     }
+			     else if (request.count == 0 && request.points.empty()) {
+				     r.error = "a SliceSample names a count or points, not both";
+			     }
+			     else {
+				     r.ok = true;
+				     r.state = state();
+				     r.state.kind = "kit";
+				     r.state.drums.push_back({"1", "sound", request.path});
+				     r.state.drums.push_back({"2", "sound", request.path});
+				     r.removedXml.push_back("<sound><name>ONE</name></sound>");
+				     r.removedSelected.push_back(true);
+			     }
+			     done(std::move(r));
+		     });
 	}
 	void loadDx7Patch(const core::Dx7LoadRequest& request, std::function<void(core::EditResult)> done) override {
 		post("load_dx7 " + std::to_string(request.index) + " " + request.bank + " " + std::to_string(request.drum),
@@ -1835,6 +1858,91 @@ void testLateFiles() {
 	CHECK(countRan(ran, "put SAMPLES/Other.wav RIFF other") == 0);
 }
 
+// E58: every SliceSample gets one reply, KitChanged or ErrorReply{slice_sample}, in queue order with Edits; the
+// request reaches the Engine as sent (points, transposes); a late sample is copied in first; set_drums carries its
+// drums and selection.
+void testSliceSampleRepliesInOrderWithEdits() {
+	TempCard card;
+	Rig rig;
+	rig.setCard(card.dir.string());
+	CHECK(rig.waitBooted());
+	epb::FromEngine msg;
+	auto slice = [&rig](uint32_t count) {
+		epb::ToEngine m;
+		m.mutable_slice_sample()->set_path("SAMPLES/Late.wav");
+		m.mutable_slice_sample()->set_count(count);
+		rig.send(m);
+	};
+	size_t at = rig.sender.size();
+	slice(4); // no sound open
+	CHECK(rig.sender.waitFor(epb::FromEngine::kError, &msg, &at));
+	CHECK(msg.error().command() == "slice_sample" && msg.error().message() == "no sound is open");
+
+	writeFile(card.dir / "SAMPLES/Late.wav", "RIFF late");
+	rig.firmware.hold(true);
+	const size_t from = rig.sender.size();
+	rig.openSound("KITS/A.XML");
+	rig.edit(1, "v", 2);
+	slice(4);
+	rig.edit(2, "v", 3);
+	slice(0);
+	rig.edit(3, "v", 4);
+	rig.firmware.hold(false);
+	std::vector<std::string> order;
+	size_t scan = from;
+	while (order.size() < 6) {
+		if (!rig.sender.waitFor(epb::FromEngine::KIND_NOT_SET, &msg, &scan, 10s, [](const epb::FromEngine& m) {
+			    return m.kind_case() == epb::FromEngine::kSoundOpened || m.kind_case() == epb::FromEngine::kSoundChanged
+			           || m.kind_case() == epb::FromEngine::kKitChanged || m.kind_case() == epb::FromEngine::kError;
+		    })) {
+			break;
+		}
+		switch (msg.kind_case()) {
+		case epb::FromEngine::kSoundOpened:
+			order.push_back("opened");
+			break;
+		case epb::FromEngine::kSoundChanged:
+			order.push_back(std::to_string(msg.sound_changed().seq()));
+			break;
+		case epb::FromEngine::kKitChanged: {
+			const epb::KitChanged& k = msg.kit_changed();
+			CHECK(k.drums_size() == 2 && k.drums(1).sample_path() == "SAMPLES/Late.wav");
+			CHECK(k.removed_xml_size() == 1 && k.removed_selected_size() == 1 && k.removed_selected(0));
+			order.push_back("kit");
+			break;
+		}
+		default:
+			order.push_back(msg.error().command());
+		}
+	}
+	CHECK((order == std::vector<std::string>{"opened", "1", "kit", "2", "slice_sample", "3"}));
+	const std::vector<std::string> ran = rig.firmware.ran();
+	const auto sliced = std::find(ran.rbegin(), ran.rend(), "slice SAMPLES/Late.wav 4 0"); // the second one's
+	CHECK(sliced != ran.rend() && sliced + 1 != ran.rend() && *(sliced + 1) == "put SAMPLES/Late.wav RIFF late");
+	// A KitChanged makes the recovery copy due, as a SoundChanged does.
+	CHECK(rig.sender.waitFor(epb::FromEngine::kSoundXml, &msg, &scan));
+
+	// The request's fields reach the Engine API as sent.
+	epb::SliceSample s;
+	s.set_path("SAMPLES/X.wav");
+	auto* p = s.add_points();
+	p->set_start(1000);
+	p->set_transpose(-30);
+	const core::SliceRequest r = srv::sliceRequestFrom(s);
+	CHECK(r.path == "SAMPLES/X.wav" && r.count == 0 && r.points.size() == 1 && r.points[0].start == 1000
+	      && r.points[0].transpose == -30);
+	epb::EditKit k;
+	k.mutable_set_drums()->add_xml("<sound/>");
+	k.mutable_set_drums()->add_xml("<midiOutput/>");
+	core::EditKitRequest e = srv::editKitRequestFrom(k);
+	CHECK(e.op == core::EditKitRequest::Op::SetDrums && e.drums.size() == 2 && e.drums[1] == "<midiOutput/>"
+	      && e.drumsSelected == -1);
+	k.mutable_set_drums()->set_selected(1);
+	CHECK(srv::editKitRequestFrom(k).drumsSelected == 1);
+	k.mutable_set_drums()->set_selected(-1);
+	CHECK(srv::editKitRequestFrom(k).drumsSelected == -2); // a sent negative index is out of range
+}
+
 } // namespace
 
 // E47 (spec-v2 §9): an `editor` pick is the Editor sound's XML as it is when its turn comes in the live queue (after
@@ -2379,6 +2487,7 @@ int main() {
 	testFxSong();
 	testEditRepliesOnePerEditInOrder();
 	testEditKitRepliesInOrderWithEdits();
+	testSliceSampleRepliesInOrderWithEdits();
 	testEditorMessages();
 	testEditorChannel();
 	testRefusedSetupIsNotKept();

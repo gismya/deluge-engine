@@ -397,7 +397,7 @@ struct SoundState {
 
 // A change to the Editor Kit's drum list (E52, spec-v2 §13.1). Indices count every drum, in file order.
 struct EditKitRequest {
-	enum class Op : uint8_t { AddDrum, RemoveDrum, MoveDrum };
+	enum class Op : uint8_t { AddDrum, RemoveDrum, MoveDrum, SetDrums };
 	Op op = Op::AddDrum;
 	int32_t after = -1;  // AddDrum: the new drum goes after this one; -1 puts it first
 	bool hasXml = false; // AddDrum: the drum's XML (a removed drum's, to put it back); without: the firmware's new drum
@@ -406,6 +406,20 @@ struct EditKitRequest {
 	int32_t index = 0;   // RemoveDrum
 	int32_t from = 0;    // MoveDrum
 	int32_t to = 0;
+	std::vector<std::string> drums; // SetDrums (E58): every drum's element, in order
+	int32_t drumsSelected = -1;     // SetDrums: the selected drum, an index into drums; -1 for none
+};
+
+// SliceSample (E58, spec-v2 §13.6): a WAV sliced into the drums of the one-drum Editor Kit, as the firmware's slicer
+// slices. `count` equal slices (region mode), or the manual points (manual mode): exactly one of them.
+struct SlicePoint {
+	int64_t start = 0;     // in the file's frames
+	int32_t transpose = 0; // semitones; clamped to -24..+24
+};
+struct SliceRequest {
+	std::string path; // the WAV's card path
+	int32_t count = 0;
+	std::vector<SlicePoint> points;
 };
 
 // The reply (KitChanged): the whole Kit as SoundOpened gives it, under the new names, and the XML of every drum the
@@ -524,6 +538,10 @@ public:
 	// stay). The Kit's held notes are released. Refused as a whole, changing nothing, when no Kit is open or an index
 	// or the XML is wrong.
 	KitChangeResult editKit(const EditKitRequest& request);
+	// Slices a WAV into the Editor Kit's drums (E58, spec-v2 §13.6), with the firmware slicer's own calls on the Kit
+	// (a host copy of Slicer::doSlice and its manual-points block). The Kit must have one sound drum; the result holds
+	// it as removedXml, so EditKitRequest::SetDrums puts it back. Refused as a whole, changing nothing, like editKit.
+	KitChangeResult sliceSample(const SliceRequest& request);
 	// Opens the Deluge's own new synth as the Editor sound (E50, spec-v2 §8.2: Blank's base): the firmware's
 	// Sound::setupAsBlankSynth, made as its UI makes a new synth, never read from a file. Otherwise as openSound.
 	SoundState openBlankSynth(const std::string& name);

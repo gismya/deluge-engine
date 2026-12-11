@@ -73,3 +73,6 @@ Part of the [implementation notes](../implementation-notes.md): `proto/engine.pr
   holding the broken text makes the client fail on the whole frame ("String field had bad UTF-8"). Cut with
   `utf8_text::cut` (code points, as card_folder counts them, never off a combining mark) and pass text that may hold a
   disk's bytes through `utf8_text::valid`; APFS also caps a name at 255 bytes, which 100 four-byte characters pass. (E53)
+- **A new editor message needs three switches:** `LiveEditor::takes` and `LiveEditor::handle`, and also the case list in
+  `LiveHandler::handle` that passes editor kinds on to the LiveEditor. Missing the last, the message falls through and
+  gets no reply at all, so a queue-order test only times out. (E58)

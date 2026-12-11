@@ -1,0 +1,9 @@
+{
+  "Slicer::doSlice": "aab7194bc0ddfa971fd95fbe98f63c4028e111fec60ee2fe76be81c29fbd3034",
+  "Slicer::buttonAction": "ad9a42a152eacbbcdb3a30da520c0bb47ab8db3e794fa2048d4810c31f1b6e0d",
+  "Slicer::selectEncoderAction": "b7a8912e836ec94f55d8a43f6f549d28959458baa5206de5093aa205d2e1dd5e",
+  "Slicer::verticalEncoderAction": "ba5782676f2afd272cba3d3b3a676e1333d474864c636d510a87b3829c75890e",
+  "SampleBrowser::claimAudioFileForInstrument": "62a83000615f6cb031522c5755f2d208aaf28f9de0b83338851ac4271826db34",
+  "SampleBrowser::canImportWholeKit": "337716356fc4b16f8b2d0054496d3cbf8e14d7e91a1d5c26f2f558feae23ac6c",
+  "checked_at_firmware": "b48f32701"
+}

@@ -168,6 +168,7 @@ class PlayerTests(unittest.TestCase):
         cls.card = tmp / "card"
         (cls.card / "SAMPLES").mkdir(parents=True)
         write_ramp(cls.card / "SAMPLES" / "Ramp.wav", 2.0, MARK_SAMPLE)
+        write_ramp(cls.card / "SAMPLES" / "Ramp22k.wav", 2.0, MARK_SAMPLE, rate=22050)
         cls.silence = tmp / "silence.wav"  # a clock: Positions without adding anything to the capture
         with wave.open(str(cls.silence), "wb") as w:
             w.setnchannels(2)
@@ -374,6 +375,45 @@ class PlayerTests(unittest.TestCase):
         self.assertEqual(sounding[-1][0] - sounding[0][0], cut - 1, "contiguous")
         tail = [f for _, f in sounding[-fade:]]
         self.assertTrue(all(abs(r) < MARK_SAMPLE for _, r in tail[-fade // 2:]), "it fades out")
+
+    def audition_range(self, path, start, end, ms=0):
+        """The frames one ranged .wav audition plays: (index in the capture, (left, right)) for each sounding frame."""
+        with Session(self.tmp.name, "--card", str(self.card)) as s:
+            s.send(audition=pb.Audition(path=path, note=60, velocity=100, ms=ms, start_frame=start, end_frame=end))
+            s.send(play=pb.Play(wav_path=str(self.silence), position_s=0.0))  # a clock, as above
+            s.positions_reaching(1.0)
+            s.send(stop=pb.Stop())
+            self.assertFalse([m for _, m in s.since(0, "error")])
+            frames = self.finish(s)
+        return [(i, f) for i, f in enumerate(frames) if f != (0, 0)]
+
+    def test_wav_audition_plays_a_frame_range(self):
+        """E58 (spec-v2 §13.6, hearing a slice): Audition's start_frame and end_frame, in the file's own frames."""
+        fade = 441
+        sounding = self.audition_range("SAMPLES/Ramp.wav", 22050, 33075)
+        self.assertEqual(len(sounding), 11025, "the range's frames")
+        self.assertEqual([f[0] for _, f in sounding[:3]], [22051, 22052, 22053], "from start_frame")
+        self.assertEqual(sounding[-fade - 1][1][0], 33075 - fade, "up to end_frame, its last frames faded")
+        self.assertEqual(sounding[-1][0] - sounding[0][0], 11025 - 1, "contiguous")
+        # A 22.05 kHz file: its frames, played at 44.1 kHz.
+        sounding = self.audition_range("SAMPLES/Ramp22k.wav", 11025, 22050)
+        self.assertEqual(len(sounding), 22050)
+        self.assertEqual(sounding[0][1][0], 11026, "source frame 11025 first")
+        # end_frame 0: to the file's end; ms still caps a range.
+        self.assertEqual(len(self.audition_range("SAMPLES/Ramp.wav", 88200 - 4410, 0)), 4410)
+        self.assertEqual(len(self.audition_range("SAMPLES/Ramp.wav", 4410, 44100, ms=100)), 4410)
+
+    def test_a_wav_audition_range_outside_the_file_is_an_error(self):
+        with Session(self.tmp.name, "--card", str(self.card)) as s:
+            for start, end, why in ((100, 100, "isn't before"), (200, 100, "isn't before"),
+                                    (0, 88201, "outside"), (88200, 0, "outside")):
+                m0 = s.mark()
+                s.send(audition=pb.Audition(path="SAMPLES/Ramp.wav", note=60, velocity=100, start_frame=start,
+                                            end_frame=end))
+                _, _, err = s.wait_for(lambda m: kind(m) == "error", since=m0)
+                self.assertEqual(err.error.command, "audition")
+                self.assertIn(why, err.error.message)
+            self.finish(s)
 
     def test_devices_at_start_and_set_devices_keeps_the_null_output(self):
         import subprocess

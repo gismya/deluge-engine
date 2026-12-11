@@ -23,8 +23,9 @@ enum ProtocolVersion {
   PROTOCOL_VERSION_UNSPECIFIED = 0;
   // 3: Kits in the editor (E52: EditKit, KitChanged, SoundOpened.drums). 4: samples (E53: ListFolder, FolderListing,
   // GetWaveform, Waveform, ImportSample, SampleImported, OpenSound.kit_from_sample). 5: DX7 banks (E54: ListDx7Bank,
-  // Dx7Bank, LoadDx7Patch)
-  PROTOCOL_VERSION_CURRENT = 5;
+  // Dx7Bank, LoadDx7Patch). 6: the slicer (E58:
+  // SliceSample, EditKit.set_drums, Audition.start_frame and end_frame)
+  PROTOCOL_VERSION_CURRENT = 6;
 }
 
 // ---- Envelopes (spec §7.1, spec-v2 §10) ----
@@ -70,6 +71,8 @@ message ToEngine {
     GetWaveform get_waveform = 24;
     ImportSample import_sample = 25;
 
+    // The slicer (spec-v2 §13.6)
+    SliceSample slice_sample = 26;
     // DX7 banks (spec-v2 §13.4, §10.9; E54). 26 is E58's SliceSample.
     ListDx7Bank list_dx7_bank = 27;
     LoadDx7Patch load_dx7_patch = 28;
@@ -152,6 +155,11 @@ message Audition {
   uint32 note = 2;     // MIDI note 0..127
   uint32 velocity = 3; // MIDI velocity 1..127
   uint32 ms = 4;       // audition duration in milliseconds
+  // A .wav's frame range, in the file's own frames (spec-v2 §13.6: hearing a slice before slicing). Both 0: the whole
+  // file, as before; end_frame 0: to the file's end. Refused (ErrorReply{audition}) when start_frame >= end_frame or
+  // the range passes the file's end. Ignored for a preset path. `ms` still caps how long it plays (0: the whole range).
+  uint32 start_frame = 5;
+  uint32 end_frame = 6;
 }
 
 message Note {
@@ -570,8 +578,33 @@ message EditKit {
     AddDrum add_drum = 1;
     RemoveDrum remove_drum = 2;
     MoveDrum move_drum = 3;
-    // set_drums (E58, spec-v2 §13.6) takes 4.
+    SetDrums set_drums = 4;
   }
+}
+
+// Replaces every drum of the Editor Kit (Kit FX untouched): the undo of a SliceSample (spec-v2 §13.6), and of a
+// set_drums. Its KitChanged's removed_xml holds every drum it replaced, with removed_selected beside each, so its own
+// undo is set_drums{xml: removed_xml, selected: the index removed_selected marks}.
+message SetDrums {
+  repeated string xml = 1;     // one drum element each, in order; at least one
+  optional int32 selected = 2; // the Kit's selected drum, an index into xml; absent: none is selected
+}
+
+// A manual slice point (spec-v2 §13.6): where the slice starts, in the file's frames, and its transpose in semitones
+// (clamped to -24..+24). Each slice ends where the next starts; the last at the file's end.
+message SlicePoint {
+  uint32 start = 1;
+  sint32 transpose = 2;
+}
+
+// Slices a WAV into the drums of the Editor Kit, which must have one drum (spec-v2 §13.6), as the firmware's slicer
+// does. Exactly one of: count, 2 to 256 equal slices (region mode); points, 1 to 64 in ascending order, no two equal,
+// each start below the file's length (manual mode). One reply, KitChanged (removed_xml: the one drum it replaced) or
+// ErrorReply{slice_sample}, in queue order with Edits and EditKits (§13.1).
+message SliceSample {
+  string path = 1;                 // the WAV's card path, e.g. "SAMPLES/Loops/Break.wav"
+  uint32 count = 2;                // region mode
+  repeated SlicePoint points = 3;  // manual mode
 }
 
 // The whole Kit after a list change, under the new names (a change renames drums: soundSources.<i> shifts with i),
@@ -627,10 +660,11 @@ message Waveform {
   uint32 sample_rate = 3;
   uint64 start_frame = 4;       // the range as sent; 0 and `frames` when none was
   uint64 end_frame = 5;
-  repeated PeakPair peaks = 6;  // about 2000 min/max pairs over the range (-1..1, every channel); one per frame when
-                                // the range is shorter
-  uint32 cycle_frames = 7;      // a wavetable's cycle length (E54): its clm chunk's, else 2048 for a mono WAV of whole
-                                // 2048-frame cycles; 0 for a sample
+  // About 2000 min/max pairs over the range (-1..1, every channel); one per frame when the range is shorter.
+  repeated PeakPair peaks = 6;
+  // A wavetable's cycle length (E54): its clm chunk's, else 2048 for a mono WAV of whole 2048-frame cycles; 0 for a
+  // sample.
+  uint32 cycle_frames = 7;
   uint32 channels = 8;          // the file's channels (G32 shows mono or stereo)
 }
 
@@ -728,9 +762,9 @@ message SendDone {
   bool ok = 2;
   string error = 3;
   string deluge_path = 4;
-  // A send with samples (E55, spec-v2 §13.5):
-  repeated string sent = 5;    // the files now whole on the Deluge, in the order sent; the preset last, only when ok.
-                               // After a cancel or a failure, the samples that stay there.
+  // A send with samples (E55, spec-v2 §13.5). The files now whole on the Deluge, in the order sent; the preset last,
+  // only when ok. After a cancel or a failure, the samples that stay there.
+  repeated string sent = 5;
   repeated string present = 6; // samples the Deluge had already (same path and size): not sent
   // A sample the Deluge has at the same path with another size: a different file, never replaced. Nothing was sent.
   message SizeClash {

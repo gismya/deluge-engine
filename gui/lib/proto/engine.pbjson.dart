@@ -20,14 +20,14 @@ const ProtocolVersion$json = {
   '1': 'ProtocolVersion',
   '2': [
     {'1': 'PROTOCOL_VERSION_UNSPECIFIED', '2': 0},
-    {'1': 'PROTOCOL_VERSION_CURRENT', '2': 5},
+    {'1': 'PROTOCOL_VERSION_CURRENT', '2': 6},
   ],
 };
 
 /// Descriptor for `ProtocolVersion`. Decode as a `google.protobuf.EnumDescriptorProto`.
 final $typed_data.Uint8List protocolVersionDescriptor = $convert.base64Decode(
     'Cg9Qcm90b2NvbFZlcnNpb24SIAocUFJPVE9DT0xfVkVSU0lPTl9VTlNQRUNJRklFRBAAEhwKGF'
-    'BST1RPQ09MX1ZFUlNJT05fQ1VSUkVOVBAF');
+    'BST1RPQ09MX1ZFUlNJT05fQ1VSUkVOVBAG');
 
 @$core.Deprecated('Use toEngineDescriptor instead')
 const ToEngine$json = {
@@ -259,6 +259,15 @@ const ToEngine$json = {
       '10': 'importSample'
     },
     {
+      '1': 'slice_sample',
+      '3': 26,
+      '4': 1,
+      '5': 11,
+      '6': '.deluge.engine.proto.SliceSample',
+      '9': 0,
+      '10': 'sliceSample'
+    },
+    {
       '1': 'list_dx7_bank',
       '3': 27,
       '4': 1,
@@ -312,10 +321,11 @@ final $typed_data.Uint8List toEngineDescriptor = $convert.base64Decode(
     'VsdWdlLmVuZ2luZS5wcm90by5MaXN0Rm9sZGVySABSCmxpc3RGb2xkZXISRQoMZ2V0X3dhdmVm'
     'b3JtGBggASgLMiAuZGVsdWdlLmVuZ2luZS5wcm90by5HZXRXYXZlZm9ybUgAUgtnZXRXYXZlZm'
     '9ybRJICg1pbXBvcnRfc2FtcGxlGBkgASgLMiEuZGVsdWdlLmVuZ2luZS5wcm90by5JbXBvcnRT'
-    'YW1wbGVIAFIMaW1wb3J0U2FtcGxlEkYKDWxpc3RfZHg3X2JhbmsYGyABKAsyIC5kZWx1Z2UuZW'
-    '5naW5lLnByb3RvLkxpc3REeDdCYW5rSABSC2xpc3REeDdCYW5rEkkKDmxvYWRfZHg3X3BhdGNo'
-    'GBwgASgLMiEuZGVsdWdlLmVuZ2luZS5wcm90by5Mb2FkRHg3UGF0Y2hIAFIMbG9hZER4N1BhdG'
-    'NoQgYKBGtpbmQ=');
+    'YW1wbGVIAFIMaW1wb3J0U2FtcGxlEkUKDHNsaWNlX3NhbXBsZRgaIAEoCzIgLmRlbHVnZS5lbm'
+    'dpbmUucHJvdG8uU2xpY2VTYW1wbGVIAFILc2xpY2VTYW1wbGUSRgoNbGlzdF9keDdfYmFuaxgb'
+    'IAEoCzIgLmRlbHVnZS5lbmdpbmUucHJvdG8uTGlzdER4N0JhbmtIAFILbGlzdER4N0JhbmsSSQ'
+    'oObG9hZF9keDdfcGF0Y2gYHCABKAsyIS5kZWx1Z2UuZW5naW5lLnByb3RvLkxvYWREeDdQYXRj'
+    'aEgAUgxsb2FkRHg3UGF0Y2hCBgoEa2luZA==');
 
 @$core.Deprecated('Use fromEngineDescriptor instead')
 const FromEngine$json = {
@@ -683,13 +693,16 @@ const Audition$json = {
     {'1': 'note', '3': 2, '4': 1, '5': 13, '10': 'note'},
     {'1': 'velocity', '3': 3, '4': 1, '5': 13, '10': 'velocity'},
     {'1': 'ms', '3': 4, '4': 1, '5': 13, '10': 'ms'},
+    {'1': 'start_frame', '3': 5, '4': 1, '5': 13, '10': 'startFrame'},
+    {'1': 'end_frame', '3': 6, '4': 1, '5': 13, '10': 'endFrame'},
   ],
 };
 
 /// Descriptor for `Audition`. Decode as a `google.protobuf.DescriptorProto`.
 final $typed_data.Uint8List auditionDescriptor = $convert.base64Decode(
     'CghBdWRpdGlvbhISCgRwYXRoGAEgASgJUgRwYXRoEhIKBG5vdGUYAiABKA1SBG5vdGUSGgoIdm'
-    'Vsb2NpdHkYAyABKA1SCHZlbG9jaXR5Eg4KAm1zGAQgASgNUgJtcw==');
+    'Vsb2NpdHkYAyABKA1SCHZlbG9jaXR5Eg4KAm1zGAQgASgNUgJtcxIfCgtzdGFydF9mcmFtZRgF'
+    'IAEoDVIKc3RhcnRGcmFtZRIbCgllbmRfZnJhbWUYBiABKA1SCGVuZEZyYW1l');
 
 @$core.Deprecated('Use noteDescriptor instead')
 const Note$json = {
@@ -2043,6 +2056,15 @@ const EditKit$json = {
       '9': 0,
       '10': 'moveDrum'
     },
+    {
+      '1': 'set_drums',
+      '3': 4,
+      '4': 1,
+      '5': 11,
+      '6': '.deluge.engine.proto.SetDrums',
+      '9': 0,
+      '10': 'setDrums'
+    },
   ],
   '8': [
     {'1': 'change'},
@@ -2054,7 +2076,70 @@ final $typed_data.Uint8List editKitDescriptor = $convert.base64Decode(
     'CgdFZGl0S2l0EjkKCGFkZF9kcnVtGAEgASgLMhwuZGVsdWdlLmVuZ2luZS5wcm90by5BZGREcn'
     'VtSABSB2FkZERydW0SQgoLcmVtb3ZlX2RydW0YAiABKAsyHy5kZWx1Z2UuZW5naW5lLnByb3Rv'
     'LlJlbW92ZURydW1IAFIKcmVtb3ZlRHJ1bRI8Cgltb3ZlX2RydW0YAyABKAsyHS5kZWx1Z2UuZW'
-    '5naW5lLnByb3RvLk1vdmVEcnVtSABSCG1vdmVEcnVtQggKBmNoYW5nZQ==');
+    '5naW5lLnByb3RvLk1vdmVEcnVtSABSCG1vdmVEcnVtEjwKCXNldF9kcnVtcxgEIAEoCzIdLmRl'
+    'bHVnZS5lbmdpbmUucHJvdG8uU2V0RHJ1bXNIAFIIc2V0RHJ1bXNCCAoGY2hhbmdl');
+
+@$core.Deprecated('Use setDrumsDescriptor instead')
+const SetDrums$json = {
+  '1': 'SetDrums',
+  '2': [
+    {'1': 'xml', '3': 1, '4': 3, '5': 9, '10': 'xml'},
+    {
+      '1': 'selected',
+      '3': 2,
+      '4': 1,
+      '5': 5,
+      '9': 0,
+      '10': 'selected',
+      '17': true
+    },
+  ],
+  '8': [
+    {'1': '_selected'},
+  ],
+};
+
+/// Descriptor for `SetDrums`. Decode as a `google.protobuf.DescriptorProto`.
+final $typed_data.Uint8List setDrumsDescriptor = $convert.base64Decode(
+    'CghTZXREcnVtcxIQCgN4bWwYASADKAlSA3htbBIfCghzZWxlY3RlZBgCIAEoBUgAUghzZWxlY3'
+    'RlZIgBAUILCglfc2VsZWN0ZWQ=');
+
+@$core.Deprecated('Use slicePointDescriptor instead')
+const SlicePoint$json = {
+  '1': 'SlicePoint',
+  '2': [
+    {'1': 'start', '3': 1, '4': 1, '5': 13, '10': 'start'},
+    {'1': 'transpose', '3': 2, '4': 1, '5': 17, '10': 'transpose'},
+  ],
+};
+
+/// Descriptor for `SlicePoint`. Decode as a `google.protobuf.DescriptorProto`.
+final $typed_data.Uint8List slicePointDescriptor = $convert.base64Decode(
+    'CgpTbGljZVBvaW50EhQKBXN0YXJ0GAEgASgNUgVzdGFydBIcCgl0cmFuc3Bvc2UYAiABKBFSCX'
+    'RyYW5zcG9zZQ==');
+
+@$core.Deprecated('Use sliceSampleDescriptor instead')
+const SliceSample$json = {
+  '1': 'SliceSample',
+  '2': [
+    {'1': 'path', '3': 1, '4': 1, '5': 9, '10': 'path'},
+    {'1': 'count', '3': 2, '4': 1, '5': 13, '10': 'count'},
+    {
+      '1': 'points',
+      '3': 3,
+      '4': 3,
+      '5': 11,
+      '6': '.deluge.engine.proto.SlicePoint',
+      '10': 'points'
+    },
+  ],
+};
+
+/// Descriptor for `SliceSample`. Decode as a `google.protobuf.DescriptorProto`.
+final $typed_data.Uint8List sliceSampleDescriptor = $convert.base64Decode(
+    'CgtTbGljZVNhbXBsZRISCgRwYXRoGAEgASgJUgRwYXRoEhQKBWNvdW50GAIgASgNUgVjb3VudB'
+    'I3CgZwb2ludHMYAyADKAsyHy5kZWx1Z2UuZW5naW5lLnByb3RvLlNsaWNlUG9pbnRSBnBvaW50'
+    'cw==');
 
 @$core.Deprecated('Use kitChangedDescriptor instead')
 const KitChanged$json = {

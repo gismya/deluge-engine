@@ -27,7 +27,9 @@ namespace deluge::engine::pump {
 // A decoded file: interleaved stereo int32 at 44.1 kHz. Immutable once shared.
 struct Track {
 	std::string path;
-	std::vector<int32_t> samples;
+	std::vector<int32_t> samples; // interleaved stereo at kSampleRate
+	uint32_t sourceRate = 0;      // the file's own rate and frames (an Audition's range is in them)
+	uint64_t sourceFrames = 0;
 	size_t frames() const { return samples.size() / 2; }
 };
 

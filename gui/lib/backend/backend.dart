@@ -174,11 +174,16 @@ extension BackendCommands on Backend {
     );
   }
 
+  /// Audition (spec §7.4). For a .wav, [startFrame] and [endFrame] pick a
+  /// range in the file's own frames (spec-v2 §13.6: hearing a slice); both
+  /// 0 is the whole file, [endFrame] 0 its end.
   Future<void> audition({
     required String path,
     int note = 60,
     int velocity = 100,
     int ms = 600,
+    int startFrame = 0,
+    int endFrame = 0,
   }) =>
       send(
         pb.ToEngine(
@@ -187,6 +192,8 @@ extension BackendCommands on Backend {
             note: note,
             velocity: velocity,
             ms: ms,
+            startFrame: startFrame,
+            endFrame: endFrame,
           ),
         ),
       );
@@ -303,6 +310,43 @@ extension BackendCommands on Backend {
         pb.ToEngine(
           editKit: pb.EditKit(
             moveDrum: pb.MoveDrum(fromIndex: from, toIndex: to),
+          ),
+        ),
+      );
+
+  /// EditKit{set_drums} (spec-v2 §13.1, §13.6): every drum replaced by [xml]
+  /// (drum elements, in order), drum [selected] the Kit's selected drum or
+  /// none for null. The undo of a slice passes back its `removed_xml` and
+  /// the index its `removed_selected` marks. One reply: KitChanged or
+  /// ErrorReply{edit_kit}.
+  Future<void> setDrums(List<String> xml, {int? selected}) => send(
+        pb.ToEngine(
+          editKit: pb.EditKit(
+            setDrums: selected == null
+                ? pb.SetDrums(xml: xml)
+                : pb.SetDrums(xml: xml, selected: selected),
+          ),
+        ),
+      );
+
+  /// SliceSample (spec-v2 §13.6): the card WAV [path] sliced into the
+  /// one-drum Editor Kit's drums, [count] equal slices or the manual
+  /// [points] as (start frame, transpose) pairs. One reply: KitChanged
+  /// (`removed_xml`: the drum it replaced) or ErrorReply{slice_sample}.
+  Future<void> sliceSample(
+    String path, {
+    int count = 0,
+    List<(int, int)> points = const [],
+  }) =>
+      send(
+        pb.ToEngine(
+          sliceSample: pb.SliceSample(
+            path: path,
+            count: count,
+            points: [
+              for (final (start, transpose) in points)
+                pb.SlicePoint(start: start, transpose: transpose),
+            ],
           ),
         ),
       );

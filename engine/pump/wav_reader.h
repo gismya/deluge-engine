@@ -19,6 +19,7 @@ struct WavAudio {
 	uint32_t sourceRate = 0;      // the file's own rate
 	uint16_t sourceChannels = 0;
 	uint16_t sourceBits = 0;
+	uint64_t sourceFrames = 0;    // the file's own frames
 
 	size_t frames() const { return samples.size() / 2; }
 };
