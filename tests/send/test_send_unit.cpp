@@ -1,4 +1,5 @@
-// C++ unit tests for smSysex packing, framing, UDP link, and the Deluge file sender (E48, spec-v2 §7.1-§7.3).
+// C++ unit tests for smSysex packing, framing, UDP link, and the Deluge file sender (E48, spec-v2 §7.1-§7.3), with
+// samples (E55, §13.5).
 
 #include "send/link.h"
 #include "send/sender.h"
@@ -8,6 +9,7 @@
 #include <algorithm>
 #include <atomic>
 #include <chrono>
+#include <cctype>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -62,6 +64,12 @@ public:
 		bool useJsonReplyForSession = false; // firmware uses 0x04/msgId 0; test both
 		// `close` of this fid answers FR_DISK_ERR and leaves the handle open (0: never).
 		uint32_t failCloseFid = 0;
+		int dropDirReplies = 0;     // this many `dir` requests get no reply
+		size_t maxDirReplyBytes = 0; // a longer `dir` reply is dropped whole, as over DIN (0: no limit)
+		std::vector<std::string> hideFromDir; // names `dir` leaves out, though the files are there
+		bool unparsableDirEntry = false;      // each `dir` list starts with an entry that has no name
+		// After an `open` for reading of this path answers "no file", the file appears (the Deluge recorded it).
+		std::string appearsAfterProbe;
 	};
 
 	Faults faults;
@@ -73,6 +81,7 @@ public:
 	int closeCalls = 0;
 	int sessionCalls = 0;
 	int writeOpenCalls = 0;
+	int dirCalls = 0;
 	bool injectNoiseBeforeReply = false;
 
 	struct OpenFile {
@@ -236,6 +245,10 @@ public:
 				if (it == files.end()) {
 					const std::string body = "{\"^open\": {\n\"fid\": 0,\n\"size\": 0,\n\"err\": 4}}";
 					reply("open_r", makeReply(snd::kCmdJsonReply, msgId, body));
+					if (!faults.appearsAfterProbe.empty() && path == faults.appearsAfterProbe) {
+						files[path] = std::vector<uint8_t>(321, 0x5A);
+						faults.appearsAfterProbe.clear();
+					}
 				}
 				else {
 					const uint32_t fid = nextFid++;
@@ -338,6 +351,64 @@ public:
 			                         + ",\n\"addr\": " + std::to_string(addr)
 			                         + ",\n\"size\": " + std::to_string(chunk.size()) + ",\n\"err\": 0}}";
 			replies.push_back(makeReply(snd::kCmdJsonReply, msgId, body, &chunk));
+			return true;
+		}
+
+		if (json.find("{\"dir\":") == 0) {
+			// As smSysex::getDirEntries answers: a folder's entries (files, then subfolders, as FAT holds them in no
+			// set order) from `offset`, at most 25.
+			++dirCalls;
+			const std::string path = extractStr(json, "path");
+			const int offset = extractInt(json, "offset", 0);
+			const int lines = std::min(extractInt(json, "lines", 20), 25);
+			log.push_back("dir:" + path + ":" + std::to_string(offset));
+			if (faults.dropDirReplies > 0) {
+				--faults.dropDirReplies;
+				return true;
+			}
+			// FAT finds a folder whatever the case.
+			const auto upper = [](std::string t) {
+				for (char& c : t) {
+					c = static_cast<char>(std::toupper(static_cast<unsigned char>(c)));
+				}
+				return t;
+			};
+			const std::string prefix = path == "/" ? "/" : path + "/";
+			std::vector<std::pair<std::string, std::pair<size_t, int>>> entries;
+			for (const auto& [filePath, bytes] : files) {
+				if (upper(filePath).rfind(upper(prefix), 0) != 0) {
+					continue;
+				}
+				const std::string rest = filePath.substr(prefix.size());
+				const size_t slash = rest.find('/');
+				if (slash == std::string::npos) {
+					if (std::find(faults.hideFromDir.begin(), faults.hideFromDir.end(), rest)
+					    == faults.hideFromDir.end()) {
+						entries.push_back({rest, {bytes.size(), 0x20}});
+					}
+				}
+				else if (std::none_of(entries.begin(), entries.end(),
+				                      [&](const auto& e) { return e.first == rest.substr(0, slash); })) {
+					entries.push_back({rest.substr(0, slash), {0, 0x10}});
+				}
+			}
+			const int err = entries.empty() && path != "/" ? snd::kFrNoPath : snd::kFrOk;
+			std::string body = "{\"^dir\": {\n\"list\": [";
+			if (faults.unparsableDirEntry && err == snd::kFrOk) {
+				body += "\n{\"size\": 7, \"attr\": 32},";
+			}
+			for (int i = offset; err == snd::kFrOk && i < static_cast<int>(entries.size()) && i < offset + lines; ++i) {
+				body += std::string(i == offset ? "" : ",") + "\n{\"name\": \"" + entries[i].first
+				        + "\", \"size\": " + std::to_string(entries[i].second.first)
+				        + ", \"date\": 23140, \"time\": 0, \"attr\": " + std::to_string(entries[i].second.second)
+				        + "}";
+			}
+			body += "],\n\"err\": " + std::to_string(err) + "}}";
+			std::vector<uint8_t> frame = makeReply(snd::kCmdJsonReply, msgId, body);
+			if (faults.maxDirReplyBytes != 0 && frame.size() > faults.maxDirReplyBytes) {
+				return true;
+			}
+			reply("dir", std::move(frame));
 			return true;
 		}
 
@@ -1094,6 +1165,505 @@ void testStaleReplyFromTimedOutAttemptIsIgnored() {
 
 } // namespace
 
+// ---- Sending with samples (E55, spec-v2 §13.5) ----
+
+void testSamplePathsIn() {
+	const std::string xml = "<sound>\n<osc1 type=\"sample\" fileName=\"SAMPLES/A/One.wav\">\n</osc1>\n"
+	                        "<osc2>\n<fileName>SAMPLES/B/Two.WAV</fileName>\n</osc2>\n"
+	                        "<sampleRanges><sampleRange rangeTopNote=\"60\" fileName = 'SAMPLES/C/Three.aif'/>"
+	                        "<sampleRange fileName=\"samples/a/one.WAV\"/></sampleRanges>\n"
+	                        "<audioClip audioFileName=\"SAMPLES/Not/This.wav\" />\n"
+	                        "<osc3 fileName=\"\"/>\n</sound>\n";
+	const std::vector<std::string> got = snd::samplePathsIn(xml);
+	const std::vector<std::string> want = {"SAMPLES/A/One.wav", "SAMPLES/B/Two.WAV", "SAMPLES/C/Three.aif"};
+	CHECK(got == want);
+	CHECK(snd::samplePathsIn("<sound><osc1 type=\"saw\"/></sound>").empty());
+}
+
+// A card folder of its own for each test, with `files` (card path -> bytes), removed at the end.
+struct TempCard {
+	std::filesystem::path dir;
+	explicit TempCard(const std::string& name, const std::map<std::string, std::vector<uint8_t>>& files) {
+		dir = std::filesystem::temp_directory_path()
+		      / ("e55-" + name + "-" + std::to_string(static_cast<long>(::getpid())));
+		std::filesystem::remove_all(dir);
+		for (const auto& [path, bytes] : files) {
+			put(path, bytes);
+		}
+	}
+	void put(const std::string& path, const std::vector<uint8_t>& bytes) const {
+		std::filesystem::create_directories((dir / path).parent_path());
+		std::ofstream out(dir / path, std::ios::binary);
+		out.write(reinterpret_cast<const char*>(bytes.data()), static_cast<std::streamsize>(bytes.size()));
+	}
+	~TempCard() { std::filesystem::remove_all(dir); }
+};
+
+std::vector<uint8_t> textBytes(const std::string& s) {
+	return {s.begin(), s.end()};
+}
+
+std::vector<uint8_t> pattern(size_t n, uint8_t seed) {
+	std::vector<uint8_t> out(n);
+	for (size_t i = 0; i < n; ++i) {
+		out[i] = static_cast<uint8_t>((i * 131 + seed) & 0xFF);
+	}
+	return out;
+}
+
+snd::LinkFactory forwardTo(MockDelugeLink& mock) {
+	return [&mock](std::string*) -> std::unique_ptr<snd::SysexLink> {
+		struct Forward final : snd::SysexLink {
+			explicit Forward(snd::SysexLink& to) : to_(to) {}
+			bool send(const uint8_t* d, size_t n, std::string* e) override { return to_.send(d, n, e); }
+			bool receive(std::vector<uint8_t>& o, std::chrono::milliseconds t, std::string* e) override {
+				return to_.receive(o, t, e);
+			}
+			snd::SysexLink& to_;
+		};
+		return std::make_unique<Forward>(mock);
+	};
+}
+
+const std::string kTwoSamplePreset = "<sound>\n<osc1 type=\"sample\">\n<fileName>SAMPLES/E55/Kick.wav</fileName>\n"
+                                     "</osc1>\n<osc2 type=\"sample\" fileName=\"SAMPLES/E55/Snare.wav\">\n</osc2>\n"
+                                     "</sound>\n";
+
+// Index of the first log line starting with `prefix`, or -1.
+int logIndex(const MockDelugeLink& mock, const std::string& prefix) {
+	for (size_t i = 0; i < mock.log.size(); ++i) {
+		if (mock.log[i].rfind(prefix, 0) == 0) {
+			return static_cast<int>(i);
+		}
+	}
+	return -1;
+}
+
+void testSendsOnlyTheMissingSampleThenThePresetLast() {
+	const auto kick = pattern(1300, 1);
+	const auto snare = pattern(1100, 2);
+	const auto preset = textBytes(kTwoSamplePreset);
+	TempCard card("missing", {{"SAMPLES/E55/Kick.wav", kick}, {"SAMPLES/E55/Snare.wav", snare},
+	                          {"SYNTHS/E55 Two.XML", preset}});
+	MockDelugeLink mock;
+	// The Deluge's kick has the same size and other bytes: judged by path and size, it isn't sent.
+	const auto delugeKick = pattern(1300, 9);
+	mock.files["/SAMPLES/E55/Kick.wav"] = delugeKick;
+	std::vector<snd::SendProgress> progress;
+	std::vector<std::vector<snd::PlannedFile>> plans;
+	snd::SendOptions opts;
+	opts.timeout = std::chrono::milliseconds(20);
+	opts.onProgress = [&](const snd::SendProgress& p) {
+		progress.push_back(p);
+		CHECK(p.plan != nullptr);
+		if (p.plan != nullptr && !p.plan->files.empty()) {
+			plans.push_back(p.plan->files);
+			CHECK(p.plan->present == std::vector<std::string>{"SAMPLES/E55/Kick.wav"});
+		}
+	};
+
+	const auto res = snd::sendCardFileVia(forwardTo(mock), card.dir.string(), "SYNTHS/E55 Two.XML", opts);
+	CHECK(res.status == snd::SendStatus::Ok);
+	CHECK(res.delugePath == "SYNTHS/E55 Two.XML");
+	CHECK(res.sent == (std::vector<std::string>{"SAMPLES/E55/Snare.wav", "SYNTHS/E55 Two.XML"}));
+	CHECK(res.present == std::vector<std::string>{"SAMPLES/E55/Kick.wav"});
+	CHECK(res.bytesSent == snare.size() + preset.size());
+	CHECK(mock.files["/SAMPLES/E55/Kick.wav"] == delugeKick);
+	CHECK(mock.files["/SAMPLES/E55/Snare.wav"] == snare);
+	CHECK(mock.files["/SYNTHS/E55 Two.XML"] == preset);
+	CHECK(mock.sessionCalls == 1);
+	CHECK(mock.dirCalls == 1); // one folder
+	CHECK(logIndex(mock, "open_w:/SAMPLES/E55/Kick.wav") == -1);
+	CHECK(logIndex(mock, "dir:/SAMPLES/E55:0") < logIndex(mock, "open_r:/SYNTHS/E55 Two.XML"));
+	CHECK(logIndex(mock, "open_r:/SYNTHS/E55 Two.XML") < logIndex(mock, "open_w:/SAMPLES/E55/Snare.wav"));
+	CHECK(logIndex(mock, "open_w:/SAMPLES/E55/Snare.wav") < logIndex(mock, "open_w:/SYNTHS/E55 Two.XML"));
+
+	// Progress counts every byte sent, over both files, file by file.
+	const uint64_t total = snare.size() + preset.size();
+	CHECK(!progress.empty());
+	// The first, while the Deluge is checked, has no files yet.
+	CHECK(!progress.empty() && progress.front().plan != nullptr && progress.front().plan == progress.back().plan);
+	CHECK(progress.front().totalBytes == 0 && plans.size() + 1 == progress.size());
+	progress.erase(progress.begin());
+	CHECK(std::all_of(progress.begin(), progress.end(), [&](const auto& p) { return p.totalBytes == total; }));
+	CHECK(progress.back().doneBytes == total);
+	CHECK(progress.front().doneBytes == 0 && progress.front().current == 0);
+	for (size_t i = 1; i < progress.size(); ++i) {
+		CHECK(progress[i].doneBytes >= progress[i - 1].doneBytes);
+		CHECK(progress[i].current >= progress[i - 1].current);
+	}
+	const auto presetStart =
+	    std::find_if(progress.begin(), progress.end(), [](const auto& p) { return p.current == 1; });
+	CHECK(presetStart != progress.end() && presetStart->doneBytes == snare.size() && presetStart->fileDoneBytes == 0);
+	CHECK(!plans.empty() && plans.front().size() == 2 && plans.front()[0].cardPath == "SAMPLES/E55/Snare.wav"
+	      && plans.front()[0].size == snare.size() && plans.front()[1].cardPath == "SYNTHS/E55 Two.XML");
+}
+
+void testSampleOfAnotherSizeStopsBeforeWritingAnything() {
+	const auto kick = pattern(1300, 1);
+	const auto snare = pattern(1100, 2);
+	TempCard card("clash", {{"SAMPLES/E55/Kick.wav", kick}, {"SAMPLES/E55/Snare.wav", snare},
+	                        {"SYNTHS/E55 Two.XML", textBytes(kTwoSamplePreset)}});
+	for (const auto policy : {snd::ClashPolicy::Ask, snd::ClashPolicy::Replace}) {
+		MockDelugeLink mock;
+		mock.files["/SAMPLES/E55/Snare.wav"] = pattern(999, 3);
+		mock.files["/SYNTHS/E55 Two.XML"] = textBytes("old"); // the preset's own clash comes after
+		snd::SendOptions opts;
+		opts.timeout = std::chrono::milliseconds(20);
+		opts.onClash = policy;
+		const auto res = snd::sendCardFileVia(forwardTo(mock), card.dir.string(), "SYNTHS/E55 Two.XML", opts);
+		CHECK(res.status == snd::SendStatus::Error);
+		CHECK(res.error.find("nothing was sent") != std::string::npos);
+		CHECK(res.error.find("SAMPLES/E55/Snare.wav (1100 bytes here, 999 on the Deluge)") != std::string::npos);
+		CHECK(res.sizeClashes.size() == 1);
+		if (res.sizeClashes.size() == 1) {
+			CHECK(res.sizeClashes[0].cardPath == "SAMPLES/E55/Snare.wav");
+			CHECK(res.sizeClashes[0].size == 1100 && res.sizeClashes[0].delugeSize == 999);
+		}
+		CHECK(res.sent.empty());
+		CHECK(mock.writeOpenCalls == 0 && mock.writeCalls == 0 && mock.deleteCalls == 0);
+		CHECK(mock.files["/SAMPLES/E55/Snare.wav"] == pattern(999, 3));
+		CHECK(mock.files.find("/SAMPLES/E55/Kick.wav") == mock.files.end());
+		CHECK(mock.files["/SYNTHS/E55 Two.XML"] == textBytes("old"));
+	}
+}
+
+void testCancelDuringASampleLeavesNoPartialFileAndNoPreset() {
+	const auto kick = pattern(1300, 1);
+	const auto snare = pattern(2000, 2); // 4 blocks
+	TempCard card("cancel", {{"SAMPLES/E55/Kick.wav", kick}, {"SAMPLES/E55/Snare.wav", snare},
+	                         {"SYNTHS/E55 Two.XML", textBytes(kTwoSamplePreset)}});
+	MockDelugeLink mock;
+	bool cancel = false;
+	snd::SendOptions opts;
+	opts.timeout = std::chrono::milliseconds(20);
+	opts.isCancelled = [&] { return cancel; };
+	opts.onProgress = [&](const snd::SendProgress& p) {
+		if (p.plan != nullptr && p.current < p.plan->files.size()
+		    && p.plan->files[p.current].cardPath == "SAMPLES/E55/Snare.wav" && p.fileDoneBytes >= 512) {
+			cancel = true;
+		}
+	};
+	const auto res = snd::sendCardFileVia(forwardTo(mock), card.dir.string(), "SYNTHS/E55 Two.XML", opts);
+	CHECK(res.status == snd::SendStatus::Cancelled);
+	CHECK(res.error.rfind("cancelled; partial file removed", 0) == 0);
+	CHECK(res.error.find("the preset wasn't sent") != std::string::npos);
+	CHECK(res.error.find("; 1 sample sent before it stays on the Deluge") != std::string::npos);
+	CHECK(res.sent == std::vector<std::string>{"SAMPLES/E55/Kick.wav"});
+	CHECK(mock.files["/SAMPLES/E55/Kick.wav"] == kick); // a whole sample stays
+	CHECK(mock.files.find("/SAMPLES/E55/Snare.wav") == mock.files.end());
+	CHECK(mock.files.find("/SYNTHS/E55 Two.XML") == mock.files.end());
+	CHECK(mock.openWriteHandles() == 0);
+
+	// A cancel that comes as a file starts stops before its open: nothing is partial.
+	MockDelugeLink between;
+	bool stopNow = false;
+	opts.isCancelled = [&] { return stopNow; };
+	opts.onProgress = [&](const snd::SendProgress& p) {
+		if (p.current == 1 && p.fileDoneBytes == 0) {
+			stopNow = true;
+		}
+	};
+	const auto res2 = snd::sendCardFileVia(forwardTo(between), card.dir.string(), "SYNTHS/E55 Two.XML", opts);
+	CHECK(res2.status == snd::SendStatus::Cancelled);
+	CHECK(res2.error.find("cancelled") != std::string::npos);
+	CHECK(res2.error.find("the preset wasn't sent") != std::string::npos);
+	CHECK(res2.sent == std::vector<std::string>{"SAMPLES/E55/Kick.wav"});
+	CHECK(between.files.find("/SYNTHS/E55 Two.XML") == between.files.end());
+	CHECK(between.files.find("/SAMPLES/E55/Snare.wav") == between.files.end());
+	CHECK(between.writeOpenCalls == 1 && between.deleteCalls == 0);
+}
+
+void testSampleNeitherSideHasStopsAndOneOnlyTheDelugeHasIsKept() {
+	TempCard card("absent", {{"SYNTHS/E55 Two.XML", textBytes(kTwoSamplePreset)},
+	                         {"SAMPLES/E55/Snare.wav", pattern(700, 2)}});
+	MockDelugeLink mock;
+	snd::SendOptions opts;
+	opts.timeout = std::chrono::milliseconds(20);
+	const auto res = snd::sendCardFileVia(forwardTo(mock), card.dir.string(), "SYNTHS/E55 Two.XML", opts);
+	CHECK(res.status == snd::SendStatus::Error);
+	CHECK(res.missing == std::vector<std::string>{"SAMPLES/E55/Kick.wav"});
+	CHECK(res.error.find("neither the card folder nor the Deluge has SAMPLES/E55/Kick.wav") != std::string::npos);
+	CHECK(mock.writeOpenCalls == 0);
+
+	// The Deluge has the kick (any size): the preset plays the Deluge's, so it counts as there.
+	mock.files["/SAMPLES/E55/Kick.wav"] = pattern(10, 4);
+	const auto res2 = snd::sendCardFileVia(forwardTo(mock), card.dir.string(), "SYNTHS/E55 Two.XML", opts);
+	CHECK(res2.status == snd::SendStatus::Ok);
+	CHECK(res2.present == std::vector<std::string>{"SAMPLES/E55/Kick.wav"});
+	CHECK(res2.sent == (std::vector<std::string>{"SAMPLES/E55/Snare.wav", "SYNTHS/E55 Two.XML"}));
+}
+
+void testDirPagesAndFoldsCase() {
+	// 30 files in the Deluge's folder (8 pages of 4); the preset names one in other case.
+	const std::string presetText = "<sound><osc1 fileName=\"samples/e55/big/file 29.WAV\"/></sound>";
+	TempCard card("dir", {{"SYNTHS/E55 Dir.XML", textBytes(presetText)},
+	                      {"samples/e55/big/file 29.WAV", pattern(60, 5)}});
+	MockDelugeLink mock;
+	for (int i = 0; i < 30; ++i) {
+		mock.files["/SAMPLES/E55/BIG/FILE " + std::to_string(i) + ".wav"] =
+		    pattern(static_cast<size_t>(i == 29 ? 60 : 3), 6);
+	}
+	snd::SendOptions opts;
+	opts.timeout = std::chrono::milliseconds(20);
+	const auto res = snd::sendCardFileVia(forwardTo(mock), card.dir.string(), "SYNTHS/E55 Dir.XML", opts);
+	CHECK(res.status == snd::SendStatus::Ok);
+	CHECK(res.present == std::vector<std::string>{"samples/e55/big/file 29.WAV"});
+	CHECK(res.sent == std::vector<std::string>{"SYNTHS/E55 Dir.XML"});
+	CHECK(mock.dirCalls == 8);
+	CHECK(logIndex(mock, "dir:/samples/e55/big:28") >= 0);
+	CHECK(logIndex(mock, "open_r:/samples/e55/big") == -1);
+}
+
+void testDirReplyTooBigForTheLinkGoesOneEntryAtATime() {
+	// Long names: 4 entries don't fit the link's 1 KiB, 1 does (as over DIN).
+	const std::string longName(200, 'n');
+	const std::string sample = "SAMPLES/E55/LONG/" + longName + " 5.wav";
+	TempCard card("long", {{"SYNTHS/E55 Long.XML", textBytes("<sound><osc1 fileName=\"" + sample + "\"/></sound>")},
+	                       {sample, pattern(80, 5)}});
+	MockDelugeLink mock;
+	for (int i = 0; i < 6; ++i) {
+		mock.files["/SAMPLES/E55/LONG/" + longName + " " + std::to_string(i) + ".wav"] = pattern(i == 5 ? 80 : 3, 6);
+	}
+	mock.faults.maxDirReplyBytes = 1000;
+	snd::SendOptions opts;
+	opts.timeout = std::chrono::milliseconds(20);
+	const auto res = snd::sendCardFileVia(forwardTo(mock), card.dir.string(), "SYNTHS/E55 Long.XML", opts);
+	CHECK(res.status == snd::SendStatus::Ok);
+	CHECK(res.present == std::vector<std::string>{sample});
+	CHECK(mock.dirCalls == 8); // 4 dropped, then offsets 0 to 6 one at a time
+	CHECK(logIndex(mock, "open_r:/SAMPLES/E55/LONG/") == -1);
+}
+
+void testFolderTheDelugeWontListIsCheckedFileByFile() {
+	const auto kick = pattern(1300, 1);
+	const auto snare = pattern(1100, 2);
+	TempCard card("probe", {{"SAMPLES/E55/Kick.wav", kick}, {"SAMPLES/E55/Snare.wav", snare},
+	                        {"SYNTHS/E55 Two.XML", textBytes(kTwoSamplePreset)}});
+	MockDelugeLink mock;
+	mock.files["/SAMPLES/E55/Kick.wav"] = pattern(1300, 9);
+	mock.files["/SAMPLES/E55/Snare.wav"] = pattern(1101, 9);
+	mock.faults.dropDirReplies = 2; // 4 entries, then 1: no answer
+	snd::SendOptions opts;
+	opts.timeout = std::chrono::milliseconds(20);
+	const auto res = snd::sendCardFileVia(forwardTo(mock), card.dir.string(), "SYNTHS/E55 Two.XML", opts);
+	CHECK(mock.dirCalls == 2);
+	CHECK(logIndex(mock, "open_r:/SAMPLES/E55/Kick.wav") >= 0 && logIndex(mock, "open_r:/SAMPLES/E55/Snare.wav") >= 0);
+	CHECK(res.status == snd::SendStatus::Error);
+	CHECK(res.sizeClashes.size() == 1 && res.sizeClashes[0].cardPath == "SAMPLES/E55/Snare.wav"
+	      && res.sizeClashes[0].delugeSize == 1101);
+	CHECK(res.present == std::vector<std::string>{"SAMPLES/E55/Kick.wav"});
+	CHECK(mock.writeOpenCalls == 0 && mock.openWriteHandles() == 0);
+	for (const auto& [fid, f] : mock.openFiles) {
+		CHECK(!f.open);
+	}
+
+	// No answer to the open either: the send stops, writing nothing.
+	MockDelugeLink silent;
+	silent.faults.dropDirReplies = 2;
+	silent.faults.lostReplyVerb = "open_r";
+	silent.faults.lostReplies = 2;
+	const auto res2 = snd::sendCardFileVia(forwardTo(silent), card.dir.string(), "SYNTHS/E55 Two.XML", opts);
+	CHECK(res2.status == snd::SendStatus::Error);
+	CHECK(res2.error.find("checking sample SAMPLES/E55/Kick.wav on the Deluge") != std::string::npos);
+	CHECK(silent.writeOpenCalls == 0);
+}
+
+void testPresetWithoutSamplesSendsAsBefore() {
+	TempCard card("plain", {{"SYNTHS/E55 Plain.XML", textBytes("<sound><osc1 type=\"saw\"/></sound>")}});
+	MockDelugeLink mock;
+	snd::SendOptions opts;
+	opts.timeout = std::chrono::milliseconds(20);
+	opts.onClash = snd::ClashPolicy::Ask;
+	mock.files["/SYNTHS/E55 Plain.XML"] = textBytes("x");
+	const auto clash = snd::sendCardFileVia(forwardTo(mock), card.dir.string(), "SYNTHS/E55 Plain.XML", opts);
+	CHECK(clash.status == snd::SendStatus::Clash && clash.delugePath == "SYNTHS/E55 Plain.XML");
+	CHECK(mock.dirCalls == 0 && mock.writeOpenCalls == 0);
+	opts.onClash = snd::ClashPolicy::KeepBoth;
+	const auto kept = snd::sendCardFileVia(forwardTo(mock), card.dir.string(), "SYNTHS/E55 Plain.XML", opts);
+	CHECK(kept.status == snd::SendStatus::Ok && kept.delugePath == "SYNTHS/E55 Plain 2.XML");
+	CHECK(kept.sent == std::vector<std::string>{"SYNTHS/E55 Plain 2.XML"});
+}
+
+void testSampleWithAPathThatCantBeSentFailsBeforeTheLink() {
+	TempCard card("badpath",
+	              {{"SYNTHS/E55 Bad.XML", textBytes("<sound><osc1 fileName=\"SAMPLES/../../x.wav\"/></sound>")}});
+	MockDelugeLink mock;
+	int opened = 0;
+	const snd::LinkFactory factory = [&](std::string* e) {
+		++opened;
+		return forwardTo(mock)(e);
+	};
+	const auto res = snd::sendCardFileVia(factory, card.dir.string(), "SYNTHS/E55 Bad.XML", {});
+	CHECK(res.status == snd::SendStatus::Error);
+	CHECK(res.error.find("the preset names a sample that can't be sent: SAMPLES/../../x.wav") != std::string::npos);
+	CHECK(opened == 0);
+}
+
+void testListingThatCantBeReadIsCheckedFileByFile() {
+	const auto kick = pattern(1300, 1);
+	const auto snare = pattern(1100, 2);
+	TempCard card("unparsed", {{"SAMPLES/E55/Kick.wav", kick}, {"SAMPLES/E55/Snare.wav", snare},
+	                           {"SYNTHS/E55 Two.XML", textBytes(kTwoSamplePreset)}});
+	MockDelugeLink mock;
+	mock.files["/SAMPLES/E55/Kick.wav"] = pattern(1300, 9);
+	mock.files["/SAMPLES/E55/Snare.wav"] = pattern(1100, 9);
+	mock.faults.unparsableDirEntry = true; // the listing names both, after an entry with no name
+	snd::SendOptions opts;
+	opts.timeout = std::chrono::milliseconds(20);
+	const auto res = snd::sendCardFileVia(forwardTo(mock), card.dir.string(), "SYNTHS/E55 Two.XML", opts);
+	CHECK(res.status == snd::SendStatus::Ok);
+	CHECK(mock.dirCalls == 1);
+	CHECK(logIndex(mock, "open_r:/SAMPLES/E55/Kick.wav") >= 0 && logIndex(mock, "open_r:/SAMPLES/E55/Snare.wav") >= 0);
+	CHECK(res.present == (std::vector<std::string>{"SAMPLES/E55/Kick.wav", "SAMPLES/E55/Snare.wav"}));
+	CHECK(res.sent == std::vector<std::string>{"SYNTHS/E55 Two.XML"});
+	CHECK(logIndex(mock, "open_w:/SAMPLES") == -1);
+}
+
+void testSampleTheListingMissedIsNeverTruncated() {
+	const auto kick = pattern(1300, 1);
+	const auto snare = pattern(1100, 2);
+	TempCard card("hidden", {{"SAMPLES/E55/Kick.wav", kick}, {"SAMPLES/E55/Snare.wav", snare},
+	                         {"SYNTHS/E55 Two.XML", textBytes(kTwoSamplePreset)}});
+	snd::SendOptions opts;
+	opts.timeout = std::chrono::milliseconds(20);
+	// Same size: there already.
+	MockDelugeLink same;
+	same.files["/SAMPLES/E55/Kick.wav"] = pattern(1300, 9);
+	same.files["/SAMPLES/E55/Snare.wav"] = pattern(1100, 9);
+	same.faults.hideFromDir = {"Snare.wav"};
+	const auto res = snd::sendCardFileVia(forwardTo(same), card.dir.string(), "SYNTHS/E55 Two.XML", opts);
+	CHECK(res.status == snd::SendStatus::Ok);
+	CHECK(res.present == (std::vector<std::string>{"SAMPLES/E55/Kick.wav", "SAMPLES/E55/Snare.wav"}));
+	CHECK(logIndex(same, "open_w:/SAMPLES/E55/Snare.wav") == -1);
+	CHECK(same.files["/SAMPLES/E55/Snare.wav"] == pattern(1100, 9));
+	// Another size: a clash, nothing written.
+	MockDelugeLink other;
+	other.files["/SAMPLES/E55/Snare.wav"] = pattern(1000, 9);
+	other.faults.hideFromDir = {"Snare.wav"};
+	const auto res2 = snd::sendCardFileVia(forwardTo(other), card.dir.string(), "SYNTHS/E55 Two.XML", opts);
+	CHECK(res2.status == snd::SendStatus::Error);
+	CHECK(res2.sizeClashes.size() == 1 && res2.sizeClashes[0].delugeSize == 1000);
+	CHECK(other.writeOpenCalls == 0);
+	CHECK(other.files["/SAMPLES/E55/Snare.wav"] == pattern(1000, 9));
+	// One that appears on the Deluge after the check is still not written over.
+	MockDelugeLink late;
+	late.files["/SAMPLES/E55/Kick.wav"] = pattern(1300, 9);
+	late.faults.appearsAfterProbe = "/SAMPLES/E55/Snare.wav";
+	const auto res3 = snd::sendCardFileVia(forwardTo(late), card.dir.string(), "SYNTHS/E55 Two.XML", opts);
+	CHECK(res3.status == snd::SendStatus::Error);
+	CHECK(res3.error.find("SAMPLES/E55/Snare.wav is on the Deluge now (321 bytes)") != std::string::npos);
+	CHECK(res3.error.find("the preset wasn't sent") != std::string::npos);
+	CHECK(late.writeOpenCalls == 0);
+	CHECK(late.files["/SAMPLES/E55/Snare.wav"] == std::vector<uint8_t>(321, 0x5A));
+	CHECK(late.files.find("/SYNTHS/E55 Two.XML") == late.files.end());
+}
+
+void testOneSampleNamedTwoWaysIsSentOnce() {
+	const auto kick = pattern(1300, 1);
+	const std::string text = "<sound><osc1 fileName=\"/SAMPLES/E55/Kick.wav\"/>"
+	                         "<osc2><fileName>SAMPLES//E55/Kick.wav</fileName></osc2>"
+	                         "<osc3 fileName=\"SAMPLES/E55/Kick.wav\"/></sound>";
+	TempCard card("twice", {{"SAMPLES/E55/Kick.wav", kick}, {"SYNTHS/E55 Twice.XML", textBytes(text)}});
+	MockDelugeLink mock;
+	snd::SendOptions opts;
+	opts.timeout = std::chrono::milliseconds(20);
+	const auto res = snd::sendCardFileVia(forwardTo(mock), card.dir.string(), "SYNTHS/E55 Twice.XML", opts);
+	// "SAMPLES//E55" isn't a card path the sender takes: the send refuses it before the link.
+	CHECK(res.status == snd::SendStatus::Error && mock.sessionCalls == 0);
+	const std::string text2 = "<sound><osc1 fileName=\"/SAMPLES/E55/Kick.wav\"/>"
+	                          "<osc2 fileName=\"samples/e55/KICK.WAV\"/>"
+	                          "<osc3 fileName=\"SAMPLES/E55/Kick.wav\"/></sound>";
+	card.put("SYNTHS/E55 Twice.XML", textBytes(text2));
+	const auto res2 = snd::sendCardFileVia(forwardTo(mock), card.dir.string(), "SYNTHS/E55 Twice.XML", opts);
+	CHECK(res2.status == snd::SendStatus::Ok);
+	CHECK(res2.sent == (std::vector<std::string>{"SAMPLES/E55/Kick.wav", "SYNTHS/E55 Twice.XML"}));
+	CHECK(res2.bytesSent == kick.size() + text2.size());
+	CHECK(mock.writeOpenCalls == 2);
+}
+
+void testPresetThatAppearsDuringTheSamplesIsNeverWrittenOver() {
+	const auto kick = pattern(1300, 1);
+	const auto snare = pattern(1100, 2);
+	const auto preset = textBytes(kTwoSamplePreset);
+	TempCard card("presetlate", {{"SAMPLES/E55/Kick.wav", kick}, {"SAMPLES/E55/Snare.wav", snare},
+	                             {"SYNTHS/E55 Two.XML", preset}});
+	const std::vector<uint8_t> theirs(321, 0x5A); // what the mock's late file holds
+	snd::SendOptions opts;
+	opts.timeout = std::chrono::milliseconds(20);
+
+	// Ask: the path was free at the clash check, and a file came there while the samples went.
+	for (const auto policy : {snd::ClashPolicy::Ask, snd::ClashPolicy::Fail}) {
+		MockDelugeLink ask;
+		ask.faults.appearsAfterProbe = "/SYNTHS/E55 Two.XML";
+		opts.onClash = policy;
+		const auto res = snd::sendCardFileVia(forwardTo(ask), card.dir.string(), "SYNTHS/E55 Two.XML", opts);
+		CHECK(res.status == snd::SendStatus::Clash);
+		CHECK(res.delugePath == "SYNTHS/E55 Two.XML");
+		CHECK(res.sent == (std::vector<std::string>{"SAMPLES/E55/Kick.wav", "SAMPLES/E55/Snare.wav"}));
+		CHECK(res.error.find("the preset wasn't sent; 2 samples sent before it stay on the Deluge")
+		      != std::string::npos);
+		CHECK(logIndex(ask, "open_w:/SYNTHS") == -1);
+		CHECK(ask.files["/SYNTHS/E55 Two.XML"] == theirs);
+		// The resend finds the samples there and asks about the preset only.
+		const auto again = snd::sendCardFileVia(forwardTo(ask), card.dir.string(), "SYNTHS/E55 Two.XML", opts);
+		CHECK(again.status == snd::SendStatus::Clash && again.sent.empty() && again.present.size() == 2);
+	}
+
+	// Keep both: the free name it chose was taken meanwhile; the next free one is taken instead.
+	MockDelugeLink keep;
+	keep.files["/SYNTHS/E55 Two.XML"] = textBytes("old");
+	keep.faults.appearsAfterProbe = "/SYNTHS/E55 Two 2.XML";
+	opts.onClash = snd::ClashPolicy::KeepBoth;
+	std::vector<std::string> lastPaths;
+	opts.onProgress = [&](const snd::SendProgress& p) {
+		if (p.plan != nullptr && !p.plan->files.empty()) {
+			lastPaths.push_back(p.plan->files.back().cardPath);
+		}
+	};
+	const auto kept = snd::sendCardFileVia(forwardTo(keep), card.dir.string(), "SYNTHS/E55 Two.XML", opts);
+	CHECK(kept.status == snd::SendStatus::Ok);
+	CHECK(kept.delugePath == "SYNTHS/E55 Two 3.XML");
+	CHECK(kept.sent.size() == 3 && kept.sent.back() == "SYNTHS/E55 Two 3.XML");
+	CHECK(keep.files["/SYNTHS/E55 Two 2.XML"] == theirs);
+	CHECK(keep.files["/SYNTHS/E55 Two 3.XML"] == preset);
+	CHECK(keep.files["/SYNTHS/E55 Two.XML"] == textBytes("old"));
+	CHECK(!lastPaths.empty() && lastPaths.front() == "SYNTHS/E55 Two 2.XML"
+	      && lastPaths.back() == "SYNTHS/E55 Two 3.XML");
+
+	// The check fails (no answer): the preset isn't written, and the samples stay.
+	MockDelugeLink silent;
+	opts.onClash = snd::ClashPolicy::Ask;
+	opts.onProgress = [&](const snd::SendProgress& p) {
+		if (p.plan != nullptr && p.current == 1 && p.fileDoneBytes == p.plan->files[1].size) {
+			silent.faults.lostReplyVerb = "open_r";
+			silent.faults.lostReplies = 2;
+		}
+	};
+	const auto lost = snd::sendCardFileVia(forwardTo(silent), card.dir.string(), "SYNTHS/E55 Two.XML", opts);
+	CHECK(lost.status == snd::SendStatus::Error);
+	CHECK(lost.error.find("the preset wasn't sent; 2 samples sent before it stay on the Deluge") != std::string::npos);
+	CHECK(lost.sent.size() == 2);
+	CHECK(logIndex(silent, "open_w:/SYNTHS") == -1);
+}
+
+void testCancelWhileCheckingASampleSaysCancelled() {
+	const auto kick = pattern(1300, 1);
+	TempCard card("cancelprobe", {{"SAMPLES/E55/Kick.wav", kick}, {"SAMPLES/E55/Snare.wav", pattern(900, 2)},
+	                              {"SYNTHS/E55 Two.XML", textBytes(kTwoSamplePreset)}});
+	MockDelugeLink mock;
+	mock.faults.dropDirReplies = 2;    // the folder won't list: each sample is checked by `open`
+	mock.faults.lostReplyVerb = "open_r";
+	mock.faults.lostReplies = 1;       // the first check's open gets no reply ...
+	snd::SendOptions opts;
+	opts.timeout = std::chrono::milliseconds(20);
+	opts.isCancelled = [&] { return logIndex(mock, "open_r:") >= 0; }; // ... and a cancel comes meanwhile
+	const auto res = snd::sendCardFileVia(forwardTo(mock), card.dir.string(), "SYNTHS/E55 Two.XML", opts);
+	CHECK(res.status == snd::SendStatus::Cancelled);
+	CHECK(res.error == "cancelled");
+	CHECK(mock.writeOpenCalls == 0);
+}
+
 int main() {
 	testPackUnpack7in8();
 	testKeepBothNamesAndPathNormalization();
@@ -1125,6 +1695,21 @@ int main() {
 	testEmptyFileAndSessionMsgIdWraparound();
 	testDoubleCloseFailureDeletesPartialFile();
 	testStaleReplyFromTimedOutAttemptIsIgnored();
+	testSamplePathsIn();
+	testSendsOnlyTheMissingSampleThenThePresetLast();
+	testSampleOfAnotherSizeStopsBeforeWritingAnything();
+	testCancelDuringASampleLeavesNoPartialFileAndNoPreset();
+	testSampleNeitherSideHasStopsAndOneOnlyTheDelugeHasIsKept();
+	testDirPagesAndFoldsCase();
+	testDirReplyTooBigForTheLinkGoesOneEntryAtATime();
+	testFolderTheDelugeWontListIsCheckedFileByFile();
+	testPresetWithoutSamplesSendsAsBefore();
+	testSampleWithAPathThatCantBeSentFailsBeforeTheLink();
+	testListingThatCantBeReadIsCheckedFileByFile();
+	testSampleTheListingMissedIsNeverTruncated();
+	testOneSampleNamedTwoWaysIsSentOnce();
+	testCancelWhileCheckingASampleSaysCancelled();
+	testPresetThatAppearsDuringTheSamplesIsNeverWrittenOver();
 
 	if (gFailures != 0) {
 		std::fprintf(stderr, "test_send_unit: %d failure(s)\n", gFailures);

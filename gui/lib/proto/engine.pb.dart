@@ -7816,16 +7816,96 @@ class SoundSaved extends $pb.GeneratedMessage {
   void clearError() => $_clearField(3);
 }
 
+/// A file the send writes: its path on the Deluge and its size.
+class SendProgress_File extends $pb.GeneratedMessage {
+  factory SendProgress_File({
+    $core.String? path,
+    $fixnum.Int64? size,
+  }) {
+    final result = SendProgress_File._();
+    if (path != null) result.path = path;
+    if (size != null) result.size = size;
+    return result;
+  }
+
+  SendProgress_File._();
+
+  factory SendProgress_File.fromBuffer($core.List<$core.int> data,
+          [$pb.ExtensionRegistry registry = $pb.ExtensionRegistry.EMPTY]) =>
+      SendProgress_File()..mergeFromBuffer(data, registry);
+  factory SendProgress_File.fromJson($core.String json,
+          [$pb.ExtensionRegistry registry = $pb.ExtensionRegistry.EMPTY]) =>
+      SendProgress_File()..mergeFromJson(json, registry);
+
+  static final $pb.BuilderInfo _i = $pb.BuilderInfo(
+      _omitMessageNames ? '' : 'SendProgress.File',
+      package:
+          const $pb.PackageName(_omitMessageNames ? '' : 'deluge.engine.proto'),
+      createEmptyInstance: SendProgress_File.$_createMessage)
+    ..aOS(1, _omitFieldNames ? '' : 'path')
+    ..a<$fixnum.Int64>(2, _omitFieldNames ? '' : 'size', $pb.PbFieldType.OU6,
+        defaultOrMaker: $fixnum.Int64.ZERO)
+    ..hasRequiredFields = false;
+
+  @$core.Deprecated('See https://github.com/google/protobuf.dart/issues/998.')
+  SendProgress_File clone() => deepCopy();
+  @$core.Deprecated('See https://github.com/google/protobuf.dart/issues/998.')
+  SendProgress_File copyWith(void Function(SendProgress_File) updates) =>
+      super.copyWith((message) => updates(message as SendProgress_File))
+          as SendProgress_File;
+
+  @$core.override
+  $pb.BuilderInfo get info_ => _i;
+
+  @$core.pragma('dart2js:noInline')
+  @$core.Deprecated('Use SendProgress_File() / SendProgress_File.new instead')
+  static SendProgress_File create() => SendProgress_File._();
+  static $pb.GeneratedMessage $_createMessage() => SendProgress_File._();
+  @$core.override
+  SendProgress_File createEmptyInstance() => SendProgress_File._();
+  @$core.pragma('dart2js:noInline')
+  static SendProgress_File getDefault() =>
+      _defaultInstance ??= $pb.GeneratedMessage.$_defaultFor<SendProgress_File>(
+          SendProgress_File.$_createMessage);
+  static SendProgress_File? _defaultInstance;
+
+  @$pb.TagNumber(1)
+  $core.String get path => $_getSZ(0);
+  @$pb.TagNumber(1)
+  set path($core.String value) => $_setString(0, value);
+  @$pb.TagNumber(1)
+  $core.bool hasPath() => $_has(0);
+  @$pb.TagNumber(1)
+  void clearPath() => $_clearField(1);
+
+  @$pb.TagNumber(2)
+  $fixnum.Int64 get size => $_getI64(1);
+  @$pb.TagNumber(2)
+  set size($fixnum.Int64 value) => $_setInt64(1, value);
+  @$pb.TagNumber(2)
+  $core.bool hasSize() => $_has(1);
+  @$pb.TagNumber(2)
+  void clearSize() => $_clearField(2);
+}
+
 class SendProgress extends $pb.GeneratedMessage {
   factory SendProgress({
     $core.String? id,
     $fixnum.Int64? doneBytes,
     $fixnum.Int64? totalBytes,
+    $core.Iterable<SendProgress_File>? files,
+    $core.int? current,
+    $fixnum.Int64? fileDoneBytes,
+    $core.Iterable<$core.String>? present,
   }) {
     final result = SendProgress._();
     if (id != null) result.id = id;
     if (doneBytes != null) result.doneBytes = doneBytes;
     if (totalBytes != null) result.totalBytes = totalBytes;
+    if (files != null) result.files.addAll(files);
+    if (current != null) result.current = current;
+    if (fileDoneBytes != null) result.fileDoneBytes = fileDoneBytes;
+    if (present != null) result.present.addAll(present);
     return result;
   }
 
@@ -7850,6 +7930,13 @@ class SendProgress extends $pb.GeneratedMessage {
     ..a<$fixnum.Int64>(
         3, _omitFieldNames ? '' : 'totalBytes', $pb.PbFieldType.OU6,
         defaultOrMaker: $fixnum.Int64.ZERO)
+    ..pPM<SendProgress_File>(4, _omitFieldNames ? '' : 'files',
+        subBuilder: SendProgress_File.$_createMessage)
+    ..aI(5, _omitFieldNames ? '' : 'current', fieldType: $pb.PbFieldType.OU3)
+    ..a<$fixnum.Int64>(
+        6, _omitFieldNames ? '' : 'fileDoneBytes', $pb.PbFieldType.OU6,
+        defaultOrMaker: $fixnum.Int64.ZERO)
+    ..pPS(7, _omitFieldNames ? '' : 'present')
     ..hasRequiredFields = false;
 
   @$core.Deprecated('See https://github.com/google/protobuf.dart/issues/998.')
@@ -7900,6 +7987,32 @@ class SendProgress extends $pb.GeneratedMessage {
   $core.bool hasTotalBytes() => $_has(2);
   @$pb.TagNumber(3)
   void clearTotalBytes() => $_clearField(3);
+
+  /// What the send writes, in order (E55): the samples the Deluge lacks, then the preset, last (at the path it goes
+  /// to, after Keep both). The same list in every SendProgress of a send.
+  @$pb.TagNumber(4)
+  $pb.PbList<SendProgress_File> get files => $_getList(3);
+
+  @$pb.TagNumber(5)
+  $core.int get current => $_getIZ(4);
+  @$pb.TagNumber(5)
+  set current($core.int value) => $_setUnsignedInt32(4, value);
+  @$pb.TagNumber(5)
+  $core.bool hasCurrent() => $_has(4);
+  @$pb.TagNumber(5)
+  void clearCurrent() => $_clearField(5);
+
+  @$pb.TagNumber(6)
+  $fixnum.Int64 get fileDoneBytes => $_getI64(5);
+  @$pb.TagNumber(6)
+  set fileDoneBytes($fixnum.Int64 value) => $_setInt64(5, value);
+  @$pb.TagNumber(6)
+  $core.bool hasFileDoneBytes() => $_has(5);
+  @$pb.TagNumber(6)
+  void clearFileDoneBytes() => $_clearField(6);
+
+  @$pb.TagNumber(7)
+  $pb.PbList<$core.String> get present => $_getList(6);
 }
 
 class SendClash extends $pb.GeneratedMessage {
@@ -7970,18 +8083,114 @@ class SendClash extends $pb.GeneratedMessage {
   void clearPath() => $_clearField(2);
 }
 
+/// A sample the Deluge has at the same path with another size: a different file, never replaced. Nothing was sent.
+class SendDone_SizeClash extends $pb.GeneratedMessage {
+  factory SendDone_SizeClash({
+    $core.String? path,
+    $fixnum.Int64? size,
+    $fixnum.Int64? delugeSize,
+  }) {
+    final result = SendDone_SizeClash._();
+    if (path != null) result.path = path;
+    if (size != null) result.size = size;
+    if (delugeSize != null) result.delugeSize = delugeSize;
+    return result;
+  }
+
+  SendDone_SizeClash._();
+
+  factory SendDone_SizeClash.fromBuffer($core.List<$core.int> data,
+          [$pb.ExtensionRegistry registry = $pb.ExtensionRegistry.EMPTY]) =>
+      SendDone_SizeClash()..mergeFromBuffer(data, registry);
+  factory SendDone_SizeClash.fromJson($core.String json,
+          [$pb.ExtensionRegistry registry = $pb.ExtensionRegistry.EMPTY]) =>
+      SendDone_SizeClash()..mergeFromJson(json, registry);
+
+  static final $pb.BuilderInfo _i = $pb.BuilderInfo(
+      _omitMessageNames ? '' : 'SendDone.SizeClash',
+      package:
+          const $pb.PackageName(_omitMessageNames ? '' : 'deluge.engine.proto'),
+      createEmptyInstance: SendDone_SizeClash.$_createMessage)
+    ..aOS(1, _omitFieldNames ? '' : 'path')
+    ..a<$fixnum.Int64>(2, _omitFieldNames ? '' : 'size', $pb.PbFieldType.OU6,
+        defaultOrMaker: $fixnum.Int64.ZERO)
+    ..a<$fixnum.Int64>(
+        3, _omitFieldNames ? '' : 'delugeSize', $pb.PbFieldType.OU6,
+        defaultOrMaker: $fixnum.Int64.ZERO)
+    ..hasRequiredFields = false;
+
+  @$core.Deprecated('See https://github.com/google/protobuf.dart/issues/998.')
+  SendDone_SizeClash clone() => deepCopy();
+  @$core.Deprecated('See https://github.com/google/protobuf.dart/issues/998.')
+  SendDone_SizeClash copyWith(void Function(SendDone_SizeClash) updates) =>
+      super.copyWith((message) => updates(message as SendDone_SizeClash))
+          as SendDone_SizeClash;
+
+  @$core.override
+  $pb.BuilderInfo get info_ => _i;
+
+  @$core.pragma('dart2js:noInline')
+  @$core.Deprecated('Use SendDone_SizeClash() / SendDone_SizeClash.new instead')
+  static SendDone_SizeClash create() => SendDone_SizeClash._();
+  static $pb.GeneratedMessage $_createMessage() => SendDone_SizeClash._();
+  @$core.override
+  SendDone_SizeClash createEmptyInstance() => SendDone_SizeClash._();
+  @$core.pragma('dart2js:noInline')
+  static SendDone_SizeClash getDefault() => _defaultInstance ??=
+      $pb.GeneratedMessage.$_defaultFor<SendDone_SizeClash>(
+          SendDone_SizeClash.$_createMessage);
+  static SendDone_SizeClash? _defaultInstance;
+
+  @$pb.TagNumber(1)
+  $core.String get path => $_getSZ(0);
+  @$pb.TagNumber(1)
+  set path($core.String value) => $_setString(0, value);
+  @$pb.TagNumber(1)
+  $core.bool hasPath() => $_has(0);
+  @$pb.TagNumber(1)
+  void clearPath() => $_clearField(1);
+
+  @$pb.TagNumber(2)
+  $fixnum.Int64 get size => $_getI64(1);
+  @$pb.TagNumber(2)
+  set size($fixnum.Int64 value) => $_setInt64(1, value);
+  @$pb.TagNumber(2)
+  $core.bool hasSize() => $_has(1);
+  @$pb.TagNumber(2)
+  void clearSize() => $_clearField(2);
+
+  @$pb.TagNumber(3)
+  $fixnum.Int64 get delugeSize => $_getI64(2);
+  @$pb.TagNumber(3)
+  set delugeSize($fixnum.Int64 value) => $_setInt64(2, value);
+  @$pb.TagNumber(3)
+  $core.bool hasDelugeSize() => $_has(2);
+  @$pb.TagNumber(3)
+  void clearDelugeSize() => $_clearField(3);
+}
+
 class SendDone extends $pb.GeneratedMessage {
   factory SendDone({
     $core.String? id,
     $core.bool? ok,
     $core.String? error,
     $core.String? delugePath,
+    $core.Iterable<$core.String>? sent,
+    $core.Iterable<$core.String>? present,
+    $core.Iterable<SendDone_SizeClash>? sizeClashes,
+    $core.Iterable<$core.String>? missing,
+    $fixnum.Int64? bytesSent,
   }) {
     final result = SendDone._();
     if (id != null) result.id = id;
     if (ok != null) result.ok = ok;
     if (error != null) result.error = error;
     if (delugePath != null) result.delugePath = delugePath;
+    if (sent != null) result.sent.addAll(sent);
+    if (present != null) result.present.addAll(present);
+    if (sizeClashes != null) result.sizeClashes.addAll(sizeClashes);
+    if (missing != null) result.missing.addAll(missing);
+    if (bytesSent != null) result.bytesSent = bytesSent;
     return result;
   }
 
@@ -8003,6 +8212,14 @@ class SendDone extends $pb.GeneratedMessage {
     ..aOB(2, _omitFieldNames ? '' : 'ok')
     ..aOS(3, _omitFieldNames ? '' : 'error')
     ..aOS(4, _omitFieldNames ? '' : 'delugePath')
+    ..pPS(5, _omitFieldNames ? '' : 'sent')
+    ..pPS(6, _omitFieldNames ? '' : 'present')
+    ..pPM<SendDone_SizeClash>(7, _omitFieldNames ? '' : 'sizeClashes',
+        subBuilder: SendDone_SizeClash.$_createMessage)
+    ..pPS(8, _omitFieldNames ? '' : 'missing')
+    ..a<$fixnum.Int64>(
+        9, _omitFieldNames ? '' : 'bytesSent', $pb.PbFieldType.OU6,
+        defaultOrMaker: $fixnum.Int64.ZERO)
     ..hasRequiredFields = false;
 
   @$core.Deprecated('See https://github.com/google/protobuf.dart/issues/998.')
@@ -8060,6 +8277,29 @@ class SendDone extends $pb.GeneratedMessage {
   $core.bool hasDelugePath() => $_has(3);
   @$pb.TagNumber(4)
   void clearDelugePath() => $_clearField(4);
+
+  /// A send with samples (E55, spec-v2 §13.5):
+  @$pb.TagNumber(5)
+  $pb.PbList<$core.String> get sent => $_getList(4);
+
+  /// After a cancel or a failure, the samples that stay there.
+  @$pb.TagNumber(6)
+  $pb.PbList<$core.String> get present => $_getList(5);
+
+  @$pb.TagNumber(7)
+  $pb.PbList<SendDone_SizeClash> get sizeClashes => $_getList(6);
+
+  @$pb.TagNumber(8)
+  $pb.PbList<$core.String> get missing => $_getList(7);
+
+  @$pb.TagNumber(9)
+  $fixnum.Int64 get bytesSent => $_getI64(8);
+  @$pb.TagNumber(9)
+  set bytesSent($fixnum.Int64 value) => $_setInt64(8, value);
+  @$pb.TagNumber(9)
+  $core.bool hasBytesSent() => $_has(8);
+  @$pb.TagNumber(9)
+  void clearBytesSent() => $_clearField(9);
 }
 
 class Roll extends $pb.GeneratedMessage {

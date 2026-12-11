@@ -30,7 +30,9 @@ void printSendUsage() {
 	             "                     [--on-clash replace|keep-both|fail]\n"
 	             "      Send a file from FOLDER to the same path on a Deluge over smSysex (spec-v2 §7.4). Without\n"
 	             "      --port, the MIDI port whose name has \"Deluge\" and ends in \"Port 1\" (or the only \"Deluge\"\n"
-	             "      one). Default --on-clash is fail. --deluge-udp turns CoreMIDI off (tests/CI).\n"
+	             "      one). Default --on-clash is fail; it never applies to a sample. A preset's samples the Deluge\n"
+	             "      lacks go first (spec-v2 §13.5); one there at another size stops the send before any write.\n"
+	             "      --deluge-udp turns CoreMIDI off (tests/CI).\n"
 	             "      With DELUGE_ENGINE_NO_DELUGE_MIDI=1 (tools/check.py, tests) only --deluge-udp is allowed.\n");
 }
 
@@ -147,6 +149,14 @@ int cmdSend(int argc, char** argv) {
 	snd::SendOptions opts;
 	opts.onClash = onClash;
 	const snd::SendResult res = snd::sendCardFileVia(openLink, cardFolder, cardPath, opts);
+	for (const std::string& present : res.present) {
+		std::printf("on the Deluge already, not sent: %s\n", present.c_str());
+	}
+	// Every file sent is a sample but the preset, which comes last and only when the send is Ok.
+	const size_t samplesSent = res.sent.size() - (res.status == snd::SendStatus::Ok && !res.sent.empty() ? 1 : 0);
+	for (size_t i = 0; i < samplesSent; ++i) {
+		std::printf("sent sample %s\n", res.sent[i].c_str());
+	}
 	if (res.status == snd::SendStatus::Ok) {
 		std::printf("sent %s (%llu bytes)\n", res.delugePath.c_str(), static_cast<unsigned long long>(res.bytesSent));
 		return 0;
