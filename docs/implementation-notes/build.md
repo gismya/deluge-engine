@@ -43,6 +43,10 @@ on the host, and building against a firmware other than the pin.
   - `auto_param.cpp`, `alignment`: compares an XML value's first two chars with "0x" through a `uint16_t*`.
   - `sample_low_level_reader.cpp`, `alignment` and `pointer-overflow`: `readSamplesNative` loads 16/24-bit PCM
     through `*(int32_t*)`; `bufferZeroForInterpolation` uses a null `currentPlayPos` as a counter, never dereferenced.
+  - `wave_table.cpp`, `alignment`: `WaveTable::setup` misaligns its source on purpose and loads 16/24-bit samples
+    through `*(int32_t*)` while it reads a wavetable file's cycles. (E54)
+  - `NE10_fft_int32.neonintrinsic.c`, `shift-base`: the int32 FFT that makes a wavetable's bands left-shifts negative
+    samples to scale them; both compilers emit a plain shift. (E54)
   - `Sample::determinePitch` alone (a `fun:` entry, by its mangled name: a signature change at a pin move drops the
     exemption and the asan step fails again), `pointer-overflow`: the browser's pitch detection, run by a sample's
     assignment, reads a cluster's first frame at `data[-2]`, into `Cluster::dummy`, kept before `data` for that. (E53)

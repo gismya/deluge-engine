@@ -19,7 +19,7 @@ sound.
 
 import argparse
 import sys
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -204,6 +204,50 @@ third-party DX7 patch data and nothing from Synthstrom Audible's factory card. T
 |---|---|
 {rows}
 """
+
+
+# ---- A CC0 .syx bank (E54): the voices above packed as a DX7 32-voice bulk dump, for the editor's bank tests.
+
+def bulk_voice(patch):
+    """The voice as a bank holds it (the DX7's 128-byte packed voice), packed as the firmware's
+    DX7Cartridge::packProgram packs DxPatch::params."""
+    p = patch.params()
+    out = bytearray(128)
+    for op in range(6):
+        s, d = p[op * 21:op * 21 + 21], op * 17
+        out[d:d + 11] = s[0:11]
+        out[d + 11] = (s[11] & 0x03) | ((s[12] & 0x03) << 2)
+        out[d + 12] = (s[13] & 0x07) | ((s[20] & 0x0F) << 3)
+        out[d + 13] = (s[14] & 0x03) | ((s[15] & 0x07) << 2)
+        out[d + 14] = s[16]
+        out[d + 15] = (s[17] & 0x01) | ((s[18] & 0x1F) << 1)
+        out[d + 16] = s[19]
+    out[102:111] = p[126:135]  # pitch envelope, algorithm
+    out[111] = (p[135] & 0x07) | ((p[136] & 0x01) << 3)
+    out[112:116] = p[137:141]  # LFO
+    out[116] = (p[141] & 0x01) | ((p[142] & 0x07) << 1) | ((p[143] & 0x07) << 4)
+    out[117] = p[144]
+    out[118:128] = p[145:155]
+    return bytes(out)
+
+
+def bank_patches():
+    """32 CC0 voices: the six presets, then 26 of their variations (another algorithm and feedback each), named
+    CC0 V07 to CC0 V32."""
+    out = list(PATCHES)
+    for k in range(len(PATCHES), 32):
+        base = PATCHES[k % len(PATCHES)]
+        out.append(replace(base, name=f"CC0 VOICE {k + 1}", voice_name=f"CC0 V{k + 1:02}",
+                           algorithm=k % 32 + 1, feedback=k % 8))
+    return out
+
+
+def bank_syx(patches=None):
+    """A DX7 32-voice bulk dump (4104 bytes: the header, 32 packed voices, the checksum, F7)."""
+    patches = bank_patches() if patches is None else patches
+    assert len(patches) == 32
+    data = b"".join(bulk_voice(p) for p in patches)
+    return bytes([0xF0, 0x43, 0x00, 0x09, 0x20, 0x00]) + data + bytes([(-sum(data)) & 0x7F, 0xF7])
 
 
 def xml(patch):

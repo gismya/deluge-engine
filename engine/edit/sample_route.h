@@ -34,8 +34,9 @@ int32_t markerOf(std::string_view settingName);
 bool sampleRead(const MenuTarget& target, size_t i, core::EditValue* out);
 
 // Sets `osc<n>.fileName` (Setting i) to the card path `path`, loaded as the sample browser loads a file into a Synth
-// or drum (SampleBrowser::claimCurrentFile, as a Sample: E54 brings wavetables); empty unloads it. The error, or
-// empty. Refused: a multisample, a Wavetable oscillator, a path the card image hasn't got.
+// or drum (SampleBrowser::claimCurrentFile): as a wavetable into a Wavetable oscillator (E54), as a Sample into any
+// other; empty unloads it. The error, or empty. Refused: a multisample or multi-wavetable, a path the card image
+// hasn't got, a file that doesn't load as a sample (or as a wavetable, into a Wavetable).
 std::string sampleFileApply(const MenuTarget& target, size_t i, const std::string& path);
 
 // Sets the markers of the oscillator Setting i belongs to: `want[m]` for MarkerType m, the others as they are. Each
