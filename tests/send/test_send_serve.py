@@ -150,6 +150,9 @@ class ServeSendTests(unittest.TestCase):
             self.assertTrue(done.send_done.ok, done.send_done.error)
             self.assertEqual(done.send_done.deluge_path, self.new_path)
             self.assertTrue(progress, "no SendProgress")
+            # The first comes while the Deluge is checked, with no files yet (E55).
+            self.assertEqual(progress[0], (0, 0))
+            progress = progress[1:]
             self.assertEqual(progress[-1], (len(self.bytes_b), len(self.bytes_b)))
             self.assertEqual([t for _, t in progress], [len(self.bytes_b)] * len(progress))
             self.assertEqual(progress, sorted(progress))
@@ -198,7 +201,8 @@ class ServeSendTests(unittest.TestCase):
             c.send_to_deluge("big", self.big_path)
             # A second send waits behind it; cancelling it answers at once and it never starts.
             c.send_to_deluge("queued", self.new_path, pb.SendToDeluge.REPLACE)
-            first, _ = c.recv_until(lambda m: m.WhichOneof("kind") == "send_progress", timeout=REPLY_TIMEOUT_S)
+            first, _ = c.recv_until(lambda m: m.WhichOneof("kind") == "send_progress"
+                                    and m.send_progress.total_bytes > 0, timeout=REPLY_TIMEOUT_S)
             self.assertEqual(first.send_progress.id, "big")
             self.assertLess(first.send_progress.done_bytes, first.send_progress.total_bytes)
             c.cancel_send("queued")

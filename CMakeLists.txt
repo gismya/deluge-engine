@@ -458,7 +458,8 @@ target_link_libraries(engine_live PUBLIC engine_pump engine_core)
 add_library(engine_send STATIC
   engine/send/udp_link.cpp
   engine/send/smsysex.cpp
-  engine/send/sender.cpp)
+  engine/send/sender.cpp
+  engine/send/with_samples.cpp)
 set_target_properties(engine_send PROPERTIES CXX_STANDARD 23)
 target_include_directories(engine_send PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/engine")
 target_compile_options(engine_send PRIVATE ${ENGINE_WARNINGS} ${SAN_FLAGS})

@@ -177,18 +177,36 @@ void SendHandler::runOne(const Job& job) {
 	options.isCancelled = [this] { return cancelRunning_.load(); };
 	auto last = std::chrono::steady_clock::time_point{};
 	bool first = true;
+	size_t lastFile = 0;
 	options.onProgress = [&](const snd::SendProgress& p) {
+		// The first and the last always, and the start and end of each file; at most one per interval between.
 		const auto now = std::chrono::steady_clock::now();
-		if (!first && p.doneBytes < p.totalBytes && now - last < config_.progressInterval) {
+		const bool fileEnd = p.plan != nullptr && p.current < p.plan->files.size()
+		                     && p.fileDoneBytes == p.plan->files[p.current].size;
+		const bool fileEdge = p.current != lastFile || p.fileDoneBytes == 0 || fileEnd;
+		if (!first && !fileEdge && p.doneBytes < p.totalBytes && now - last < config_.progressInterval) {
 			return;
 		}
 		first = false;
 		last = now;
+		lastFile = p.current;
 		proto::FromEngine out;
 		auto* progress = out.mutable_send_progress();
 		progress->set_id(job.id);
 		progress->set_done_bytes(p.doneBytes);
 		progress->set_total_bytes(p.totalBytes);
+		if (p.plan != nullptr) {
+			for (const snd::PlannedFile& f : p.plan->files) {
+				auto* file = progress->add_files();
+				file->set_path(f.cardPath);
+				file->set_size(f.size);
+			}
+			for (const std::string& present : p.plan->present) {
+				progress->add_present(present);
+			}
+			progress->set_current(static_cast<uint32_t>(p.current));
+			progress->set_file_done_bytes(p.fileDoneBytes);
+		}
 		send(out);
 	};
 	// The link closes inside: the Deluge's SysEx goes to the firmware again.
@@ -196,9 +214,10 @@ void SendHandler::runOne(const Job& job) {
 
 	switch (res.status) {
 	case snd::SendStatus::Ok:
-		std::fprintf(stderr, "serve: sent %s to %s (%llu bytes)\n", res.delugePath.c_str(), port.c_str(),
-		             static_cast<unsigned long long>(res.bytesSent));
-		sendDone(job.id, true, "", res.delugePath);
+		std::fprintf(stderr, "serve: sent %s to %s (%llu bytes, %zu files, %zu samples there already)\n",
+		             res.delugePath.c_str(), port.c_str(), static_cast<unsigned long long>(res.bytesSent),
+		             res.sent.size(), res.present.size());
+		sendDone(job.id, true, "", res.delugePath, &res);
 		return;
 	case snd::SendStatus::Clash: {
 		proto::FromEngine out;
@@ -210,7 +229,7 @@ void SendHandler::runOne(const Job& job) {
 	case snd::SendStatus::Cancelled:
 	case snd::SendStatus::Error:
 		std::fprintf(stderr, "serve: send %s to %s: %s\n", job.path.c_str(), port.c_str(), res.error.c_str());
-		sendDone(job.id, false, res.error, res.delugePath);
+		sendDone(job.id, false, res.error, res.delugePath, &res);
 		return;
 	}
 }
@@ -237,13 +256,32 @@ void SendHandler::send(const proto::FromEngine& msg) {
 	}
 }
 
-void SendHandler::sendDone(const std::string& id, bool ok, const std::string& error, const std::string& delugePath) {
+void SendHandler::sendDone(const std::string& id, bool ok, const std::string& error, const std::string& delugePath,
+                           const snd::SendResult* result) {
 	proto::FromEngine out;
 	auto* done = out.mutable_send_done();
 	done->set_id(id);
 	done->set_ok(ok);
 	done->set_error(error);
 	done->set_deluge_path(delugePath);
+	if (result != nullptr) {
+		for (const std::string& path : result->sent) {
+			done->add_sent(path);
+		}
+		for (const std::string& path : result->present) {
+			done->add_present(path);
+		}
+		for (const snd::SampleSizeClash& c : result->sizeClashes) {
+			auto* clash = done->add_size_clashes();
+			clash->set_path(c.cardPath);
+			clash->set_size(c.size);
+			clash->set_deluge_size(c.delugeSize);
+		}
+		for (const std::string& path : result->missing) {
+			done->add_missing(path);
+		}
+		done->set_bytes_sent(result->bytesSent);
+	}
 	send(out);
 }
 

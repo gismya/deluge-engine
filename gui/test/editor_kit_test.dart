@@ -211,7 +211,9 @@ void main() {
     // Its output, in the panel, the drum bar and its row (spec-v2 §13.1).
     expect(
       tester.widget<Text>(_key('drum-output')).data,
-      'MIDI ch 10 · note 56',
+      'It sends MIDI ch 10 · note 56 instead of making a sound. The app '
+      'keeps it in the Kit, on its note, and saves it as it was. Edit it on '
+      'the Deluge.',
     );
     expect(
       find.descendant(

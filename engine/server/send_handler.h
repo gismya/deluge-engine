@@ -3,10 +3,12 @@
 //
 // - A sender thread runs the sends, one at a time in the order they came, never the engine thread; it calls no
 //   firmware code (spec-v2 §3.8 changes). Each send opens the link (SendConfig::openLink: the CoreMIDI port found by
-//   name or SetDevices.deluge_port, or the UDP link of `--deluge-udp`), runs send::sendCardFile from the card folder,
-//   and closes the link.
-// - SendToDeluge{id, path, on_clash} -> SendProgress{id, done_bytes, total_bytes} as blocks go (the first and last
-//   always, at most one per progressInterval between) -> SendDone{id, ok, error, deluge_path}. With ASK and a clash:
+//   name or SetDevices.deluge_port, or the UDP link of `--deluge-udp`), runs send::sendCardFileVia from the card
+//   folder (the file and the samples it names, E55), and closes the link.
+// - SendToDeluge{id, path, on_clash} -> SendProgress{id, done_bytes, total_bytes, files, current, file_done_bytes,
+//   present} as blocks go (the first and last, and each file's start and end, always; at most one per
+//   progressInterval between) -> SendDone{id, ok, error, deluge_path, sent, present, size_clashes, missing,
+//   bytes_sent}. With ASK and a clash:
 //   SendClash{id, path} instead of SendDone, and the send stops (the GUI sends again with REPLACE or KEEP_BOTH).
 // - CancelSend{id}: a send that runs stops after its current request, closes the file and deletes the partial file
 //   (send::SendOptions::isCancelled); a queued one never starts. Either answers SendDone{id, ok: false, "cancelled
@@ -19,6 +21,7 @@
 #pragma once
 
 #include "send/link.h"
+#include "send/sender.h"
 #include "server/devices.h"
 #include "server/handler.h"
 
@@ -81,7 +84,8 @@ private:
 	void runOne(const Job& job);
 	void runPorts();
 	void send(const proto::FromEngine& msg);
-	void sendDone(const std::string& id, bool ok, const std::string& error, const std::string& delugePath);
+	void sendDone(const std::string& id, bool ok, const std::string& error, const std::string& delugePath,
+	              const deluge::engine::send::SendResult* result = nullptr);
 	void stopThreads();
 
 	SendConfig config_;

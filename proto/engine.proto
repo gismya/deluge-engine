@@ -631,6 +631,7 @@ message Waveform {
                                 // the range is shorter
   uint32 cycle_frames = 7;      // a wavetable's cycle length (E54): its clm chunk's, else 2048 for a mono WAV of whole
                                 // 2048-frame cycles; 0 for a sample
+  uint32 channels = 8;          // the file's channels (G32 shows mono or stereo)
 }
 
 // Copies a file from elsewhere on the computer into the card folder under SAMPLES/IMPORTED/, never overwriting (a
@@ -702,8 +703,19 @@ message SoundSaved {
 
 message SendProgress {
   string id = 1;
-  uint64 done_bytes = 2;
-  uint64 total_bytes = 3;
+  uint64 done_bytes = 2;  // over every file the send writes (spec-v2 §13.5)
+  uint64 total_bytes = 3; // the sum of their sizes
+  // A file the send writes: its path on the Deluge and its size.
+  message File {
+    string path = 1;
+    uint64 size = 2;
+  }
+  // What the send writes, in order (E55): the samples the Deluge lacks, then the preset, last (at the path it goes
+  // to, after Keep both). The same list in every SendProgress of a send.
+  repeated File files = 4;
+  uint32 current = 5;          // files[current] is being sent
+  uint64 file_done_bytes = 6;  // of files[current]
+  repeated string present = 7; // samples the Deluge has already (same path and size): not sent
 }
 
 message SendClash {
@@ -716,6 +728,19 @@ message SendDone {
   bool ok = 2;
   string error = 3;
   string deluge_path = 4;
+  // A send with samples (E55, spec-v2 §13.5):
+  repeated string sent = 5;    // the files now whole on the Deluge, in the order sent; the preset last, only when ok.
+                               // After a cancel or a failure, the samples that stay there.
+  repeated string present = 6; // samples the Deluge had already (same path and size): not sent
+  // A sample the Deluge has at the same path with another size: a different file, never replaced. Nothing was sent.
+  message SizeClash {
+    string path = 1;
+    uint64 size = 2;        // the card folder's
+    uint64 deluge_size = 3; // the Deluge's
+  }
+  repeated SizeClash size_clashes = 7;
+  repeated string missing = 8; // samples neither the card folder nor the Deluge has: nothing was sent
+  uint64 bytes_sent = 9;       // every byte written (a removed partial file's included)
 }
 
 // ---- v2: Starting sounds (spec-v2 §10.5) ----

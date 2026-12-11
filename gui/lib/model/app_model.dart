@@ -51,7 +51,11 @@ class AppModel extends ChangeNotifier {
   })  : renderFiles = renderFiles ?? MemoryRenderFiles(),
         recoveryFiles = recoveryFiles ?? MemoryRecoveryFiles(),
         _random = random ?? Random(),
-        _now = now ?? DateTime.now;
+        _now = now ?? DateTime.now {
+    // The sample browser plays a file with v1's Audition (spec-v2 §13.2).
+    editor.samples.onAudition =
+        (path, ms) => unawaited(auditionSound(path, ms: ms));
+  }
 
   final Backend backend;
   final StateStore store;
@@ -623,6 +627,8 @@ class AppModel extends ChangeNotifier {
             break;
           case pb.CardStatus_State.ready when _cardRefreshQuiet:
             _cardRefreshing = false;
+            // A save or an import may have added files.
+            editor.samples.cardChanged(newCard: false);
           case pb.CardStatus_State.error when _cardRefreshQuiet:
             // The live Engine plays on with the image it booted on.
             _cardRefreshing = false;
@@ -638,6 +644,7 @@ class AppModel extends ChangeNotifier {
                 : 'Building card image…';
           case pb.CardStatus_State.ready:
             _cardState = CardState.ready;
+            editor.samples.cardChanged(newCard: true);
             // The card's Catalog is new: the window-active SetCard waits
             // its interval from here.
             _lastCardRefresh = _now();
@@ -737,6 +744,12 @@ class AppModel extends ChangeNotifier {
         }
       case pb.FromEngine_Kind.error:
         final answers = msg.error.answers;
+        if (answers == pb.ToEngine_Kind.listFolder ||
+            answers == pb.ToEngine_Kind.getWaveform) {
+          // The browser and the sample panel say so where they show it.
+          editor.handleEvent(msg);
+          break;
+        }
         if (answers == pb.ToEngine_Kind.setCard &&
             (_restartPlanned ||
                 msg.error.reason == pb.ErrorReply_Reason.REASON_CARD_RESTART)) {
@@ -783,10 +796,11 @@ class AppModel extends ChangeNotifier {
       case pb.FromEngine_Kind.rollDone:
       case pb.FromEngine_Kind.rollFailed:
         starting.handleEvent(msg);
-      // Samples (E53): G32 shows them.
+      // Samples (spec-v2 §13.2, §13.3): the editor's sample browser.
       case pb.FromEngine_Kind.folderListing:
       case pb.FromEngine_Kind.waveform:
       case pb.FromEngine_Kind.sampleImported:
+        editor.handleEvent(msg);
       // DX7 banks (E54): G33 shows them.
       case pb.FromEngine_Kind.dx7Bank:
       case pb.FromEngine_Kind.notSet:

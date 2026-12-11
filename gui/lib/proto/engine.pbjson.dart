@@ -2238,6 +2238,7 @@ const Waveform$json = {
       '10': 'peaks'
     },
     {'1': 'cycle_frames', '3': 7, '4': 1, '5': 13, '10': 'cycleFrames'},
+    {'1': 'channels', '3': 8, '4': 1, '5': 13, '10': 'channels'},
   ],
 };
 
@@ -2247,7 +2248,7 @@ final $typed_data.Uint8List waveformDescriptor = $convert.base64Decode(
     '8KC3NhbXBsZV9yYXRlGAMgASgNUgpzYW1wbGVSYXRlEh8KC3N0YXJ0X2ZyYW1lGAQgASgEUgpz'
     'dGFydEZyYW1lEhsKCWVuZF9mcmFtZRgFIAEoBFIIZW5kRnJhbWUSMwoFcGVha3MYBiADKAsyHS'
     '5kZWx1Z2UuZW5naW5lLnByb3RvLlBlYWtQYWlyUgVwZWFrcxIhCgxjeWNsZV9mcmFtZXMYByAB'
-    'KA1SC2N5Y2xlRnJhbWVz');
+    'KA1SC2N5Y2xlRnJhbWVzEhoKCGNoYW5uZWxzGAggASgNUghjaGFubmVscw==');
 
 @$core.Deprecated('Use importSampleDescriptor instead')
 const ImportSample$json = {
@@ -2407,13 +2408,38 @@ const SendProgress$json = {
     {'1': 'id', '3': 1, '4': 1, '5': 9, '10': 'id'},
     {'1': 'done_bytes', '3': 2, '4': 1, '5': 4, '10': 'doneBytes'},
     {'1': 'total_bytes', '3': 3, '4': 1, '5': 4, '10': 'totalBytes'},
+    {
+      '1': 'files',
+      '3': 4,
+      '4': 3,
+      '5': 11,
+      '6': '.deluge.engine.proto.SendProgress.File',
+      '10': 'files'
+    },
+    {'1': 'current', '3': 5, '4': 1, '5': 13, '10': 'current'},
+    {'1': 'file_done_bytes', '3': 6, '4': 1, '5': 4, '10': 'fileDoneBytes'},
+    {'1': 'present', '3': 7, '4': 3, '5': 9, '10': 'present'},
+  ],
+  '3': [SendProgress_File$json],
+};
+
+@$core.Deprecated('Use sendProgressDescriptor instead')
+const SendProgress_File$json = {
+  '1': 'File',
+  '2': [
+    {'1': 'path', '3': 1, '4': 1, '5': 9, '10': 'path'},
+    {'1': 'size', '3': 2, '4': 1, '5': 4, '10': 'size'},
   ],
 };
 
 /// Descriptor for `SendProgress`. Decode as a `google.protobuf.DescriptorProto`.
 final $typed_data.Uint8List sendProgressDescriptor = $convert.base64Decode(
     'CgxTZW5kUHJvZ3Jlc3MSDgoCaWQYASABKAlSAmlkEh0KCmRvbmVfYnl0ZXMYAiABKARSCWRvbm'
-    'VCeXRlcxIfCgt0b3RhbF9ieXRlcxgDIAEoBFIKdG90YWxCeXRlcw==');
+    'VCeXRlcxIfCgt0b3RhbF9ieXRlcxgDIAEoBFIKdG90YWxCeXRlcxI8CgVmaWxlcxgEIAMoCzIm'
+    'LmRlbHVnZS5lbmdpbmUucHJvdG8uU2VuZFByb2dyZXNzLkZpbGVSBWZpbGVzEhgKB2N1cnJlbn'
+    'QYBSABKA1SB2N1cnJlbnQSJgoPZmlsZV9kb25lX2J5dGVzGAYgASgEUg1maWxlRG9uZUJ5dGVz'
+    'EhgKB3ByZXNlbnQYByADKAlSB3ByZXNlbnQaLgoERmlsZRISCgRwYXRoGAEgASgJUgRwYXRoEh'
+    'IKBHNpemUYAiABKARSBHNpemU=');
 
 @$core.Deprecated('Use sendClashDescriptor instead')
 const SendClash$json = {
@@ -2436,13 +2462,41 @@ const SendDone$json = {
     {'1': 'ok', '3': 2, '4': 1, '5': 8, '10': 'ok'},
     {'1': 'error', '3': 3, '4': 1, '5': 9, '10': 'error'},
     {'1': 'deluge_path', '3': 4, '4': 1, '5': 9, '10': 'delugePath'},
+    {'1': 'sent', '3': 5, '4': 3, '5': 9, '10': 'sent'},
+    {'1': 'present', '3': 6, '4': 3, '5': 9, '10': 'present'},
+    {
+      '1': 'size_clashes',
+      '3': 7,
+      '4': 3,
+      '5': 11,
+      '6': '.deluge.engine.proto.SendDone.SizeClash',
+      '10': 'sizeClashes'
+    },
+    {'1': 'missing', '3': 8, '4': 3, '5': 9, '10': 'missing'},
+    {'1': 'bytes_sent', '3': 9, '4': 1, '5': 4, '10': 'bytesSent'},
+  ],
+  '3': [SendDone_SizeClash$json],
+};
+
+@$core.Deprecated('Use sendDoneDescriptor instead')
+const SendDone_SizeClash$json = {
+  '1': 'SizeClash',
+  '2': [
+    {'1': 'path', '3': 1, '4': 1, '5': 9, '10': 'path'},
+    {'1': 'size', '3': 2, '4': 1, '5': 4, '10': 'size'},
+    {'1': 'deluge_size', '3': 3, '4': 1, '5': 4, '10': 'delugeSize'},
   ],
 };
 
 /// Descriptor for `SendDone`. Decode as a `google.protobuf.DescriptorProto`.
 final $typed_data.Uint8List sendDoneDescriptor = $convert.base64Decode(
     'CghTZW5kRG9uZRIOCgJpZBgBIAEoCVICaWQSDgoCb2sYAiABKAhSAm9rEhQKBWVycm9yGAMgAS'
-    'gJUgVlcnJvchIfCgtkZWx1Z2VfcGF0aBgEIAEoCVIKZGVsdWdlUGF0aA==');
+    'gJUgVlcnJvchIfCgtkZWx1Z2VfcGF0aBgEIAEoCVIKZGVsdWdlUGF0aBISCgRzZW50GAUgAygJ'
+    'UgRzZW50EhgKB3ByZXNlbnQYBiADKAlSB3ByZXNlbnQSSgoMc2l6ZV9jbGFzaGVzGAcgAygLMi'
+    'cuZGVsdWdlLmVuZ2luZS5wcm90by5TZW5kRG9uZS5TaXplQ2xhc2hSC3NpemVDbGFzaGVzEhgK'
+    'B21pc3NpbmcYCCADKAlSB21pc3NpbmcSHQoKYnl0ZXNfc2VudBgJIAEoBFIJYnl0ZXNTZW50Gl'
+    'QKCVNpemVDbGFzaBISCgRwYXRoGAEgASgJUgRwYXRoEhIKBHNpemUYAiABKARSBHNpemUSHwoL'
+    'ZGVsdWdlX3NpemUYAyABKARSCmRlbHVnZVNpemU=');
 
 @$core.Deprecated('Use rollDescriptor instead')
 const Roll$json = {

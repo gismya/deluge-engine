@@ -7,6 +7,7 @@ import 'package:deluge_engine_gui/catalogue/catalogue.g.dart';
 import 'package:deluge_engine_gui/catalogue/values.dart';
 import 'package:deluge_engine_gui/model/kit_xml.dart';
 import 'package:deluge_engine_gui/model/recovery_copy.dart';
+import 'package:deluge_engine_gui/model/samples.dart';
 import 'package:deluge_engine_gui/model/sound_paths.dart';
 import 'package:deluge_engine_gui/model/undo_stack.dart';
 import 'package:deluge_engine_gui/proto/engine.pb.dart' as pb;
@@ -62,6 +63,10 @@ class EditorModel extends ChangeNotifier {
   final DateTime Function() _now;
 
   bool _disposed = false;
+
+  /// The card's samples, the sample browser and Add sample… (spec-v2
+  /// §13.2, §13.3).
+  late final SamplesModel samples = SamplesModel(this);
 
   // ---- The sound ----
   bool _open = false;
@@ -171,7 +176,11 @@ class EditorModel extends ChangeNotifier {
   List<pb.Drum> get drums => _drumsView ??= List.unmodifiable([
     for (var i = 0; i < _drums.length; i++)
       _drums[i].kind == 'sound'
-          ? (_drums[i].deepCopy()..name = drumName(i))
+          ? (_drums[i].deepCopy()
+              ..name = drumName(i)
+              ..samplePath =
+                  _values['soundSources.$i.osc1.fileName']?.text ??
+                  _drums[i].samplePath)
           : _drums[i],
   ]);
   List<pb.Drum>? _drumsView;
@@ -243,6 +252,9 @@ class EditorModel extends ChangeNotifier {
     _flushDrag();
     _target = i;
     _clearSelection();
+    // The browser follows the shown drum; Kit FX and an output drum have
+    // no sample to choose.
+    if (i == kKitFx || isOutputDrum(i)) samples.closeAssigning();
     _notify();
   }
 
@@ -523,8 +535,41 @@ class EditorModel extends ChangeNotifier {
     await _sendOpen(opening, request, 'open the sound');
   }
 
+  /// New Kit from a sample (spec-v2 §13.3): `OpenSound{kit_from_sample}`
+  /// opens an unsaved Kit, "`<sample>` Kit", with one drum on C1 playing card
+  /// sample [path]; it shows that drum's Oscillator 1. The caller has asked
+  /// about unsaved edits.
+  Future<void> openKitFromSample(String path) async {
+    _flushDrag();
+    _dropQueuedReplays();
+    final file = path.substring(path.lastIndexOf('/') + 1);
+    late final _Opening opening;
+    opening = _Opening(
+      '',
+      '',
+      edited: true,
+      onOpened: () {
+        _target = 0;
+        _module = 'Oscillator 1';
+        onStatus?.call(
+          'New Kit: one drum playing $file, on ${drumNoteName(0)}. Not saved '
+          'yet. Slice it into drums, or add more.',
+        );
+        // Its recovery copy now: it has no file to reopen from.
+        _askXml();
+        _notify();
+      },
+    );
+    await _sendOpen(
+      opening,
+      pb.OpenSound(kitFromSample: path),
+      'make a Kit from $file',
+    );
+  }
+
   /// Releases and frees the sound, and deletes its recovery copy.
   Future<void> close() async {
+    samples.closeAssigning();
     _soundGeneration++;
     _selected = null;
     // The Engine answers the opens still waiting before it closes: their
@@ -675,10 +720,13 @@ class EditorModel extends ChangeNotifier {
         _xmlWaiters.remove(waiter);
         return recoveryFiles.read();
       }
+      final ask = _XmlAsk(waiter);
+      _xmlAsks.add(ask);
       try {
         await backend.getSoundXml();
       } catch (e) {
         _xmlWaiters.remove(waiter);
+        _xmlAsks.remove(ask);
         onStatus?.call(
           "Couldn't ask for $_name as it is now ($e): kept its last copy, "
           'which can miss the edits of the last second',
@@ -700,6 +748,36 @@ class EditorModel extends ChangeNotifier {
 
   /// [currentXml]s waiting for their `SoundXml`.
   final List<_XmlWaiter> _xmlWaiters = [];
+
+  /// The `GetSoundXml`s sent and not answered yet, oldest first: the Engine
+  /// answers them in order, with `SoundXml` or `ErrorReply{get_sound_xml}`.
+  /// A `SoundXml` the Engine sends by itself (its recovery copy) can't be
+  /// told from a reply, so it takes the oldest ask too: then a later
+  /// refusal can end the waiter of the ask after the one it answers, which
+  /// returns the recovery copy and says so.
+  final List<_XmlAsk> _xmlAsks = [];
+
+  /// A refused `GetSoundXml`: ends the waiter whose ask it answers, none
+  /// for the output drums' ask ([_askDrumOutputs]). With no ask known (one
+  /// taken by the Engine's own `SoundXml`) it ends every waiter.
+  void _xmlRefused(String message) {
+    final ask = _xmlAsks.isEmpty ? null : _xmlAsks.removeAt(0);
+    if (ask != null && ask.waiter == null) return;
+    final ended = ask == null
+        ? List.of(_xmlWaiters)
+        : [if (_xmlWaiters.contains(ask.waiter)) ask.waiter!];
+    if (ended.isEmpty) return;
+    onStatus?.call(
+      "Couldn't get $_name as it is now ($message): kept its last copy, "
+      'which can miss the edits of the last second',
+      error: true,
+    );
+    final copy = recoveryFiles.read();
+    for (final w in ended) {
+      _xmlWaiters.remove(w);
+      w.done.complete(copy);
+    }
+  }
 
   /// Answers the waiters whose edits all have their replies with [xml].
   void _answerXmlWaiters(String xml) {
@@ -1029,15 +1107,21 @@ class EditorModel extends ChangeNotifier {
   bool get canEditKit => isKit && !_opening && !kitPending;
 
   /// Add, from a sample: the firmware's new drum, a sample drum with no
-  /// sample yet, after the shown drum (G32 opens the sample browser on it).
+  /// sample yet, after the shown drum, then the sample browser on it.
   Future<void> addSampleDrum() {
     final after = _addAfter;
     return _sendKit(
       pb.EditKit(addDrum: pb.AddDrum(after: after)),
-      then: (k) => onStatus?.call(
-        'Added ${_nameIn(k, after + 1)} on ${drumNoteName(after + 1)}: '
-        'a sample drum with no sample yet',
-      ),
+      then: (k) {
+        onStatus?.call(
+          'Added ${_nameIn(k, after + 1)} on ${drumNoteName(after + 1)}: '
+          'choose its sample',
+        );
+        // The browser, on the new drum (spec-v2 §13.0).
+        if (backend.capabilities.contains(Capabilities.samples)) {
+          samples.openBrowser();
+        }
+      },
     );
   }
 
@@ -1222,13 +1306,21 @@ class EditorModel extends ChangeNotifier {
   /// output the `Drum` message doesn't carry: [_readDrumOutputs] reads the
   /// `SoundXml` that answers.
   void _askDrumOutputs() {
-    if (_disposed ||
-        !isKit ||
-        !_drums.any((d) => d.kind != 'sound') ||
-        backend.status != BackendStatus.running) {
-      return;
-    }
-    unawaited(backend.getSoundXml().catchError((Object _) {}));
+    if (!isKit || !_drums.any((d) => d.kind != 'sound')) return;
+    _askXml();
+  }
+
+  /// Sends a `GetSoundXml` no [currentXml] waits for: its `SoundXml` is the
+  /// recovery copy and the output drums' outputs.
+  void _askXml() {
+    if (_disposed || backend.status != BackendStatus.running) return;
+    final ask = _XmlAsk(null);
+    _xmlAsks.add(ask);
+    unawaited(
+      backend.getSoundXml().catchError((Object _) {
+        _xmlAsks.remove(ask);
+      }),
+    );
   }
 
   void _onKitChanged(pb.KitChanged k, _Sent? sent) {
@@ -1360,10 +1452,16 @@ class EditorModel extends ChangeNotifier {
         final sent = i >= 0 ? _inFlight.removeAt(i) : null;
         _onKitChanged(msg.kitChanged, sent);
         _pumpReplays();
+      case pb.FromEngine_Kind.folderListing:
+      case pb.FromEngine_Kind.waveform:
+      case pb.FromEngine_Kind.sampleImported:
+        samples.handleEvent(msg);
+        return;
       case pb.FromEngine_Kind.soundXml:
         // The recovery copy (spec-v2 §11.8); one for a sound since closed
         // isn't kept.
         if (_open && _recovery != null) recoveryFiles.write(msg.soundXml.xml);
+        if (_xmlAsks.isNotEmpty) _xmlAsks.removeAt(0);
         final outputs = _readDrumOutputs(msg.soundXml.xml);
         _answerXmlWaiters(msg.soundXml.xml);
         if (outputs) _notify();
@@ -1387,15 +1485,12 @@ class EditorModel extends ChangeNotifier {
             if (i >= 0) _replayFailed(_inFlight.removeAt(i));
             _pumpReplays();
           case pb.ToEngine_Kind.getSoundXml:
-            if (_xmlWaiters.isNotEmpty) {
-              onStatus?.call(
-                "Couldn't get $_name as it is now (${msg.error.message}): "
-                'kept its last copy, which can miss the edits of the last '
-                'second',
-                error: true,
-              );
-            }
-            _endXmlWaiters();
+            _xmlRefused(msg.error.message);
+            return;
+          case pb.ToEngine_Kind.listFolder:
+          case pb.ToEngine_Kind.getWaveform:
+          case pb.ToEngine_Kind.importSample:
+            samples.handleEvent(msg);
             return;
           default:
             return;
@@ -1432,6 +1527,7 @@ class EditorModel extends ChangeNotifier {
     if (restore == null) {
       // A sound the user opened: a new stack, and a new recovery copy. A
       // reopened recovery copy keeps the Binding it came from.
+      samples.closeAssigning();
       _fromBinding = opening?.fromBinding;
       _soundGeneration++;
       _selected = null;
@@ -1663,6 +1759,9 @@ class EditorModel extends ChangeNotifier {
   /// Forgets the sound, as an Engine restart does (spec-v2 §5.1). The undo
   /// stack, the recovery copy and the Binding the sound came from stay.
   void reset() {
+    // The Engine that had the asks is gone.
+    _xmlAsks.clear();
+    samples.reset();
     if (!_open && _pendingOpens.isEmpty) return;
     _pendingOpens.clear();
     _clear();
@@ -1723,6 +1822,7 @@ class EditorModel extends ChangeNotifier {
   void dispose() {
     _disposed = true;
     _dragTimer?.cancel();
+    samples.dispose();
     super.dispose();
   }
 }
@@ -1836,6 +1936,12 @@ class _XmlWaiter {
   _XmlWaiter(this.target);
   final int target;
   final Completer<String?> done = Completer<String?>();
+}
+
+/// A `GetSoundXml` sent: for [waiter], or (null) for the output drums.
+class _XmlAsk {
+  _XmlAsk(this.waiter);
+  final _XmlWaiter? waiter;
 }
 
 /// An undo or redo waiting for the edits before it to be answered.

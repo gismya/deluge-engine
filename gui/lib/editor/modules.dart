@@ -204,12 +204,10 @@ List<EditorModule> _modulesOf(List<CatalogueSetting> settings) => [
 ];
 
 /// E53's sample Settings that are no row: an oscillator's file, its range
-/// count and its loop markers. G32 shows them, with start and end, on the
+/// count and its four markers, which the sample panel shows on the
 /// sample's waveform (spec-v2 §13.2).
 bool isOnTheWaveform(CatalogueSetting s) =>
-    s.route == 'sample_file' ||
-    s.name.endsWith('.zone.startLoopPos') ||
-    s.name.endsWith('.zone.endLoopPos');
+    s.route == 'sample_file' || s.route == 'loop_point';
 
 /// E54's DX7 voice: its 147 parameter Settings (`osc1.dx7patch.*`, the
 /// random detune) are no rows. G33 shows them in the DX7 view: the voice,

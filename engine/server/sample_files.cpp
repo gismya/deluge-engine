@@ -418,6 +418,7 @@ Waveform waveform(const std::string& cardFolder, std::string_view path, std::opt
 	out.frames = w.frames;
 	out.sampleRate = w.sampleRate;
 	out.cycleFrames = cycleFramesOf(w);
+	out.channels = w.channels;
 	out.startFrame = start.value_or(0);
 	out.endFrame = end.value_or(w.frames);
 	if ((start || end) && (out.startFrame >= out.endFrame || out.endFrame > w.frames)) {

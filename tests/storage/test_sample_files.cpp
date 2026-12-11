@@ -99,7 +99,7 @@ void testWaveforms(const fs::path& card) {
 	write(card / "SAMPLES/W/u8.wav", wav(1, 1, 8, std::string("\x00\x40\xC0\xFF", 4)));
 	sf::Waveform w = sf::waveform(card.string(), "SAMPLES/W/u8.wav", std::nullopt, std::nullopt);
 	CHECK_MSG(w.ok, w.error);
-	CHECK(w.frames == 4 && w.sampleRate == 48000 && w.peaks.size() == 4);
+	CHECK(w.frames == 4 && w.sampleRate == 48000 && w.channels == 1 && w.peaks.size() == 4);
 	if (w.peaks.size() == 4) {
 		CHECK(near(w.peaks[0].first, -1.0f) && near(w.peaks[1].first, -0.5f) && near(w.peaks[2].second, 0.5f));
 	}
@@ -112,7 +112,7 @@ void testWaveforms(const fs::path& card) {
 	}
 	write(card / "SAMPLES/W/s24.wav", wav(1, 2, 24, d24));
 	w = sf::waveform(card.string(), "SAMPLES/W/s24.wav", std::nullopt, std::nullopt);
-	CHECK_MSG(w.ok && w.peaks.size() == 2, w.error);
+	CHECK_MSG(w.ok && w.peaks.size() == 2 && w.channels == 2, w.error);
 	if (w.peaks.size() == 2) {
 		CHECK(near(w.peaks[0].first, -0.5f) && near(w.peaks[0].second, 0.5f));
 		CHECK(near(w.peaks[1].first, 0.125f) && near(w.peaks[1].second, 0.25f));

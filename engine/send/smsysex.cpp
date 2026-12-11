@@ -21,6 +21,8 @@ using JsonObject = std::map<std::string, JsonValue>;
 class MiniJsonParser {
 public:
 	explicit MiniJsonParser(std::string_view src) : s_(src) {}
+	// Also keeps a "list" array of objects (a `dir` reply's entries; each object's own arrays are skipped).
+	MiniJsonParser(std::string_view src, std::vector<JsonObject>* listOut) : s_(src), listOut_(listOut) {}
 
 	bool parseTopLevel(std::string& verbOut, JsonObject& fieldsOut) {
 		skipWs();
@@ -270,6 +272,11 @@ private:
 				}
 				out[key] = val;
 			}
+			else if (c == '[' && key == "list" && listOut_ != nullptr) {
+				if (!parseObjectList(*listOut_)) {
+					return false;
+				}
+			}
 			else if (!skipAnyValue()) {
 				return false;
 			}
@@ -281,8 +288,39 @@ private:
 		}
 	}
 
+	bool parseObjectList(std::vector<JsonObject>& out) {
+		if (!consume('[')) {
+			return false;
+		}
+		out.clear();
+		std::vector<JsonObject>* const keep = listOut_;
+		listOut_ = nullptr; // an entry's own "list" is skipped
+		bool ok = true;
+		skipWs();
+		if (!consume(']')) {
+			while (true) {
+				skipWs();
+				JsonObject obj;
+				if (!parseObject(obj)) {
+					ok = false;
+					break;
+				}
+				out.push_back(std::move(obj));
+				skipWs();
+				if (consume(',')) {
+					continue;
+				}
+				ok = consume(']');
+				break;
+			}
+		}
+		listOut_ = keep;
+		return ok;
+	}
+
 	std::string_view s_;
 	size_t pos_ = 0;
+	std::vector<JsonObject>* listOut_ = nullptr;
 };
 
 bool getIntField(const JsonObject& obj, const std::string& key, int64_t* out) {
@@ -878,6 +916,53 @@ SimpleReply SmSysexClient::deleteFile(std::string_view delugePath, std::chrono::
 	if (!getIntField(fields, "err", &err)) {
 		out.error = "^delete reply missing 'err'";
 		return out;
+	}
+	out.transportOk = true;
+	out.err = static_cast<int>(err);
+	return out;
+}
+
+DirReply SmSysexClient::listDir(std::string_view delugePath, uint32_t offset, uint32_t lines,
+                                 std::chrono::milliseconds timeout) {
+	DirReply out;
+	const std::string reqJson = "{\"dir\":{\"path\":\"" + escapeJsonString(delugePath) + "\",\"offset\":"
+	                            + std::to_string(offset) + ",\"lines\":" + std::to_string(lines) + "}}";
+	ParsedReply parsed;
+	JsonObject fields;
+	EarlierReply unused;
+	out.msgId = nextMsgId();
+	if (!sendAndAwaitReply(link_, out.msgId, reqJson, "^dir", nullptr, 0, timeout, parsed, fields, out.timedOut,
+	                       out.error, 0, unused, pendingWriteOpens_, strayWriteFids_)) {
+		return out;
+	}
+	int64_t err = -1;
+	if (!getIntField(fields, "err", &err)) {
+		out.error = "^dir reply missing 'err'";
+		return out;
+	}
+	std::vector<JsonObject> list;
+	std::string verb;
+	JsonObject again;
+	if (MiniJsonParser listParser(parsed.json, &list); !listParser.parseTopLevel(verb, again)) {
+		out.error = "malformed ^dir list";
+		return out;
+	}
+	out.listed = list.size();
+	for (const JsonObject& obj : list) {
+		DirEntry entry;
+		int64_t v = 0;
+		if (!getStringField(obj, "name", &entry.name)) {
+			++out.unparsed;
+			continue;
+		}
+		if (getIntField(obj, "size", &v)) {
+			// The firmware writes FILINFO.fsize through an int32 attribute: a file of 2 GiB or more reads negative.
+			entry.size = static_cast<uint64_t>(static_cast<uint32_t>(static_cast<int32_t>(v)));
+		}
+		if (getIntField(obj, "attr", &v)) {
+			entry.attr = static_cast<int>(v);
+		}
+		out.entries.push_back(std::move(entry));
 	}
 	out.transportOk = true;
 	out.err = static_cast<int>(err);

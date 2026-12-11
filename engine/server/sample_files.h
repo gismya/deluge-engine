@@ -50,6 +50,7 @@ struct Waveform {
 	std::string error;
 	uint64_t frames = 0; // the file's
 	uint32_t sampleRate = 0;
+	uint16_t channels = 0;
 	uint64_t startFrame = 0; // the range read
 	uint64_t endFrame = 0;
 	std::vector<std::pair<float, float>> peaks; // min and max of every channel, -1..1

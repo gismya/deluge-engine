@@ -144,6 +144,7 @@ proto::FromEngine SampleHandler::answer(const proto::ToEngine& msg, const std::s
 	reply->set_path(g.path());
 	reply->set_frames(w.frames);
 	reply->set_sample_rate(w.sampleRate);
+	reply->set_channels(w.channels);
 	reply->set_start_frame(w.startFrame);
 	reply->set_end_frame(w.endFrame);
 	for (const auto& [lo, hi] : w.peaks) {
