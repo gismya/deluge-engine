@@ -16,8 +16,9 @@ code, which stores a hash of each followed function's text. check.py's guards st
                                                                   the new hashes
 
 A function is NAME, Class::NAME, NAME(params) for one overload (the parameter list as written), NAME:TAG for one
-branch of a tag reader (the `if (!strcmp(tagName, "TAG")) {...}` in NAME, from its line to its closing brace), or
-NAME:case LABEL for one case of its tag switch (from the `case LABEL:` line to the `break;` that ends it).
+branch of a tag reader (the `if (!strcmp(tagName, "TAG")) {...}` in NAME, from its line to its closing brace),
+NAME:case LABEL for one case of its tag switch (from the `case LABEL:` line to the `break;` that ends it), or NAME[]
+for an array's definition (`... NAME[...] = {...}`, from its line to its closing brace).
 """
 
 import argparse
@@ -66,13 +67,21 @@ COPIES = {
                  "follows": [("src/deluge/gui/views/instrument_clip_view.cpp",
                               "InstrumentClipView::enterDrumCreator")]},
     # An oscillator's file (E53): the sample browser's load into a Synth or drum, as a Sample.
-    "sample-file": {"host": "engine/edit/sample_route.cpp (loadAsSample, drumNameFor)",
+    "sample-file": {"host": "engine/edit/sample_route.cpp (loadAsSample, loadAsWaveTable, drumNameFor)",
                     "hashes": "engine/edit/sample_file_hashes.json",
                     "follows": [("src/deluge/gui/ui/browser/sample_browser.cpp", f"SampleBrowser::{fn}")
                                 for fn in ("claimCurrentFile", "claimAudioFileForInstrument", "audioFileIsNowSet",
                                            "autoDetectSideChainSending")]
                                + [("src/deluge/gui/ui/browser/browser.cpp",
                                    "Browser::setEnteredTextFromCurrentFilename")]},
+    # The DX7 voice (E54): a bank voice's load (the cartridge menu's file read and loadPatch), and the voice a DX7
+    # oscillator gets when it has none (the init voice), which its Settings read before the oscillator is DX7.
+    "dx7": {"host": "engine/edit/dx7_route.cpp (kInitVoice, dx7BankNames, dx7LoadPatch)",
+            "hashes": "engine/edit/dx7_hashes.json",
+            "follows": [("src/deluge/dsp/dx/dx7note.cpp", "init_voice[]"), ("src/deluge/dsp/dx/dx7note.cpp",
+                                                                            "DxPatch::DxPatch"),
+                        ("src/deluge/gui/menu_item/dx/cartridge.cpp", "openFile"),
+                        ("src/deluge/gui/menu_item/dx/cartridge.cpp", "DxCartridge::loadPatch")]},
     # A sample's markers (E53): the marker editor's write and its encoder's clamp.
     "sample-markers": {"host": "engine/edit/sample_route.cpp (writeMarker, markersApply)",
                        "hashes": "engine/edit/sample_markers_hashes.json",
@@ -102,6 +111,11 @@ def function_text(text, name):
         if tag.startswith("case "):
             return case_block(function_text(text, function), tag[len("case "):], name)
         return tag_branch(function_text(text, function), tag, name)
+    if name.endswith("[]"):
+        m = re.search(rf"^[^\n;{{}}]*\b{re.escape(name[:-2])}\s*\[[^\]\n]*\]\s*=\s*\{{", text, re.M)
+        if not m:
+            raise GuardError(f"no definition of {name}")
+        return block(text, m.start(), m.end() - 1, name)
     base, paren, params = name.partition("(")
     params = re.escape(paren + params) if paren else r"\([^;{]*\)"
     m = re.search(rf"^[^\n;{{}}]*\b{re.escape(base)}\s*{params}\s*\{{", text, re.M)

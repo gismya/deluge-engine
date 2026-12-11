@@ -279,8 +279,8 @@ class Rules(unittest.TestCase):
         self.assertEqual(setting("defaultParams.oscBPulseWidth")["source"], 1)
         self.assertEqual(setting("osc1.type")["source"], 0)
         self.assertEqual(setting("lfo2.type")["source"], 0)
-        self.assertEqual(setting("osc1.dx7patch")["entered_through"], "osc0TypeMenu")
-        self.assertEqual(setting("osc2.dx7enginemode")["entered_through"], "osc1TypeMenu")
+        self.assertEqual(setting("osc1.dx7patch.algorithm")["entered_through"], "osc0TypeMenu")
+        self.assertEqual(setting("osc1.dx7enginemode")["entered_through"], "osc0TypeMenu")
         self.assertNotIn("entered_through", setting("osc1.type"))
 
     def test_roll_areas_are_the_five(self):
@@ -371,7 +371,35 @@ class Gaps(unittest.TestCase):
         self.assertEqual(len(noise), 1)
         self.assertEqual(len(noise[0]["menu_paths"]), 2)
         dx = [e["name"] for e in catalogue()["settings"] if e["menu_item"]["var"].startswith("dx")]
-        self.assertEqual(sorted(dx), ["osc1.dx7enginemode", "osc1.dx7patch", "osc2.dx7enginemode", "osc2.dx7patch"])
+        self.assertEqual(len(dx), len(set(dx)))
+        self.assertTrue(all(name.startswith("osc1.") for name in dx), dx)  # only oscillator 1 can be DX7 (E54)
+
+    def test_the_dx7_subtree(self):
+        # E54 (spec-v2 §13.4): every parameter DxParam edits, named by the DX7's own parameter names, with its limit.
+        dx = [e for e in catalogue()["settings"] if e["stored_in"] == "dx7"]
+        names = [e["name"] for e in dx]
+        ops = [f"osc1.dx7patch.op{k}.{p}" for k in range(1, 7) for p in sound_catalogue.DX7_OP_NAMES]
+        voice = [f"osc1.dx7patch.{p}" for p in sound_catalogue.DX7_VOICE_NAMES]
+        self.assertEqual(sorted(names), sorted(ops + voice + ["osc1.dx7patch.transpose", "osc1.dx7patch.name",
+                                                                "osc1.dx7randomdetune", "osc1.dx7enginemode"]))
+        self.assertEqual(names[:3], ["osc1.dx7patch.algorithm", "osc1.dx7patch.feedback", "osc1.dx7patch.oscKeySync"])
+        for e in dx:
+            self.assertEqual(e["route"], "dx7", e["name"])
+            self.assertFalse(e["read_only"], e["name"])
+            self.assertEqual(e["shown_if"], "osc == 'dx7'", e["name"])
+            self.assertEqual(e["source"], 0, e["name"])
+        self.assertEqual(setting("osc1.dx7patch.op3.outputLevel")["range"], [0, 99])
+        self.assertEqual(setting("osc1.dx7patch.op3.outputLevel")["label"], "level")
+        self.assertEqual(setting("osc1.dx7patch.op3.outputLevel")["menu_path"][-1], "operator 3")
+        self.assertEqual(setting("osc1.dx7patch.op1.leftCurve")["options"][3], {"value": 3, "label": "lin+"})
+        self.assertEqual(setting("osc1.dx7patch.op1.freqCoarse")["range"], [0, 31])
+        self.assertEqual(setting("osc1.dx7patch.op1.detune")["display_map"]["0"], -7)
+        self.assertEqual(setting("osc1.dx7patch.algorithm")["range"], [0, 31])
+        self.assertEqual(setting("osc1.dx7patch.algorithm")["display_map"]["31"], 32)
+        self.assertEqual(setting("osc1.dx7patch.feedback")["label"], "DX7 feedback")
+        self.assertEqual(setting("osc1.dx7patch.lfoWaveform")["range"], [0, 5])  # a bank's s-hold too
+        self.assertEqual(setting("osc1.dx7patch.name")["value_type"], "text")
+        self.assertEqual(setting("osc1.dx7patch.op1.rate1")["stores"], ["osc1.dx7patch"])
 
     def test_pad_positions(self):
         # Places on the Deluge's grid (menus.cpp, sound_editor.cpp at the pin), x from the left, y from the bottom.

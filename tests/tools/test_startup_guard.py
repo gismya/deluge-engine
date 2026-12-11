@@ -148,6 +148,14 @@ class StartupGuard(unittest.TestCase):
                          "\tfloat calculateBPM(float t) {\n\t\treturn 110250 / t;\n\t}")
         self.assertIn("float calculateBPM() {", startup_guard.function_text(SONG_CPP, "calculateBPM"))
 
+    def test_an_array_definition(self):
+        """NAME[] is an array's definition, from its line to its closing brace (E54's DX7 init voice)."""
+        text = "static const int other[] = {1};\nstatic const uint8_t init_voice[] = {\n    99, 0,\n    7};\nint x;\n"
+        self.assertEqual(startup_guard.function_text(text, "init_voice[]"),
+                         "static const uint8_t init_voice[] = {\n    99, 0,\n    7}")
+        with self.assertRaises(startup_guard.GuardError):
+            startup_guard.function_text(text, "missing[]")
+
     def test_a_tag_branch_of_a_reader(self):
         """NAME:TAG is the `if (!strcmp(tagName, "TAG"))` branch of NAME's tag reader, from its line to its brace."""
         branch = startup_guard.function_text(SONG_CPP, "Song::readFromFile:reverb")

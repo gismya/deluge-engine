@@ -59,6 +59,12 @@ class MenuRouteBehaviour(unittest.TestCase):
 
 def plan_values(s):
     """What the walk tries for Setting `s`: the Engine's own options for a choice, else values from its range."""
+    if s["route"] == "dx7":
+        # The DX7 voice (E54): its choices are the catalogue's (no menu item reports options for them).
+        if s["value_type"] == "text":
+            return ["T:WALKED"]
+        lo, hi = s.get("range") or (s["options"][0]["value"], s["options"][-1]["value"])
+        return [f"N:{v}" for v in (hi, lo, (lo + hi) // 2)]
     if s["display"] == "toggle":
         return ["N:1", "N:0"]  # a Toggle item reports no options: they're fixed
     if s["route"] in ("patched", "unpatched") and s.get("options"):
@@ -97,7 +103,7 @@ class EverySettingThroughItsRoute(unittest.TestCase):
         self.assertEqual(self.walk.returncode, 0, self.walk.stderr[-6000:])
         self.assertIn("VOICES 0", self.lines, "a voice was left stuck")
         modes = [line for line in self.lines if line.startswith("MODE ")]
-        self.assertEqual(modes, ["MODE subtractive", "MODE fm", "MODE ringmod"])
+        self.assertEqual(modes, ["MODE subtractive", "MODE fm", "MODE ringmod", "MODE dx7"])
 
     def test_every_setting_shown_somewhere_is_set_and_set_back(self):
         set_ok, problems = set(), []
