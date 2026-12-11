@@ -22,6 +22,8 @@
 #include <string>
 #include <string_view>
 
+class Source;
+
 namespace deluge::engine::edit {
 
 // The markers in MarkerType's order (START, LOOP_START, LOOP_END, END), as `zone` names under `osc<n>.`.
@@ -32,6 +34,16 @@ int32_t markerOf(std::string_view settingName);
 
 // Setting i's value (a `sample_file` or `loop_point` row). False for a target with no Sound (Kit FX).
 bool sampleRead(const MenuTarget& target, size_t i, core::EditValue* out);
+
+// The refusal for an oscillator with more than one range (spec-v2 §13.2: read-only): a multisample's zones, or a
+// wavetable's ranges, which a type change keeps.
+std::string multisampleError(Source& source);
+
+// In a session on an oscillator's file selector (withItemSession): the oscillator becomes a Sample, as the browser's
+// claimCurrentFile makes it, with its one range as the session's, and the card file `path` is claimed into it as
+// SampleBrowser::claimAudioFileForInstrument claims the browser's file. The error, or empty. Shared by the
+// sample_file route and the slicer (E58), which claims the same way.
+std::string claimAsSample(const std::string& path);
 
 // Sets `osc<n>.fileName` (Setting i) to the card path `path`, loaded as the sample browser loads a file into a Synth
 // or drum (SampleBrowser::claimCurrentFile): as a wavetable into a Wavetable oscillator (E54), as a Sample into any

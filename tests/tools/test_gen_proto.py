@@ -64,7 +64,7 @@ class GenProtoTests(unittest.TestCase):
         sys.path.insert(0, str(ROOT / "tools"))
         from proto_gen import engine_pb2  # noqa: PLC0415
 
-        self.assertEqual(engine_pb2.PROTOCOL_VERSION_CURRENT, 5)
+        self.assertEqual(engine_pb2.PROTOCOL_VERSION_CURRENT, 6)
 
         expected_to = {
             "set_card", "set_setup", "audition", "note", "set_devices", "shutdown",
@@ -74,6 +74,7 @@ class GenProtoTests(unittest.TestCase):
             "roll",
             "edit_kit",  # E52
             "list_folder", "get_waveform", "import_sample",  # E53
+            "slice_sample",  # E58
             "list_dx7_bank", "load_dx7_patch",  # E54
         }
         actual_to = {f.name for f in engine_pb2.ToEngine.DESCRIPTOR.oneofs_by_name["kind"].fields}

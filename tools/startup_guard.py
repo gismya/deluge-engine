@@ -67,7 +67,7 @@ COPIES = {
                  "follows": [("src/deluge/gui/views/instrument_clip_view.cpp",
                               "InstrumentClipView::enterDrumCreator")]},
     # An oscillator's file (E53): the sample browser's load into a Synth or drum, as a Sample.
-    "sample-file": {"host": "engine/edit/sample_route.cpp (loadAsSample, loadAsWaveTable, drumNameFor)",
+    "sample-file": {"host": "engine/edit/sample_route.cpp (claimAsSample, loadAsSample, loadAsWaveTable, drumNameFor)",
                     "hashes": "engine/edit/sample_file_hashes.json",
                     "follows": [("src/deluge/gui/ui/browser/sample_browser.cpp", f"SampleBrowser::{fn}")
                                 for fn in ("claimCurrentFile", "claimAudioFileForInstrument", "audioFileIsNowSet",
@@ -87,6 +87,14 @@ COPIES = {
                        "hashes": "engine/edit/sample_markers_hashes.json",
                        "follows": [("src/deluge/gui/ui/sample_marker_editor.cpp", f"SampleMarkerEditor::{fn}")
                                    for fn in ("writeValue", "selectEncoderAction", "shouldAllowExtraScrollRight")]},
+    # The slicer (E58): Slicer::doSlice and the manual-points block of buttonAction on the Editor Kit, with the
+    # firmware's ranges (2 to 256 slices, transposes within ±24) and its one-drum rule.
+    "slicer": {"host": "engine/edit/slicer.cpp (doSlice, sliceIntoKit); engine/edit/editor.cpp (Engine::sliceSample)",
+               "hashes": "engine/edit/slicer_hashes.json",
+               "follows": [("src/deluge/gui/ui/slicer.cpp", f"Slicer::{fn}")
+                           for fn in ("doSlice", "buttonAction", "selectEncoderAction", "verticalEncoderAction")]
+                          + [("src/deluge/gui/ui/browser/sample_browser.cpp", f"SampleBrowser::{fn}")
+                             for fn in ("claimAudioFileForInstrument", "canImportWholeKit")]},
     # The Editor's save (E44's overlay writer, E45's naming).
     "save-preset": {"host": "engine/edit/editor.cpp (Engine::writeSound, Engine::nameSound)",
                     "hashes": "engine/edit/save_preset_hashes.json",

@@ -31,15 +31,18 @@
 #include "edit/kit_xml.h"
 #include "edit/menu_route.h"
 #include "edit/sample_route.h"
+#include "edit/slicer.h"
 
 #include "definitions_cxx.hpp"
 #include "fatfs/ff.h"
+#include "gui/ui/slicer.h"
 #include "memory/general_memory_allocator.h"
 #include "model/clip/instrument_clip.h"
 #include "model/drum/drum.h"
 #include "model/instrument/kit.h"
 #include "model/instrument/melodic_instrument.h"
 #include "model/note/note_row.h"
+#include "model/sample/sample.h"
 #include "model/model_stack.h"
 #include "model/song/song.h"
 #include "modulation/params/param.h"
@@ -52,6 +55,7 @@
 #include "processing/sound/sound_drum.h"
 #include "processing/sound/sound_instrument.h"
 #include "storage/audio/audio_file_holder.h"
+#include "storage/audio/audio_file_manager.h"
 #include "storage/multi_range/multi_range.h"
 #include "storage/storage_manager.h"
 #include "util/functions.h"
@@ -1681,6 +1685,33 @@ KitChangeResult Engine::editKit(const EditKitRequest& request) {
 		selected = edit::selectionAfterMove(selected, request.from, request.to);
 		break;
 	}
+	case EditKitRequest::Op::SetDrums: {
+		// Every drum replaced (E58: a slice's undo). The selection is the request's, never the Kit's before: the
+		// undo passes back the removed_selected it got, so the Kit comes back byte for byte.
+		if (request.drums.empty()) {
+			result.error = "set_drums needs at least one drum";
+			return result;
+		}
+		const auto count = static_cast<int32_t>(request.drums.size());
+		if (request.drumsSelected < -1 || request.drumsSelected >= count) {
+			result.error = "index out of range: selected is -1 (none) to " + std::to_string(count - 1);
+			return result;
+		}
+		std::vector<std::string> elements(request.drums.size());
+		for (size_t i = 0; i < request.drums.size(); ++i) {
+			if (!edit::drumElement(request.drums[i], &elements[i], &result.error)) {
+				result.error = "drum " + std::to_string(i) + ": " + result.error;
+				return result;
+			}
+		}
+		for (int32_t i = 0; i < n; ++i) {
+			result.removedXml.push_back(drums[i]);
+			result.removedSelected.push_back(selected == i);
+		}
+		drums = std::move(elements);
+		selected = request.drumsSelected;
+		break;
+	}
 	}
 	kitXml.tail = edit::withSelectedDrumIndex(kitXml.tail, selected);
 	detail::SetupBusy busy;
@@ -1689,6 +1720,175 @@ KitChangeResult Engine::editKit(const EditKitRequest& request) {
 		result.removedSelected.clear();
 		return result;
 	}
+	const std::string name = gEditor.name;
+	const std::string sourcePath = gEditor.sourcePath;
+	gEditor = EditorSound{};
+	gEditor.open = true;
+	gEditor.name = name;
+	gEditor.sourcePath = sourcePath;
+	result.ok = true;
+	result.state = stateNow(false);
+	return result;
+}
+
+namespace {
+
+constexpr int32_t kMinSlices = 2;   // Slicer::selectEncoderAction's range (region mode)
+constexpr int32_t kMaxSlices = 256;
+constexpr int32_t kMaxManualSlices = MAX_MANUAL_SLICES;
+constexpr int32_t kMaxSliceTranspose = 24; // Slicer::verticalEncoderAction's clamp
+
+// The menu list's index of the Setting named `name`, or the list's size.
+size_t settingIndexOf(std::string_view name) {
+	for (size_t i = 0; i < edit::menuSettingCount(); ++i) {
+		if (name == edit::menuSetting(i).name) {
+			return i;
+		}
+	}
+	return edit::menuSettingCount();
+}
+
+// The request's rules (spec-v2 §13.6) that need no file: the mode, the count, the number of points and their order.
+std::string sliceRequestError(const SliceRequest& request) {
+	const bool region = request.count != 0;
+	if (region == !request.points.empty()) {
+		return "a SliceSample names a count or points, not both";
+	}
+	if (region && (request.count < kMinSlices || request.count > kMaxSlices)) {
+		return "count is 2 to 256 slices";
+	}
+	if (request.points.size() > static_cast<size_t>(kMaxManualSlices)) {
+		return "at most " + std::to_string(kMaxManualSlices) + " points";
+	}
+	for (size_t i = 0; i < request.points.size(); ++i) {
+		if (request.points[i].start < 0) {
+			return "point " + std::to_string(i) + " starts before the file";
+		}
+		if (i > 0 && request.points[i].start <= request.points[i - 1].start) {
+			return "point " + std::to_string(i)
+			       + (request.points[i].start == request.points[i - 1].start ? " is the same as the one before"
+			                                                                : " is before the one before: points go in order");
+		}
+	}
+	return {};
+}
+
+} // namespace
+
+KitChangeResult Engine::sliceSample(const SliceRequest& request) {
+	KitChangeResult result;
+	if (!gEditor.open || detail::editorInstrument() == nullptr) {
+		result.error = kNoSoundOpen;
+		return result;
+	}
+	if (!isKit()) {
+		result.error = "the open sound isn't a Kit";
+		return result;
+	}
+	if (detail::setupBusy()) {
+		result.error = "busy: a Setup change or audition is running";
+		return result;
+	}
+	if (sdRoutineLock) {
+		result.error = "busy: the card routine is running";
+		return result;
+	}
+	// The firmware's rule (SampleBrowser::canImportWholeKit): a Kit with one drum, a sound drum.
+	if (drumCount() != 1) {
+		result.error = "the slicer takes a Kit with one drum: this one has " + std::to_string(drumCount());
+		return result;
+	}
+	if (!isSoundDrum(0)) {
+		result.error = "the slicer takes a sound drum: this Kit's drum is a MIDI or gate drum";
+		return result;
+	}
+	result.error = sliceRequestError(request);
+	if (!result.error.empty()) {
+		return result;
+	}
+	auto* drum = static_cast<SoundDrum*>(drumRow(0)->drum);
+	if (drum->getSynthMode() != SynthMode::SUBTRACTIVE) {
+		result.error = "the drum's oscillator 1 can't take a sample in FM or ring mod";
+		return result;
+	}
+	Source& source = drum->sources[0];
+	if (source.ranges.getNumElements() > 1) { // any type: a Wavetable's ranges survive a type change
+		result.error = edit::multisampleError(source); // spec-v2 §13.2
+		return result;
+	}
+	const std::string path = normalisePath(request.path);
+	FILINFO info;
+	if (path.empty() || f_stat(path.c_str(), &info) != FR_OK || (info.fattrib & AM_DIR) != 0) {
+		result.error = "no such sample on the card: " + request.path;
+		return result;
+	}
+	// The file loads before anything changes (as an osc1.fileName edit loads it, edit/sample_route.cpp), so a file
+	// that won't, or points past its end, change nothing. The reason held keeps it in memory for the slicer's load.
+	String filePath;
+	Error error = filePath.set(path.c_str());
+	AudioFile* loaded = error == Error::NONE ? audioFileManager.getAudioFileFromFilename(filePath, true, &error, nullptr,
+	                                                                                    AudioFileType::SAMPLE)
+	                                         : nullptr;
+	if (loaded == nullptr) {
+		result.error = "the file didn't load as a sample (firmware error "
+		               + std::to_string(static_cast<int>(error == Error::NONE ? Error::FILE_UNSUPPORTED : error)) + ")";
+		return result;
+	}
+	loaded->addReason();
+	struct Release {
+		AudioFile* file;
+		~Release() { file->removeReason("E58"); }
+	} release{loaded};
+	const uint64_t length = static_cast<Sample*>(loaded)->lengthInSamples;
+	// A host rule, as the points' rules keep manual slices non-empty: more slices than frames would give empty ones,
+	// whose end 0 reads back as the whole file.
+	if (static_cast<uint64_t>(request.count) > length) {
+		result.error = "count is more slices than the file has frames (" + std::to_string(length) + ")";
+		return result;
+	}
+	for (size_t i = 0; i < request.points.size(); ++i) {
+		if (static_cast<uint64_t>(request.points[i].start) >= length) {
+			result.error = "point " + std::to_string(i) + " starts at or past the file's end (" + std::to_string(length)
+			               + " frames)";
+			return result;
+		}
+	}
+
+	std::string written;
+	if (!writeSound(kKitEditPath, &written, &result.error)) {
+		return result;
+	}
+	edit::KitXml kitXml;
+	if (!edit::splitKitXml(written, &kitXml, &result.error)) {
+		return result;
+	}
+	if (kitXml.drums.size() != 1) {
+		result.error = "the slicer takes a Kit with one drum";
+		return result;
+	}
+	std::vector<SlicePoint> points = request.points;
+	for (SlicePoint& p : points) {
+		p.transpose = std::clamp(p.transpose, -kMaxSliceTranspose, kMaxSliceTranspose);
+	}
+	const auto numClips = request.count != 0 ? request.count : static_cast<int32_t>(points.size());
+	std::string why;
+	{
+		TargetScope target(0);
+		why = edit::sliceIntoKit(menuTarget(), settingIndexOf("osc1.fileName"), path, numClips,
+		                         points.empty() ? nullptr : &points);
+	}
+	if (!why.empty()) {
+		// The slicer may have changed the Kit before it stopped: the Kit as written before comes back.
+		detail::SetupBusy busy;
+		std::string reopenError;
+		if (!openBytes(*this, written, &reopenError)) {
+			why += "; reopening the Kit as it was failed: " + reopenError;
+		}
+		result.error = why;
+		return result;
+	}
+	result.removedXml.push_back(kitXml.drums[0]);
+	result.removedSelected.push_back(edit::selectedDrumIndex(kitXml.tail) == 0);
 	const std::string name = gEditor.name;
 	const std::string sourcePath = gEditor.sourcePath;
 	gEditor = EditorSound{};

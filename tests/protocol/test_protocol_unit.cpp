@@ -306,14 +306,14 @@ void testFormatTrace() {
 	msg.mutable_hello()->set_engine_version("v2");
 	std::string text = srv::formatTrace(msg);
 	CHECK(text.find("hello") != std::string::npos);
-	CHECK(text.find("protocol_version: 5") != std::string::npos);
+	CHECK(text.find("protocol_version: 6") != std::string::npos);
 	CHECK(text.find('\n') == std::string::npos);
 }
 
 // E41 (spec-v2 §10.1, §10.3-§10.6): round-trip every v2 message, Value oneof, SoundPick oneof, and verify
 // RequestHandler answers every new command with ErrorReply naming it.
 void testProtocolV2MessagesAndUnimplemented() {
-	CHECK(epb::PROTOCOL_VERSION_CURRENT == 5); // 3: E52's Kits; 4: E53's samples; 5: E54's DX7 banks
+	CHECK(epb::PROTOCOL_VERSION_CURRENT == 6); // 3: E52's Kits; 4: E53's samples; 5: E54's DX7 banks; 6: E58's slicer
 	CHECK(std::string(srv::capabilities::kSamples) == "samples");
 	CHECK(std::string(srv::capabilities::kDx7Banks) == "dx7_banks");
 	CHECK(std::string(srv::capabilities::kEditor) == "editor");

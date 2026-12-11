@@ -100,6 +100,8 @@ private:
 	void runCloseSound();
 	void runEdit(const core::EditRequest& request);
 	void runEditKit(const proto::EditKit& request);
+	// E58 (spec-v2 §13.6): the slicer on the Editor Kit; one reply, KitChanged or ErrorReply{slice_sample}.
+	void runSliceSample(const proto::SliceSample& request);
 	void runLoadDx7Patch(const proto::LoadDx7Patch& request);
 	void runGetSoundXml();
 	void runSaveSound(const std::string& path, bool overwrite);

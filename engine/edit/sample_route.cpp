@@ -67,11 +67,6 @@ bool holderEmpty(Source& source) {
 	return holder->audioFile == nullptr && holder->filePath.isEmpty();
 }
 
-std::string multisampleError(Source& source) {
-	return "read only: Multisample, " + std::to_string(source.ranges.getNumElements())
-	       + " zones: edit on the Deluge";
-}
-
 // The name the sample browser gives a drum for a file: its display name without the extension (the OLED Deluge's
 // whole entered text).
 std::string drumNameFor(const std::string& path) {
@@ -126,10 +121,21 @@ std::string loadAsWaveTable(const std::string& path) {
 	return {};
 }
 
-// SampleBrowser::claimCurrentFile(1, 1, 0)'s Instrument branch, in a session on the file selector. The error, or
-// empty. The firmware's display calls (the loading animation, popups) and its view.setKnobIndicatorLevels() /
-// setModLedStates() (the hardware's LEDs) are left out.
-std::string loadAsSample(Kit* kit, const std::string& path) {
+} // namespace
+
+std::string multisampleError(Source& source) {
+	const std::string count = std::to_string(source.ranges.getNumElements());
+	switch (source.oscType) {
+	case OscType::SAMPLE:
+		return "read only: Multisample, " + count + " zones: edit on the Deluge";
+	case OscType::WAVETABLE:
+		return "read only: Multi-wavetable, " + count + " zones: edit on the Deluge";
+	default:
+		return "read only: " + count + " ranges: edit on the Deluge";
+	}
+}
+
+std::string claimAsSample(const std::string& path) {
 	soundEditor.currentSound->killAllVoices();
 
 	soundEditor.currentSource->setOscType(OscType::SAMPLE);
@@ -141,7 +147,18 @@ std::string loadAsSample(Kit* kit, const std::string& path) {
 	if (error != Error::NONE) {
 		return "the file didn't load as a sample (firmware error " + std::to_string(static_cast<int>(error)) + ")";
 	}
+	return {};
+}
 
+namespace {
+
+// SampleBrowser::claimCurrentFile(1, 1, 0)'s Instrument branch, in a session on the file selector. The error, or
+// empty. The firmware's display calls (the loading animation, popups) and its view.setKnobIndicatorLevels() /
+// setModLedStates() (the hardware's LEDs) are left out.
+std::string loadAsSample(Kit* kit, const std::string& path) {
+	if (std::string error = claimAsSample(path); !error.empty()) {
+		return error;
+	}
 	auto* sample = static_cast<Sample*>(soundEditor.getCurrentAudioFileHolder()->audioFile);
 	bool doingSingleCycleNow = false;
 	const int32_t mSec = static_cast<int32_t>(sample->getLengthInMSec());
@@ -181,7 +198,7 @@ std::string loadAsSample(Kit* kit, const std::string& path) {
 
 		drum->drumName.clear();
 		String newName;
-		error = newName.set(enteredText.c_str());
+		Error error = newName.set(enteredText.c_str());
 		if (error == Error::NONE && kit->getDrumFromName(newName.get())) {
 			error = kit->makeDrumNameUnique(&newName, 2);
 		}
@@ -323,14 +340,12 @@ std::string sampleFileApply(const MenuTarget& target, size_t i, const std::strin
 		return "unknown Setting";
 	}
 	Source& source = target.sound->sources[menuSetting(i).source];
-	if (source.oscType == OscType::SAMPLE && source.ranges.getNumElements() > 1) {
+	// Any type: a Wavetable keeps its ranges through a type change (MultiRangeArray::changeType), and the claim would
+	// make them sample ranges, a multisample with empty zones.
+	if (source.ranges.getNumElements() > 1) {
 		return multisampleError(source);
 	}
 	const bool waveTable = source.oscType == OscType::WAVETABLE;
-	if (waveTable && source.ranges.getNumElements() > 1) {
-		return "read only: Multi-wavetable, " + std::to_string(source.ranges.getNumElements())
-		       + " zones: edit on the Deluge";
-	}
 	AudioFile* loaded = nullptr;
 	if (!path.empty()) {
 		FILINFO info;

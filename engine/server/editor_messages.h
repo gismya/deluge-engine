@@ -11,6 +11,8 @@ core::OpenSoundRequest openSoundRequestFrom(const proto::OpenSound& msg);
 core::EditRequest editRequestFrom(const proto::Edit& msg);
 // An EditKit with no change set reads as an AddDrum after -1 with no XML; the handler refuses it before (E52).
 core::EditKitRequest editKitRequestFrom(const proto::EditKit& msg);
+// SliceSample (E58): the request as the Engine API takes it; the Engine checks its rules.
+core::SliceRequest sliceRequestFrom(const proto::SliceSample& msg);
 
 // SoundOpened from what openSound() gave; a failed open echoes the request's name and source path.
 proto::FromEngine soundOpenedFrom(const core::SoundState& state, const core::OpenSoundRequest& request);

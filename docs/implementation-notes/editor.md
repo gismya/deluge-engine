@@ -160,3 +160,8 @@ Part of the [implementation notes](../implementation-notes.md): the settings cat
 - **A file can make a cable to an unpatched param** (`<patchCable destination="portamento">`), which the patcher then
   writes past the patched set ([#205](https://github.com/gismya/deluge-engine/issues/205)). It is in
   `cable_rules.unpatched_destinations` and has no protocol name. (E40)
+- **A drum's synth mode is hidden while either oscillator is a Sample** (a new sample drum has both), so an Edit to
+  `mode` alone is refused; set both `osc<n>.type` away from Sample in the same Edit and the first pass applies them
+  before `mode`. (E58)
+- **The Kit writer puts each attribute on a line of its own** (`\n\t\t\tname="…"`), so a test that looks for
+  `" name=\""` finds nothing; match the name after any whitespace. (E58)

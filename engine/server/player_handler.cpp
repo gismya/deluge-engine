@@ -219,6 +219,13 @@ void PlayerHandler::audition(const proto::Audition& msg, MessageSender& sender) 
 	job.path = folder + (folder.back() == '/' ? "" : "/") + msg.path();
 	job.reported = msg.path();
 	job.frames = msg.ms() == 0 ? pump::PlayerSource::kToEnd : uint64_t{msg.ms()} * pump::kSampleRate / 1000;
+	job.startFrame = msg.start_frame();
+	job.endFrame = msg.end_frame();
+	if (job.endFrame != 0 && job.startFrame >= job.endFrame) {
+		sender.send(makeErrorReply("audition", "start_frame " + std::to_string(job.startFrame)
+		                                           + " isn't before end_frame " + std::to_string(job.endFrame)));
+		return;
+	}
 	{
 		std::lock_guard<std::mutex> lock(mutex_);
 		job.generation = ++generation_;
@@ -281,6 +288,8 @@ std::shared_ptr<const pump::Track> PlayerHandler::load(const Job& job, std::vect
 	auto track = std::make_shared<pump::Track>();
 	track->path = job.reported;
 	track->samples = std::move(audio.samples);
+	track->sourceRate = audio.sourceRate;
+	track->sourceFrames = audio.sourceFrames;
 	std::lock_guard<std::mutex> lock(cacheMutex_);
 	cache.push_back(CacheEntry{job.path, static_cast<uint64_t>(st.st_size), mtimeNs,
 	                           static_cast<uint64_t>(st.st_ino), track});
@@ -288,6 +297,25 @@ std::shared_ptr<const pump::Track> PlayerHandler::load(const Job& job, std::vect
 		cache.erase(cache.begin());
 	}
 	return track;
+}
+
+bool PlayerHandler::auditionRange(const Job& job, const pump::Track& track, uint64_t* from, uint64_t* frames,
+                                  std::string* err) {
+	if (job.startFrame == 0 && job.endFrame == 0) {
+		return true; // the whole file
+	}
+	const uint64_t end = job.endFrame == 0 ? track.sourceFrames : job.endFrame;
+	if (job.startFrame >= end || end > track.sourceFrames || track.sourceRate == 0) {
+		*err = "the range " + std::to_string(job.startFrame) + " to " + std::to_string(end) + " is outside "
+		       + job.reported + " (" + std::to_string(track.sourceFrames) + " frames)";
+		return false;
+	}
+	// The file's frames at the player's rate, as the reader resamples them (its last frame rounded up).
+	const uint64_t rate = track.sourceRate;
+	*from = job.startFrame * pump::kSampleRate / rate;
+	const uint64_t to = std::min<uint64_t>((end * pump::kSampleRate + rate - 1) / rate, track.frames());
+	*frames = std::min(*frames, to - *from);
+	return true;
 }
 
 void PlayerHandler::run() {
@@ -307,7 +335,14 @@ void PlayerHandler::run() {
 				sendLocked(makeErrorReply("audition", err));
 			}
 			else if (!auditionJob_) { // a newer audition replaces this one before it starts
-				auditions_.play(std::move(track), 0, job.frames, config_.auditionFadeFrames);
+				uint64_t from = 0;
+				uint64_t frames = job.frames;
+				if (!auditionRange(job, *track, &from, &frames, &err)) {
+					sendLocked(makeErrorReply("audition", err));
+				}
+				else {
+					auditions_.play(std::move(track), from, frames, config_.auditionFadeFrames);
+				}
 			}
 			continue;
 		}

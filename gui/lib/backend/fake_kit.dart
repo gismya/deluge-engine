@@ -563,6 +563,28 @@ class FakeKit {
           if (to <= n) n++;
           selectedDrum = n;
         }
+      case pb.EditKit_Change.setDrums:
+        // Every drum replaced (E58: a slice's undo), the selection given.
+        final set = k.setDrums;
+        if (set.xml.isEmpty) return refused('set_drums needs at least one drum');
+        final drums = <_FakeDrum>[];
+        for (final xml in set.xml) {
+          final parsed = _readDrum(xml, samples);
+          if (parsed == null) return refused('not a drum');
+          drums.add(parsed);
+        }
+        if (set.hasSelected() &&
+            (set.selected < 0 || set.selected >= drums.length)) {
+          return refused('drum ${set.selected} is out of range');
+        }
+        for (var i = 0; i < _drums.length; i++) {
+          removed.add(_element(i));
+          removedSelected.add(selectedDrum == i);
+        }
+        _drums
+          ..clear()
+          ..addAll(drums);
+        selectedDrum = set.hasSelected() ? set.selected : null;
       case pb.EditKit_Change.notSet:
         return refused('no change');
     }
