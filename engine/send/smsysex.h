@@ -14,6 +14,8 @@ namespace deluge::engine::send {
 inline constexpr size_t kMaxInboundSysexBytes = 1024;
 inline constexpr size_t kDefaultBlockSize = 512;
 inline constexpr std::chrono::milliseconds kDefaultTimeout{2000};
+// smsysex.cpp's MAX_DIR_LINES: the most entries one `dir` reply holds.
+inline constexpr uint32_t kMaxDirLines = 25;
 inline constexpr std::string_view kDefaultSessionTag = "deluge-engine";
 inline constexpr std::string_view kNoFileApiError =
     "no file API: the Deluge needs community firmware 1.3.0 or later";
@@ -133,6 +135,25 @@ struct ReadReply {
 	std::string error;
 };
 
+// One entry of a `dir` listing (smSysex::getDirEntries): FatFs's long name, size and attributes (AM_DIR 0x10).
+struct DirEntry {
+	std::string name;
+	uint64_t size = 0;
+	int attr = 0;
+	bool isFolder() const { return (attr & 0x10) != 0; }
+};
+
+struct DirReply {
+	bool transportOk = false;
+	bool timedOut = false;
+	uint8_t msgId = 0;
+	int err = -1;
+	std::vector<DirEntry> entries;
+	size_t listed = 0;   // the reply's list length, parsed or not: page on this
+	size_t unparsed = 0; // list items without a string `name` (not in `entries`)
+	std::string error;
+};
+
 struct SimpleReply {
 	bool transportOk = false;
 	bool timedOut = false;
@@ -167,6 +188,10 @@ public:
 	                      std::chrono::milliseconds timeout, uint8_t retryOf = 0);
 	ReadReply readBlock(uint32_t fid, uint32_t addr, uint32_t maxLen, std::chrono::milliseconds timeout);
 	SimpleReply deleteFile(std::string_view delugePath, std::chrono::milliseconds timeout, uint8_t retryOf = 0);
+	// Up to `lines` entries of folder `delugePath` (with a leading '/'), from entry `offset` on. The firmware sends at
+	// most kMaxDirLines a time; fewer than asked means the folder has no more. Read-only, so no `retryOf`: a retry's
+	// own offset tells the firmware where to start again.
+	DirReply listDir(std::string_view delugePath, uint32_t offset, uint32_t lines, std::chrono::milliseconds timeout);
 	// `ping` does nothing on the Deluge. Its reply proves every earlier request has been answered (the firmware
 	// answers in order), so it settles write opens still waiting for a reply.
 	SimpleReply ping(std::chrono::milliseconds timeout, uint8_t retryOf = 0);
