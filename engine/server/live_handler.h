@@ -26,6 +26,9 @@
 //   loads the Setup again: SetupApplied with what loaded. StopPiece with no Piece playing does nothing. While a Piece
 //   plays, a SetSetup only changes the Setup that comes back (its SetupApplied comes then), and a preset Audition
 //   answers ErrorReply{audition}: both would load presets into the Piece's song. Notes and MIDI in go to the firmware.
+//   A Setup refused as a whole (#227: a channel given twice, a binding on the editor's channel) changes nothing, the
+//   Setup a Piece's end loads included; one that comes back refused after a Piece answers its refusal, and the last
+//   Setup applied loads again with no SetupApplied of its own (the refusal's editor fields say where it put the editor).
 // - The editor (E44, spec-v2 §5, §10.3), capability `editor`. OpenSound, CloseSound, Edit and GetSoundXml are live-thread
 //   jobs in the same queue, so each runs after every command that came before it. **Every Edit gets exactly one reply,
 //   in the order the Edits came:** SoundChanged{seq}, or ErrorReply{edit} for a refusal of the whole edit (no card, a
@@ -122,6 +125,7 @@ struct LiveFxSongResult {
 };
 
 struct LiveSetupResult {
+	bool refused = false; // refused as a whole (each binding says why): nothing changed
 	std::vector<LiveBindingResult> bindings;
 	LiveFxSongResult fxSong;
 	uint32_t editorChannel = 0;     // where the Editor sound listens (1 to 16; 0: none, all 16 bound)
@@ -317,8 +321,12 @@ private:
 	// Live thread: leaves the Piece (if one plays or a start failed in Perform) and loads the Setup again. False when
 	// shutting down meanwhile.
 	bool leaveAndReloadSetup();
-	// Live thread: the Setup's SetSetup on the engine thread, answered with SetupApplied. False when shutting down.
-	bool applySetup(const LiveSetup& setup);
+	// Live thread: the Setup's SetSetup on the engine thread, answered with SetupApplied; it becomes setup_ only when
+	// it applied (#227). Refused with `reloadOnRefusal` (after a Piece nothing is loaded), setup_ loads again and the
+	// refusal's editor fields are its. False when shutting down.
+	bool applySetup(const LiveSetup& setup, bool reloadOnRefusal = false);
+	// Live thread: the Setup's late files, then the firmware's setSetup. Nothing when shutting down.
+	std::optional<LiveSetupResult> loadSetup(const LiveSetup& setup, std::optional<core::SoundState>* before);
 	// Live thread: waits for an outcome the engine thread sets. False when shutting down meanwhile.
 	template <typename T>
 	bool await(const std::shared_ptr<T>& outcome);
@@ -360,9 +368,11 @@ private:
 	std::optional<QueuedRoll> areaRoll_;
 	uint64_t areaRollTickets_ = 0;
 	std::thread liveThread_;
-	// Live thread only: the Setup the last SetSetup asked for (a Piece's end loads it again), and whether a Piece holds
-	// the firmware (from PlayPiece until StopPiece, a failed start included).
+	// Live thread only: the last Setup the firmware applied (a Piece's end loads it again; a refused one never gets
+	// here, #227), the latest SetSetup that came while a Piece played (tried at its end), and whether a Piece holds the
+	// firmware (from PlayPiece until StopPiece, a failed start included).
 	LiveSetup setup_;
+	std::optional<LiveSetup> pendingSetup_;
 	bool piece_ = false;
 	// Live thread only (E44): the Editor sound as serve knows it, and the bytes kept while a Piece plays (spec-v2 §5.8).
 	struct EditorSound {

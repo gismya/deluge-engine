@@ -526,9 +526,9 @@ void LiveHandler::runSetup(const LiveSetup& setup) {
 		send(out);
 		return;
 	}
-	setup_ = setup;
 	if (piece_) {
-		return; // it loads when the Piece stops, and SetupApplied comes then
+		pendingSetup_ = setup; // it loads when the Piece stops, and SetupApplied comes then
+		return;
 	}
 	applySetup(setup);
 }
@@ -546,38 +546,59 @@ bool LiveHandler::await(const std::shared_ptr<T>& outcome) {
 	return true;
 }
 
-bool LiveHandler::applySetup(const LiveSetup& setup) {
+std::optional<LiveSetupResult> LiveHandler::loadSetup(const LiveSetup& setup, std::optional<core::SoundState>* before) {
 	for (const LiveBinding& b : setup.bindings) {
 		if (!bringInLateFile(b.path)) {
-			return false;
+			return std::nullopt;
 		}
 	}
 	if (!bringInLateFile(setup.fxSong)) {
-		return false;
+		return std::nullopt;
 	}
 	// An FX song change puts the Song's reverb back (spec-v2 §15): the GUI hears what moved. Not while the sound is
 	// away for a Piece; reopenKeptSound reports that.
-	std::optional<core::SoundState> before;
-	if (sound_.open && !keptSound_) {
-		before = readSound();
+	if (before != nullptr && sound_.open && !keptSound_) {
+		*before = readSound();
 	}
 	auto outcome = std::make_shared<Outcome<LiveSetupResult>>();
 	firmware_.setSetup(setup, [outcome](LiveSetupResult r) { outcome->set(std::move(r)); });
 	if (!await(outcome)) {
+		return std::nullopt;
+	}
+	return std::move(*outcome->value);
+}
+
+bool LiveHandler::applySetup(const LiveSetup& setup, bool reloadOnRefusal) {
+	std::optional<core::SoundState> before;
+	std::optional<LiveSetupResult> result = loadSetup(setup, &before);
+	if (!result) {
 		return false;
+	}
+	if (!result->refused) {
+		setup_ = setup;
+	}
+	else if (reloadOnRefusal) {
+		// Nothing is loaded after a Piece: the last Setup applied comes back, as if the refused one never came.
+		std::fprintf(stderr, "serve: live Setup: refused; the last one applied loads again\n");
+		const std::optional<LiveSetupResult> again = loadSetup(setup_, nullptr);
+		if (!again) {
+			return false;
+		}
+		result->editorChannel = again->editorChannel;
+		result->editorAllChannels = again->editorAllChannels;
 	}
 	proto::FromEngine out;
 	auto* applied = out.mutable_setup_applied();
-	for (const LiveBindingResult& r : outcome->value->bindings) {
+	for (const LiveBindingResult& r : result->bindings) {
 		auto* item = applied->add_results();
 		item->set_channel(r.channel);
 		item->set_ok(r.ok);
 		item->set_error(r.error);
 	}
-	applied->mutable_fx_song_result()->set_ok(outcome->value->fxSong.ok);
-	applied->mutable_fx_song_result()->set_error(outcome->value->fxSong.error);
-	applied->set_editor_channel(outcome->value->editorChannel);
-	applied->set_editor_all_channels(outcome->value->editorAllChannels);
+	applied->mutable_fx_song_result()->set_ok(result->fxSong.ok);
+	applied->mutable_fx_song_result()->set_error(result->fxSong.error);
+	applied->set_editor_channel(result->editorChannel);
+	applied->set_editor_all_channels(result->editorAllChannels);
 	send(out);
 	if (before) {
 		const std::optional<core::SoundState> after = readSound();
@@ -664,7 +685,9 @@ bool LiveHandler::leaveAndReloadSetup() {
 	}
 	piece_ = false;
 	std::fprintf(stderr, "serve: live Piece: left; the Setup loads again\n");
-	if (!applySetup(setup_)) {
+	std::optional<LiveSetup> pending = std::move(pendingSetup_);
+	pendingSetup_.reset();
+	if (!(pending ? applySetup(*pending, true) : applySetup(setup_))) {
 		return false;
 	}
 	reopenKeptSound();
