@@ -59,8 +59,9 @@ public:
 	}
 	// The current card folder (`serve --card`, then each SetCard): what an Audition's path is relative to.
 	std::string cardFolder();
-	// A Roll (spec-v2 §10.5) with its base: for an area roll the Editor sound's XML (the LiveHandler writes it when the
-	// Roll's turn comes in its queue; empty: no sound is open), unused for a whole roll. handle() passes none.
+	// A Roll (spec-v2 §10.5) with its base: for an area roll the Editor sound's XML (the LiveHandler's LiveEditor
+	// writes it when the Roll's turn comes in its queue; empty: no sound is open), unused for a whole roll. handle()
+	// passes none.
 	void roll(const proto::Roll& msg, const std::string& baseXml, MessageSender& sender);
 	void handle(const proto::ToEngine& msg, MessageSender& sender) override;
 	// Kills every child, waits for their threads, removes their .part files.
