@@ -49,6 +49,7 @@ public:
 	void edit(const core::EditRequest& request, std::function<void(core::EditResult)> done) override;
 	void editKit(const core::EditKitRequest& request, std::function<void(core::KitChangeResult)> done) override;
 	void sliceSample(const core::SliceRequest& request, std::function<void(core::KitChangeResult)> done) override;
+	void loadDx7Patch(const core::Dx7LoadRequest& request, std::function<void(core::EditResult)> done) override;
 	void soundState(std::function<void(core::SoundState)> done) override;
 	void writeSound(const std::string& overlayPath,
 	                std::function<void(bool ok, std::string xml, std::string error)> done) override;

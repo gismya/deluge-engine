@@ -54,14 +54,31 @@ struct Waveform {
 	uint64_t startFrame = 0; // the range read
 	uint64_t endFrame = 0;
 	std::vector<std::pair<float, float>> peaks; // min and max of every channel, -1..1
+	uint32_t cycleFrames = 0; // E54: a wavetable's cycle, as the Deluge would take the file into a Wavetable; 0
 };
 
 // The waveform of the WAV at `path` over [start, end) (the whole file when neither is given; one alone takes the
 // file's start or end for the other): `pairs` min/max pairs, or one per frame when the range is shorter. A range
 // outside the file, or start >= end, is refused, never clamped. Reads PCM (8, 16, 24, 32 bits), float (32, 64 bits)
-// and WAVE_FORMAT_EXTENSIBLE, as the Deluge does.
+// and WAVE_FORMAT_EXTENSIBLE, and (E54) plain AIFF (PCM 8 to 32 bits; not AIFF-C), as the Deluge does.
+// `cycleFrames` is a mono WAV's clm chunk cycle (2048 when it gives none readable), else 2048 when its length is whole
+// 2048-frame cycles, else 0: when the firmware takes the file into a Wavetable oscillator without being forced.
 Waveform waveform(const std::string& cardFolder, std::string_view path, std::optional<uint64_t> start,
                   std::optional<uint64_t> end, size_t pairs = kWaveformPairs);
+
+// ---- ListDx7Bank, LoadDx7Patch (E54)
+
+inline constexpr size_t kDx7ReadLimit = 8192; // the Deluge's cartridge menu reads no more of a .syx file
+
+struct Dx7File {
+	bool ok = false;
+	std::string error;
+	std::string bytes; // the file's first kDx7ReadLimit bytes
+};
+
+// The .syx file at `path`, a file under DX7 (in any case), with card_folder's rules. Only its first kDx7ReadLimit
+// bytes are read; the firmware's DX7Cartridge judges them.
+Dx7File readDx7Bank(const std::string& cardFolder, std::string_view path);
 
 // ---- ImportSample
 

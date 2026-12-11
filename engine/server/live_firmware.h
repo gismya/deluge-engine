@@ -93,6 +93,8 @@ public:
 	virtual void editKit(const core::EditKitRequest& request, std::function<void(core::KitChangeResult)> done) = 0;
 	// After boot, like editKit (E58): core::Engine's sliceSample, the slicer on the Editor Kit.
 	virtual void sliceSample(const core::SliceRequest& request, std::function<void(core::KitChangeResult)> done) = 0;
+	// After boot, like setSetup (E54): core::Engine's loadDx7Patch, a .syx bank's voice into a DX7 oscillator.
+	virtual void loadDx7Patch(const core::Dx7LoadRequest& request, std::function<void(core::EditResult)> done) = 0;
 	// After boot, like setSetup (E51): the Editor sound as the Engine reads it now (core::Engine::soundState: values,
 	// cables, hidden Settings, options); ok false with no sound open.
 	virtual void soundState(std::function<void(core::SoundState)> done) = 0;

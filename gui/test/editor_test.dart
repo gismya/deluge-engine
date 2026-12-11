@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:deluge_engine_gui/backend/backend.dart';
+import 'package:deluge_engine_gui/catalogue/catalogue.g.dart';
 import 'package:deluge_engine_gui/catalogue/values.dart';
 import 'package:deluge_engine_gui/editor/editor.dart';
 import 'package:deluge_engine_gui/model/app_model.dart';
@@ -268,6 +269,39 @@ void main() {
     expect(_key('setting-$mode'), findsOneWidget);
     expect(_key('setting-note-$mode'), findsNothing);
     expect(_key('setting-osc1.dx7patch.algorithm'), findsNothing);
+  });
+
+  testWidgets('a read_only Setting is greyed: Not editable in the app yet', (
+    tester,
+  ) async {
+    final env = await pumpEditor(tester, open: _nightBass);
+    // No module row is read-only now (E54): a made-up read-only copy of a
+    // real Setting.
+    final real = settingNamed('defaultParams.lpfResonance')!;
+    final made = CatalogueSetting(
+      name: real.name,
+      label: real.label,
+      menuPath: real.menuPath,
+      storedIn: real.storedIn,
+      route: real.route,
+      valueType: real.valueType,
+      display: real.display,
+      param: real.param,
+      min: real.min,
+      max: real.max,
+      readOnly: true,
+    );
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: buildAppTheme(),
+        home: Scaffold(
+          body: SettingRow(editor: env.model.editor, setting: made),
+        ),
+      ),
+    );
+    await tester.pump();
+    final note = tester.widget<Text>(_key('setting-note-${real.name}'));
+    expect(note.data, 'Not editable in the app yet');
   });
 
   testWidgets('the discard prompt asks before closing an edited sound', (

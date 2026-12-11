@@ -42,8 +42,15 @@ class SetupMessageTests(unittest.TestCase):
     def test_v2_editor_save_send_roll_and_device_builders(self):
         self.assertEqual(
             engine_client.V2_CAPABILITIES,
-            ("editor", "save", "send_to_deluge", "roll", "try_in_piece", "try_unsaved", "kits", "samples"),
+            ("editor", "save", "send_to_deluge", "roll", "try_in_piece", "try_unsaved", "kits", "samples",
+             "dx7_banks"),
         )
+        bank = engine_client.list_dx7_bank_message("DX7/A.SYX")
+        self.assertEqual(bank.list_dx7_bank.path, "DX7/A.SYX")
+        load = engine_client.load_dx7_patch_message("DX7/A.SYX", 3, seq=7, drum=2)
+        self.assertEqual((load.load_dx7_patch.osc, load.load_dx7_patch.index, load.load_dx7_patch.seq,
+                          load.load_dx7_patch.drum), (1, 3, 7, 2))
+        self.assertFalse(engine_client.load_dx7_patch_message("DX7/A.SYX", 0).load_dx7_patch.HasField("drum"))
 
         setup = engine_client.setup_message([(1, "SYNTHS/A.XML")], fx_song="SONGS/S.XML", editor_channel=15)
         self.assertEqual(setup.set_setup.editor_channel, 15)

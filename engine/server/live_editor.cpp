@@ -50,6 +50,7 @@ bool LiveEditor::takes(const proto::ToEngine& msg) {
 	case proto::ToEngine::kEdit:
 	case proto::ToEngine::kEditKit:
 	case proto::ToEngine::kSliceSample:
+	case proto::ToEngine::kLoadDx7Patch:
 	case proto::ToEngine::kGetSoundXml:
 	case proto::ToEngine::kSaveSound:
 	case proto::ToEngine::kImportSample:
@@ -78,6 +79,9 @@ bool LiveEditor::handle(const proto::ToEngine& msg, MessageSender& sender) {
 		return true;
 	case proto::ToEngine::kSliceSample:
 		live_.enqueue([this, request = msg.slice_sample()] { runSliceSample(request); });
+	// A DX7 bank's voice (E54): an edit, in the queue with them.
+	case proto::ToEngine::kLoadDx7Patch:
+		live_.enqueue([this, request = msg.load_dx7_patch()] { runLoadDx7Patch(request); });
 		return true;
 	case proto::ToEngine::kGetSoundXml:
 		live_.enqueue([this] { runGetSoundXml(); });
@@ -328,6 +332,51 @@ void LiveEditor::runSliceSample(const proto::SliceSample& request) {
 	sound_.dirty = true;
 	recoveryDue_ = std::chrono::steady_clock::now() + config_.recoveryDelay;
 	send(kitChangedFrom(r));
+}
+
+void LiveEditor::runLoadDx7Patch(const proto::LoadDx7Patch& request) {
+	// Exactly one reply, SoundChanged or ErrorReply{load_dx7_patch}, in the queue's order with Edits (spec-v2 §10.9).
+	if (!live_.booted()) {
+		send(makeErrorReply("load_dx7_patch", kNotRunning));
+		return;
+	}
+	if (live_.piecePlaying()) {
+		send(makeErrorReply("load_dx7_patch", "a Piece plays live: stop it to edit the sound"));
+		return;
+	}
+	if (request.osc() != 1) {
+		send(makeErrorReply("load_dx7_patch", "wrong oscillator: only oscillator 1 can be DX7"));
+		return;
+	}
+	// From the live card's folder, as ListDx7Bank reads it (so a bank copied in after the image was built loads too).
+	const sample_files::Dx7File file = sample_files::readDx7Bank(live_.liveCard(), request.path());
+	if (!file.ok) {
+		send(makeErrorReply("load_dx7_patch", utf8_text::valid(file.error)));
+		return;
+	}
+	core::Dx7LoadRequest load;
+	load.seq = request.seq();
+	load.bank = file.bytes;
+	load.index = static_cast<int32_t>(std::min<uint32_t>(request.index(), INT32_MAX));
+	load.drum = request.has_drum() ? static_cast<int32_t>(std::min<uint32_t>(request.drum(), INT32_MAX)) : -1;
+	auto outcome = std::make_shared<Outcome<core::EditResult>>();
+	firmware_.loadDx7Patch(load, [outcome](core::EditResult r) { outcome->set(std::move(r)); });
+	if (!await(outcome)) {
+		return;
+	}
+	const core::EditResult& r = *outcome->value;
+	if (!r.ok) {
+		send(makeErrorReply("load_dx7_patch", utf8_text::valid(r.error)));
+		return;
+	}
+	sound_.lastSeq = r.seq;
+	if (!r.changes.empty()) {
+		sound_.dirty = true;
+	}
+	if (sound_.dirty) {
+		recoveryDue_ = std::chrono::steady_clock::now() + config_.recoveryDelay;
+	}
+	send(soundChangedFrom(r));
 }
 
 std::optional<LiveEditor::Written> LiveEditor::writeEditorXml() {

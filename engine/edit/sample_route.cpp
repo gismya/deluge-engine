@@ -300,8 +300,10 @@ bool sampleRead(const MenuTarget& target, size_t i, EditValue* out) {
 	const std::string_view tail = tailOf(i);
 	if (tail == kSampleRanges) {
 		Source& source = sound.sources[osc];
-		const bool sample = sound.getSynthMode() != SynthMode::FM && source.oscType == OscType::SAMPLE;
-		*out = EditValue::ofNumber(sample ? source.ranges.getNumElements() : 0);
+		// A Wavetable's ranges too, so a multi-wavetable (its file read-only) shows as one (#277 review).
+		const bool ranges = sound.getSynthMode() != SynthMode::FM
+		                    && (source.oscType == OscType::SAMPLE || source.oscType == OscType::WAVETABLE);
+		*out = EditValue::ofNumber(ranges ? source.ranges.getNumElements() : 0);
 		return true;
 	}
 	if (tail == kFileName) {

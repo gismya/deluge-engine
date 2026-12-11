@@ -102,6 +102,7 @@ private:
 	void runEditKit(const proto::EditKit& request);
 	// E58 (spec-v2 §13.6): the slicer on the Editor Kit; one reply, KitChanged or ErrorReply{slice_sample}.
 	void runSliceSample(const proto::SliceSample& request);
+	void runLoadDx7Patch(const proto::LoadDx7Patch& request);
 	void runGetSoundXml();
 	void runSaveSound(const std::string& path, bool overwrite);
 	// E53 (spec-v2 §13.3): a file from the computer into the card folder's SAMPLES/IMPORTED/ and the overlay, then the

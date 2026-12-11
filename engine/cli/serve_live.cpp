@@ -235,6 +235,17 @@ void ServeLive::editKit(const core::EditKitRequest& request, std::function<void(
 	pump->post([this, request, done = std::move(done)] { done(engine_.editKit(request)); });
 }
 
+void ServeLive::loadDx7Patch(const core::Dx7LoadRequest& request, std::function<void(core::EditResult)> done) {
+	pump::Pump* pump = running_.load(std::memory_order_acquire);
+	if (pump == nullptr) {
+		core::EditResult r;
+		r.error = "the live Engine isn't running";
+		done(std::move(r));
+		return;
+	}
+	pump->post([this, request, done = std::move(done)] { done(engine_.loadDx7Patch(request)); });
+}
+
 void ServeLive::sliceSample(const core::SliceRequest& request, std::function<void(core::KitChangeResult)> done) {
 	pump::Pump* pump = running_.load(std::memory_order_acquire);
 	if (pump == nullptr) {

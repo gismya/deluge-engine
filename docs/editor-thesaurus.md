@@ -41,7 +41,7 @@ Picks how the two oscillators make sound. Subtractive mixes them and sends the m
 
 ### Oscillator 1 and Oscillator 2
 
-The two oscillators have the same rows. Oscillator 2 has no DX7 option.
+The two oscillators have the same rows. Oscillator 2 has no DX7 option. A preset file can still put DX7 on oscillator 2 (`osc2` with `type="dx7"`); the app doesn't show that voice.
 
 #### Type
 

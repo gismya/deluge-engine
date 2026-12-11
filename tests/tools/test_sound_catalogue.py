@@ -397,7 +397,7 @@ class Gaps(unittest.TestCase):
         self.assertEqual(setting("osc1.dx7patch.algorithm")["range"], [0, 31])
         self.assertEqual(setting("osc1.dx7patch.algorithm")["display_map"]["31"], 32)
         self.assertEqual(setting("osc1.dx7patch.feedback")["label"], "DX7 feedback")
-        self.assertEqual(setting("osc1.dx7patch.lfoWaveform")["range"], [0, 5])  # a bank's s-hold too
+        self.assertEqual(setting("osc1.dx7patch.lfoWaveform")["range"], [0, 15])  # what a bank voice can hold
         self.assertEqual(setting("osc1.dx7patch.name")["value_type"], "text")
         self.assertEqual(setting("osc1.dx7patch.op1.rate1")["stores"], ["osc1.dx7patch"])
 

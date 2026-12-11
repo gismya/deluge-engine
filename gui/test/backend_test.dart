@@ -1257,7 +1257,7 @@ os._exit(0)
 
   group('Protocol v2 schema and FakeBackend unimplemented commands (E41)', () {
     test('PROTOCOL_VERSION_CURRENT is 5 and v2 messages round-trip', () {
-      expect(pb.ProtocolVersion.PROTOCOL_VERSION_CURRENT.value, 5); // E58
+      expect(pb.ProtocolVersion.PROTOCOL_VERSION_CURRENT.value, 6); // E58
 
       // SetDrums.selected: absent is none, present (even 0) is a drum.
       expect(pb.SetDrums(xml: ['<sound/>']).hasSelected(), isFalse);
@@ -1355,7 +1355,7 @@ os._exit(0)
         }
       });
       await backend.start();
-      expect(backend.hello?.protocolVersion, 5);
+      expect(backend.hello?.protocolVersion, 6);
 
       await backend.openSound(pb.OpenSound(path: 'SYNTHS/A.XML', name: 'A'));
       await backend.closeSound();
