@@ -50,6 +50,14 @@ struct Cap {
 	const char* shown;
 };
 
+// A file a roll picks from the card (E56, spec-v2 §13.7): its fileName Setting (a Kit's drum's, or a Wavetable
+// oscillator's), the word a folder's name must hold for its files to count, and the Setting's roll area.
+struct SamplePick {
+	const char* name;
+	const char* word;
+	const char* area;
+};
+
 struct Template {
 	const char* id;
 	const char* name;
@@ -61,6 +69,10 @@ struct Template {
 	double rmsDb;    // the playability rules' RMS target over the held notes
 	double releaseS; // how long its release lasts: the script's tail and the silence window follow it
 	std::span<const Cap> caps;
+	const char* kind;                    // "synth" or "kit" (E56): a Kit's Settings are its drums', soundSources.<i>.
+	std::span<const SamplePick> samples; // picked before the ranges, in this order (E56)
+
+	bool isKit() const { return std::string_view(kind) == "kit"; }
 };
 
 inline constexpr const char* kCableArea = "modulation";
@@ -69,7 +81,7 @@ inline constexpr std::string_view kAreas[] = {"oscillators", "filter", "envelope
 // Every template, in spec-v2 §8.1's order.
 std::span<const Template> templates();
 const Template* findTemplate(std::string_view id);
-// The areas the template draws in, in kAreas' order.
+// The areas the template draws in, in kAreas' order. None for a Kit (E56): a Kit roll is always whole.
 std::vector<std::string> templateAreas(const Template& t);
 // Why an area roll of `area` can't run with `t` (spec-v2 §8.5): an unknown area, or one the template draws nothing in.
 // Empty when it can.

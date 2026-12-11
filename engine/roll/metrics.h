@@ -47,6 +47,9 @@ struct PlayScript {
 };
 
 PlayScript playabilityScript(double releaseS);
+// The Kit's (E56): v1's Kit script (tools/parity/script.py's kit_lines) with the same tail. 500 ms of lead-in, then
+// each drum's note (36 + i) held 250 ms, 500 ms apart; the last note-off is followed by the tail.
+PlayScript kitPlayabilityScript(size_t drums, double releaseS);
 
 struct Metrics {
 	double peakDbfs = kFloorDbfs;       // the render's peak, either channel

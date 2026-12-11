@@ -165,7 +165,9 @@ class CardTest(unittest.TestCase):
 
             # E49 (spec-v2 §10.5): Templates with Catalog and Genres, in spec-v2 §8.1's order.
             self.assertEqual([t.id for t in seen[-1].templates.templates],
-                             ["bass", "lead", "pad", "pluck", "keys", "bell", "texture", "fx", "blank"])
+                             ["bass", "lead", "pad", "pluck", "keys", "bell", "texture", "fx", "blank", "wavetable",
+                              "dx7", "kit"])
+            self.assertEqual(list(seen[-1].templates.templates[11].areas), [])  # a Kit roll is always whole (E56)
             self.assertEqual(seen[-1].templates.templates[2].name, "Pad")
             self.assertIn("filter", seen[-1].templates.templates[2].areas)
             genres = {g.id: g for g in seen[-2].genres.genres}

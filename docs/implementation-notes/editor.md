@@ -102,6 +102,12 @@ Part of the [implementation notes](../implementation-notes.md): the settings cat
   of its stream and a dozen rolls give 240 draws to fit the level against the drawn values; unforced rolls stop at the
   first pass and hide the spread. A least-squares fit of the RMS on the values still leaves about 2 dB of noise (LFO
   phase, random sources), so aim the narrowing at a spread near 2 dB. (E50)
+- **A Kit's level is the card's, not the template's:** its RMS follows the picked samples, which no range moves, so
+  `kit`'s `rms_db` (-29.5) sits between the CC0 card's draws (about -32) and a real card's (the factory card's, about
+  -25.5, measured locally); a card whose drums sit far outside that fails 'rms' on every draw. H2 decides the Kit's
+  rule. (E56)
+- **The writer leaves a sample oscillator's `transpose` and `cents` out when they are 0** (`Sound::writeSourceToFile`),
+  so a test reading a rolled Kit's drawn values takes a missing one as 0. (E56)
 
 ## The menu route (`engine/edit/menu_route.cpp`)
 

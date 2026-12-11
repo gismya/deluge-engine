@@ -26,6 +26,9 @@ const Template* findTemplate(std::string_view id) {
 
 std::vector<std::string> templateAreas(const Template& t) {
 	std::vector<std::string> out;
+	if (t.isKit()) {
+		return out;
+	}
 	for (std::string_view area : kAreas) {
 		const bool used = std::any_of(t.ranges.begin(), t.ranges.end(), [&](const RangeEntry& r) { return area == r.area; })
 		                  || (area == kCableArea && !t.cables.empty());

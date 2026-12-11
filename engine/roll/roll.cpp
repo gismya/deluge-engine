@@ -2,6 +2,7 @@
 #include "roll/roll.h"
 
 #include <algorithm>
+#include <cstdio>
 #include <vector>
 
 namespace deluge::engine::roll {
@@ -63,6 +64,18 @@ RollResult rollSound(core::Engine& engine, const RollOptions& options) {
 		result.error = "a roll needs at least one draw";
 		return result;
 	}
+	// spec-v2 §13.7: the card's files each pick may take, and a Kit's drums whose word found none.
+	const std::vector<std::vector<std::string>> picks = pickLists(t, options.cardFiles);
+	result.error = pickProblem(t, picks);
+	if (!result.error.empty()) {
+		return result;
+	}
+	const std::vector<int32_t> leftOut = drumsLeftOut(t, picks);
+	for (size_t i = 0; i < t.samples.size(); ++i) {
+		if (t.isKit() && picks[i].empty()) {
+			result.leftOut.emplace_back(t.samples[i].word);
+		}
+	}
 	const bool areaRoll = !options.area.empty();
 	std::string baseXml = areaRoll ? options.baseXml : std::string(t.baseXml);
 	if (areaRoll) {
@@ -97,6 +110,7 @@ RollResult rollSound(core::Engine& engine, const RollOptions& options) {
 		}
 	}
 
+	PlayScript kitScript;
 	for (uint32_t draw = 1; draw <= options.maxDraws; ++draw) {
 		if (draw > 1) {
 			closeQuietly(engine, options);
@@ -110,11 +124,35 @@ RollResult rollSound(core::Engine& engine, const RollOptions& options) {
 			result.error = std::string("the template's base didn't load: ") + opened.error;
 			return result;
 		}
-		result.draw = drawSound(t, rng);
+		result.draw = drawSound(t, rng, picks);
 		if (areaRoll) {
 			result.draw = onlyArea(result.draw, options.area);
 		}
-		const core::EditResult edited = engine.edit(editFor(result.draw, opened.cables));
+		// The picked files first, in an edit of their own: loading a file resets what the browser sets (spec-v2
+		// §13.2), which the ranges then draw. A file the Engine won't load fails this draw, which draws again.
+		core::EditRequest pickEdit;
+		pickEdit.drag = true;
+		for (const DrawnSetting& s : result.draw.settings) {
+			if (s.pick) {
+				pickEdit.settings.push_back(core::SettingValue{s.name, s.value});
+			}
+		}
+		if (!pickEdit.settings.empty()) {
+			const core::EditResult picked = engine.edit(pickEdit);
+			if (!picked.ok) {
+				result.error = "the Engine didn't apply the picked files: " + picked.error;
+				return result;
+			}
+			if (!picked.errors.empty()) {
+				std::fprintf(stderr, "roll: draw %u: %s\n", draw, describe(picked.errors.front()).c_str());
+				result.tries.push_back(DrawTry{result.draw, {}, {kFileRule}});
+				++result.failures[kFileRule];
+				continue;
+			}
+		}
+		Draw rest = result.draw;
+		std::erase_if(rest.settings, [](const DrawnSetting& s) { return s.pick; });
+		const core::EditResult edited = engine.edit(editFor(rest, opened.cables));
 		if (!edited.ok) {
 			result.error = "the Engine didn't apply the draw: " + edited.error;
 			return result;
@@ -134,6 +172,18 @@ RollResult rollSound(core::Engine& engine, const RollOptions& options) {
 			it->applied = false;
 		}
 		std::vector<std::string> failed = failedCaps(t, drawn.values);
+		// A Kit's drums whose word found nothing are left out (spec-v2 §13.7), the last first so the indices hold.
+		for (auto it = leftOut.rbegin(); it != leftOut.rend(); ++it) {
+			core::EditKitRequest remove;
+			remove.op = core::EditKitRequest::Op::RemoveDrum;
+			remove.index = *it;
+			const core::KitChangeResult removed = engine.editKit(remove);
+			if (!removed.ok) {
+				result.error = "the Kit didn't let drum " + std::to_string(*it) + " go: " + removed.error;
+				return result;
+			}
+		}
+		result.draw = withoutDrums(result.draw, leftOut);
 
 		std::string error;
 		if (!engine.writeSound(kRollOverlayPath, &result.xml, &error)) {
@@ -149,8 +199,13 @@ RollResult rollSound(core::Engine& engine, const RollOptions& options) {
 			result.error = "the rolled sound didn't load: " + reopened.error;
 			return result;
 		}
-		const std::vector<int32_t> audio = play(engine, script, options);
-		result.metrics = measure(script, audio.data(), script.frames);
+		// A Kit plays each drum it kept (spec-v2 §13.7: v1's Kit script); a Synth the note script.
+		if (t.isKit()) {
+			kitScript = kitPlayabilityScript(reopened.drums.size(), t.releaseS);
+		}
+		const PlayScript& played = t.isKit() ? kitScript : script;
+		const std::vector<int32_t> audio = play(engine, played, options);
+		result.metrics = measure(played, audio.data(), played.frames);
 		for (std::string& rule : failedRules(result.metrics, t)) {
 			failed.push_back(std::move(rule));
 		}

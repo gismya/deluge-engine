@@ -46,7 +46,7 @@ are listed after it.
 - [Sending to a Deluge](implementation-notes/send.md): the guard against a real Deluge, smSysex quirks, retries and
   late replies, the fake Deluge. E48, E61, T1.
 - [The sound editor (Engine side)](implementation-notes/editor.md): params and cables, the Editor sound, the menu
-  route, the settings catalogue, Starting sounds. E40, E42, E43, E44, E49, E50, E53, E54, G20, spike #143.
+  route, the settings catalogue, Starting sounds. E40, E42, E43, E44, E49, E50, E53, E54, E56, G20, spike #143.
 - [The GUI](implementation-notes/gui.md): conventions, fonts and goldens, layout and `FillOrScroll`, widget-test traps,
   the fake Backend, `AppModel`, Engine restarts, the editor GUI and undo, the app bundle and the integration test. G1,
   G2, G3, G4, G5, G6, G7, G8, G9, G10, G12, G14, G15, G20, G21, G22, G23, G24, G27, G28, G29, G30, G31, G32, T1.
