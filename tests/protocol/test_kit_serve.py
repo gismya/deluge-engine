@@ -25,6 +25,7 @@ import cc0_card  # noqa: E402
 import engine_client  # noqa: E402
 from tests.protocol.test_editor_serve import EditorLive, value  # noqa: E402
 from tests.protocol.test_live import PACK, kind  # noqa: E402
+from proto_gen import engine_pb2 as pb  # noqa: E402
 
 KIT = "KITS/E52 CC0 KIT.XML"
 KIT_FIXTURE = ROOT / "tests" / "fixtures" / "cc0-kit"
@@ -82,6 +83,12 @@ class KitServeTests(unittest.TestCase):
             self.assertFalse([n for n in got if n.startswith("soundSources.2.")])  # the MIDI drum has none
             self.assertIn(("velocity", "soundSources.1.defaultParams.volume"),
                           [(c.cable.source, c.cable.destination) for c in opened.cables])
+
+            # Try in a Piece takes a Synth: an editor pick with a Kit open fails at once.
+            live.send(pb.ToEngine(render_piece=pb.RenderPiece(
+                id="kit-try", recipe=pb.Recipe(picks=[pb.SoundPick(part=0, editor=pb.SoundPickEditor())]))))
+            failed = live.recv_until(lambda m: kind(m) == "render_failed").render_failed
+            self.assertEqual((failed.id, failed.error), ("kit-try", "the open sound is a Kit: this takes a Synth"))
 
             # An Edit to a drum and to Kit FX, named as SoundOpened names them.
             live.send(engine_client.edit_message(1, [("soundSources.1.defaultParams.lpfFrequency", 0x10000000),

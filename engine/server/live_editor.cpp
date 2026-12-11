@@ -16,6 +16,8 @@ namespace {
 
 constexpr const char* kEditorXml = "_ENGINE/EDITOR.XML"; // the recovery copy (spec-v2 §5.7, §5.8)
 constexpr const char* kSaveXml = "_ENGINE/SAVE.XML";     // a save's bytes, before they reach the card folder (E45)
+// Try in a Piece and an area roll take a Synth (E52 leaves them to later tickets for a Kit).
+constexpr const char* kKitNotForSynthWork = "the open sound is a Kit: this takes a Synth";
 
 bool hasEditorPick(const proto::ToEngine& msg) {
 	if (!msg.has_render_piece()) {
@@ -351,6 +353,10 @@ void LiveEditor::runEditorRender(proto::RenderPiece request, uint64_t ticket) {
 		finish(now->error.empty() ? core::kNoSoundOpen : "the Editor sound couldn't be written: " + now->error);
 		return;
 	}
+	if (sound_.kit) {
+		finish(kKitNotForSynthWork); // a Part plays a Synth (spec-v2 §9); Kits aren't in E52
+		return;
+	}
 	const std::string& xml = now->xml;
 	for (proto::SoundPick& pick : *request.mutable_recipe()->mutable_picks()) {
 		if (pick.has_editor()) {
@@ -390,6 +396,9 @@ void LiveEditor::runAreaRoll(proto::Roll request, uint64_t ticket) {
 	std::string error;
 	if (!now->ok && !now->error.empty()) {
 		error = "the Editor sound couldn't be written: " + now->error;
+	}
+	else if (now->ok && sound_.kit) {
+		error = kKitNotForSynthWork; // the templates are Synths (spec-v2 §8; Kit templates are §13.7's)
 	}
 	MessageSender* sender = live_.sender();
 	std::lock_guard<std::mutex> lock(areaRollMutex_);

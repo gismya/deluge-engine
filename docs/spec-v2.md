@@ -520,6 +520,7 @@ An XML pick's XML comes back in `RenderDone.recipe` byte for byte as sent, so th
 - **A Kit offers none of §15's values** (no `song.*` or `clip.*` Setting in a drum or in Kit FX). The Kit arpeggiator's mode, sync, octaves, step repeat, note mode and randomizer lock aren't in a Kit file (`Kit::writeDataToFile` writes only its unpatched params; the clip holds the rest, as a song file does): the catalogue lists them as `clip.arpeggiator.*`, not in the preset, and the Engine doesn't offer them. Kit FX offers the Kit arpeggiator's stored params (rate, gate, rhythm, sequence length, the randomizer's).
 - **`SaveSound` of a Kit** takes `KITS/` only (§6.1), with the same path rules.
 - **`Note` on channel 0 with all 16 channels bound** plays nothing for a Kit (a Synth's pad audition has no Kit form here).
+- **Try in a Piece and an area roll take a Synth:** with a Kit open, an `editor` pick answers `RenderFailed` and an area `Roll` answers `RollFailed`, both "the open sound is a Kit: this takes a Synth".
 
 ## 11. The GUI
 
