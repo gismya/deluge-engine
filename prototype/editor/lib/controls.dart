@@ -123,6 +123,8 @@ class ValueControl extends StatelessWidget {
     }
     if (i.disp == Disp.enum_) {
       final opts = i.id.startsWith('osc') && i.id.endsWith('TypeMenu') && m.ring ? i.options.sublist(0, 7) : i.options;
+      // As the shipped Editor: more than 12 choices is a menu, not chips.
+      if (opts.length > 12) return Menu<int>(value: m.v[i.id]!, items: {for (var k = 0; k < opts.length; k++) k: opts[k]}, onChanged: (k) => m.set(i.id, k));
       return Options(options: opts, value: m.v[i.id]!, onPick: (k) => m.set(i.id, k), dense: true);
     }
     if (i.isAction) {

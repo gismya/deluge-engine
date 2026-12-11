@@ -12,12 +12,14 @@ import 'package:flutter/foundation.dart';
 
 import 'catalogue.dart';
 import 'catalogue.g.dart';
+import 'kit_catalogue.dart';
+import 'kit_model.dart';
 
 enum Layout { grid, panel, modules }
 
 const layoutNames = {Layout.grid: 'Pad grid', Layout.panel: 'Synth panel', Layout.modules: 'Module list'};
 
-final itemsById = {for (final i in catalogue) i.id: i};
+final itemsById = {for (final i in allItems) i.id: i};
 Item item(String id) => itemsById[id]!;
 
 /// A patch cable: a source, a destination param, an amount of −50…50 and a polarity.
@@ -80,25 +82,22 @@ Map<String, int> _bass() => {
       'outputMidiChannelMenu': 0,
     };
 
-int _default(Item i) => switch (i.disp) {
-      Disp.std50 => i.id.contains('Sustain') ? 50 : (i.id.contains('Attack') || i.id.contains('Release') ? 0 : 25),
-      Disp.half50 || Disp.pan25 || Disp.cents || Disp.cable || Disp.sync || Disp.toggle || Disp.enum_ || Disp.none => i.min.clamp(0, i.max),
-      Disp.phase => -1,
-      Disp.int => i.min.clamp(0, i.max),
-    };
+/// The round-1 preset: a mono bass, from the Bass template, edited since.
+SoundState nightBassSound() {
+  final s = SoundState();
+  s.v.addAll(_bass());
+  s.v['osc0PulseWidthMenu'] = 0;
+  s.cables.addAll([
+    Cable('envelope2', 'lpfFrequency', 18, bipolar: false),
+    Cable('velocity', 'lpfFrequency', 12, bipolar: false),
+    Cable('lfo2', 'oscBPhaseWidth', 20),
+  ]);
+  return s;
+}
 
 class EditorModel extends ChangeNotifier {
   EditorModel({this.layout = Layout.grid}) {
-    for (final i in catalogue) {
-      v[i.id] = _default(i);
-    }
-    v.addAll(_bass());
-    v['osc0PulseWidthMenu'] = 0;
-    cables.addAll([
-      Cable('envelope2', 'lpfFrequency', 18, bipolar: false),
-      Cable('velocity', 'lpfFrequency', 12, bipolar: false),
-      Cable('lfo2', 'oscBPhaseWidth', 20),
-    ]);
+    cur = nightBassSound();
   }
 
   Layout layout;
@@ -113,15 +112,41 @@ class EditorModel extends ChangeNotifier {
 
   // MIDI and audition.
   String midiIn = 'KeyStep 37';
-  int channel = 1; // 0 = any channel
+  int channel = 0; // 0 = Auto
   int? lastNote = 45;
   int lastVelocity = 92;
   int voices = 2;
   bool delugeConnected = true;
 
-  // The sound.
-  final v = <String, int>{};
-  final cables = <Cable>[];
+  // The sound being edited: the Synth, or the selected drum of a Kit, or its Kit FX.
+  SoundState cur = SoundState();
+  Map<String, int> get v => cur.v;
+  List<Cable> get cables => cur.cables;
+
+  // Kits and samples (spec-v2 §13). [kit] is set while the editor sound is a Kit.
+  KitState? kit;
+  bool get kitFx => kit != null && kit!.sel < 0;
+  Drum? get drum => kit == null || kit!.sel < 0 ? null : kit!.drums[kit!.sel];
+  DrumPlacement drumPlacement = DrumPlacement.column;
+  BrowserStyle browserStyle = BrowserStyle.pane;
+  SendStyle sendStyle = SendStyle.dock;
+  bool drillIn = true; // drill-down variant: showing the selected drum's modules
+  bool addingDrum = false; // the add-drum choices are open
+  BrowserState? browser;
+  Marker marker = Marker.start;
+  int zoom = 1;
+  bool dx7Bank = false; // the bank picker is open
+  String dx7BankFile = 'Hand Made 1.SYX';
+  int dx7Op = 1;
+  SendState? sending;
+  SliceState? slicing;
+  int padPage = 0;
+  int? lastPad;
+  final undo = <(String, void Function())>[];
+  final redo = <(String, void Function())>[];
+  int scene = 0; // the prototype's own scene switcher
+
+  void changed() => notifyListeners();
 
   // What's selected, in every layout: an item, and while making or editing a cable, its source.
   String selected = 'lpfFreqMenu';
@@ -161,6 +186,10 @@ class EditorModel extends ChangeNotifier {
   /// Whether the Deluge's menu would show [i] for this sound (the catalogue's `shown` rule).
   bool shows(Item i) {
     final o = i.osc ?? (i.id.contains('0') ? 0 : 1);
+    if (i.id.startsWith('kfx.')) return true;
+    if (i.id.startsWith('dx7.')) return !fm && (oscType(0) == 'Dx7' || oscType(1) == 'Dx7');
+    if (i.shown == 'Kit row only' || i.shown == 'Kit only') return drum != null;
+    if (drum != null && _notInDrum.contains(i.shown)) return false;
     return switch (i.shown) {
       'FM only' => fm,
       'synthMode != FM' => !fm,
@@ -192,8 +221,12 @@ class EditorModel extends ChangeNotifier {
     };
   }
 
+  static const _notInDrum = {'not a Kit row', 'arp on, not in a Kit', 'Synth, MIDI and CV only (not Kit rows)'};
+
   /// Why [i] is hidden, in a few words.
   String hiddenWhy(Item i) => switch (i.shown) {
+        'Kit row only' || 'Kit only' => 'Kit drums only',
+        String s when drum != null && _notInDrum.contains(s) => 'not in a Kit drum',
         'FM only' => 'FM only',
         'synthMode != FM' => 'not in FM',
         'synthMode != Ringmod' => 'not in Ringmod',
@@ -257,6 +290,7 @@ class EditorModel extends ChangeNotifier {
       'Oscillator 2' => fm ? 'Carrier 2' : 'Osc 2',
       'FX' => i.group.split(' > ').first,
       String s when s.startsWith('Envelope ') => 'Env ${s.substring(9)}',
+      String s when s.startsWith('KFX ') => 'Kit FX',
       'Master' || 'Osc mixer' || 'Voice' || 'Filters' => '',
       String s => s,
     };
@@ -557,7 +591,7 @@ class EditorModel extends ChangeNotifier {
         'osc': [oscType(0), oscType(1)],
         'hidden': hiddenCount,
         'cables': [for (final c in cables) c.toJson()],
-        'changed': {for (final e in v.entries) if (e.value != _default(item(e.key))) e.key: fmt(item(e.key))},
+        'changed': {for (final e in v.entries) if (e.value != defaultOf(item(e.key))) e.key: fmt(item(e.key))},
       });
 }
 

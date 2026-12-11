@@ -11,10 +11,16 @@
 import 'package:material_ui/material_ui.dart';
 
 import 'controls.dart';
+import 'kit_actions.dart';
+import 'kit_layout.dart';
+import 'kit_model.dart';
 import 'layout_grid.dart';
 import 'layout_modules.dart';
 import 'layout_panel.dart';
 import 'model.dart';
+import 'sample_views.dart';
+import 'scenes.dart';
+import 'send_view.dart';
 import 'ui.dart';
 
 class Shell extends StatelessWidget {
@@ -24,22 +30,51 @@ class Shell extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final t = Tk.of(context);
+    final m = model;
+    // A Synth's pickers take the module list and pane's place, as in a Kit.
+    final synthPicker = m.kit == null && m.layout == Layout.modules
+        ? (m.browser != null && m.browserStyle == BrowserStyle.pane ? SampleBrowser(model: m) : (m.dx7Bank ? Dx7BankPicker(model: m) : null))
+        : null;
+    final browserDialog = m.browser != null && m.browserStyle == BrowserStyle.dialog;
+    final sendDialog = m.sending != null && m.sendStyle == SendStyle.dialog;
+    final size = MediaQuery.sizeOf(context);
     return Material(
       color: t.bg0,
-      child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-        _TopBar(model: model, trailing: trailing),
-        PresetBar(model: model),
-        const Hr(),
-        Expanded(
-          child: switch (model.layout) {
-            Layout.grid => GridLayout(model: model),
-            Layout.panel => PanelLayout(model: model),
-            Layout.modules => ModuleLayout(model: model),
-          },
+      child: Stack(children: [
+        Positioned.fill(
+          child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+            _TopBar(model: m, trailing: trailing),
+            PresetBar(model: m),
+            const Hr(),
+            if (m.sending != null && m.sendStyle == SendStyle.dock) SendPanel(model: m),
+            Expanded(
+              child: m.kit != null
+                  ? KitLayout(model: m)
+                  : synthPicker != null
+                      ? Container(color: t.bg0, child: synthPicker)
+                      : switch (m.layout) {
+                          Layout.grid => GridLayout(model: m),
+                          Layout.panel => PanelLayout(model: m),
+                          Layout.modules => ModuleLayout(model: m),
+                        },
+            ),
+            const Hr(),
+            PlayStrip(model: m),
+            _StatusBar(model: m),
+          ]),
         ),
-        const Hr(),
-        PlayStrip(model: model),
-        _StatusBar(model: model),
+        if (browserDialog || sendDialog) Positioned.fill(child: Container(color: Colors.black.withValues(alpha: 0.55))),
+        if (browserDialog)
+          Center(
+            child: Container(
+              width: (size.width - 64).clamp(320.0, 1000.0),
+              height: (size.height - 160).clamp(400.0, 680.0),
+              decoration: BoxDecoration(color: t.bg0, borderRadius: BorderRadius.circular(12), border: Border.all(color: t.lineStrong)),
+              clipBehavior: Clip.antiAlias,
+              child: SampleBrowser(model: m),
+            ),
+          ),
+        if (sendDialog) Center(child: Padding(padding: const EdgeInsets.all(24), child: SendPanel(model: m, dialog: true))),
       ]),
     );
   }
@@ -114,7 +149,7 @@ class PresetBar extends StatelessWidget {
       final narrow = w < 900;
       final short = w < 1300;
       final name = Row(mainAxisSize: MainAxisSize.min, children: [
-        Icon(Icons.piano, size: 22, color: t.text3),
+        Icon(m.kit != null ? Icons.grid_view_rounded : Icons.piano, size: 22, color: t.text3),
         const SizedBox(width: 12),
         Flexible(
           child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
@@ -125,14 +160,15 @@ class PresetBar extends StatelessWidget {
         ),
         const SizedBox(width: 10),
         if (m.dirty) Tag('Edited', color: t.warn) else Tag('Saved', color: t.ok),
-        const SizedBox(width: 2),
-        IconBtn(Icons.edit_outlined, tooltip: 'Rename (Save as writes the new name)', onTap: () {
-          m.status = 'Rename: a text field, not in this prototype';
-          m.select(m.selected);
-        }),
       ]);
       final canSave = m.saved && m.userMade && m.dirty;
       final actions = <Widget>[
+        _OpenMenu(model: m),
+        IconBtn(Icons.close_rounded, tooltip: 'Close the sound', onTap: () {
+          m.status = 'Close: the screen then offers Open and Starting sound (not in this prototype)';
+          m.changed();
+        }),
+        const SizedBox(width: 8),
         _MenuBtn<String>(
           icon: Icons.casino_outlined,
           text: short ? 'Starting sound' : 'Starting sound…',
@@ -142,12 +178,11 @@ class PresetBar extends StatelessWidget {
           onPick: m.startingSound,
         ),
         const SizedBox(width: 8),
-        if (!narrow) ...[const Vr(height: 28), const SizedBox(width: 8)],
         Btn('Save', icon: Icons.save_outlined, tooltip: canSave ? 'Overwrite ${m.name}.XML: you made it' : (m.userMade ? 'Nothing to save' : 'Only files you made can be overwritten: use Save as'), onTap: canSave ? m.save : null),
         const SizedBox(width: 8),
         Btn('Save as', icon: Icons.save_as_outlined, kind: BtnKind.primary, tooltip: 'Save a new preset file in the card folder', onTap: m.saveAs),
         const SizedBox(width: 8),
-        Btn(short ? 'Send' : 'Send to Deluge', icon: Icons.send_to_mobile_outlined, tooltip: 'Send the saved file to a Deluge over MIDI', onTap: m.saved ? m.send : null),
+        Btn(short ? 'Send' : 'Send to Deluge', icon: Icons.send_to_mobile_outlined, tooltip: 'Send the saved file, and the samples the Deluge lacks, over MIDI', onTap: m.saved && m.sending?.phase != SendPhase.sending ? () => m.startSend(at: 0) : null),
         const SizedBox(width: 8),
         _MenuBtn<String>(
           icon: Icons.queue_music_rounded,
@@ -157,6 +192,9 @@ class PresetBar extends StatelessWidget {
           header: 'Play it as the pick for',
           onPick: m.tryInPiece,
         ),
+        const SizedBox(width: 4),
+        IconBtn(Icons.undo_rounded, tooltip: m.undo.isEmpty ? 'Nothing to undo' : 'Undo ${m.undo.last.$1}', onTap: m.undo.isEmpty ? null : m.doUndo),
+        IconBtn(Icons.redo_rounded, tooltip: m.redo.isEmpty ? 'Nothing to redo' : 'Redo ${m.redo.last.$1}', onTap: m.redo.isEmpty ? null : m.doRedo),
       ];
       if (narrow) {
         return Container(
@@ -222,18 +260,7 @@ class PlayStrip extends StatelessWidget {
         Meter(value: m.voices, max: 4, segments: 6),
       ]),
       const SizedBox(height: 6),
-      Row(children: [
-        Flexible(
-          child: Menu<String>(
-            value: m.midiIn,
-            items: const {'KeyStep 37': 'KeyStep 37', 'Launchkey Mini': 'Launchkey Mini', 'Any input': 'Any input'},
-            onChanged: m.setMidiIn,
-            icon: Icons.settings_input_svideo_rounded,
-          ),
-        ),
-        const SizedBox(width: 6),
-        Menu<int>(value: m.channel, items: {0: 'Any ch', for (var c = 1; c <= 16; c++) c: 'Ch $c'}, onChanged: m.setChannel),
-      ]),
+      Row(children: [_channelMenu(m)]),
     ]);
     if (MediaQuery.sizeOf(context).width < 900) {
       return Container(
@@ -241,9 +268,7 @@ class PlayStrip extends StatelessWidget {
         padding: const EdgeInsets.fromLTRB(16, 8, 16, 8),
         child: Column(children: [
           SizedBox(height: 48, child: Row(children: [
-            Menu<String>(value: m.midiIn, items: const {'KeyStep 37': 'KeyStep 37', 'Launchkey Mini': 'Launchkey Mini', 'Any input': 'Any input'}, onChanged: m.setMidiIn, icon: Icons.settings_input_svideo_rounded),
-            const SizedBox(width: 6),
-            Menu<int>(value: m.channel, items: {0: 'Any ch', for (var c = 1; c <= 16; c++) c: 'Ch $c'}, onChanged: m.setChannel),
+            _channelMenu(m),
             const Spacer(),
             Container(width: 8, height: 8, decoration: BoxDecoration(color: m.lastNote != null ? t.ok : t.bg3, shape: BoxShape.circle)),
             const SizedBox(width: 6),
@@ -252,7 +277,7 @@ class PlayStrip extends StatelessWidget {
             Meter(value: m.voices, max: 4, segments: 6),
           ])),
           const SizedBox(height: 8),
-          AuditionKeys(model: m, height: 88),
+          m.kit != null ? DrumPads(model: m, height: 88) : AuditionKeys(model: m, height: 88),
         ]),
       );
     }
@@ -264,12 +289,15 @@ class PlayStrip extends StatelessWidget {
         child: Row(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
           SizedBox(width: 300, child: midi),
           const SizedBox(width: 16),
-          Expanded(child: AuditionKeys(model: m, height: 96)),
+          Expanded(child: m.kit != null ? DrumPads(model: m, height: 96) : AuditionKeys(model: m, height: 96)),
         ]),
       ),
     );
   }
 }
+
+/// The editor channel, as shipped: Auto (the first channel with no Binding), or a channel.
+Widget _channelMenu(EditorModel m) => Menu<int>(value: m.channel, items: {0: 'Auto  ·  ch 16', for (var c = 1; c <= 16; c++) c: 'Ch $c'}, onChanged: m.setChannel);
 
 class _StatusBar extends StatelessWidget {
   const _StatusBar({required this.model});
@@ -287,34 +315,59 @@ class _StatusBar extends StatelessWidget {
   }
 }
 
-/// The prototype's own control: flips between the three layouts. Not part of the design.
+/// The prototype's own control: jumps between the scenes of the Kits round, and cycles the
+/// variant that applies to the scene. Not part of the design.
 class LayoutSwitcher extends StatelessWidget {
   const LayoutSwitcher({super.key, required this.model});
   final EditorModel model;
   @override
   Widget build(BuildContext context) {
-    final l = model.layout;
-    void go(int d) => model.setLayout(Layout.values[(l.index + d) % Layout.values.length]);
+    final m = model;
+    final sc = scenes[m.scene];
+    void go(int d) => applyScene(m, (m.scene + d) % scenes.length);
+    const ink = TextStyle(fontSize: 14, fontWeight: FontWeight.w600, color: Colors.black87);
     return Material(
       color: const Color(0xFFF2F2F5),
       elevation: 8,
       shadowColor: Colors.black,
       shape: const StadiumBorder(),
-      child: Padding(
-        padding: EdgeInsets.zero,
-        child: Row(mainAxisSize: MainAxisSize.min, children: [
-          IconBtn(Icons.chevron_left_rounded, tooltip: 'Previous layout (←)', color: Colors.black87, onTap: () => go(-1)),
-          SizedBox(
-            width: 168,
-            child: Text(
-              '${String.fromCharCode(65 + l.index)}  ·  ${layoutNames[l]}',
-              textAlign: TextAlign.center,
-              style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w600, color: Colors.black87),
-            ),
+      child: Row(mainAxisSize: MainAxisSize.min, children: [
+        IconBtn(Icons.chevron_left_rounded, tooltip: 'Previous scene (←)', color: Colors.black87, onTap: () => go(-1)),
+        PopupMenuButton<int>(
+          tooltip: 'Scenes',
+          onSelected: (i) => applyScene(m, i),
+          itemBuilder: (_) => [for (var i = 0; i < scenes.length; i++) PopupMenuItem(value: i, height: 40, child: Text(scenes[i].title))],
+          child: SizedBox(width: 250, height: 48, child: Center(child: Text(sc.title, textAlign: TextAlign.center, style: ink))),
+        ),
+        IconBtn(Icons.chevron_right_rounded, tooltip: 'Next scene (→)', color: Colors.black87, onTap: () => go(1)),
+        if (sc.variant != null) ...[
+          Container(width: 1, height: 28, color: Colors.black26),
+          TextButton.icon(
+            onPressed: () => cycleVariant(m, sc.variant!),
+            icon: const Icon(Icons.swap_horiz_rounded, color: Colors.black87, size: 18),
+            label: Text(variantName(m, sc.variant!), style: ink),
           ),
-          IconBtn(Icons.chevron_right_rounded, tooltip: 'Next layout (→)', color: Colors.black87, onTap: () => go(1)),
-        ]),
-      ),
+          const SizedBox(width: 8),
+        ],
+      ]),
+    );
+  }
+}
+
+/// Open: v1's picker in the real app; here, the prototype's fake sounds.
+class _OpenMenu extends StatelessWidget {
+  const _OpenMenu({required this.model});
+  final EditorModel model;
+  @override
+  Widget build(BuildContext context) {
+    final t = Tk.of(context);
+    const items = {'synth-c': 'Night Bass 2  ·  Synth', 'kit-drum': 'Tin Roof Kit  ·  Kit', 'slice': 'Break Chop  ·  Kit, one drum', 'sample-loop': 'Tape Choir  ·  Synth, sample', 'wavetable': 'Glass Table  ·  Synth, wavetable', 'dx7-edit': 'Felt Keys DX  ·  Synth, DX7'};
+    return PopupMenuButton<String>(
+      tooltip: 'Open a sound (v1\'s picker in the app)',
+      position: PopupMenuPosition.under,
+      onSelected: (id) => applyScene(model, scenes.indexWhere((s) => s.id == id)),
+      itemBuilder: (_) => [for (final e in items.entries) PopupMenuItem(value: e.key, height: 48, child: Text(e.value, style: t.body))],
+      child: IgnorePointer(child: IconBtn(Icons.folder_open_outlined, onTap: () {})),
     );
   }
 }

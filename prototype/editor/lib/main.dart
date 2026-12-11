@@ -27,6 +27,7 @@ import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'model.dart';
+import 'scenes.dart';
 import 'shell.dart';
 import 'ui.dart';
 
@@ -50,12 +51,21 @@ class PrototypeAppState extends State<PrototypeApp> {
   bool showState = false;
 
   @override
+  void initState() {
+    super.initState();
+    // --dart-define=SCENE=kit-drum (any id in scenes.dart) opens on a Kits scene.
+    const id = String.fromEnvironment('SCENE');
+    final i = scenes.indexWhere((s) => s.id == (id.isEmpty ? 'kit-drum' : id));
+    if (i >= 0 && const String.fromEnvironment('LAYOUT').isEmpty) applyScene(model, i);
+  }
+
+  @override
   void dispose() {
     model.dispose();
     super.dispose();
   }
 
-  void _cycle(int d) => model.setLayout(Layout.values[(model.layout.index + d) % Layout.values.length]);
+  void _cycle(int d) => applyScene(model, (model.scene + d) % scenes.length);
 
   @override
   Widget build(BuildContext context) => MaterialApp(

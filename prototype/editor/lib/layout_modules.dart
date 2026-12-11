@@ -18,7 +18,9 @@ import 'package:material_ui/material_ui.dart';
 import 'catalogue.dart';
 import 'catalogue.g.dart';
 import 'controls.dart';
+import 'kit_catalogue.dart';
 import 'model.dart';
+import 'sample_views.dart';
 import 'ui.dart';
 
 class _Module {
@@ -30,7 +32,7 @@ class _Module {
   final String Function(EditorModel m)? summary;
 }
 
-List<Item> _sec(String s, [String? group]) => [for (final i in catalogue) if (i.section == s && (group == null || i.group == group)) i];
+List<Item> _sec(String s, [String? group]) => [for (final i in allItems) if (i.section == s && (group == null || i.group == group)) i];
 
 String _vals(EditorModel m, List<String> ids) => ids.map((id) => m.fmt(item(id))).join(' · ');
 
@@ -75,7 +77,29 @@ final _groups = <(String, List<_Module>)>[
   ]),
 ];
 
-_Module _find(String key) => _groups.expand((g) => g.$2).firstWhere((x) => x.key == key);
+/// A Kit's drum: the Synth's modules, without what a preset doesn't hold.
+final _drumGroups = [for (final g in _groups) if (g.$1 != 'Not in the preset') g];
+
+/// Kit FX: the Kit's own effects (the Kit FX menu), unpatched.
+final _kitFxGroups = <(String, List<_Module>)>[
+  ('Kit', [
+    _Module('KFX Master', 'Master', Icons.volume_up_outlined, (_) => _sec('KFX Master'), summary: (m) => _vals(m, ['kfx.globalLevelMenu', 'kfx.globalPanMenu', 'kfx.globalPitchMenu'])),
+    _Module('KFX Arp', 'Kit arpeggiator', Icons.stairs_outlined, (_) => _sec('KFX Arp'), summary: (m) => m.v['kfx.arpModeMenu'] == 1 ? 'On' : 'Off'),
+  ]),
+  ('Filters', [
+    _Module('KFX Filters', 'Filters', Icons.filter_alt_outlined, (_) => _sec('KFX Filters'), summary: (m) => 'LPF ${_vals(m, ['kfx.lpfModeMenu', 'kfx.globalLPFFreqMenu'])}  ·  HPF ${_vals(m, ['kfx.hpfModeMenu'])}'),
+  ]),
+  ('FX', [
+    for (final g in ['EQ', 'Delay', 'Reverb', 'Mod-FX', 'Distortion', 'Stutter'])
+      _Module('KFX $g', g == 'Reverb' ? 'Reverb send' : g, Icons.auto_awesome_outlined, (_) => _sec('KFX $g')),
+    _Module('KFX Comp', 'Compressor', Icons.compress_rounded, (_) => _sec('KFX Comp')),
+    _Module('KFX Sidechain', 'Sidechain', Icons.compare_arrows_rounded, (_) => _sec('KFX Sidechain')),
+  ]),
+];
+
+List<(String, List<_Module>)> groupsFor(EditorModel m) => m.kitFx ? _kitFxGroups : (m.kit != null ? _drumGroups : _groups);
+
+_Module _find(String key) => [..._groups, ..._kitFxGroups].expand((g) => g.$2).firstWhere((x) => x.key == key);
 
 class ModuleLayout extends StatelessWidget {
   const ModuleLayout({super.key, required this.model});
@@ -83,8 +107,8 @@ class ModuleLayout extends StatelessWidget {
   @override
   Widget build(BuildContext context) => LayoutBuilder(builder: (context, box) {
         final narrow = box.maxWidth < 900;
-        final list = _List(model: model);
-        final pane = _Detail(model: model);
+        final list = ModuleList(model: model);
+        final pane = ModuleDetail(model: model);
         if (narrow) {
           return Column(children: [SizedBox(height: box.maxHeight * 0.42, child: list), const Hr(), Expanded(child: pane)]);
         }
@@ -92,9 +116,10 @@ class ModuleLayout extends StatelessWidget {
       });
 }
 
-class _List extends StatelessWidget {
-  const _List({required this.model});
+class ModuleList extends StatelessWidget {
+  const ModuleList({super.key, required this.model, this.header});
   final EditorModel model;
+  final Widget? header; // the drill-down variant's way back to the drums
   @override
   Widget build(BuildContext context) {
     final t = Tk.of(context);
@@ -102,10 +127,14 @@ class _List extends StatelessWidget {
     return Container(
       color: t.bg1,
       child: Column(children: [
+        ?header,
+        if (m.kitFx)
+          SizedBox(height: 48, child: Padding(padding: const EdgeInsets.symmetric(horizontal: 16), child: Align(alignment: Alignment.centerLeft, child: Text('Kit FX  ·  the whole Kit, after every drum', maxLines: 1, overflow: TextOverflow.ellipsis, style: t.cap))))
+        else
         Padding(
           padding: const EdgeInsets.fromLTRB(16, 4, 8, 4),
           child: Row(children: [
-            Expanded(child: Text('${m.modeName}  ·  ${m.hiddenCount} settings hidden', maxLines: 1, overflow: TextOverflow.ellipsis, style: t.cap)),
+            Expanded(child: LayoutBuilder(builder: (_, b) => Text(b.maxWidth < 150 ? '${m.hiddenCount} hidden' : '${m.modeName}  ·  ${m.hiddenCount} hidden', maxLines: 1, overflow: TextOverflow.ellipsis, style: t.cap))),
             Hover(
               onTap: () => m.setShowHidden(!m.showHidden),
               builder: (_, h) => hitBox(Row(mainAxisSize: MainAxisSize.min, children: [
@@ -119,7 +148,7 @@ class _List extends StatelessWidget {
         const Hr(),
         Expanded(
           child: ListView(padding: const EdgeInsets.only(bottom: 56), children: [
-            for (final (g, mods) in _groups) ...[
+            for (final (g, mods) in groupsFor(m)) ...[
               Hover(
                 onTap: () => m.toggleGroup(g),
                 builder: (_, h) => Container(
@@ -211,8 +240,8 @@ String? _sourceOf(String module) {
   return null;
 }
 
-class _Detail extends StatelessWidget {
-  const _Detail({required this.model});
+class ModuleDetail extends StatelessWidget {
+  const ModuleDetail({super.key, required this.model});
   final EditorModel model;
   @override
   Widget build(BuildContext context) {
@@ -226,10 +255,21 @@ class _Detail extends StatelessWidget {
     final src = _sourceOf(x.key);
     final rows = <Widget>[];
     String? lastGroup;
+    final osc = x.key == 'Oscillator 1' ? 0 : (x.key == 'Oscillator 2' ? 1 : null);
+    final type = osc == null || m.fm ? null : m.oscType(osc);
     for (final i in shown) {
+      // Start and end are markers on the waveform (§13.2), not rows.
+      if (i.id.endsWith('StartMenu') || i.id.endsWith('EndMenu')) continue;
+      if (i.id.startsWith('file') && i.id.endsWith('SelectorMenu') && (type == 'Sample' || type == 'Wavetable')) continue;
+      if (i.kind == Kind.dx7 && type == 'Dx7') continue;
       if (i.group.isNotEmpty && i.group != lastGroup) rows.add(Padding(padding: const EdgeInsets.only(top: 12, bottom: 4), child: Label(i.group.replaceAll(' > ', ' › '))));
       lastGroup = i.group;
-      rows.add(_SettingRow(model: m, item: i));
+      rows.add(SettingRow(model: m, item: i));
+      // The sample, wavetable or DX7 patch sits under the oscillator's Type.
+      if (osc != null && i.id == 'osc${osc}TypeMenu') {
+        final panel = oscPanel(m, osc);
+        if (panel != null) rows.add(Padding(padding: const EdgeInsets.only(top: 8, bottom: 12), child: panel));
+      }
     }
     return Container(
       color: t.bg0,
@@ -237,7 +277,7 @@ class _Detail extends StatelessWidget {
         Row(children: [
           Icon(x.icon, size: 22, color: t.text3),
           const SizedBox(width: 10),
-          Expanded(child: Text(x.title, style: t.display)),
+          Expanded(child: Text(x.title, maxLines: 1, overflow: TextOverflow.ellipsis, style: t.display)),
           if (x.key == 'Song reverb' || x.key == 'Clip') Tag('not in the preset', color: t.warn),
         ]),
         const SizedBox(height: 12),
@@ -270,8 +310,8 @@ class _Detail extends StatelessWidget {
 }
 
 /// One setting: its name, its control, its cable button; the cables into it underneath.
-class _SettingRow extends StatelessWidget {
-  const _SettingRow({required this.model, required this.item});
+class SettingRow extends StatelessWidget {
+  const SettingRow({super.key, required this.model, required this.item});
   final EditorModel model;
   final Item item;
   @override
@@ -311,7 +351,7 @@ class _SettingRow extends StatelessWidget {
         Row(children: [
           name,
           const SizedBox(width: 12),
-          Expanded(child: Align(alignment: Alignment.centerLeft, child: ValueControl(model: m, item: i, dense: true))),
+          Expanded(child: Align(alignment: Alignment.centerLeft, child: _control(context, on, into))),
           const SizedBox(width: 8),
           cableBtn,
         ]),
@@ -349,6 +389,31 @@ class _SettingRow extends StatelessWidget {
             ]),
           ),
       ]),
+    );
+  }
+}
+
+extension on SettingRow {
+  /// As the shipped Editor: a continuous Setting is a knob and its value; selected, the bar with
+  /// − and + beside the knob sets it. Choices are chips.
+  Widget _control(BuildContext context, bool on, List<Cable> into) {
+    final t = Tk.of(context);
+    final m = model;
+    final i = this.item;
+    final continuous = !(i.id == 'synthModeMenu' || i.disp == Disp.enum_ || i.disp == Disp.toggle || i.isAction || i.disp == Disp.sync);
+    if (!continuous) return ValueControl(model: m, item: i, dense: true);
+    final knob = KnobArc(frac: m.frac(i), centred: m.centred(i), size: 34, on: on, mods: [for (final c in into) sourceColor(c.source)]);
+    if (on) return Row(children: [knob, const SizedBox(width: 8), Expanded(child: ValueControl(model: m, item: i, dense: true))]);
+    return Hover(
+      onTap: () => m.select(i.id),
+      builder: (_, h) => SizedBox(
+        height: 48,
+        child: Row(children: [
+          knob,
+          const SizedBox(width: 12),
+          Flexible(child: Text(m.fmt(i), maxLines: 1, overflow: TextOverflow.ellipsis, style: t.num.copyWith(fontWeight: FontWeight.w600, color: h ? t.text : t.text2))),
+        ]),
+      ),
     );
   }
 }

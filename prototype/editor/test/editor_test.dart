@@ -1,5 +1,7 @@
 // PROTOTYPE — renders each layout to PNG (with the real fonts) so they can be looked at without
 // running the app: flutter test --update-goldens test/editor_test.dart
+// Round 1's record (#147, at 06117e0). Skipped since the Kits round (H1) changed the shell and
+// layout C's rows to the shipped Editor's look: its goldens stay as round 1 left them.
 import 'dart:io';
 
 import 'package:editor_prototype/main.dart';
@@ -58,7 +60,7 @@ void main() {
     for (final shot in shots.entries) {
       for (final size in shot.value.$2) {
         final file = '$key-${layoutNames[l]!.toLowerCase().replaceAll(' ', '-')}${shot.key}-${size.width.toInt()}x${size.height.toInt()}';
-        testWidgets(file, (tester) async {
+        testWidgets(file, skip: true, (tester) async {
           tester.view.physicalSize = size;
           tester.view.devicePixelRatio = 1;
           addTearDown(tester.view.reset);
