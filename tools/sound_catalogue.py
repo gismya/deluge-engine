@@ -1379,6 +1379,9 @@ class Builder:
                     # sync is (G30's GUI and E51's Engine).
                     e["value_type"] = "text" if e["display"] == "sync" else "number"
                     e.pop("stores", None)
+                    if e.get("options") and any(isinstance(o["value"], str) for o in e["options"]):
+                        # An item whose class stores a string (the Kit arpeggiator's, E52): the menu's index.
+                        e["options"] = [dict(value=i, label=o["label"]) for i, o in enumerate(e["options"])]
                     if e.get("options"):
                         e["range"] = [e["options"][0]["value"], e["options"][-1]["value"]]
                     if e["value_type"] == "number":

@@ -613,6 +613,10 @@ class KitItems(unittest.TestCase):
             e = kit_fx(name)
             self.assertTrue(e["not_in_preset"], name)
             self.assertEqual(e["stored_in"], "clip", name)
+        # Not in the preset: the menu's own value, a number, as every not_in_preset Setting (the options' indexes).
+        mode = kit_fx("clip.arpeggiator.arpMode")
+        self.assertEqual((mode["value_type"], mode["range"]), ("number", [0, 1]))
+        self.assertEqual([o["value"] for o in mode["options"]], [0, 1])
         self.assertNotIn("arpeggiator.chordType", [e["name"] for e in catalogue()["kit_fx_settings"]])
 
     def test_kit_fx_changes_shown_follows_the_sounds(self):

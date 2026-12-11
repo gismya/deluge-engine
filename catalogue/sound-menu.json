@@ -8087,21 +8087,21 @@
    "stored_in": "clip",
    "value_type": "number",
    "range": [
-    "off",
-    "arp"
+    0,
+    1
    ],
    "display": "enum",
    "display_range": [
-    "off",
-    "arp"
+    0,
+    1
    ],
    "options": [
     {
-     "value": "off",
+     "value": 0,
      "label": "Off"
     },
     {
-     "value": "arp",
+     "value": 1,
      "label": "On"
     }
    ],
@@ -8316,33 +8316,33 @@
    "stored_in": "clip",
    "value_type": "number",
    "range": [
-    "up",
-    "random"
+    0,
+    4
    ],
    "display": "enum",
    "display_range": [
-    "up",
-    "random"
+    0,
+    4
    ],
    "options": [
     {
-     "value": "up",
+     "value": 0,
      "label": "Up"
     },
     {
-     "value": "down",
+     "value": 1,
      "label": "Down"
     },
     {
-     "value": "upDown",
+     "value": 2,
      "label": "Up & Down"
     },
     {
-     "value": "alt",
+     "value": 3,
      "label": "Alternate"
     },
     {
-     "value": "random",
+     "value": 4,
      "label": "Random"
     }
    ],
@@ -8375,49 +8375,49 @@
    "stored_in": "clip",
    "value_type": "number",
    "range": [
-    "up",
-    "pattern"
+    0,
+    8
    ],
    "display": "enum",
    "display_range": [
-    "up",
-    "pattern"
+    0,
+    8
    ],
    "options": [
     {
-     "value": "up",
+     "value": 0,
      "label": "Up"
     },
     {
-     "value": "down",
+     "value": 1,
      "label": "Down"
     },
     {
-     "value": "upDown",
+     "value": 2,
      "label": "Up & Down"
     },
     {
-     "value": "random",
+     "value": 3,
      "label": "Random"
     },
     {
-     "value": "walk1",
+     "value": 4,
      "label": "Walk1"
     },
     {
-     "value": "walk2",
+     "value": 5,
      "label": "Walk2"
     },
     {
-     "value": "walk3",
+     "value": 6,
      "label": "Walk3"
     },
     {
-     "value": "asPlayed",
+     "value": 7,
      "label": "Played Order"
     },
     {
-     "value": "pattern",
+     "value": 8,
      "label": "Pattern"
     }
    ],
