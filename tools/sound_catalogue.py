@@ -701,7 +701,11 @@ def class_body(text: str, name: str) -> str | None:
     return text[m.end():balanced(text, m.end() - 1) - 1] if m else None
 
 
-KIT_TERM_RE = re.compile(r"(!?)\s*soundEditor\.(editingKit\w*)\(\)")
+KIT_TERM_RE = re.compile(r"(!?)\s*soundEditor\s*\.\s*(editingKit\w*)\s*\(\s*\)")
+# `getCurrentOutputType() == OutputType::KIT` is editingKit(), `!=` its negation.
+OUTPUT_KIT_RE = re.compile(r"getCurrentOutputType\s*\(\s*\)\s*(==|!=)\s*OutputType::KIT")
+# Every token that asks whether a Kit is edited: kit_terms_of must read each one it meets, or give up.
+KIT_TOKEN_RE = re.compile(r"\beditingKit\w*|\bgetCurrentKit\b|\bOutputType::KIT\b")
 
 
 def split_top(expr: str, op: str) -> list[str]:
@@ -729,27 +733,53 @@ def strip_parens(expr: str) -> str:
 
 def kit_terms_of(body: str) -> set[str] | None:
     """The Kit terms an isRelevant() body ANDs into its answer (`editingKitRow`, `!editingKit`): each one hides the
-    item wherever it's false. Reads `return a && b && ...;` and `if (a || b) return false;`. A term under a `||` can
-    only show the item in more places, so it adds nothing. None: a Kit term in a shape this doesn't read."""
+    item wherever it's false. Reads `return a && b && ...;` and `if (a || b) return false;` at the body's top level,
+    with `soundEditor.editingKit*()` and `getCurrentOutputType() ==/!= OutputType::KIT` as terms. A term under a `||`
+    can only show the item in more places, so it adds nothing. None: a Kit token (KIT_TOKEN_RE) it didn't read, in a
+    nested block, or in a return that isn't the only one that can answer true (it then doesn't AND into every
+    answer)."""
     terms, read = set(), 0
+
+    def term(part: str):
+        m = KIT_TERM_RE.fullmatch(part)
+        if m:
+            return m.group(1) == "", m.group(2)  # (positive, name)
+        m = OUTPUT_KIT_RE.fullmatch(part)
+        if m:
+            return m.group(1) == "==", "editingKit"
+        return None
 
     def conjuncts(expr: str, negate: bool):
         nonlocal read
         for part in (split_top(expr, "||") if negate else split_top(expr, "&&")):
             part = strip_parens(part)
-            m = KIT_TERM_RE.fullmatch(part)
-            if m:
-                terms.add(("!" if (m.group(1) == "") == negate else "") + m.group(2))
-                read += 1
+            t = term(part)
+            if t:
+                terms.add(("!" if t[0] == negate else "") + t[1])
+                read += len(KIT_TOKEN_RE.findall(part))
             elif not negate and len(split_top(part, "||")) > 1:
-                read += len(KIT_TERM_RE.findall(part))  # under a `||`: adds nothing
+                read += len(KIT_TOKEN_RE.findall(part))  # under a `||`: adds nothing
 
-    for cond in re.findall(r"\bif\s*\(([^{};]*)\)\s*\{?\s*return\s+false\s*;", body):
-        conjuncts(strip_parens(cond), negate=True)
-    for ret in re.findall(r"\breturn\s+([^;]*);", body):
-        if "?" not in ret:
-            conjuncts(strip_parens(ret), negate=False)
-    return terms if read == len(KIT_TERM_RE.findall(body)) else None
+    depth, depths = 0, []
+    for c in body:
+        depths.append(depth)
+        depth += (c == "{") - (c == "}")
+    guards = list(re.finditer(r"\bif\s*\(([^{};]*)\)\s*\{?\s*return\s+false\s*;", body))
+    in_guard = lambda pos: any(g.start() <= pos < g.end() for g in guards)
+    for g in guards:
+        if KIT_TOKEN_RE.search(g.group(1)):
+            if depths[g.start()] != 0:
+                return None  # a nested guard: it doesn't apply to every answer
+            conjuncts(strip_parens(g.group(1)), negate=True)
+    answers = [m for m in re.finditer(r"\breturn\s+([^;]*);", body)
+               if not in_guard(m.start()) and strip_parens(m.group(1)) != "false"]
+    for m in answers:
+        if not KIT_TOKEN_RE.search(m.group(1)):
+            continue
+        if depths[m.start()] != 0 or len(answers) > 1 or "?" in m.group(1):
+            return None
+        conjuncts(strip_parens(m.group(1)), negate=False)
+    return terms if read == len(KIT_TOKEN_RE.findall(body)) else None
 
 
 DECL_RE = re.compile(
@@ -834,7 +864,7 @@ def find_class_files(fw: Firmware, cls: str) -> list[str]:
     cands = fw.menu_headers_matching(name, pat)
     if len(cands) > 1:
         want = "/".join(ns)
-        scored = [p for p in cands if str(p.parent.relative_to(root)).endswith(want)] if want else \
+        scored = [p for p in cands if str(p.parent.relative_to(root)) == want] if want else \
             [p for p in cands if p.parent == root]
         cands = scored or cands
     files = []
@@ -870,7 +900,7 @@ def base_class_files(fw: Firmware, cls: str, files: list[str], seen: set | None 
         if not cands:
             continue  # not a menu item (a mixin from elsewhere)
         here = (fw.root / files[0]).parent
-        pick = ([p for p in cands if want and str(p.parent.relative_to(root)).endswith(want)]
+        pick = ([p for p in cands if want and str(p.parent.relative_to(root)) == want]
                 or [p for p in cands if not want and p.parent == here]
                 or [p for p in cands if p.parent == root] or cands)[0]
         rel = str(pick.relative_to(fw.root))
@@ -1093,11 +1123,17 @@ class Builder:
         return dict(files=files, ns=ns, qualified=f"{ns}::{cls.split('::')[-1]}" if ns else cls.split("::")[-1],
                     include=files[0].removeprefix("src/deluge/"))
 
-    def kit_terms(self, cls: str, files: list[str] | None = None, seen: frozenset = frozenset()) -> set[str]:
+    def kit_terms(self, cls: str) -> set[str]:
         """The Kit terms the class's isRelevant() ANDs in (kit_terms_of), its own or its nearest base class's under
         gui/menu_item; empty when it has none."""
+        found = self.kit_terms_found(cls, self.class_info(cls)["files"], frozenset({cls}))
+        return found if found is not None else set()
+
+    def kit_terms_found(self, cls: str, files: list[str], seen: frozenset) -> set[str] | None:
+        """kit_terms for `cls` defined in `files`; None when neither it nor a base class defines isRelevant(). Each
+        base class is looked up in the class's own files first (a base declared beside it), then under
+        gui/menu_item; the first base whose line defines isRelevant() answers. `seen` stops a cycle."""
         name = cls.split("::")[-1]
-        files = files if files is not None else self.class_info(cls)["files"]
         for f in files:
             text = self.fw.code(f)
             body = class_body(text, name)
@@ -1117,11 +1153,16 @@ class Builder:
                           + r"\b(?:\s+final)?\s*:([^{;]*)\{", text)
             for base in re.findall(r"(?:public|protected|private)\s+([\w:]+)", m.group(1)) if m else []:
                 base = "::".join(p for p in base.split("::") if p not in ("deluge", "gui", "menu_item"))
-                bfiles = [b for b in find_class_files(self.fw, base) if b not in files] if base not in seen else []
-                if bfiles:
-                    return self.kit_terms(base, bfiles, seen | {base})
-            return set()
-        return set()
+                if base in seen:
+                    continue
+                simple = base.split("::")[-1]
+                here = [g for g in files if simple != name and class_body(self.fw.code(g), simple) is not None]
+                for bfiles in (here, [b for b in find_class_files(self.fw, base) if b not in files]):
+                    found = self.kit_terms_found(base, bfiles, seen | {base}) if bfiles else None
+                    if found is not None:
+                        return found
+            return None
+        return None
 
     def check_kit_scope(self, cls: str, spec: dict, walk_scope: str):
         """CLASSES' Kit keys against isRelevant()'s Kit terms (E52): an item whose isRelevant() is false in Kit FX

@@ -663,6 +663,37 @@ class KitItems(unittest.TestCase):
                     sound_catalogue.build(FIRMWARE)
             self.assertIn(cls, str(cm.exception))
 
+    def test_kit_terms_of_reads_only_what_answers_for_the_whole_function(self):
+        """A Kit term ANDs into isRelevant()'s answer only from the top level; anything else is None (E53)."""
+        read = sound_catalogue.kit_terms_of
+        self.assertEqual(read("return !soundEditor.editingKitRow() && x;"), {"!editingKitRow"})
+        self.assertEqual(read("return !soundEditor.editingKit () && y;"), {"!editingKit"})
+        self.assertEqual(read("return getCurrentOutputType() != OutputType::KIT && y;"), {"!editingKit"})
+        self.assertEqual(read("if (getCurrentOutputType() == OutputType::KIT) return false; return y;"),
+                         {"!editingKit"})
+        self.assertEqual(read("if (soundEditor.editingKitRow() || z) { return false; } return y;"),
+                         {"!editingKitRow"})
+        self.assertEqual(read("return x || soundEditor.editingKit();"), set())
+        self.assertIsNone(read("if (a) { return soundEditor.editingKitRow() && x; } return true;"))
+        self.assertIsNone(read("if (a) { if (soundEditor.editingKit()) return false; } return x;"))
+        self.assertIsNone(read("if (a) return true; return soundEditor.editingKit() && x;"))
+        self.assertIsNone(read("return getCurrentKit() != nullptr && x;"))
+        self.assertIsNone(read("return x ? soundEditor.editingKit() : y;"))
+
+    def test_kit_terms_follow_a_base_class_in_the_same_file(self):
+        """OctaveModeToNoteMode and NoteModeFromOctaveMode inherit isRelevant() from a class in their own header."""
+        b = sound_catalogue.Builder(FIRMWARE)
+        self.assertEqual(b.kit_terms("arpeggiator::OctaveModeToNoteMode"), b.kit_terms("arpeggiator::OctaveMode"))
+        self.assertEqual(b.kit_terms("arpeggiator::NoteModeFromOctaveMode"), b.kit_terms("arpeggiator::NoteMode"))
+        self.assertNotEqual(b.kit_terms("arpeggiator::NoteMode"), set())
+
+    def test_a_class_is_found_in_its_own_folder_exactly(self):
+        """sidechain::Shape is menu_item/sidechain/shape.h, not reverb/sidechain/shape.h (E53)."""
+        b = sound_catalogue.Builder(FIRMWARE)
+        self.assertEqual(b.class_info("sidechain::Shape")["files"][0], "src/deluge/gui/menu_item/sidechain/shape.h")
+        self.assertEqual(b.class_info("reverb::sidechain::Shape")["files"][0],
+                         "src/deluge/gui/menu_item/reverb/sidechain/shape.h")
+
     def test_the_kit_lists_have_no_pads_or_roll_areas(self):
         for e in catalogue()["kit_fx_settings"]:
             self.assertIsNone(e["pad"], e["name"])

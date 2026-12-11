@@ -178,6 +178,8 @@ class KitServeTests(unittest.TestCase):
             self.assertNotIn("<selectedDrumIndex>", live.sound_xml().xml)
 
             live.send(pb.ToEngine(play_piece=pb.PlayPiece(recipe=test_pieces.recipe(1))))
+            # The Piece plays (so it took the Editor sound away) before it stops.
+            live.heartbeats_until(lambda h: h.voices > 0, timeout=60)
             live.send(pb.ToEngine(stop_piece=pb.StopPiece()))
             live.recv_until(lambda m: kind(m) == "setup_applied")
 

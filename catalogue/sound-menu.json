@@ -3731,7 +3731,7 @@
    ],
    "menu_item": {
     "var": "sidechainShapeMenu",
-    "class": "deluge::gui::menu_item::reverb::sidechain::Shape",
+    "class": "deluge::gui::menu_item::sidechain::Shape",
     "namespace": "",
     "decl": "src/deluge/gui/ui/menus.cpp:561"
    },
@@ -11019,7 +11019,7 @@
    ],
    "menu_item": {
     "var": "sidechainShapeMenu",
-    "class": "deluge::gui::menu_item::reverb::sidechain::Shape",
+    "class": "deluge::gui::menu_item::sidechain::Shape",
     "namespace": "",
     "decl": "src/deluge/gui/ui/menus.cpp:561"
    },
@@ -16098,16 +16098,25 @@
   },
   "sidechain::Shape": {
    "files": [
-    "src/deluge/gui/menu_item/reverb/sidechain/shape.h",
+    "src/deluge/gui/menu_item/sidechain/shape.h",
+    "src/deluge/gui/menu_item/unpatched_param/updating_reverb_params.h",
+    "src/deluge/gui/menu_item/unpatched_param.h",
+    "src/deluge/gui/menu_item/unpatched_param.cpp",
+    "src/deluge/gui/menu_item/param.h",
+    "src/deluge/gui/menu_item/param.cpp",
+    "src/deluge/gui/menu_item/automation/automation.h",
+    "src/deluge/gui/menu_item/automation/automation.cpp",
     "src/deluge/gui/menu_item/integer.h",
     "src/deluge/gui/menu_item/integer.cpp",
     "src/deluge/gui/menu_item/number.h",
     "src/deluge/gui/menu_item/number.cpp",
     "src/deluge/gui/menu_item/value.h",
     "src/deluge/gui/menu_item/menu_item.h",
-    "src/deluge/gui/menu_item/menu_item.cpp"
+    "src/deluge/gui/menu_item/menu_item.cpp",
+    "src/deluge/gui/menu_item/menu_item_with_cc_learning.h",
+    "src/deluge/gui/menu_item/menu_item_with_cc_learning.cpp"
    ],
-   "sha256": "2645f4ea3a9810a4"
+   "sha256": "716c3692223b9def"
   },
   "sidechain::Sync": {
    "files": [
