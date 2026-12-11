@@ -363,6 +363,8 @@ class FakeKit {
       }
       drumEdit(drum!).cables.add(c.deepCopy()..cable.destination = rest);
     }
+    // What a load resets, which a reply carries changed or not (E53).
+    final carried = <String>{};
     for (final e in perDrum.entries) {
       final p = _prefix(e.key);
       final reply = _drums[e.key].editor!
@@ -382,6 +384,11 @@ class FakeKit {
         );
       }
       released = released || reply.voicesReleased;
+      for (final c in reply.changes) {
+        if (valueText(c.oldValue) == valueText(c.newValue)) {
+          carried.add('$p${c.name}');
+        }
+      }
       for (final err in reply.errors) {
         errors.add(pb.EditError(name: '$p${err.name}', message: err.message));
       }
@@ -400,6 +407,7 @@ class FakeKit {
       changes: [
         for (final e in after.entries)
           if (before[e.key] == null ||
+              carried.contains(e.key) ||
               valueText(before[e.key]!) != valueText(e.value))
             pb.SettingChange(
               name: e.key,
