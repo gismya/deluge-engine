@@ -11,6 +11,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from unittest import mock
 import xml.etree.ElementTree as ET
 from pathlib import Path
 
@@ -619,10 +620,48 @@ class KitItems(unittest.TestCase):
         self.assertEqual([o["value"] for o in mode["options"]], [0, 1])
         self.assertNotIn("arpeggiator.chordType", [e["name"] for e in catalogue()["kit_fx_settings"]])
 
-    def test_kit_fx_changes_shown_follows_the_sounds(self):
-        for name in ["lpfMode", "hpfMode", "modFXType", "stutter.direction"]:
+    def test_kit_fx_changes_shown_follows_its_own_shown_if(self):
+        """The randomizer's items read the Kit arpeggiator's mode, which Kit FX names clip.arpeggiator.arpMode."""
+        for name in ["lpfMode", "hpfMode", "modFXType", "stutter.direction", "clip.arpeggiator.arpMode",
+                     "song.reverb.model", "song.reverb.compressor.volume"]:
             self.assertTrue(kit_fx(name)["changes_shown"], name)
         self.assertFalse(kit_fx("defaultParams.volume")["changes_shown"])
+        self.assertEqual(kit_fx("defaultParams.spreadGate")["shown_if"],
+                         setting("defaultParams.spreadGate")["shown_if"])
+
+    def test_kit_fx_lists_only_what_its_menu_can_show(self):
+        """The items whose isRelevant() is false under affect-entire (octaves.h, octave_mode.h: not
+        editingKitAffectEntire(); the randomizer's sound-only and non-Kit items) aren't Kit FX Settings."""
+        names = {e["name"] for e in catalogue()["kit_fx_settings"]}
+        for name in ["clip.arpeggiator.numOctaves", "clip.arpeggiator.octaveMode", "defaultParams.spreadOctave",
+                     "defaultParams.chordPolyphony", "defaultParams.chordProbability"]:
+            self.assertNotIn(name, names)
+        self.assertIn("clip.arpeggiator.stepRepeat", names)
+
+    def test_the_kit_fx_note_mode_always_shows(self):
+        e = kit_fx("clip.arpeggiator.noteMode")
+        self.assertEqual((e["shown"], e["shown_if"], e.get("hidden_reason")), ("always", "True", None))
+
+    def test_the_kit_lists_have_a_shown_if(self):
+        """Every Kit Setting but the Song's reverb items has a "shown when" (those follow settings[]'s rule)."""
+        for e in catalogue()["kit_row_settings"]:
+            self.assertEqual(e["shown_if"], "True", e["name"])
+        for e in catalogue()["kit_fx_settings"]:
+            if e["stored_in"] != "song":
+                self.assertIn("shown_if", e, e["name"])
+        self.assertEqual(kit_fx("defaultParams.lpf.frequency")["shown_if"],
+                         "(hpfMode if '.hpf' in name else lpfMode) != 'Off'")
+
+    def test_a_kit_item_misread_against_is_relevant_fails_the_run(self):
+        """The run reads each item's isRelevant() for the Kit terms it ANDs in, and fails when CLASSES disagrees."""
+        for cls, key in [("arpeggiator::Octaves", "kit_fx"),
+                         ("randomizer::RandomizerNonKitSoundUnpatchedParam", "kit_drum"),
+                         ("randomizer::RandomizerNonKitSoundUnpatchedParam", "kit_fx")]:
+            spec = {k: v for k, v in sound_catalogue.CLASSES[cls].items() if k != key}
+            with mock.patch.dict(sound_catalogue.CLASSES, {cls: spec}):
+                with self.assertRaises(SystemExit) as cm:
+                    sound_catalogue.build(FIRMWARE)
+            self.assertIn(cls, str(cm.exception))
 
     def test_the_kit_lists_have_no_pads_or_roll_areas(self):
         for e in catalogue()["kit_fx_settings"]:
