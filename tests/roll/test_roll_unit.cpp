@@ -376,8 +376,9 @@ void testNoteMetrics() {
 		CHECK(m.bands.size() == roll::kBandCount);
 		size_t loudest = 0;
 		for (size_t b = 0; b < m.bands.size(); ++b) {
-			CHECK(m.bands[b].judged); // a hold of 1 s or more: every band from 25 Hz up
-			if (m.bands[b].db > m.bands[loudest].db) {
+			// A hold of 1 s or more: every band from 25 Hz up but 20 kHz, whose top edge is past Nyquist.
+			CHECK(m.bands[b].judged == (b + 1 < m.bands.size()));
+			if (m.bands[b].judged && m.bands[b].db > m.bands[loudest].db) {
 				loudest = b;
 			}
 		}
