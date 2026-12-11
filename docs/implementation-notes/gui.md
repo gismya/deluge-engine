@@ -68,6 +68,9 @@ test. The protocol's generated Dart names are in [protocol-serve.md](protocol-se
   Engine's agree. (G4)
 - **`FakeBackend` delivers lifecycle events synchronously and messages a microtask later;** the real Backend delivers
   the reply before the socket close. Code that reacts to both must accept either order. (G7)
+- **So a test of what happens while a reply is pending can't `await` in between:** `await editor.setValue(…)`
+  after an unawaited `open(…)` lets the `SoundOpened` land first. Call the steps back to back, collect their futures,
+  and await them after the checks. (E62)
 - **The fake editor is a hand reading:** `FakeEditor._hidden` approximates the firmware's `isRelevant()`, and its
   `SoundXml` isn't the firmware's file format. Don't test the Engine against it. (G20, G23)
 - **The Editor's goldens show Send because `FakeBackend` lists a Deluge port by default;** pass `delugePorts: const
@@ -137,8 +140,8 @@ test. The protocol's generated Dart names are in [protocol-serve.md](protocol-se
   it only from 150 wide (full height) or 180 (shorter), and the Audition panel's Edit covers the selected channel.
   (G24)
 - **A failed `SoundOpened` can be the Engine's own** (the sound didn't load again after a live Piece) and can arrive
-  while a user's open waits (StopPiece, then OpenSound). `_onOpened` tells them apart by the echoed name and source
-  path, not by whether an open is pending. (#228)
+  while a user's open waits (StopPiece, then OpenSound), naming the same file. `_onOpened` tells them apart by
+  `engine_initiated`, not by the echoed name and source path or by whether an open is pending. (#228, E62)
 - **The Not saved modules (`notSavedModules`) aren't in `editorModules`,** so the hidden count and the cable lists skip
   them; `moduleFor` and `moduleNamed` find both. Code that must reach a stretch Setting can't loop over `editorModules`.
   (G30)

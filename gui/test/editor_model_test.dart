@@ -1,11 +1,15 @@
+import 'dart:async';
+
 import 'package:deluge_engine_gui/backend/backend.dart';
 import 'package:deluge_engine_gui/backend/fake_backend.dart';
+import 'package:deluge_engine_gui/catalogue/cables.dart';
 import 'package:deluge_engine_gui/catalogue/values.dart';
 import 'package:deluge_engine_gui/model/app_model.dart';
 import 'package:deluge_engine_gui/model/editor_model.dart';
 import 'package:deluge_engine_gui/model/state_store.dart';
 import 'package:deluge_engine_gui/proto/engine.pb.dart' as pb;
 import 'package:fake_async/fake_async.dart';
+import 'package:fixnum/fixnum.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 const editorCapabilities = [
@@ -33,6 +37,24 @@ class _TimedBackend extends FakeBackend {
   @override
   Future<void> send(pb.ToEngine message) {
     if (message.hasEdit() && message.edit.drag) dragSentAt.add(now());
+    return super.send(message);
+  }
+}
+
+/// A FakeBackend whose OpenSound sends fail.
+class _FailingOpenBackend extends FakeBackend {
+  _FailingOpenBackend()
+    : super(
+        capabilities: editorCapabilities,
+        stepDelay: Duration.zero,
+        restartDelay: Duration.zero,
+      );
+
+  @override
+  Future<void> send(pb.ToEngine message) {
+    if (message.hasOpenSound()) {
+      return Future<void>.error(StateError('socket closed'));
+    }
     return super.send(message);
   }
 }
@@ -559,6 +581,225 @@ void main() {
       await pumpEventQueue();
       expect(env.editor.isOpen, isTrue);
       expect(env.editor.name, 'Night Bass 2');
+    });
+  });
+
+  group('opens and edits that cross (E62)', () {
+    _Env liveEnv() => _Env(
+      using: FakeBackend(
+        capabilities: [...editorCapabilities, Capabilities.playLive],
+        stepDelay: Duration.zero,
+        restartDelay: Duration.zero,
+      ),
+    );
+
+    test('an open of the same file sent before the reload fails opens it, '
+        'with its Binding', () async {
+      final env = liveEnv();
+      await env.start();
+      await env.editor.open(path: nightBass);
+      await pumpEventQueue();
+      env.backend.reloadFailsAfterPiece = 'out of memory';
+      await env.backend.playPiece(pb.Recipe());
+      await pumpEventQueue();
+      // The reload's failure names Night Bass 2, as the open does: only its
+      // engine_initiated tells it apart from the open's reply.
+      final stop = env.backend.stopPiece();
+      final open = env.editor.open(
+        path: nightBass,
+        fromBinding: const BindingOrigin(3, nightBass),
+      );
+      await stop;
+      await open;
+      await pumpEventQueue();
+      expect(env.editor.isOpen, isTrue);
+      expect(env.editor.opening, isFalse);
+      expect(env.editor.name, 'Night Bass 2');
+      expect(env.editor.fromBinding?.channel, 3);
+      expect(env.model.statusMessage, isNot(contains("Couldn't open")));
+    });
+
+    test('an Engine-initiated failure with no sound open opens nothing and '
+        'leaves an open waiting', () async {
+      final env = liveEnv();
+      await env.start();
+      final open = env.editor.open(path: nightBass);
+      env.editor.handleEvent(
+        pb.FromEngine(
+          soundOpened: pb.SoundOpened(
+            ok: false,
+            engineInitiated: true,
+            name: 'Night Bass 2',
+            sourcePath: nightBass,
+            error: "it didn't load again after the Piece: out of memory",
+          ),
+        ),
+      );
+      expect(env.editor.opening, isTrue);
+      await open;
+      await pumpEventQueue();
+      expect(env.editor.isOpen, isTrue);
+      expect(env.editor.name, 'Night Bass 2');
+    });
+
+    test('edits while a sound opens are refused: none goes out', () async {
+      final env = _Env();
+      await env.start();
+      await env.editor.open(path: nightBass);
+      await pumpEventQueue();
+      final sent = env.edits.length;
+      final open = env.editor.open(path: 'SYNTHS/FM Bell.XML');
+      expect(env.editor.opening, isTrue);
+      // All before the open's reply can land.
+      final edits = [
+        env.editor.setValue('lpfMode', pb.Value(text: 'Off')),
+        env.editor.applyEdit(
+          pb.Edit(
+            settings: [
+              pb.SettingValue(
+                name: 'lpfMode',
+                value: pb.Value(text: 'Off'),
+              ),
+            ],
+          ),
+        ),
+        env.editor.setCablePolarity(
+          cableKey('lfo1', 'defaultParams.volume'),
+          'unipolar',
+        ),
+      ];
+      env.editor.dragValue('lpfMode', pb.Value(text: '12dB'));
+      env.editor.endDrag();
+      expect(env.editor.opening, isTrue);
+      await Future.wait(edits);
+      expect(env.edits, hasLength(sent));
+      await open;
+      await pumpEventQueue();
+      expect(env.edits, hasLength(sent));
+      expect(env.editor.name, 'FM Bell');
+      expect(env.editor.canUndo, isFalse);
+      expect(env.editor.edited, isFalse);
+    });
+
+    test(
+      'a SoundChanged with a seq from before the open makes no undo step',
+      () async {
+        final env = _Env();
+        await env.start();
+        await env.editor.open(path: nightBass);
+        await pumpEventQueue();
+        await env.editor.setValue('lpfMode', pb.Value(text: 'Off'));
+        await pumpEventQueue();
+        final staleSeq = env.editor.editSeq;
+        await env.editor.open(path: 'SYNTHS/FM Bell.XML');
+        await pumpEventQueue();
+        expect(env.editor.canUndo, isFalse);
+        env.editor.handleEvent(
+          pb.FromEngine(
+            soundChanged: pb.SoundChanged(
+              seq: Int64(staleSeq),
+              changes: [
+                pb.SettingChange(
+                  name: 'lpfMode',
+                  oldValue: pb.Value(text: '24dB'),
+                  newValue: pb.Value(text: '12dB'),
+                ),
+              ],
+            ),
+          ),
+        );
+        expect(env.editor.value('lpfMode')!.text, '12dB');
+        expect(env.editor.canUndo, isFalse);
+        expect(env.editor.edited, isFalse);
+      },
+    );
+
+    test(
+      'of two opens back to back, the second keeps its place: an edit '
+      'after the first reply sends nothing, and it keeps its Binding',
+      () async {
+        final env = _Env();
+        await env.start();
+        await env.editor.open(path: nightBass);
+        await pumpEventQueue();
+        final sent = env.edits.length;
+        const acid = 'SYNTHS/Acid Lead.XML';
+        final a = env.editor.open(
+          path: 'SYNTHS/FM Bell.XML',
+          // Runs once FM Bell has opened, while Acid Lead's open still waits.
+          onOpened: () {
+            expect(env.editor.opening, isTrue);
+            unawaited(env.editor.setValue('lpfMode', pb.Value(text: 'Off')));
+          },
+        );
+        final b = env.editor.open(
+          path: acid,
+          fromBinding: const BindingOrigin(5, acid),
+        );
+        await a;
+        await b;
+        await pumpEventQueue();
+        expect(env.edits, hasLength(sent));
+        expect(env.editor.opening, isFalse);
+        expect(env.editor.name, 'Acid Lead');
+        expect(env.editor.fromBinding?.channel, 5);
+        expect(env.editor.canUndo, isFalse);
+        expect(env.editor.edited, isFalse);
+      },
+    );
+
+    test('a close while an open waits: nothing ends up open', () async {
+      final env = _Env();
+      await env.start();
+      await env.editor.open(path: nightBass);
+      await pumpEventQueue();
+      final open = env.editor.open(path: 'SYNTHS/FM Bell.XML');
+      final close = env.editor.close();
+      expect(env.editor.opening, isFalse);
+      await open;
+      await close;
+      await pumpEventQueue();
+      expect(env.backend.editor.isOpen, isFalse);
+      expect(env.editor.isOpen, isFalse);
+      expect(env.editor.opening, isFalse);
+      expect(env.editor.recovery, isNull);
+    });
+
+    test('an open after a close that crossed an open opens', () async {
+      final env = _Env();
+      await env.start();
+      await env.editor.open(path: nightBass);
+      await pumpEventQueue();
+      final a = env.editor.open(path: 'SYNTHS/FM Bell.XML');
+      final close = env.editor.close();
+      const acid = 'SYNTHS/Acid Lead.XML';
+      final b = env.editor.open(
+        path: acid,
+        fromBinding: const BindingOrigin(5, acid),
+      );
+      await a;
+      await close;
+      await b;
+      await pumpEventQueue();
+      expect(env.editor.isOpen, isTrue);
+      expect(env.editor.name, 'Acid Lead');
+      expect(env.editor.fromBinding?.channel, 5);
+    });
+
+    test('an open that isn\'t sent doesn\'t wait', () async {
+      final env = _Env();
+      // Not started: the Backend isn't running.
+      await env.editor.open(path: nightBass);
+      expect(env.editor.opening, isFalse);
+    });
+
+    test('an open whose send fails doesn\'t wait', () async {
+      final env = _Env(using: _FailingOpenBackend());
+      await env.start();
+      await env.editor.open(path: nightBass);
+      await pumpEventQueue();
+      expect(env.editor.opening, isFalse);
+      expect(env.model.statusMessage, contains('socket closed'));
     });
   });
 }
