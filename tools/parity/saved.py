@@ -30,7 +30,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from tools import cc0_card
-from tools.parity import driver, firmware, metrics, procs, script as scripts, tier
+from tools.parity import driver, firmware, kits, metrics, procs, script as scripts, tier
 
 ROOT = driver.ROOT
 
@@ -55,6 +55,8 @@ REPORT_ROOT = tier.REPORT_ROOT  # ~/.cache/deluge-engine/parity/<name>/
 LISTEN_ROOT = tier.LISTEN_ROOT
 SOUND_NAME = "saved-sound"
 SAVED_REPORT = ROOT / "parity" / "saved-report.md"  # the edited-sound report on CC0 pack synths (--repo-report)
+KIT_SOUND_NAME = "saved-kit-sound"
+SAVED_KIT_REPORT = ROOT / "parity" / "saved-kit-report.md"  # the same on the CC0 Kits (E57, --kits --repo-report)
 
 # The smoke tier's saved, edited pack/ synth (spec-v2 §12): written by `python3 -m tools.parity saved-fixture`.
 FIXTURE_SOURCE = "SYNTHS/GENERATIVE/GEN House Stab.XML"
@@ -69,9 +71,31 @@ def roll_fixture_path(template):
     return f"SYNTHS/ROLLED/{template.upper()} {ROLL_FIXTURE_NUMBER}.XML"
 
 
+# E57: saved, edited CC0 Kits for the smoke tier's Kit tier (spec-v2 §13.8): each generated Kit here, opened, edited
+# by kits.SESSION and saved by the Engine's writer. They play pack/'s CC0 drum samples, which the saved card doesn't
+# hold: the smoke tier takes them from pack/ (driver.make_preset's sample_roots).
+KIT_FIXTURE_SOURCES = (kits.EVERY_DRUM, kits.SHAPED)
+
+
+def kit_fixture_path(source):
+    return f"KITS/SAVED/{Path(source).stem} EDITED.XML"
+
+
 def fixture_paths():
     """Every synth the saved card should hold: the edited one and the rolls, in card order."""
     return sorted([FIXTURE_PATH] + [roll_fixture_path(t) for t in ROLL_TEMPLATES])
+
+
+def kit_fixture_paths():
+    """Every Kit the saved card should hold (E57), in card order."""
+    return sorted(kit_fixture_path(s) for s in KIT_FIXTURE_SOURCES)
+
+
+def make_saved_card(out, pack=None):
+    """A card folder of pack/'s CC0 files with the saved card (tests/fixtures/saved-card) on it, so its Kits find their
+    samples."""
+    cc0_card.make_card(Path(pack) if pack else firmware.firmware_dir() / "pack", out, extras=[tier.SAVED_CARD])
+    return Path(out)
 
 VERDICTS = ("pass", "listen", "listening list")
 
@@ -230,6 +254,11 @@ def card_synths(card):
     return [p.relative_to(Path(card)).as_posix() for p in driver.card_presets(card, ("SYNTHS",))]
 
 
+def card_kits(card):
+    """Every Kit on a card folder (card paths), in name order (E57)."""
+    return [p.relative_to(Path(card)).as_posix() for p in driver.card_presets(card, ("KITS",))]
+
+
 def cc0_synths(pack=None):
     """The CC0 synths of the firmware's pack/ (LICENSES.md's "Generated files"; the orchestrator's reading of spec-v2
     §12's "every pack/ synth", #166): card paths."""
@@ -279,17 +308,19 @@ def save_card(src, dest, results):
     return written
 
 
-RESAVE_NOTE = ("Per synth, in one Engine run: open it, [the scripted edit session,] save, open the saved file, save "
-               "again, and compare the two saves' bytes. Any byte that differs fails it.")
+RESAVE_NOTE = ("Per synth or Kit, in one Engine run: open it, [the scripted edit session,] save, open the saved file, "
+               "save again, and compare the two saves' bytes. Any byte that differs fails it.")
 
 
 # ---- the edited sound against its saved file
 
 def padded(xml, newlines):
-    """The file with `newlines` newlines before its `<sound` (the reader skips them; reading them takes time)."""
-    at = xml.find(b"<sound")
-    if at < 0:
-        raise ValueError("no <sound> element")
+    """The file with `newlines` newlines before its `<sound` or `<kit` (the reader skips them; reading them takes
+    time). A Kit's first `<sound` is a drum's, inside `<kit`: the newlines go before the `<kit`."""
+    found = [i for i in (xml.find(b"<sound"), xml.find(b"<kit")) if i >= 0]
+    if not found:
+        raise ValueError("no <sound> or <kit> element")
+    at = min(found)
     return xml[:at] + b"\n" * newlines + xml[at:]
 
 
@@ -363,24 +394,36 @@ def _start_sample(err):
     return int(m.group(1)) if m else None
 
 
-def sound_check(engine, card, card_paths, out, *, session=SESSION, card_cache=None, log=print):
+def play_lines(kind, xml):
+    """The v1 §9.1 script's notes for a sound: a synth's, or a Kit's first 8 drums (fewer if it has fewer)."""
+    if kind != "kit":
+        return scripts.synth_lines()
+    drums = scripts.kit_drum_count(xml)
+    return scripts.kit_lines(min(scripts.KIT_DRUMS, drums) if drums else scripts.KIT_DRUMS)
+
+
+def sound_check(engine, card, card_paths, out, *, session=None, card_cache=None, log=print):
     """The edited sound against its saved file for each of `card_paths` on the card folder `card` (copied into
-    `out`, which gets the saved files and the renders). A list of SoundResult."""
+    `out`, which gets the saved files and the renders). `session`: the edit session, by default SESSION for a synth
+    and kits.SESSION for a Kit (E57). A list of SoundResult."""
     out = Path(out).resolve()
     stage = out / "card"
     if stage.exists():
         shutil.rmtree(stage)
     _clone(Path(card).resolve(), stage)
-    play = scripts.synth_lines()
     results = []
     for card_path in card_paths:
         r = SoundResult(card_path)
         results.append(r)
+        kind = scripts.preset_kind(card_path)
+        play = play_lines(kind, (stage / card_path).read_bytes())
+        edits = session if session is not None else kits.SESSION if kind == "kit" else SESSION
         stem = Path(card_path).stem
-        saved = f"SYNTHS/SAVED/{stem}.XML"
+        folder = "KITS/SAVED" if kind == "kit" else "SYNTHS/SAVED"
+        saved = f"{folder}/{stem}.XML"
         base = out / re.sub(r"[^A-Za-z0-9._-]+", "_", stem)
         edited_wav = base.with_suffix(".edited.wav")
-        problem, err = _render(engine, stage, [f"edit open {card_path}", *session_lines(session), f"edit save {saved}",
+        problem, err = _render(engine, stage, [f"edit open {card_path}", *session_lines(edits), f"edit save {saved}",
                                                *play], edited_wav, card_cache, edit_out=out / "edit-out")
         errors = [line for line in err.splitlines() if line.startswith("edit error ")]
         if problem or errors:
@@ -392,7 +435,7 @@ def sound_check(engine, card, card_paths, out, *, session=SESSION, card_cache=No
         (stage / saved).write_bytes(xml)
         loads = [(saved, 0)]
         for n in PADDINGS:
-            path = f"SYNTHS/SAVED/{stem} PAD{n}.XML"
+            path = f"{folder}/{stem} PAD{n}.XML"
             (stage / path).write_bytes(padded(xml, n))
             loads.append((path, n))
         wavs, starts = [], {"edited": _start_sample(err)}
@@ -431,11 +474,11 @@ SOUND_NOTE = (
     "pack is for the user.")
 
 
-def sound_report_lines(results, *, title, level=1):
+def sound_report_lines(results, *, title, level=1, session=SESSION):
     h = "#" * level
     counts = {s: sum(1 for r in results if r.status == s) for s in VERDICTS + ("not run",)}
     lines = [f"{h} {title}", "", SOUND_NOTE, "",
-             "The edit session (`edit` lines, after the open): " + "; ".join(f"`{s}`" for s in SESSION) + ".", "",
+             "The edit session (`edit` lines, after the open): " + "; ".join(f"`{s}`" for s in session) + ".", "",
              ", ".join(f"{n} {s}" for s, n in counts.items()) + ".", "",
              "| Preset | Verdict | " + " | ".join(metrics.LABELS[m] + " edited (self-var.)" for m in metrics.METRICS)
              + " |",
@@ -455,10 +498,10 @@ def sound_report_lines(results, *, title, level=1):
     return lines + [""]
 
 
-def write_sound_report(results, path, *, title="The edited sound against its saved file"):
+def write_sound_report(results, path, *, title="The edited sound against its saved file", session=SESSION):
     path = Path(path)
     path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text("\n".join(sound_report_lines(results, title=title)))
+    path.write_text("\n".join(sound_report_lines(results, title=title, session=session)))
     return path
 
 
@@ -478,9 +521,11 @@ SMOKE_NOTE = ("The saved card (tests/fixtures/saved-card, E46, spec-v2 §12) hol
               "Engine's Editor, edited by the scripted session (tools/parity/saved.py SESSION) and saved by the "
               "Engine's writer, and one roll of each Starting-sound template (E50: Roll number 1, written by "
               "`deluge-engine roll`, then saved with both oscillators' retrigPhase 0 so the Reference and the "
-              "Engine start them alike; the templates are CC0, templates/LICENSES.md): a saved file is a preset, so the "
-              "§9.1 preset tier runs on it unchanged, against delugemu. Same tolerances as the preset tier, never "
-              "loosened (spec §9.5).")
+              "Engine start them alike; the templates are CC0, templates/LICENSES.md), and CC0 Kits (E57, spec-v2 "
+              "§13.8: tools/parity/kits.py's generated Kits on pack/'s CC0 drum samples, edited by kits.SESSION and "
+              "saved by the Engine's writer; their samples come from pack/): a saved file is a preset, so the §9.1 "
+              "preset tier, and its Kit tier for a Kit, runs on it unchanged, against delugemu. Same tolerances as the "
+              "preset tier, never loosened (spec §9.5).")
 
 
 # The smoke tier's rolls start their oscillators at phase 0 (E50): a roll's free-running phases (retrigPhase -1) make
@@ -536,3 +581,25 @@ def write_fixture(engine, dest_card, *, card_cache=None, pack=None):
         dest.parent.mkdir(parents=True, exist_ok=True)
         dest.write_bytes((Path(tmp) / "out" / FIXTURE_PATH).read_bytes())
     return dest
+
+
+def write_kit_fixtures(engine, dest_card, *, card_cache=None, pack=None, sources=KIT_FIXTURE_SOURCES):
+    """Writes each of `sources` (generated CC0 Kits, kits.py) into the card folder `dest_card` at kit_fixture_path:
+    opened, edited by kits.SESSION and saved by the Engine's writer (E57). Returns their paths."""
+    out = []
+    with tempfile.TemporaryDirectory(prefix="deluge-kit-fixtures-") as tmp:
+        card = kits.make_card(Path(tmp) / "card", pack)
+        for source in sources:
+            path = kit_fixture_path(source)
+            edits = Path(tmp) / f"edit-{Path(source).stem}"
+            problem, err = _render(engine, card, [f"edit open {source}", *session_lines(kits.SESSION),
+                                                  f"edit save {path}", "wait 10"],
+                                   Path(tmp) / f"{Path(source).stem}.wav", card_cache, edit_out=edits)
+            errors = [line for line in err.splitlines() if line.startswith("edit error ")]
+            if problem or errors:
+                raise SystemExit(f"{source}'s edit session failed: {problem or '; '.join(errors)}")
+            dest = Path(dest_card) / path
+            dest.parent.mkdir(parents=True, exist_ok=True)
+            dest.write_bytes((edits / path).read_bytes())
+            out.append(dest)
+    return out

@@ -18,7 +18,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT))  # run as a script too: `tests` and `tools` import from the repo root
 from tests.helpers import build_dir  # noqa: E402
-from tools.parity import metrics, saved, tier  # noqa: E402
+from tools.parity import kits, metrics, saved, tier  # noqa: E402
 
 FIRMWARE = Path(os.environ.get("DELUGE_FIRMWARE_DIR", ROOT / "firmware"))  # tools/check.py --firmware-dir
 CLI_TIMEOUT_S = 600  # the whole CC0 gate through `python3 -m tools.parity resave`: under a second on release
@@ -100,8 +100,11 @@ class ResaveGateTest(unittest.TestCase):
                            cwd=ROOT, capture_output=True, text=True, timeout=CLI_TIMEOUT_S, env=env)
         self.assertEqual(r.returncode, 0, r.stdout[-3000:] + r.stderr[-3000:])
         self.assertRegex(r.stdout, rf"every CC0 pack/ synth: {len(self.synths)} of {len(self.synths)} pass")
-        n = len(saved.fixture_paths())
+        n = len(saved.fixture_paths()) + len(saved.kit_fixture_paths())  # its synths and Kits (E57)
         self.assertIn(f"the saved card (tests/fixtures/saved-card): {n} of {n} pass", r.stdout)
+        k = len(kits.cc0_kits(FIRMWARE / "pack"))
+        self.assertIn(f"Re-save, every CC0 Kit: {k} of {k} pass", r.stdout)
+        self.assertIn(f"Re-save after the Kit edit session, every CC0 Kit: {k} of {k} pass", r.stdout)
         self.assertNotIn("| Preset |", (self.dir / "report" / "report.md").read_text(),
                          "every save byte-identical, with no mask (F10, #237)")
 

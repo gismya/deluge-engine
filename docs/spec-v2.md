@@ -727,6 +727,9 @@ The slicer is in (the user, 2026-12-10; #156).
 
 Saved Kits go through the v1 Kit tier (v1 §9.1) and the byte-identical re-save (§12).
 
+- **`pack/` has no Kits,** so CI runs on CC0 Kits on `pack/`'s generated drum samples (E57): E52's hand-written Kit and the Kits `tools/parity/kits.py` writes (every drum sample once; a Kit with a setting each a drum can change, a synth drum and Kit FX; sound drums with a gate and a MIDI drum between them). The gate runs on each as written and after a Kit edit session (the first drum's filter, decay, a cable and name, and Kit FX). Locally it runs on the factory card's Kits too (`python3 -m tools.parity resave --card …`, names and counts only).
+- **The Kit tier:** two of those Kits, edited and saved by the Engine, are in the smoke tier with stored References (the saved card, `tests/fixtures/saved-card/KITS/SAVED/`); they play `pack/`'s samples, which both sides' cards take from `pack/`. The edited Kit against its saved file runs as §12's does for a Synth (`saved-sound --kits`), with the v1 Kit script.
+
 ## 14. Agent access (last)
 
 The use: the user asks an agent to design sounds, then auditions them in the app (#155). The interface is `deluge-engine` CLI commands plus an agent skill in this repo. No MCP server, no chat panel. It comes after everything else, Kits and samples included (§18.1).
@@ -948,6 +951,7 @@ The decisions (#143 to #157) left these open. This spec took a default for each,
 | §13.5 | a sample at the same path with another size stops the send; the way out is a copy under a free name (Add sample…); Send is disabled while a send runs |
 | §13.6 | `SliceSample` answers `KitChanged`; undo is `EditKit{set_drums}`; re-slicing is undo then slice; slice audition is `Audition` with `start_frame, end_frame`, without the point's transpose |
 | §13.7 | the drum folder words; wavetables are WAVs under a folder whose name contains WAVETABLE |
+| §13.8 | (E57) the CI Kits: E52's and three generated ones on `pack/`'s CC0 drum samples; the Kit edit session touches only the first drum (a sound drum in each) and Kit FX; two saved, edited Kits in the smoke tier, their samples from `pack/`; `resave --card` takes the card's Kits after its synths |
 | §14 | the verb names; `set` takes display values, raw as `raw:N`; the skill at `skills/deluge-sound-design/` |
 | §15 | stretch values named `song.reverb.…` and `clip.…`; the reverb goes back when the sound closes |
 | §18 | IDs continue v1's; H1 to H3 for the human sessions; E48 split into E48 and E61 |
