@@ -736,8 +736,10 @@ class Checker:
         # The Engine it embeds, current: nothing to do after the release step, a build when only the GUI changed.
         build_dir = self.build_engine("release", RELEASE_CMAKE_ARGS)
         card = ROOT / "build/e2e/card"
-        # The CC0 FX song fixture too: the Setup flow sets it as the Setup's FX song (G15).
-        cc0_card.make_card(self.firmware_dir / "pack", card, extras=[cc0_card.FX_SONG_FIXTURE])
+        # The CC0 FX song fixture too: the Setup flow sets it as the Setup's FX song (G15); and the CC0 Kit, which the
+        # Kit flow edits (G31).
+        cc0_card.make_card(self.firmware_dir / "pack", card,
+                           extras=[cc0_card.FX_SONG_FIXTURE, cc0_card.KIT_FIXTURE])
         print(f"  ok  CC0 card folder ({card})")
         gui_dir = self.gui_dir
         # gui/macos/embed_engine.sh copies the Engine from DELUGE_ENGINE_BUILD into the bundle.

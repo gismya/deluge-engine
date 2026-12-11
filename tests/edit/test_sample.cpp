@@ -241,6 +241,11 @@ void testMarkers(core::Engine& engine) {
 	CHECK(errorOf(r, "osc1.zone.startSamplePos") != nullptr && r.changes.empty());
 	r = edit(engine, {num("osc1.zone.startLoopPos", 5000)}); // on the loop end
 	CHECK(errorOf(r, "osc1.zone.startLoopPos") != nullptr && r.changes.empty());
+	// No two markers in one place, as in the marker editor: a loop point on the start or the end is refused.
+	r = edit(engine, {num("osc1.zone.startLoopPos", 100)});
+	CHECK_MSG(errorOf(r, "osc1.zone.startLoopPos") != nullptr && r.changes.empty(), describe(r));
+	r = edit(engine, {num("osc1.zone.endLoopPos", length)});
+	CHECK_MSG(errorOf(r, "osc1.zone.endLoopPos") != nullptr && r.changes.empty(), describe(r));
 	CHECK(written(engine) == xmlBefore);
 
 	// Several markers in one edit keep their order as a whole: start past the old end, with the end moved too.
@@ -267,6 +272,78 @@ void testMarkers(core::Engine& engine) {
 	CHECK_MSG(written(engine) == first, "a written Synth with markers re-writes byte for byte");
 }
 
+// A time-stretched end may pass the file's end; a loop point may not (padAction refuses one at or past the length).
+void testStretchedEnd(core::Engine& engine) {
+	open(engine, kSine, "GEN Sine Sub");
+	CHECK_MSG(edit(engine, {txt("osc1.fileName", kRiser)}).errors.empty(), "assign");
+	const int64_t length = numberOf(engine.soundState(), "osc1.zone.endSamplePos");
+	core::EditResult r = edit(engine, {num("osc1.loopMode", 3), num("osc1.zone.endSamplePos", length + 1000)});
+	CHECK_MSG(r.errors.empty(), describe(r));
+	CHECK(numberOf(engine.soundState(), "osc1.zone.endSamplePos") == length + 1000);
+	r = edit(engine, {num("osc1.zone.startLoopPos", length)});
+	CHECK_MSG(errorOf(r, "osc1.zone.startLoopPos") != nullptr && r.changes.empty(), describe(r));
+	r = edit(engine, {num("osc1.zone.startLoopPos", length - 1)});
+	CHECK_MSG(r.errors.empty(), describe(r));
+}
+
+// The undo of an edit sent the other way round: the reply's old values with the file last, so that the Engine's
+// first pass, not the order, puts the file before the rest (spec-v2 §5.4).
+core::EditResult undoFileLast(core::Engine& engine, const core::EditResult& r) {
+	std::vector<core::SettingValue> back;
+	std::vector<core::SettingValue> files;
+	for (const auto& c : r.changes) {
+		(c.name.ends_with(".fileName") ? files : back).push_back({c.name, c.oldValue});
+	}
+	back.insert(back.end(), files.begin(), files.end());
+	return edit(engine, back);
+}
+
+// Replacing a sample resets what the browser sets; the reply carries those Settings, changed or not, and its undo puts
+// the sound back byte for byte: a Synth oscillator's repeat mode, markers and pitch.
+void testSynthReplaceUndo(core::Engine& engine) {
+	open(engine, kSine, "GEN Sine Sub");
+	CHECK_MSG(edit(engine, {txt("osc1.fileName", kRiser)}).errors.empty(), "assign");
+	CHECK(numberOf(engine.soundState(), "osc1.loopMode") == 0); // 8 s: Cut
+	core::EditResult r = edit(engine, {num("osc1.loopMode", 1), num("osc1.zone.startSamplePos", 300),
+	                                   num("osc1.transpose", 5), num("osc1.cents", 7)});
+	CHECK_MSG(r.errors.empty(), describe(r));
+	const std::string before = written(engine);
+
+	r = edit(engine, {txt("osc1.fileName", kRide)}); // 1.6 s: Once stays Once
+	CHECK_MSG(r.errors.empty(), describe(r));
+	const core::SettingChange* loop = changeOf(r, "osc1.loopMode");
+	CHECK_MSG(loop != nullptr && loop->oldValue == loop->newValue, describe(r)); // carried unchanged
+	for (const char* name : {"osc1.transpose", "osc1.cents", "osc1.zone.startSamplePos", "osc1.zone.endSamplePos",
+	                         "osc1.zone.startLoopPos", "osc1.zone.endLoopPos", "defaultParams.oscAVolume"}) {
+		CHECK_MSG(changeOf(r, name) != nullptr, name);
+	}
+	CHECK(changeOf(r, "osc2.loopMode") == nullptr);
+
+	const core::EditResult u = undoFileLast(engine, r);
+	CHECK_MSG(u.errors.empty(), describe(u));
+	CHECK_MSG(written(engine) == before, "the undo of a replacement puts the Synth back byte for byte");
+	// An edit that loads no file carries nothing unchanged.
+	r = edit(engine, {num("osc1.loopMode", 2)});
+	CHECK_MSG(changeOf(r, "osc1.loopMode") != nullptr && changeOf(r, "osc1.transpose") == nullptr, describe(r));
+}
+
+// The same for a drum: its name and sidechain send too.
+void testDrumReplaceUndo(core::Engine& engine) {
+	open(engine, kKit, "E52 CC0 KIT");
+	CHECK_MSG(edit(engine, {txt("soundSources.0.osc1.fileName", kKick)}).errors.empty(), "assign");
+	core::EditResult r = edit(engine, {txt("soundSources.0.name", "My Drum"), num("soundSources.0.sideChainSend", 0),
+	                                   num("soundSources.0.osc1.loopMode", 0)});
+	CHECK_MSG(r.errors.empty(), describe(r));
+	const std::string before = written(engine);
+
+	r = edit(engine, {txt("soundSources.0.osc1.fileName", kRide)});
+	CHECK_MSG(r.errors.empty(), describe(r));
+	CHECK(changeOf(r, "soundSources.0.sideChainSend") != nullptr && changeOf(r, "soundSources.0.name") != nullptr);
+	const core::EditResult u = undoFileLast(engine, r);
+	CHECK_MSG(u.errors.empty(), describe(u));
+	CHECK_MSG(written(engine) == before, "the undo of a replacement puts the drum back byte for byte");
+}
+
 // Refusals: a file the card hasn't got, a Wavetable oscillator (E54), a hidden Setting, the read-only range count.
 void testRefusals(core::Engine& engine) {
 	open(engine, kSine, "GEN Sine Sub");
@@ -280,6 +357,17 @@ void testRefusals(core::Engine& engine) {
 	r = edit(engine, {num("osc1.zone.startSamplePos", 10)}); // hidden: no sample
 	CHECK(errorOf(r, "osc1.zone.startSamplePos") != nullptr);
 	CHECK(written(engine) == before);
+	// A file that is there but isn't a sample: refused before anything changes, a sample in place kept too.
+	r = edit(engine, {txt("osc1.fileName", kSine)});
+	CHECK_MSG(errorOf(r, "osc1.fileName") != nullptr && r.changes.empty(), describe(r));
+	CHECK(written(engine) == before);
+	CHECK_MSG(edit(engine, {txt("osc1.fileName", kRide)}).errors.empty(), "assign");
+	const std::string withRide = written(engine);
+	r = edit(engine, {txt("osc1.fileName", kSine)});
+	CHECK_MSG(errorOf(r, "osc1.fileName") != nullptr && r.changes.empty(), describe(r));
+	CHECK(written(engine) == withRide);
+	CHECK(textOf(engine.soundState(), "osc1.fileName") == kRide);
+	open(engine, kSine, "GEN Sine Sub");
 
 	r = edit(engine, {txt("osc1.type", "wavetable")});
 	CHECK_MSG(r.errors.empty(), describe(r));
@@ -443,6 +531,9 @@ int runEngineTests(const std::string& card, const std::string& tmp) {
 	const uint64_t overrunsAtBoot = engine.dmaOverruns();
 	testSynthAssign(engine);
 	testMarkers(engine);
+	testStretchedEnd(engine);
+	testSynthReplaceUndo(engine);
+	testDrumReplaceUndo(engine);
 	testRefusals(engine);
 	testMultisample(engine);
 	testDrum(engine);

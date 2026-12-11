@@ -24,6 +24,7 @@
 #include "processing/sound/sound.h"
 #include "processing/sound/sound_drum.h"
 #include "processing/source.h"
+#include "storage/audio/audio_file_manager.h"
 #include "storage/multi_range/multisample_range.h"
 #include "util/d_string.h"
 
@@ -290,11 +291,26 @@ std::string sampleFileApply(const MenuTarget& target, size_t i, const std::strin
 	if (source.oscType == OscType::WAVETABLE) {
 		return "not yet: a Wavetable oscillator's file comes with the wavetable browser (E54)";
 	}
+	AudioFile* loaded = nullptr;
 	if (!path.empty()) {
 		FILINFO info;
 		if (f_stat(path.c_str(), &info) != FR_OK || (info.fattrib & AM_DIR) != 0) {
 			return "wrong value: no such file on the card: " + path;
 		}
+		// A host addition: the file loads as a sample before anything changes, so a refusal changes nothing
+		// (claimCurrentFile's own load comes after setOscType and cutSound, with the old file gone). The firmware's
+		// load, as AudioFileHolder::loadFile calls it, puts it in memory, where loadAsSample's loadFile finds it; the
+		// reason held here keeps it there until the holder takes its own.
+		String filePath;
+		Error error = filePath.set(path.c_str());
+		if (error == Error::NONE) {
+			loaded = audioFileManager.getAudioFileFromFilename(filePath, true, &error, nullptr, AudioFileType::SAMPLE);
+		}
+		if (loaded == nullptr) {
+			return "wrong value: the file didn't load as a sample (firmware error "
+			       + std::to_string(static_cast<int>(error == Error::NONE ? Error::FILE_UNSUPPORTED : error)) + ")";
+		}
+		loaded->addReason();
 	}
 	if (path.empty()) {
 		// No file: the oscillator keeps its type and loses its range, as a new sample drum has none (the writer then
@@ -310,6 +326,7 @@ std::string sampleFileApply(const MenuTarget& target, size_t i, const std::strin
 	const bool opened = withItemSession(target, i, [&] {
 		error = loadAsSample(target.kit, path);
 	});
+	loaded->removeReason("E53");
 	return opened ? error : "hidden: the menu doesn't show this Setting now";
 }
 
@@ -346,17 +363,27 @@ std::string markersApply(const MenuTarget& target, size_t i, const std::array<st
 	if (next == now) {
 		return {}; // no change (a file's own markers stand even where they break the order)
 	}
+	// The marker editor's order: no two markers share a place (it never drives one into another's column), and a
+	// loop point is inside the file (padAction refuses one at or past lengthInSamples, even past a time-stretched end).
 	const auto [start, loopStart, loopEnd, end] = next;
-	const bool ordered = start < end && (loopStart == 0 || (start <= loopStart && loopStart < end))
-	                     && (loopEnd == 0 || (start < loopEnd && loopEnd <= end))
-	                     && (loopStart == 0 || loopEnd == 0 || loopStart < loopEnd);
+	const bool ordered = start < end && (loopStart == 0 || (start < loopStart && loopStart < end))
+	                     && (loopEnd == 0 || (start < loopEnd && loopEnd < end))
+	                     && (loopStart == 0 || loopEnd == 0 || loopStart < loopEnd) && loopStart < length
+	                     && loopEnd < length;
 	if (!ordered) {
 		return "wrong value: the markers keep their order (start before end; a loop point is 0 for none, or between "
-		       "them, loop start before loop end)";
+		       "them and inside the file; loop start before loop end; no two in one place)";
 	}
+	// Written so that no marker passes another on the way (sampleZoneChanged runs after each): first those that move
+	// earlier, from the start on, then those that move later, from the end back.
 	const bool opened = withItemSession(target, i, [&] {
 		for (size_t m = 0; m < 4; ++m) {
-			if (next[m] != now[m]) {
+			if (next[m] < now[m]) {
+				writeMarker(static_cast<uint32_t>(next[m]), static_cast<MarkerType>(m));
+			}
+		}
+		for (size_t m = 4; m-- > 0;) {
+			if (next[m] > now[m]) {
 				writeMarker(static_cast<uint32_t>(next[m]), static_cast<MarkerType>(m));
 			}
 		}

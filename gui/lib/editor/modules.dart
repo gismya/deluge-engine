@@ -168,7 +168,23 @@ final List<_Rule> _rules = [
 
 /// Every module, in list order. The Settings not in the preset (the Song's
 /// reverb, the clip's bend ranges and play direction) are left out (§11.4).
-final List<EditorModule> editorModules = [
+final List<EditorModule> editorModules = _modulesOf(catalogueSettings);
+
+/// A Kit drum's modules (spec-v2 §13.1): a Synth's, with the Kit-row items
+/// in theirs (Arpeggiator, Sidechain, MIDI out); one that replaces a sound
+/// Setting takes its place. Synth-only Settings stay, and the Engine reports
+/// them hidden ("Not in a Kit drum"). The drum's name is the drum bar's.
+final List<EditorModule> drumModules = _modulesOf([
+  for (final s in catalogueSettings)
+    catalogueKitRowSettings
+            .where((r) => r.replaces && r.name == s.name)
+            .firstOrNull ??
+        s,
+  for (final r in catalogueKitRowSettings)
+    if (!r.replaces && r.name != 'name') r,
+]);
+
+List<EditorModule> _modulesOf(List<CatalogueSetting> settings) => [
   for (final r in _rules)
     EditorModule(
       key: r.key,
@@ -176,7 +192,7 @@ final List<EditorModule> editorModules = [
       group: r.group,
       icon: r.icon,
       settings: _ownMenuFirst([
-        for (final s in catalogueSettings)
+        for (final s in settings)
           if (!s.notInPreset &&
               !isOnTheWaveform(s) &&
               r.test(s) &&
@@ -193,6 +209,79 @@ bool isOnTheWaveform(CatalogueSetting s) =>
     s.route == 'sample_file' ||
     s.name.endsWith('.zone.startLoopPos') ||
     s.name.endsWith('.zone.endLoopPos');
+
+/// Kit FX's groups (spec-v2 §13.1, the prototype's kit-fx).
+const List<String> kitFxGroups = ['Kit', 'Filters', 'FX'];
+
+/// Kit FX's modules (spec-v2 §13.1): the Kit FX menu's Master, the Kit
+/// arpeggiator, Filters, EQ, Delay, Reverb send, Mod-FX, Distortion,
+/// Stutter, Compressor and Sidechain. What a Kit file doesn't hold (the
+/// clip's arpeggiator mode, the Song's reverb) is left out.
+final List<EditorModule> kitFxModules = [
+  for (final (key, title, group, icon, test)
+      in <(String, String, String, IconData, bool Function(CatalogueSetting))>[
+        (
+          'Master',
+          'Master',
+          'Kit',
+          Icons.volume_up_outlined,
+          (s) => _top(s, 'Master'),
+        ),
+        (
+          'Kit arpeggiator',
+          'Kit arpeggiator',
+          'Kit',
+          Icons.stairs_outlined,
+          (s) => _top(s, 'Kit Arpeggiator'),
+        ),
+        (
+          'Filters',
+          'Filters',
+          'Filters',
+          Icons.filter_alt_outlined,
+          (s) => _top(s, 'Filters'),
+        ),
+        for (final (g, title) in const [
+          ('EQ', 'EQ'),
+          ('Delay', 'Delay'),
+          ('Reverb', 'Reverb send'),
+          ('Mod-FX', 'Mod-FX'),
+          ('Distortion', 'Distortion'),
+          ('Stutter', 'Stutter'),
+        ])
+          (
+            g,
+            title,
+            'FX',
+            Icons.auto_awesome_outlined,
+            (s) => _under(s, 'FX', g),
+          ),
+        (
+          'Compressor',
+          'Compressor',
+          'FX',
+          Icons.compress_rounded,
+          (s) => _top(s, 'Compressor'),
+        ),
+        (
+          'Sidechain',
+          'Sidechain',
+          'FX',
+          Icons.compare_arrows_rounded,
+          (s) => _top(s, 'Sidechain'),
+        ),
+      ])
+    EditorModule(
+      key: key,
+      title: title,
+      group: group,
+      icon: icon,
+      settings: [
+        for (final s in catalogueKitFxSettings)
+          if (!s.notInPreset && test(s)) s,
+      ],
+    ),
+];
 
 /// [settings] with those from the module's own menu first, in menu order,
 /// then the ones it borrows (the Mixer's noise level, from FX).
@@ -267,10 +356,11 @@ EditorModule? moduleFor(String name) => _moduleBySetting[name];
 CatalogueSetting? settingByName(String name) => settingNamed(name);
 
 /// The menu levels between a Setting's module and its item (`Lpf`,
-/// `Pattern`), or null when it sits at the module's top.
-String? sectionOf(CatalogueSetting s) {
+/// `Pattern`), or null when it sits at the module's top. [inModule] is the
+/// module it shows in (Kit FX's names are a Synth's too).
+String? sectionOf(CatalogueSetting s, {EditorModule? inModule}) {
   if (s.menuPath.length < 3) return null;
-  final module = moduleFor(s.name);
+  final module = inModule ?? moduleFor(s.name);
   // An FX module, and the Song reverb, is the second level already.
   final second =
       module != null &&

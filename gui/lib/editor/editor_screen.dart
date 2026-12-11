@@ -3,6 +3,7 @@ import 'dart:math' as math;
 
 import 'package:deluge_engine_gui/backend/backend.dart';
 import 'package:deluge_engine_gui/editor/detail_pane.dart';
+import 'package:deluge_engine_gui/editor/drums.dart';
 import 'package:deluge_engine_gui/editor/module_list.dart';
 import 'package:deluge_engine_gui/editor/pad_view.dart';
 import 'package:deluge_engine_gui/editor/save_dialog.dart';
@@ -24,6 +25,9 @@ const double kEditorNarrow = 900;
 /// The least height of the module list and detail pane; under it the
 /// screen scrolls (G8's `FillOrScroll`).
 const double _modulesMinHeight = 300;
+
+/// A Kit's: the drum bar over them.
+const double _kitMinHeight = _modulesMinHeight + kDrumBarHeight;
 
 /// The Editor screen (spec-v2 §11.2): the preset bar, the module list and
 /// detail pane (or, with no sound open, Open and Starting sound), and the
@@ -68,7 +72,9 @@ class EditorScreen extends StatelessWidget {
                   ],
                   Expanded(
                     child: FillOrScroll.minHeight(
-                      !e.isOpen || !e.padView
+                      e.isKit
+                          ? _kitMinHeight
+                          : !e.isOpen || !e.padView
                           ? _modulesMinHeight
                           : narrow
                           ? padViewNarrowHeight(_modulesMinHeight)
@@ -100,9 +106,13 @@ class EditorScreen extends StatelessWidget {
           key: const ValueKey('editor-picker'),
           model: model,
           target: 'editor',
-          heading: 'Open in the editor  ·  Synth',
+          heading: model.hasCapability(Capabilities.kits)
+              ? 'Open in the editor'
+              : 'Open in the editor  ·  Synth',
           current: e.isOpen && e.sourcePath.isNotEmpty ? e.sourcePath : null,
-          kinds: const [PresetKind.synth],
+          kinds: model.hasCapability(Capabilities.kits)
+              ? const [PresetKind.synth, PresetKind.kit]
+              : const [PresetKind.synth],
           auditionOnPick: false,
           onPick: (path) => unawaited(openInEditor(context, model, path)),
           actions: [
@@ -117,7 +127,8 @@ class EditorScreen extends StatelessWidget {
       );
 }
 
-/// ⌘Z and ⇧⌘Z (spec-v2 §11.2: extras beside the Undo and Redo buttons).
+/// ⌘Z and ⇧⌘Z (spec-v2 §11.2: extras beside the Undo and Redo buttons),
+/// and in a Kit ⇧⌘D, which makes the drum column a rail and back (§13.0).
 ///
 /// A text field added under it later (a typed value, Save as's name) must
 /// keep ⌘Z for its text, not the sound: give it its own undo shortcuts, or
@@ -139,6 +150,13 @@ class _UndoKeys extends StatelessWidget {
         shift: true,
       ): () =>
           unawaited(editor.redo()),
+      const SingleActivator(
+        LogicalKeyboardKey.keyD,
+        meta: true,
+        shift: true,
+      ): () {
+        if (editor.isKit) editor.setDrumsCollapsed(!editor.drumsCollapsed);
+      },
     },
     child: Focus(autofocus: true, child: child),
   );
@@ -225,6 +243,7 @@ class _Modules extends StatelessWidget {
   @override
   Widget build(BuildContext context) => LayoutBuilder(
     builder: (context, box) {
+      if (editor.isKit) return _kit(context, box);
       final narrow = box.maxWidth < kEditorNarrow;
       final pane = DetailPane(
         editor: editor,
@@ -265,6 +284,78 @@ class _Modules extends StatelessWidget {
       );
     },
   );
+
+  /// A Kit (spec-v2 §13.0): the drum column (or its rail) left of the
+  /// module list, the drum bar over the editing area. Under 900 dp the drum
+  /// bar spans the screen and the column sits beside the module list,
+  /// above the detail pane. A MIDI or gate drum shows what it is instead of
+  /// modules.
+  Widget _kit(BuildContext context, BoxConstraints box) {
+    final e = editor;
+    final narrow = box.maxWidth < kEditorNarrow;
+    final drums = e.drumsCollapsed
+        ? DrumRail(editor: e)
+        : DrumColumn(editor: e, width: drumColumnWidth(box.maxWidth));
+    final i = e.drum;
+    final output = i != null && e.isOutputDrum(i);
+    final bar = SizedBox(
+      height: kDrumBarHeight,
+      child: DrumBar(editor: e, compact: narrow),
+    );
+    final list = ModuleList(editor: e);
+    final pane = DetailPane(editor: e);
+    if (narrow) {
+      final top = box.maxHeight * 0.42;
+      return Column(
+        children: [
+          bar,
+          const Hr(),
+          SizedBox(
+            height: top,
+            child: Row(
+              children: [
+                drums,
+                const Vr(),
+                Expanded(
+                  child: output ? OutputDrumPanel(editor: e, index: i) : list,
+                ),
+              ],
+            ),
+          ),
+          const Hr(),
+          Expanded(child: output ? Container() : pane),
+        ],
+      );
+    }
+    return Row(
+      children: [
+        drums,
+        const Vr(),
+        Expanded(
+          child: Column(
+            children: [
+              bar,
+              const Hr(),
+              Expanded(
+                child: output
+                    ? OutputDrumPanel(editor: e, index: i)
+                    : Row(
+                        children: [
+                          SizedBox(
+                            width: box.maxWidth >= 1240 ? 300 : 262,
+                            child: list,
+                          ),
+                          const Vr(),
+                          Expanded(child: pane),
+                        ],
+                      ),
+              ),
+            ],
+          ),
+        ),
+      ],
+    );
+  }
 }
 
 /// From this width the pad grid shows the two mod-source columns; under
@@ -294,7 +385,9 @@ class _NothingOpen extends StatelessWidget {
           Text(e.opening ? 'Opening…' : 'No sound open', style: t.title),
           const SizedBox(height: 6),
           Text(
-            'Open a Synth preset from the card to edit it.',
+            model.hasCapability(Capabilities.kits)
+                ? 'Open a Synth or a Kit from the card to edit it.'
+                : 'Open a Synth preset from the card to edit it.',
             textAlign: TextAlign.center,
             style: t.small,
           ),
@@ -585,7 +678,8 @@ class _PlayStripState extends State<PlayStrip> {
           child: Text(
             note == null
                 ? 'No notes yet'
-                : '${noteName(note)}  vel ${e.lastVelocity}',
+                : '${e.isKit ? delugeNoteName(note) : noteName(note)}  '
+                      'vel ${e.lastVelocity}',
             key: const ValueKey('editor-last-note'),
             maxLines: 1,
             overflow: TextOverflow.ellipsis,
@@ -613,14 +707,22 @@ class _PlayStripState extends State<PlayStrip> {
         ),
       ],
     );
-    Widget keyboard(double height) => AuditionKeyboard(
-      key: const ValueKey('editor-keyboard'),
-      channel: 0,
-      lowNote: _low,
-      height: height,
-      enabled: playing,
-      onNote: (_, n, on) => unawaited(e.playNote(n, on: on)),
-    );
+    final kit = e.isKit;
+    Widget keyboard(double height) => kit
+        ? DrumPads(
+            key: const ValueKey('editor-drum-pads'),
+            editor: e,
+            enabled: playing,
+            height: height,
+          )
+        : AuditionKeyboard(
+            key: const ValueKey('editor-keyboard'),
+            channel: 0,
+            lowNote: _low,
+            height: height,
+            enabled: playing,
+            onNote: (_, n, on) => unawaited(e.playNote(n, on: on)),
+          );
 
     if (narrow) {
       return Container(
@@ -644,8 +746,7 @@ class _PlayStripState extends State<PlayStrip> {
               child: Row(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  octaves,
-                  const SizedBox(width: 8),
+                  if (!kit) ...[octaves, const SizedBox(width: 8)],
                   Expanded(child: keyboard(96)),
                 ],
               ),
@@ -681,8 +782,7 @@ class _PlayStripState extends State<PlayStrip> {
               ),
             ),
             const SizedBox(width: 8),
-            octaves,
-            const SizedBox(width: 8),
+            if (!kit) ...[octaves, const SizedBox(width: 8)],
             Expanded(child: keyboard(96)),
           ],
         ),

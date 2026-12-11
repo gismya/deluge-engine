@@ -688,11 +688,11 @@ class FakeBackend extends Backend {
         } else {
           _roll(message.roll);
         }
-      // Kits (E52): the fake has no Kit yet (G31 builds it), and doesn't
-      // offer `kits`.
+      // Kits (spec-v2 §13.1): offered with `kits`.
       case pb.ToEngine_Kind.editKit:
-        _emitUnimplemented('edit_kit');
-      // Samples (E53): nor samples (G32), and it doesn't offer `samples`.
+        _editorCommand(message, 'edit_kit', Capabilities.kits);
+      // Samples (E53): the fake has none yet (G32), and doesn't offer
+      // `samples`.
       case pb.ToEngine_Kind.listFolder:
         _emitUnimplemented('list_folder');
       case pb.ToEngine_Kind.getWaveform:
@@ -721,9 +721,11 @@ class FakeBackend extends Backend {
     for (final reply in editor.handle(message)) {
       _emit(reply);
       final changed = reply.soundChanged;
-      if (reply.hasSoundChanged() &&
-          !delaySoundXml &&
-          (changed.changes.isNotEmpty || changed.cableChanges.isNotEmpty)) {
+      if (!delaySoundXml &&
+          (reply.hasKitChanged() ||
+              (reply.hasSoundChanged() &&
+                  (changed.changes.isNotEmpty ||
+                      changed.cableChanges.isNotEmpty)))) {
         // The Engine sends the recovery copy about 1 s after the last edit
         // (spec-v2 §5.7); the fake sends it at once.
         for (final xml in editor.handle(
@@ -797,20 +799,22 @@ class FakeBackend extends Backend {
     }
     final folder = folderOfPath(path);
     final file = path.substring(path.lastIndexOf('/') + 1);
-    if (!isSynthFolder(folder) ||
+    final kit = editor.isKit;
+    if (!isPresetFolder(folder, kit ? kKitsFolder : kSynthsFolder) ||
         !file.toUpperCase().endsWith('.XML') ||
         saveNameError(file.substring(0, file.length - 4)) != null) {
       _emit(reply('bad path: $path'));
       return;
     }
     final key = path.toUpperCase();
-    final exists = _catalog.synths.any((s) => s.path.toUpperCase() == key);
+    final list = kit ? _catalog.kits : _catalog.synths;
+    final exists = list.any((s) => s.path.toUpperCase() == key);
     if (exists && !save.overwrite) {
       _emit(reply('exists'));
       return;
     }
     if (!exists) {
-      _catalog.synths.add(pb.PresetEntry(path: path, name: shortSoundName(path)));
+      list.add(pb.PresetEntry(path: path, name: shortSoundName(path)));
     }
     editor.saved(path);
     _emit(reply(''));
@@ -912,7 +916,9 @@ class FakeBackend extends Backend {
           pb.FromEngine(
             renderFailed: pb.RenderFailed(
               id: req.id,
-              error: xml == null
+              error: editor.isKit
+                  ? FakeEditor.kitRefusal
+                  : xml == null
                   ? 'no sound is open'
                   : 'unimplemented: try_in_piece',
             ),

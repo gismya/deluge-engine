@@ -771,6 +771,7 @@ class AppModel extends ChangeNotifier {
       case pb.FromEngine_Kind.soundOpened:
       case pb.FromEngine_Kind.soundChanged:
       case pb.FromEngine_Kind.soundXml:
+      case pb.FromEngine_Kind.kitChanged:
         editor.handleEvent(msg);
       case pb.FromEngine_Kind.soundSaved:
         saving.handleSaved(msg.soundSaved);
@@ -782,8 +783,7 @@ class AppModel extends ChangeNotifier {
       case pb.FromEngine_Kind.rollDone:
       case pb.FromEngine_Kind.rollFailed:
         starting.handleEvent(msg);
-      // Kits (E52): the Editor shows Synths until G31. Samples (E53): G32.
-      case pb.FromEngine_Kind.kitChanged:
+      // Samples (E53): G32 shows them.
       case pb.FromEngine_Kind.folderListing:
       case pb.FromEngine_Kind.waveform:
       case pb.FromEngine_Kind.sampleImported:
@@ -1333,6 +1333,8 @@ class AppModel extends ChangeNotifier {
     if (tryParts.isEmpty) return 'No Part of ${genre.name} takes a Synth';
     if (editor.opening) return 'Opening the sound…';
     if (!editor.isOpen) return 'Open a sound first';
+    // The Engine refuses a Kit here (spec-v2 §10.7).
+    if (editor.isKit) return 'A Kit: a Piece tries a Synth';
     if (_backendStatus != BackendStatus.running) {
       return "The Engine isn't running";
     }
