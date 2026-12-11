@@ -7,6 +7,7 @@ import 'package:deluge_engine_gui/editor/cables_pane.dart';
 import 'package:deluge_engine_gui/editor/controls.dart';
 import 'package:deluge_engine_gui/editor/module_list.dart';
 import 'package:deluge_engine_gui/editor/modules.dart';
+import 'package:deluge_engine_gui/editor/sample_panel.dart';
 import 'package:deluge_engine_gui/editor/shapes.dart';
 import 'package:deluge_engine_gui/editor/sources.dart';
 import 'package:deluge_engine_gui/model/editor_model.dart';
@@ -126,6 +127,18 @@ class _DetailPaneState extends State<DetailPane> {
           ),
         ),
       );
+      // A Sample oscillator's file and markers, under its Type (spec-v2
+      // §13.2). Kit FX has no oscillators.
+      final osc = RegExp(r'^osc([12])\.type$').firstMatch(s.name);
+      if (osc != null && !e.kitFx && e.value(s.name)?.text == 'sample') {
+        rows.add(
+          SamplePanel(
+            editor: e,
+            osc: int.parse(osc.group(1)!),
+            compact: compact,
+          ),
+        );
+      }
     }
     final hidden = e.showHidden
         ? const <CatalogueSetting>[]
