@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:deluge_engine_gui/backend/backend.dart';
 import 'package:deluge_engine_gui/catalogue/values.dart';
 import 'package:deluge_engine_gui/editor/editor.dart';
@@ -13,6 +15,7 @@ import 'package:material_ui/material_ui.dart';
 
 import 'editor_helper.dart';
 import 'golden_helper.dart';
+import 'send_helper.dart';
 
 const _nightBass = 'SYNTHS/Night Bass 2.XML';
 
@@ -399,7 +402,8 @@ void main() {
   });
 
   // G36: at 1100 × 720 and 800 × 1280 Redo sat past the bar's end, out of
-  // sight in its scrolling row. v1's four sizes, and the narrowest one row.
+  // sight in its scrolling row. v1's four sizes and the narrowest one row,
+  // in the bar's widest states: Sent, a send under way, a roll under way.
   for (final size in const [
     Size(1440, 900),
     Size(1100, 720),
@@ -407,26 +411,51 @@ void main() {
     Size(800, 1280),
     Size(PresetBar.oneRowFrom, 720),
   ]) {
-    testWidgets('every preset bar button shows whole at '
-        '${size.width.toInt()} × ${size.height.toInt()}', (tester) async {
-      await pumpEditor(tester, size: size, open: _nightBass);
-      final bar = tester.getRect(find.byType(PresetBar));
-      final buttons = find.descendant(
-        of: find.byType(PresetBar),
-        matching: find.byWidgetPredicate(
-          (w) => w is AppButton || w is AppIconButton,
-        ),
-      );
-      expect(buttons, findsAtLeast(9));
-      for (final b in buttons.evaluate()) {
-        final r = tester.getRect(find.byWidget(b.widget));
-        expect(
-          r.left >= bar.left + 16 && r.right <= bar.right - 16,
-          isTrue,
-          reason: '${b.widget.key} at $r, the bar $bar',
+    for (final state in const ['idle', 'sent', 'sending', 'rolling']) {
+      testWidgets('every preset bar button shows whole at '
+          '${size.width.toInt()} × ${size.height.toInt()}, $state', (
+        tester,
+      ) async {
+        final env = await pumpSend(tester, size: size);
+        switch (state) {
+          case 'sent' || 'sending':
+            env.backend.deluge.hold = true;
+            await env.tap(_key('editor-send'));
+            if (state == 'sent') {
+              env.backend.deluge.release();
+              await env.settle();
+              expect(_key('editor-sent'), findsOneWidget);
+            } else {
+              expect(_key('editor-send-progress'), findsOneWidget);
+            }
+          case 'rolling':
+            env.backend.holdRolls = true;
+            unawaited(env.model.starting.roll('pad'));
+            await env.settle();
+            expect(find.text('Rolling…'), findsOneWidget);
+        }
+        final bar = tester.getRect(find.byType(PresetBar));
+        final parts = find.descendant(
+          of: find.byType(PresetBar),
+          matching: find.byWidgetPredicate(
+            (w) =>
+                w is AppButton ||
+                w is AppIconButton ||
+                w is Tag ||
+                w.key == const ValueKey('editor-send-progress'),
+          ),
         );
-      }
-    });
+        expect(parts, findsAtLeast(9));
+        for (final b in parts.evaluate()) {
+          final r = tester.getRect(find.byWidget(b.widget));
+          expect(
+            r.left >= bar.left + 16 && r.right <= bar.right - 16,
+            isTrue,
+            reason: '${b.widget.key ?? b.widget} at $r, the bar $bar',
+          );
+        }
+      });
+    }
   }
 
   testWidgets('⌘Z and ⇧⌘Z undo and redo', (tester) async {

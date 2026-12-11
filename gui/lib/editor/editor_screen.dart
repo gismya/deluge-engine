@@ -367,12 +367,22 @@ class PresetBar extends StatelessWidget {
                 mainAxisSize: MainAxisSize.min,
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Text(
-                    e.sourcePath.isEmpty ? 'Unsaved' : e.sourcePath,
-                    key: const ValueKey('editor-file'),
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: t.cap,
+                  // Sent beside the file it sent, so the name keeps its room
+                  // in a narrow bar (G36).
+                  Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Flexible(
+                        child: Text(
+                          e.sourcePath.isEmpty ? 'Unsaved' : e.sourcePath,
+                          key: const ValueKey('editor-file'),
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: t.cap,
+                        ),
+                      ),
+                      SentTag(model: model),
+                    ],
                   ),
                   const SizedBox(height: 2),
                   Text(

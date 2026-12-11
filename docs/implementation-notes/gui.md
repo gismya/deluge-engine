@@ -39,8 +39,10 @@ test. The protocol's generated Dart names are in [protocol-serve.md](protocol-se
   Editor goldens rather than merging the PNGs. (G27)
 - **The preset bar fits all its buttons only from 800 dp wide:** in one row from `PresetBar.oneRowFrom` (1080) and in
   two below it, and its scrolling row hides the last buttons in narrower windows. A button added to the bar needs
-  `oneRowFrom` checked again; `editor_test.dart`'s "every preset bar button shows whole" fails when they no longer
-  fit. Status the user must see after an action goes in its own row under the bar, as `TryStrip` does. (G26, G36)
+  `oneRowFrom` checked again; `editor_test.dart`'s "every preset bar button shows whole" (in the Sent, sending and
+  rolling states too) fails when they no longer fit. A button's temporary label must stay no wider than its usual
+  one, and status goes outside the button row: in its own row under the bar, as `TryStrip`, or beside the file, as
+  `SentTag`. (G26, G36)
 
 ## Widget-test traps
 
