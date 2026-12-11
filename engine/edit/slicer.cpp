@@ -1,16 +1,19 @@
 // The slicer's host copy (E58, spec-v2 §13.6, the small-copy rule of §2), following firmware b48f327 (gismya/
 // deluge-generative `generative`), src/deluge/gui/ui/slicer.cpp:
 // - Slicer::doSlice, from its stopAnyPreviewing to assignDrumsToNoteRows and beenEdited (its steps 2 to 6 in
-//   research/slicer-size.md), with SampleBrowser::claimAudioFileForInstrument's calls taking the card path where the
-//   browser's selected file was;
+//   research/slicer-size.md), with the browser's claim (SampleBrowser::claimAudioFileForInstrument) taking the card
+//   path where the browser's selected file was: edit/sample_route.cpp's claimAsSample, shared with the sample_file
+//   route;
 // - Slicer::buttonAction's SELECT_ENC block: region mode calls doSlice; manual mode kills the first drum's voices,
 //   sets numClips to the number of points, calls doSlice, then sets each drum's start, end and transpose from its
 //   point (the last end at the file's length). Its quirk stays: the fades and the repeat mode come from doSlice's
 //   equal division, not from each point's length.
 // Left out: the UI's parts (displayError, recalculateColours, the browser's exit, the redraws). tools/startup_guard.py's
-// `slicer` row hashes doSlice and buttonAction (and claimAudioFileForInstrument, in `sample-file`): a pin move that
+// `slicer` row hashes doSlice and buttonAction (claimAsSample's functions are in `sample-file` too): a pin move that
 // changes one fails the guards step until this copy is brought up to date.
 #include "edit/slicer.h"
+
+#include "edit/sample_route.h"
 
 #include "definitions_cxx.hpp"
 #include "gui/ui/sound_editor.h"
@@ -36,44 +39,19 @@ namespace params = deluge::modulation::params;
 
 namespace {
 
-std::string firmwareError(const char* what, Error error) {
-	return std::string(what) + " (firmware error " + std::to_string(static_cast<int>(error)) + ")";
-}
-
 // Slicer::doSlice, in the session on the first drum's file selector. The error, or empty.
 std::string doSlice(const std::string& path, int32_t numClips) {
 	AudioEngine::stopAnyPreviewing();
 
-	// A host addition: on a Deluge the slicer is reached through the browser, whose preview leaves the oscillator as
-	// it is; here a Wavetable or DX7 oscillator's range isn't a sample range, and setOscType below would reallocate it
-	// with the claimed file gone (the firmware's i032). So the type becomes Sample first, as the browser's
-	// claimCurrentFile does, with the one range it makes as the session's (edit/sample_route.cpp's loadAsSample).
-	if (soundEditor.currentSource->oscType != OscType::SAMPLE) {
-		soundEditor.currentSound->killAllVoices();
-		soundEditor.currentSource->setOscType(OscType::SAMPLE);
-		soundEditor.currentMultiRange = soundEditor.currentSource->ranges.getElement(0);
-	}
-
-	// sampleBrowser.claimAudioFileForInstrument(), the file being the card path.
-	soundEditor.cutSound();
-	AudioFileHolder* holder = soundEditor.getCurrentAudioFileHolder();
-	holder->setAudioFile(nullptr);
-	Error error = holder->filePath.set(path.c_str());
-	if (error == Error::NONE) {
-		error = holder->loadFile(soundEditor.currentSource->sampleControls.isCurrentlyReversed(), true, true,
-		                         CLUSTER_ENQUEUE, nullptr, false);
-	}
-	if (error != Error::NONE) {
-		return firmwareError("the file didn't load as a sample", error);
+	// sampleBrowser.claimAudioFileForInstrument(), the file being the card path. A host addition makes the oscillator
+	// a Sample first, as the browser's claimCurrentFile does: on a Deluge the browser's preview leaves it as it is, and
+	// a Wavetable or DX7 range would lose the claimed file when doSlice's setOscType reallocates it (the firmware's
+	// i032). So doSlice's own "Ensure osc type is sample" (killAllVoices, setOscType) never has work to do here.
+	if (std::string error = claimAsSample(path); !error.empty()) {
+		return error;
 	}
 
 	Kit* kit = getCurrentKit();
-
-	// Ensure osc type is "sample"
-	if (soundEditor.currentSource->oscType != OscType::SAMPLE) {
-		soundEditor.currentSound->killAllVoices();
-		soundEditor.currentSource->setOscType(OscType::SAMPLE);
-	}
 
 	char modelStackMemory[MODEL_STACK_MAX_SIZE];
 	{
@@ -135,9 +113,8 @@ std::string doSlice(const std::string& path, int32_t numClips) {
 		// Do the rest of the Drums
 		for (int32_t i = 1; i < numClips; i++) {
 			ParamManagerForTimeline paramManager;
-			error = paramManager.setupWithPatching();
-			if (error != Error::NONE) {
-				return firmwareError("out of memory for a slice's params", error);
+			if (paramManager.setupWithPatching() != Error::NONE) {
+				return "out of memory for a slice's params";
 			}
 			void* drumMemory = GeneralMemoryAllocator::get().allocMaxSpeed(sizeof(SoundDrum));
 			if (!drumMemory) {

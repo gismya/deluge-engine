@@ -1802,9 +1802,8 @@ KitChangeResult Engine::sliceSample(const SliceRequest& request) {
 		return result;
 	}
 	Source& source = drum->sources[0];
-	if (source.oscType == OscType::SAMPLE && source.ranges.getNumElements() > 1) {
-		result.error = "read only: Multisample, " + std::to_string(source.ranges.getNumElements())
-		               + " zones: edit on the Deluge"; // spec-v2 §13.2
+	if (source.ranges.getNumElements() > 1) { // any type: a Wavetable's ranges survive a type change
+		result.error = edit::multisampleError(source); // spec-v2 §13.2
 		return result;
 	}
 	const std::string path = normalisePath(request.path);
@@ -1831,6 +1830,12 @@ KitChangeResult Engine::sliceSample(const SliceRequest& request) {
 		~Release() { file->removeReason("E58"); }
 	} release{loaded};
 	const uint64_t length = static_cast<Sample*>(loaded)->lengthInSamples;
+	// A host rule, as the points' rules keep manual slices non-empty: more slices than frames would give empty ones,
+	// whose end 0 reads back as the whole file.
+	if (static_cast<uint64_t>(request.count) > length) {
+		result.error = "count is more slices than the file has frames (" + std::to_string(length) + ")";
+		return result;
+	}
 	for (size_t i = 0; i < request.points.size(); ++i) {
 		if (static_cast<uint64_t>(request.points[i].start) >= length) {
 			result.error = "point " + std::to_string(i) + " starts at or past the file's end (" + std::to_string(length)

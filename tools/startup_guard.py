@@ -66,7 +66,7 @@ COPIES = {
                  "follows": [("src/deluge/gui/views/instrument_clip_view.cpp",
                               "InstrumentClipView::enterDrumCreator")]},
     # An oscillator's file (E53): the sample browser's load into a Synth or drum, as a Sample.
-    "sample-file": {"host": "engine/edit/sample_route.cpp (loadAsSample, drumNameFor)",
+    "sample-file": {"host": "engine/edit/sample_route.cpp (claimAsSample, loadAsSample, drumNameFor)",
                     "hashes": "engine/edit/sample_file_hashes.json",
                     "follows": [("src/deluge/gui/ui/browser/sample_browser.cpp", f"SampleBrowser::{fn}")
                                 for fn in ("claimCurrentFile", "claimAudioFileForInstrument", "audioFileIsNowSet",
