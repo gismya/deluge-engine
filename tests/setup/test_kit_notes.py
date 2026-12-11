@@ -19,13 +19,16 @@ import os
 import re
 import shutil
 import subprocess
+import sys
 import tempfile
 import unittest
 import wave
 from pathlib import Path
 
-from tests.core.test_engine import CC0_TEST_KIT_XML, FIRMWARE
-from tests.setup.test_setup import RENDER_TIMEOUT_S, SR, engine_binary, read_wav24, write_midi
+ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(ROOT))  # run as a script too: `tests` and `tools` import from the repo root
+from tests.core.test_engine import CC0_TEST_KIT_XML, FIRMWARE  # noqa: E402
+from tests.setup.test_setup import RENDER_TIMEOUT_S, SR, engine_binary, read_wav24, write_midi  # noqa: E402
 
 KIT_PATH = "KITS/TEST CC0 ROWS.XML"
 CHANNEL = 10

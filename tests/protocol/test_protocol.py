@@ -5,7 +5,6 @@ Drives `deluge-engine serve --audio null` via `tools/engine_client.py` over a Un
     DELUGE_ENGINE_BUILD=build/release python3 -m unittest tests/protocol/test_protocol.py
 """
 
-import os
 import socket
 import struct
 import subprocess
@@ -16,16 +15,14 @@ import unittest
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(ROOT))  # run as a script too: `tests` and `tools` import from the repo root
 sys.path.insert(0, str(ROOT / "tools"))
 
 import engine_client  # noqa: E402
 from proto_gen import engine_pb2  # noqa: E402
+from tests.helpers import build_dir  # noqa: E402
 
 TIMEOUT_S = 20
-
-
-def build_dir():
-    return Path(os.environ.get("DELUGE_ENGINE_BUILD", ROOT / "build/release"))
 
 
 def engine_binary():
@@ -170,8 +167,7 @@ class ProtocolServeTests(unittest.TestCase):
 
     def test_trace_logs_messages_in_protobuf_text_format(self):
         with engine_client.EngineClient(engine_binary(), audio="null", trace=True) as client:
-            client.send(engine_pb2.ToEngine(set_setup=engine_pb2.SetSetup(
-                bindings=[engine_pb2.SetupBinding(channel=1, path="SYNTHS/trace-card.XML")])))
+            client.send(engine_client.setup_message([(1, "SYNTHS/trace-card.XML")]))
             # No card yet: the binding fails (E12).
             reply, _ = client.recv_until(lambda m: m.WhichOneof("kind") == "setup_applied", timeout=5.0)
             self.assertFalse(reply.setup_applied.results[0].ok)

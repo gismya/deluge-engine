@@ -12,6 +12,7 @@ import re
 import signal
 import struct
 import subprocess
+import sys
 import tempfile
 import threading
 import time
@@ -20,6 +21,9 @@ import wave
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(ROOT))  # run as a script too: `tests` and `tools` import from the repo root
+from tests.helpers import build_dir  # noqa: E402
+
 FIRMWARE = Path(os.environ.get("DELUGE_FIRMWARE_DIR", ROOT / "firmware"))
 PACK = FIRMWARE / "pack"
 PRESET = "SYNTHS/GENERATIVE/GEN Sine Sub.XML"  # CC0 (firmware/pack/LICENSES.md)
@@ -29,10 +33,6 @@ FIFO_TARGET = 512
 RING_FRAMES = 128  # the firmware's SSI ring: it renders up to this far ahead of the DMA
 LATE_WAIT_MS = 11.6  # 512 frames: an engine-thread wait longer than the FIFO lasts means the OS woke it late
 SILENCE_24 = 16    # dither reaches +-1 LSB before the note; anything over 16 is the preset sounding
-
-
-def build_dir():
-    return Path(os.environ.get("DELUGE_ENGINE_BUILD", ROOT / "build/release"))
 
 
 def engine():

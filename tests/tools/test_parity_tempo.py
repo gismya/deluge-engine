@@ -6,12 +6,15 @@ import contextlib
 import io
 import math
 import random
+import sys
 import tempfile
 import unittest
 import wave
 from pathlib import Path
 
-from tools.parity import piece_reference, tempo_grid
+ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(ROOT))  # run as a script too: `tests` and `tools` import from the repo root
+from tools.parity import piece_reference, tempo_grid  # noqa: E402
 
 RATE = tempo_grid.RATE
 BPM = 120.0
