@@ -154,18 +154,51 @@ public:
 		post("setup " + std::to_string(setup.bindings.size()) + (setup.fxSong.empty() ? "" : " fx " + setup.fxSong)
 		         + (setup.editorChannel == 0 ? "" : " editor " + std::to_string(setup.editorChannel)),
 		     [this, setup, done = std::move(done)] {
+			     srv::LiveSetupResult result;
+			     // Refused as a whole, as the Engine's setSetup is (a channel given twice, a binding on the editor's
+			     // channel): nothing changes, the editor stays where it was.
+			     std::string refusal;
+			     for (size_t i = 0; i < setup.bindings.size() && refusal.empty(); ++i) {
+				     const uint32_t ch = setup.bindings[i].channel;
+				     for (size_t j = 0; j < i; ++j) {
+					     if (setup.bindings[j].channel == ch) {
+						     refusal = "channel " + std::to_string(ch) + " is bound twice";
+					     }
+				     }
+				     if (ch == setup.editorChannel) {
+					     refusal = "channel " + std::to_string(ch) + " is the editor's";
+				     }
+			     }
+			     if (!refusal.empty()) {
+				     std::lock_guard<std::mutex> lock(mutex_);
+				     result.refused = true;
+				     result.editorChannel = editorAt;
+				     for (const srv::LiveBinding& b : setup.bindings) {
+					     result.bindings.push_back({b.channel, false, refusal});
+				     }
+				     result.fxSong = {setup.fxSong.empty(), setup.fxSong.empty() ? "" : refusal};
+				     done(std::move(result));
+				     return;
+			     }
 			     // An FX song change puts the Song's reverb in (spec-v2 §15).
 			     if (setup.fxSong != fxApplied) {
 				     fxApplied = setup.fxSong;
 				     reverb = songReverb();
 			     }
-			     srv::LiveSetupResult result;
 			     // Auto is 16 here; with no bindings it takes every channel.
 			     result.editorChannel = setup.editorChannel == 0 ? 16 : setup.editorChannel;
 			     result.editorAllChannels = setup.editorChannel == 0 && setup.bindings.empty();
 			     for (const srv::LiveBinding& b : setup.bindings) {
 				     const bool bad = b.path.find("BAD") != std::string::npos;
 				     result.bindings.push_back({b.channel, !bad, bad ? "not found: " + b.path : ""});
+			     }
+			     {
+				     std::lock_guard<std::mutex> lock(mutex_);
+				     bound.clear();
+				     for (const srv::LiveBinding& b : setup.bindings) {
+					     bound.push_back(std::to_string(b.channel) + " " + b.path);
+				     }
+				     editorAt = result.editorChannel;
 			     }
 			     if (setup.fxSong.find("BAD") != std::string::npos) {
 				     result.fxSong = {false, "song not found: " + setup.fxSong};
@@ -192,6 +225,10 @@ public:
 		         + xmlPicks,
 		     [this, piece, done = std::move(done)] {
 			     soundOpen = false; // the Setup's unload frees the Editor sound too, and its reverb goes back
+			     {
+				     std::lock_guard<std::mutex> lock(mutex_);
+				     bound.clear(); // the Setup is unloaded for the Piece
+			     }
 			     reverb = songReverb();
 			     fxApplied = "(none: read again after the Piece)";
 			     const bool bad = piece.genre == "no-such-genre";
@@ -357,6 +394,8 @@ public:
 	std::vector<uint8_t> midi;
 	std::vector<uint8_t> notes;
 	std::vector<std::array<uint8_t, 3>> editorNotes; // on (1/0), note, velocity
+	std::vector<std::string> bound; // what the last Setup applied bound, "channel path" (empty while a Piece plays)
+	uint32_t editorAt = 0;          // where the last Setup applied put the editor
 	// The engine thread's (the fake's thread) only.
 	bool soundOpen = false;
 	int64_t soundValue = 0;
@@ -1238,6 +1277,67 @@ void testEditorChannel() {
 	CHECK(rig.firmware.waitRan(2) && rig.firmware.ran()[1] == "setup 1 editor 5");
 }
 
+// #227: a Setup refused as a whole (a channel given twice, a binding on the editor's channel) changes nothing, not
+// even the Setup a Piece's end loads again: the last one applied comes back. One sent while a Piece plays and refused
+// when it ends answers its refusal, and the last one applied loads instead.
+void testRefusedSetupIsNotKept() {
+	Rig rig;
+	rig.setCard("/cards/pack");
+	CHECK(rig.waitBooted());
+	epb::FromEngine msg;
+	size_t at = 0;
+	const std::vector<std::string> dub{"1 SYNTHS/DUB.XML"};
+	rig.setSetup({{1, "SYNTHS/DUB.XML"}});
+	CHECK(rig.sender.waitFor(epb::FromEngine::kSetupApplied, &msg, &at));
+	CHECK(msg.setup_applied().results_size() == 1 && msg.setup_applied().results(0).ok());
+
+	// The editor on a Binding's channel, then a channel given twice: refused, DUB plays on.
+	epb::ToEngine onEditor;
+	auto* b = onEditor.mutable_set_setup()->add_bindings();
+	b->set_channel(1);
+	b->set_path("SYNTHS/DUB.XML");
+	onEditor.mutable_set_setup()->set_editor_channel(1);
+	rig.send(onEditor);
+	CHECK(rig.sender.waitFor(epb::FromEngine::kSetupApplied, &msg, &at));
+	CHECK(msg.setup_applied().results_size() == 1 && !msg.setup_applied().results(0).ok());
+	CHECK(msg.setup_applied().results(0).error() == "channel 1 is the editor's");
+	CHECK(msg.setup_applied().editor_channel() == 16);
+	rig.setSetup({{2, "SYNTHS/A.XML"}, {2, "SYNTHS/B.XML"}});
+	CHECK(rig.sender.waitFor(epb::FromEngine::kSetupApplied, &msg, &at));
+	CHECK(msg.setup_applied().results_size() == 2 && !msg.setup_applied().results(1).ok());
+	CHECK(rig.firmware.get(&FakeFirmware::bound) == dub);
+
+	// A Piece, then StopPiece: DUB comes back, not a refused Setup.
+	rig.send(playPiece("techno-dub", 7));
+	rig.send(stopPiece());
+	CHECK(rig.sender.waitFor(epb::FromEngine::kSetupApplied, &msg, &at));
+	CHECK(msg.setup_applied().results_size() == 1 && msg.setup_applied().results(0).ok());
+	CHECK(rig.firmware.waitRan(6) && rig.firmware.ran()[5] == "setup 1");
+	CHECK(rig.firmware.get(&FakeFirmware::bound) == dub);
+
+	// Refused at the Piece's end: its refusal answers it (one SetupApplied), and DUB loads again.
+	rig.send(playPiece("techno-dub", 8));
+	rig.setSetup({{3, "SYNTHS/A.XML"}, {3, "SYNTHS/B.XML"}});
+	rig.send(stopPiece());
+	CHECK(rig.sender.waitFor(epb::FromEngine::kSetupApplied, &msg, &at));
+	CHECK(msg.setup_applied().results_size() == 2 && !msg.setup_applied().results(0).ok());
+	CHECK(msg.setup_applied().results(0).error() == "channel 3 is bound twice");
+	CHECK(msg.setup_applied().editor_channel() == 16); // where the editor listens: DUB's
+	CHECK(rig.firmware.waitRan(10));
+	const std::vector<std::string> ran = rig.firmware.ran();
+	const std::vector<std::string> tail(ran.end() - 4, ran.end());
+	CHECK((tail == std::vector<std::string>{"play techno-dub 8 picks 1", "leave", "setup 2", "setup 1"}));
+	CHECK(rig.firmware.get(&FakeFirmware::bound) == dub);
+	CHECK(!rig.sender.waitFor(epb::FromEngine::kSetupApplied, &msg, &at, 200ms)); // the reload sends none of its own
+
+	// A Piece after that: still DUB.
+	rig.send(playPiece("techno-dub", 9));
+	rig.send(stopPiece());
+	CHECK(rig.sender.waitFor(epb::FromEngine::kSetupApplied, &msg, &at));
+	CHECK(rig.firmware.waitRan(13) && rig.firmware.ran()[12] == "setup 1");
+	CHECK(rig.firmware.get(&FakeFirmware::bound) == dub);
+}
+
 // About recoveryDelay after the last edit that changed something: SoundXml from _ENGINE/EDITOR.XML (spec-v2 §5.7).
 void testRecoveryCopy() {
 	Rig rig(true, 150ms);
@@ -1708,6 +1808,7 @@ int main() {
 	testEditRepliesOnePerEditInOrder();
 	testEditorMessages();
 	testEditorChannel();
+	testRefusedSetupIsNotKept();
 	testRecoveryCopy();
 	testPieceKeepsTheSound();
 	testSaveSound();
