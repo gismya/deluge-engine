@@ -239,13 +239,15 @@ int renderSetup(const SetupRenderOptions& options) {
 				             static_cast<unsigned long long>(engine.dmaOverruns() - overruns0));
 			}
 			else {
-				if (c.fxSongChange) {
-					fxSong = c.fxSong;
+				// Kept only when it applied: a Setup refused as a whole changed nothing, and the next change builds on
+				// what plays (#227).
+				const auto& nextBindings = c.fxSongChange ? bindings : c.bindings;
+				const auto& nextFxSong = c.fxSongChange ? c.fxSong : fxSong;
+				const core::SetupResult r = engine.setSetup(nextBindings, nextFxSong);
+				if (r.ok) {
+					bindings = nextBindings;
+					fxSong = nextFxSong;
 				}
-				else {
-					bindings = c.bindings;
-				}
-				const core::SetupResult r = engine.setSetup(bindings, fxSong);
 				std::fprintf(stderr, "setup-at: at %.4f s took %.1f ms virtual, %llu overruns\n", at,
 				             (engine.virtualSeconds() - t0) * 1000.0,
 				             static_cast<unsigned long long>(engine.dmaOverruns() - overruns0));
