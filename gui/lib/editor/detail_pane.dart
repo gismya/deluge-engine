@@ -8,6 +8,7 @@ import 'package:deluge_engine_gui/editor/controls.dart';
 import 'package:deluge_engine_gui/editor/module_list.dart';
 import 'package:deluge_engine_gui/editor/modules.dart';
 import 'package:deluge_engine_gui/editor/shapes.dart';
+import 'package:deluge_engine_gui/editor/sources.dart';
 import 'package:deluge_engine_gui/model/editor_model.dart';
 import 'package:deluge_engine_gui/ui/ui.dart';
 import 'package:flutter/gestures.dart' show DragStartBehavior;
@@ -387,7 +388,8 @@ class SettingRow extends StatelessWidget {
         fraction: fraction,
         selected: selected,
         cables: [
-          for (final c in e.cablesInto(s.name)) sourceColor(c.cable.source),
+          for (final c in e.cablesInto(s.name))
+            SourceLook.of(c.cable.source).color,
         ],
         onSelect: onSelect,
         onDrag: (f) => e.dragValue(s.name, numberValue(storedAtFraction(s, f))),

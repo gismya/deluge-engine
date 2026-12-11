@@ -355,33 +355,6 @@ class ChoiceChips extends StatelessWidget {
   }
 }
 
-/// How a patch-cable source reads on screen.
-String sourceLabel(String source) {
-  final env = RegExp(r'^envelope(\d)$').firstMatch(source);
-  if (env != null) return 'Env ${env.group(1)}';
-  final lfo = RegExp(r'^lfo(\d)$').firstMatch(source);
-  if (lfo != null) return 'LFO ${lfo.group(1)}';
-  return switch (source) {
-    'compressor' => 'Sidechain',
-    'velocity' => 'Velocity',
-    'aftertouch' => 'Aftertouch',
-    'note' => 'Note',
-    'random' => 'Random',
-    'x' => 'MPE X',
-    'y' => 'MPE Y',
-    _ => source,
-  };
-}
-
-/// A source's colour dot.
-Color sourceColor(String source) {
-  if (source.startsWith('envelope')) return const Color(0xFF4CC38A);
-  if (source.startsWith('lfo')) return const Color(0xFF56B6F2);
-  if (source == 'velocity') return const Color(0xFFB98CFF);
-  if (source == 'compressor') return const Color(0xFFE5A53A);
-  return const Color(0xFFA3A7AF);
-}
-
 /// The height of the module list's header, the pane titles and the pad
 /// view's header.
 const double kEditorHeaderHeight = 52;

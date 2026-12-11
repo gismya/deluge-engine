@@ -75,7 +75,7 @@ class _Env {
 
   final FakeBackend backend;
   late final AppModel model;
-  DelugeSend get send => model.delugeSend;
+  SendFlow get send => model.delugeSend;
 
   Future<void> start({String? open = _nightBass}) async {
     await model.init();
@@ -93,14 +93,14 @@ class _Env {
 }
 
 void main() {
-  group('DelugeSend', () {
+  group('SendFlow', () {
     test('sends the open sound\'s file and completes on SendDone', () async {
       final env = _Env();
       addTearDown(env.model.dispose);
       await env.start();
       expect(env.send.canSend, isTrue);
       final out = await env.send.send();
-      expect(out.end, SendEnd.sent);
+      expect(out.end, FlowEnd.done);
       expect(out.delugePath, _nightBass);
       expect(env.send.sent, isTrue);
       expect(env.send.sentTo, _nightBass);
@@ -112,7 +112,7 @@ void main() {
       addTearDown(env.model.dispose);
       await env.start(open: null);
       expect(env.send.canSend, isFalse);
-      expect((await env.send.send()).end, SendEnd.refused);
+      expect((await env.send.send()).end, FlowEnd.refused);
 
       await env.model.editor.open(path: _nightBass);
       await pumpEventQueue();
@@ -121,10 +121,10 @@ void main() {
       await pumpEventQueue();
       expect(env.send.busy, isTrue);
       expect(env.send.canSend, isFalse);
-      expect((await env.send.send()).end, SendEnd.refused);
+      expect((await env.send.send()).end, FlowEnd.refused);
       expect(env.sends, hasLength(1));
       env.backend.deluge.release();
-      expect((await first).end, SendEnd.sent);
+      expect((await first).end, FlowEnd.done);
     });
 
     test('ignores replies for other ids', () async {
@@ -156,7 +156,7 @@ void main() {
       expect(env.send.busy, isTrue);
       expect(env.send.progress, 0.5);
       env.backend.deluge.release();
-      expect((await out).end, SendEnd.sent);
+      expect((await out).end, FlowEnd.done);
     });
 
     test(
@@ -167,7 +167,7 @@ void main() {
         await env.start();
         env.backend.deluge.files.add(_nightBass.toLowerCase());
         final clash = await env.send.send();
-        expect(clash.end, SendEnd.clash);
+        expect(clash.end, FlowEnd.clash);
         expect(clash.path, _nightBass);
         expect(env.send.busy, isFalse);
         expect(env.send.sent, isFalse);
@@ -176,7 +176,7 @@ void main() {
           resend: clash,
           onClash: pb.SendToDeluge_OnClash.KEEP_BOTH,
         );
-        expect(kept.end, SendEnd.sent);
+        expect(kept.end, FlowEnd.done);
         expect(kept.delugePath, 'SYNTHS/Night Bass 2 2.XML');
         expect(env.sends.last.onClash, pb.SendToDeluge_OnClash.KEEP_BOTH);
         expect(env.sends.last.path, _nightBass);
@@ -188,7 +188,7 @@ void main() {
       addTearDown(env.model.dispose);
       await env.start();
       final out = await env.send.send();
-      expect(out.end, SendEnd.failed);
+      expect(out.end, FlowEnd.failed);
       expect(env.send.busy, isFalse);
       const line =
           "Couldn't send $_nightBass to the Deluge: Bad state: the Engine is "
@@ -209,7 +209,7 @@ void main() {
       expect(e.edited, isTrue);
 
       final clash = await env.send.send();
-      expect(clash.end, SendEnd.clash);
+      expect(clash.end, FlowEnd.clash);
       expect(clash.path, _nightBass);
       expect(clash.withoutEdits, isTrue);
 
@@ -218,7 +218,7 @@ void main() {
         onClash: pb.SendToDeluge_OnClash.REPLACE,
       );
       expect(env.sends.map((s) => s.path), [_nightBass, _nightBass]);
-      expect(out.end, SendEnd.sent);
+      expect(out.end, FlowEnd.done);
       expect(out.withoutEdits, isTrue);
       expect(
         env.model.statusMessage,
@@ -238,7 +238,7 @@ void main() {
       await pumpEventQueue();
       await env.model.restartBackend();
       await pumpEventQueue();
-      expect((await out).end, SendEnd.abandoned);
+      expect((await out).end, FlowEnd.abandoned);
       expect(env.send.busy, isFalse);
       expect(env.send.sent, isFalse);
     });
@@ -258,7 +258,7 @@ void main() {
       await pumpEventQueue();
       expect(env.send.busy, isTrue);
       env.backend.deluge.release();
-      expect((await out).end, SendEnd.sent);
+      expect((await out).end, FlowEnd.done);
     });
   });
 
@@ -289,7 +289,7 @@ void main() {
       await pumpEventQueue();
       await env.backend.cancelSend(env.backend.deluge.heldId!);
       final done = await out;
-      expect(done.end, SendEnd.failed);
+      expect(done.end, FlowEnd.failed);
       expect(done.error, contains('partial file removed'));
       expect(env.backend.deluge.files, isEmpty);
     });

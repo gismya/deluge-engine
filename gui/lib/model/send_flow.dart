@@ -2,51 +2,30 @@ import 'dart:async';
 
 import 'package:deluge_engine_gui/backend/backend.dart';
 import 'package:deluge_engine_gui/model/editor_model.dart';
+import 'package:deluge_engine_gui/model/flow_outcome.dart';
 import 'package:deluge_engine_gui/proto/engine.pb.dart' as pb;
 import 'package:flutter/foundation.dart';
+
+export 'package:deluge_engine_gui/model/flow_outcome.dart';
 
 /// What the Deluge does with a preset it already has loaded (spec-v2 §7.2).
 const String kSentNote =
     'A preset the Deluge already has loaded keeps its old version until you '
     'load it again.';
 
-/// How a [DelugeSend.send] ended.
-enum SendEnd {
-  /// The file is on the Deluge, at [SendOutcome.delugePath].
-  sent,
-
-  /// The Deluge has a file at that path: ask Replace or Keep both, then send
-  /// again with the answer (spec-v2 §7.2 step 2).
-  clash,
-
-  /// The Engine reported an error ([SendOutcome.error]).
-  failed,
-
-  /// Nothing was sent: no file, or a send is under way.
-  refused,
-
-  /// The Engine went away before it answered.
-  abandoned,
-}
-
-/// The end of one [DelugeSend.send].
-class SendOutcome {
+/// The end of one [SendFlow.send]. A [FlowEnd.clash] asks Replace or Keep
+/// both, then sends again with the answer (spec-v2 §7.2 step 2).
+class SendOutcome extends FlowOutcome {
   const SendOutcome(
-    this.end, {
-    this.path = '',
+    super.end, {
+    super.path,
     this.delugePath = '',
-    this.error = '',
+    super.error,
     this.withoutEdits = false,
   });
 
-  final SendEnd end;
-
-  /// The card path asked for.
-  final String path;
-
   /// Where the file landed on the Deluge (Keep both may rename it).
   final String delugePath;
-  final String error;
 
   /// The send went out without the sound's unsaved edits (the saved file).
   final bool withoutEdits;
@@ -57,8 +36,8 @@ class SendOutcome {
 /// `SendProgress`, `SendClash` and `SendDone`.
 ///
 /// [AppModel] owns it and hands it those messages ([handleEvent]).
-class DelugeSend extends ChangeNotifier {
-  DelugeSend({required this.backend, required this.editor, this.onStatus});
+class SendFlow extends ChangeNotifier {
+  SendFlow({required this.backend, required this.editor, this.onStatus});
 
   final Backend backend;
   final EditorModel editor;
@@ -115,7 +94,7 @@ class DelugeSend extends ChangeNotifier {
     pb.SendToDeluge_OnClash onClash = pb.SendToDeluge_OnClash.ASK,
   }) async {
     final file = resend?.path ?? editor.sourcePath;
-    if (busy || file.isEmpty) return SendOutcome(SendEnd.refused, path: file);
+    if (busy || file.isEmpty) return SendOutcome(FlowEnd.refused, path: file);
     final id = 'send-${++_next}';
     _id = id;
     _path = file;
@@ -156,7 +135,7 @@ class DelugeSend extends ChangeNotifier {
         // The resend asks for the same path as this send, not the Engine's
         // normalised one.
         _end(
-          SendOutcome(SendEnd.clash, path: _path, withoutEdits: _withoutEdits),
+          SendOutcome(FlowEnd.clash, path: _path, withoutEdits: _withoutEdits),
         );
       case pb.FromEngine_Kind.sendDone:
         final d = msg.sendDone;
@@ -170,7 +149,7 @@ class DelugeSend extends ChangeNotifier {
           _status('Sent $what. $kSentNote');
           _end(
             SendOutcome(
-              SendEnd.sent,
+              FlowEnd.done,
               path: _path,
               delugePath: _sentTo,
               withoutEdits: _withoutEdits,
@@ -192,7 +171,7 @@ class DelugeSend extends ChangeNotifier {
     _status("Couldn't send $_path to the Deluge: $error", error: true);
     _end(
       SendOutcome(
-        SendEnd.failed,
+        FlowEnd.failed,
         path: _path,
         error: error,
         withoutEdits: _withoutEdits,
@@ -222,7 +201,7 @@ class DelugeSend extends ChangeNotifier {
       notifyListeners();
       return;
     }
-    _end(SendOutcome(SendEnd.abandoned, path: _path));
+    _end(SendOutcome(FlowEnd.abandoned, path: _path));
   }
 
   void _end(SendOutcome outcome) {
@@ -242,7 +221,7 @@ class DelugeSend extends ChangeNotifier {
     final waiting = _waiting;
     _waiting = null;
     if (waiting != null && !waiting.isCompleted) {
-      waiting.complete(SendOutcome(SendEnd.abandoned, path: _path));
+      waiting.complete(SendOutcome(FlowEnd.abandoned, path: _path));
     }
     super.dispose();
   }
