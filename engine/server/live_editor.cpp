@@ -49,6 +49,7 @@ bool LiveEditor::takes(const proto::ToEngine& msg) {
 	case proto::ToEngine::kCloseSound:
 	case proto::ToEngine::kEdit:
 	case proto::ToEngine::kEditKit:
+	case proto::ToEngine::kSliceSample:
 	case proto::ToEngine::kGetSoundXml:
 	case proto::ToEngine::kSaveSound:
 	case proto::ToEngine::kImportSample:
@@ -74,6 +75,9 @@ bool LiveEditor::handle(const proto::ToEngine& msg, MessageSender& sender) {
 		return true;
 	case proto::ToEngine::kEditKit:
 		live_.enqueue([this, request = msg.edit_kit()] { runEditKit(request); });
+		return true;
+	case proto::ToEngine::kSliceSample:
+		live_.enqueue([this, request = msg.slice_sample()] { runSliceSample(request); });
 		return true;
 	case proto::ToEngine::kGetSoundXml:
 		live_.enqueue([this] { runGetSoundXml(); });
@@ -277,7 +281,7 @@ void LiveEditor::runEditKit(const proto::EditKit& request) {
 		return;
 	}
 	if (request.change_case() == proto::EditKit::CHANGE_NOT_SET) {
-		send(makeErrorReply("edit_kit", "an EditKit names its change: add_drum, remove_drum or move_drum"));
+		send(makeErrorReply("edit_kit", "an EditKit names its change: add_drum, remove_drum, move_drum or set_drums"));
 		return;
 	}
 	auto outcome = std::make_shared<Outcome<core::KitChangeResult>>();
@@ -291,6 +295,36 @@ void LiveEditor::runEditKit(const proto::EditKit& request) {
 		return;
 	}
 	// Every list change is in the file: the recovery copy is due, as after a SoundChanged.
+	sound_.dirty = true;
+	recoveryDue_ = std::chrono::steady_clock::now() + config_.recoveryDelay;
+	send(kitChangedFrom(r));
+}
+
+void LiveEditor::runSliceSample(const proto::SliceSample& request) {
+	// Exactly one reply, KitChanged or ErrorReply{slice_sample}, in the queue's order with Edits (spec-v2 §13.1).
+	if (!live_.booted()) {
+		send(makeErrorReply("slice_sample", kNotRunning));
+		return;
+	}
+	if (live_.piecePlaying()) {
+		send(makeErrorReply("slice_sample", "a Piece plays live: stop it to edit the sound"));
+		return;
+	}
+	// A late sample goes into the overlay first, as for an Edit's fileName (spec-v2 §6.3).
+	if (!request.path().empty() && !live_.bringInLateFile(request.path())) {
+		return; // shutting down
+	}
+	auto outcome = std::make_shared<Outcome<core::KitChangeResult>>();
+	firmware_.sliceSample(sliceRequestFrom(request),
+	                      [outcome](core::KitChangeResult r) { outcome->set(std::move(r)); });
+	if (!await(outcome)) {
+		return;
+	}
+	const core::KitChangeResult& r = *outcome->value;
+	if (!r.ok) {
+		send(makeErrorReply("slice_sample", r.error));
+		return;
+	}
 	sound_.dirty = true;
 	recoveryDue_ = std::chrono::steady_clock::now() + config_.recoveryDelay;
 	send(kitChangedFrom(r));

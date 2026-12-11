@@ -1284,6 +1284,7 @@ class EditorModel extends ChangeNotifier {
     pb.EditKit_Change.removeDrum =>
       k.removeDrum.index < count ? k.removeDrum.index : count - 1,
     pb.EditKit_Change.moveDrum => k.moveDrum.toIndex,
+    pb.EditKit_Change.setDrums => 0,
     pb.EditKit_Change.notSet => 0,
   };
 
@@ -1306,8 +1307,20 @@ class EditorModel extends ChangeNotifier {
             toIndex: k.moveDrum.fromIndex,
           ),
         ),
+        pb.EditKit_Change.setDrums => _setBack(reply),
         pb.EditKit_Change.notSet => k,
       };
+
+  /// `set_drums` of every element [reply] removed, the one it marks as the
+  /// selected drum selected (E58): the undo of a slice or a `set_drums`.
+  static pb.EditKit _setBack(pb.KitChanged reply) {
+    final selected = reply.removedSelected.indexOf(true);
+    return pb.EditKit(
+      setDrums: selected < 0
+          ? pb.SetDrums(xml: reply.removedXml)
+          : pb.SetDrums(xml: reply.removedXml, selected: selected),
+    );
+  }
 
   /// `add_drum` of the element [reply] removed from place [index]. Only the
   /// undo of a remove passes its selection back ([selected]); a redo of an
@@ -1329,6 +1342,15 @@ class EditorModel extends ChangeNotifier {
   /// the undo removed).
   static void _updateKitStep(_Replay replay, pb.EditKit sent, pb.KitChanged k) {
     final step = replay.step.kit;
+    if (step != null && sent.hasSetDrums()) {
+      // Each way of a set_drums gives the other the drums it replaced.
+      if (replay.back) {
+        step.forward = _setBack(k);
+      } else {
+        step.back = _setBack(k);
+      }
+      return;
+    }
     if (step == null || !sent.hasRemoveDrum()) return;
     final index = sent.removeDrum.index;
     if (replay.back) {

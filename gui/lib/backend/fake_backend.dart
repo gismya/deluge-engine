@@ -699,6 +699,9 @@ class FakeBackend extends Backend {
         _emitUnimplemented('get_waveform');
       case pb.ToEngine_Kind.importSample:
         _emitUnimplemented('import_sample');
+      // The slicer (E58): the fake has none yet (G35).
+      case pb.ToEngine_Kind.sliceSample:
+        _emitUnimplemented('slice_sample');
       case pb.ToEngine_Kind.notSet:
         _emit(
           pb.FromEngine(

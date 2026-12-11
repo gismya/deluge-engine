@@ -12,7 +12,8 @@
 // - Audition of a path ending in .wav plays that file from the card folder on a second player, for `ms` (0: to its
 //   end; lane samples are one-shots), with a short fade at the cut. A newer .wav audition replaces it. It doesn't touch
 //   the Render player, and it has its own one-file cache, so it never pushes A or B out. Preset auditions are the
-//   LiveHandler's (E12), in front of this one.
+//   LiveHandler's (E12), in front of this one. Its start_frame and end_frame (E58, spec-v2 §13.6: hearing a slice) pick
+//   a range in the file's own frames, which `ms` still caps; a range outside the file is ErrorReply{audition}.
 // - SetDevices.audio_output picks the output (empty: the system default) through the OutputSwitch; `--audio null`
 //   pins the null backend. The outputs go into Devices through the DevicesReporter, which this handler starts when the
 //   client connects (the LiveHandler has put the MIDI inputs in by then).
@@ -80,6 +81,8 @@ private:
 		double position = 0.0;
 		uint64_t frames = pump::PlayerSource::kToEnd;
 		uint64_t generation = 0;
+		uint64_t startFrame = 0; // an audition's range, in the file's own frames (E58); endFrame 0: the file's end
+		uint64_t endFrame = 0;
 	};
 	struct CacheEntry {
 		std::string path;
@@ -99,6 +102,10 @@ private:
 	// Decodes `job.path` or takes it from `cache` (at most `entries` kept). Called without mutex_ held.
 	std::shared_ptr<const pump::Track> load(const Job& job, std::vector<CacheEntry>& cache, size_t entries,
 	                                        std::string* err);
+	// An audition's range (E58) in `track`'s frames: where it starts and how many frames it plays (`frames` comes in
+	// as the job's cap). False with why when the range is outside the file.
+	static bool auditionRange(const Job& job, const pump::Track& track, uint64_t* from, uint64_t* frames,
+	                          std::string* err);
 	// The playing Render's file is gone (the GUI deleted it): stop, say so, and drop it from the cache. Holds mutex_.
 	void playingFileGoneLocked(const std::shared_ptr<const pump::Track>& track);
 	// The file the playing Render was decoded from. Holds mutex_.

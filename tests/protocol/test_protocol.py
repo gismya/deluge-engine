@@ -46,7 +46,7 @@ class ProtocolServeTests(unittest.TestCase):
         with engine_client.EngineClient(engine_binary(), audio="null") as client:
             hello = client.hello
             self.assertEqual(hello.protocol_version, engine_pb2.PROTOCOL_VERSION_CURRENT)
-            self.assertEqual(hello.protocol_version, 4)
+            self.assertEqual(hello.protocol_version, 5)
             self.assertTrue(hello.engine_version, "engine_version should be non-empty")
             self.assertTrue(hello.firmware_commit, "firmware_commit should be non-empty")
             # E15, E12, E19, E44 (editor), E45 (save), E49 (roll), E51 (try_unsaved); E41 adds v2 schema without advertising unimplemented v2
@@ -182,7 +182,7 @@ class ProtocolServeTests(unittest.TestCase):
             self.assertEqual(rc, 0)
             stderr = client.stderr_text()
             self.assertIn("hello {", stderr)
-            self.assertIn("protocol_version: 4", stderr)
+            self.assertIn("protocol_version: 5", stderr)
             self.assertIn("set_setup {", stderr)
             self.assertIn("SYNTHS/trace-card.XML", stderr)
             self.assertIn("setup_applied {", stderr)

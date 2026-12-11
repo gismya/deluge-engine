@@ -236,6 +236,39 @@ class StartupGuard(unittest.TestCase):
                 self.assertNotEqual(json.loads(stored.read_text())["Song::readFromFile:reverb"],
                                     saved["Song::readFromFile:reverb"])
 
+    def test_the_slicer_copy_fails_on_either_functions_edit(self):
+        """E58: the `slicer` row against the pinned slicer.cpp and sample_browser.cpp in a scratch firmware tree: an
+        edit inside doSlice or buttonAction fails it, and --update stores the new hashes."""
+        copy = dict(startup_guard.COPIES["slicer"])
+        sources = {source for source, _ in copy["follows"]}
+        with tempfile.TemporaryDirectory() as d:
+            firmware, stored = Path(d) / "fw", Path(d) / "slicer_hashes.json"
+            for source in sources:
+                (firmware / source).parent.mkdir(parents=True, exist_ok=True)
+                (firmware / source).write_text((startup_guard.FIRMWARE / source).read_text())
+            stored.write_text((ROOT / copy["hashes"]).read_text())
+            copy["hashes"] = str(stored)
+            args = ["--copy", "slicer", "--firmware-dir", str(firmware)]
+            slicer = firmware / "src/deluge/gui/ui/slicer.cpp"
+            pinned = slicer.read_text()
+            with unittest.mock.patch.dict(startup_guard.COPIES, {"slicer": copy}), \
+                    contextlib.redirect_stderr(io.StringIO()):
+                self.assertEqual(startup_guard.main(args), 0)
+                for function, old, new in (("Slicer::doSlice", "(lengthMSPerSlice >= 90)", "(lengthMSPerSlice >= 91)"),
+                                           ("Slicer::buttonAction", "numClips = numManualSlice;",
+                                            "numClips = numManualSlice + 1;")):
+                    with self.subTest(function=function):
+                        self.assertEqual(pinned.count(old), 1)
+                        slicer.write_text(pinned.replace(old, new))
+                        err = io.StringIO()
+                        with contextlib.redirect_stderr(err):
+                            self.assertEqual(startup_guard.main(args), 1)
+                        self.assertIn(function + " (src/deluge/gui/ui/slicer.cpp) changed", err.getvalue())
+                        self.assertEqual(startup_guard.main(args + ["--update"]), 0)
+                        self.assertEqual(startup_guard.main(args), 0)
+                        slicer.write_text(pinned)
+                        self.assertEqual(startup_guard.main(args + ["--update"]), 0)
+
     def test_every_copy_has_a_hashes_file_and_names_its_host(self):
         for name, copy in startup_guard.COPIES.items():
             with self.subTest(copy=name):

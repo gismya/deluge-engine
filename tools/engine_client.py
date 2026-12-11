@@ -201,6 +201,22 @@ def move_drum_message(from_index, to_index):
     return pb.ToEngine(edit_kit=pb.EditKit(move_drum=pb.MoveDrum(from_index=from_index, to_index=to_index)))
 
 
+def set_drums_message(xml, selected=None):
+    """Build an EditKit that replaces every drum with `xml` (drum elements, in order), the drum at index `selected`
+    selected, or none for None (spec-v2 §13.1, E58): the undo of a SliceSample, passing back its removed_xml and the
+    index its removed_selected marks."""
+    drums = pb.SetDrums(xml=list(xml))
+    if selected is not None:
+        drums.selected = selected
+    return pb.ToEngine(edit_kit=pb.EditKit(set_drums=drums))
+
+
+def slice_sample_message(path, count=0, points=()):
+    """Build a SliceSample (spec-v2 §13.6, E58): `count` equal slices, or `points` as (start, transpose) pairs."""
+    return pb.ToEngine(slice_sample=pb.SliceSample(
+        path=path, count=count, points=[pb.SlicePoint(start=s, transpose=t) for s, t in points]))
+
+
 def save_sound_message(path, overwrite=False):
     """Build a SaveSound command (spec-v2 §10.4)."""
     return pb.ToEngine(save_sound=pb.SaveSound(path=path, overwrite=overwrite))

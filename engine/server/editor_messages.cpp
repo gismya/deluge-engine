@@ -154,8 +154,27 @@ core::EditKitRequest editKitRequestFrom(const proto::EditKit& msg) {
 		r.from = static_cast<int32_t>(std::min<uint32_t>(msg.move_drum().from_index(), INT32_MAX));
 		r.to = static_cast<int32_t>(std::min<uint32_t>(msg.move_drum().to_index(), INT32_MAX));
 		break;
+	case proto::EditKit::kSetDrums:
+		r.op = core::EditKitRequest::Op::SetDrums;
+		r.drums.assign(msg.set_drums().xml().begin(), msg.set_drums().xml().end());
+		// Absent: none selected. A negative index is out of range (the Engine refuses below -1).
+		r.drumsSelected = !msg.set_drums().has_selected() ? -1 : std::min(msg.set_drums().selected(), INT32_MAX);
+		if (msg.set_drums().has_selected() && r.drumsSelected < 0) {
+			r.drumsSelected = -2;
+		}
+		break;
 	case proto::EditKit::CHANGE_NOT_SET:
 		break;
+	}
+	return r;
+}
+
+core::SliceRequest sliceRequestFrom(const proto::SliceSample& msg) {
+	core::SliceRequest r;
+	r.path = msg.path();
+	r.count = static_cast<int32_t>(std::min<uint32_t>(msg.count(), INT32_MAX));
+	for (const proto::SlicePoint& p : msg.points()) {
+		r.points.push_back({static_cast<int64_t>(p.start()), p.transpose()});
 	}
 	return r;
 }

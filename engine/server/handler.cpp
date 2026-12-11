@@ -38,6 +38,8 @@ const char* commandName(const proto::ToEngine& msg) {
 		return "edit";
 	case proto::ToEngine::kEditKit:
 		return "edit_kit";
+	case proto::ToEngine::kSliceSample:
+		return "slice_sample";
 	case proto::ToEngine::kGetSoundXml:
 		return "get_sound_xml";
 	case proto::ToEngine::kSaveSound:

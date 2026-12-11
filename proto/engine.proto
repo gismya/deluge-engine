@@ -22,8 +22,9 @@ package deluge.engine.proto;
 enum ProtocolVersion {
   PROTOCOL_VERSION_UNSPECIFIED = 0;
   // 3: Kits in the editor (E52: EditKit, KitChanged, SoundOpened.drums). 4: samples (E53: ListFolder, FolderListing,
-  // GetWaveform, Waveform, ImportSample, SampleImported, OpenSound.kit_from_sample)
-  PROTOCOL_VERSION_CURRENT = 4;
+  // GetWaveform, Waveform, ImportSample, SampleImported, OpenSound.kit_from_sample). 5: the slicer (E58: SliceSample,
+  // EditKit.set_drums, Audition.start_frame and end_frame)
+  PROTOCOL_VERSION_CURRENT = 5;
 }
 
 // ---- Envelopes (spec §7.1, spec-v2 §10) ----
@@ -68,6 +69,9 @@ message ToEngine {
     ListFolder list_folder = 23;
     GetWaveform get_waveform = 24;
     ImportSample import_sample = 25;
+
+    // The slicer (spec-v2 §13.6)
+    SliceSample slice_sample = 26;
   }
 }
 
@@ -144,6 +148,11 @@ message Audition {
   uint32 note = 2;     // MIDI note 0..127
   uint32 velocity = 3; // MIDI velocity 1..127
   uint32 ms = 4;       // audition duration in milliseconds
+  // A .wav's frame range, in the file's own frames (spec-v2 §13.6: hearing a slice before slicing). Both 0: the whole
+  // file, as before; end_frame 0: to the file's end. Refused (ErrorReply{audition}) when start_frame >= end_frame or
+  // the range passes the file's end. Ignored for a preset path. `ms` still caps how long it plays (0: the whole range).
+  uint32 start_frame = 5;
+  uint32 end_frame = 6;
 }
 
 message Note {
@@ -562,8 +571,33 @@ message EditKit {
     AddDrum add_drum = 1;
     RemoveDrum remove_drum = 2;
     MoveDrum move_drum = 3;
-    // set_drums (E58, spec-v2 §13.6) takes 4.
+    SetDrums set_drums = 4;
   }
+}
+
+// Replaces every drum of the Editor Kit (Kit FX untouched): the undo of a SliceSample (spec-v2 §13.6), and of a
+// set_drums. Its KitChanged's removed_xml holds every drum it replaced, with removed_selected beside each, so its own
+// undo is set_drums{xml: removed_xml, selected: the index removed_selected marks}.
+message SetDrums {
+  repeated string xml = 1;     // one drum element each, in order; at least one
+  optional int32 selected = 2; // the Kit's selected drum, an index into xml; absent: none is selected
+}
+
+// A manual slice point (spec-v2 §13.6): where the slice starts, in the file's frames, and its transpose in semitones
+// (clamped to -24..+24). Each slice ends where the next starts; the last at the file's end.
+message SlicePoint {
+  uint32 start = 1;
+  sint32 transpose = 2;
+}
+
+// Slices a WAV into the drums of the Editor Kit, which must have one drum (spec-v2 §13.6), as the firmware's slicer
+// does. Exactly one of: count, 2 to 256 equal slices (region mode); points, 1 to 64 in ascending order, no two equal,
+// each start below the file's length (manual mode). One reply, KitChanged (removed_xml: the one drum it replaced) or
+// ErrorReply{slice_sample}, in queue order with Edits and EditKits (§13.1).
+message SliceSample {
+  string path = 1;                 // the WAV's card path, e.g. "SAMPLES/Loops/Break.wav"
+  uint32 count = 2;                // region mode
+  repeated SlicePoint points = 3;  // manual mode
 }
 
 // The whole Kit after a list change, under the new names (a change renames drums: soundSources.<i> shifts with i),
