@@ -350,6 +350,12 @@ struct OpenSoundRequest {
 	std::string sourcePath; // the file it came from; empty for a roll; kept as given
 };
 
+// The values the user may try that the preset never stores (spec-v2 §15, E51): the Song's reverb and the clip's two
+// bend ranges. Their value is the menu's own; saving, the recovery copy and undo leave them out.
+constexpr bool isTryUnsavedSetting(std::string_view name) {
+	return name.starts_with("song.reverb.") || name.starts_with("clip.bendRange");
+}
+
 // The Editor sound as the Engine reads it (SoundOpened, spec-v2 §10.3).
 struct SoundState {
 	bool ok = false; // false: no sound open, or the open failed (error says why)
@@ -357,7 +363,7 @@ struct SoundState {
 	std::string name;
 	std::string sourcePath;
 	std::string kind;                 // "synth"
-	std::vector<SettingValue> values; // every Setting the preset stores (not the not_in_preset ones)
+	std::vector<SettingValue> values; // every Setting the preset stores, and the values §15 lets the user try
 	std::vector<CableValue> cables;   // every cable that has a protocol name
 	std::vector<HiddenSetting> hidden;   // the Settings the menu hides now
 	std::vector<SettingOptions> options; // every choice Setting's options now

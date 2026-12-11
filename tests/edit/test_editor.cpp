@@ -2,10 +2,12 @@
 // refusals, the change reports, where it plays beside a Setup, Audition's channel, and the current clip. E44: the
 // Engine's own MIDI isn't rewritten to the editor's channel, and the overlay writer (spec-v2 §5.7). E45 (spec-v2 §6):
 // the booted image's files, a late file written into the overlay, naming the sound after a save, and a save over a
-// Binding's file leaving the Binding as it loaded.
+// Binding's file leaving the Binding as it loaded. E51 (spec-v2 §15): the Song's reverb and the clip's bend ranges,
+// tried through the same edits, never written, and the reverb back to the Song's when the sound closes and at an FX
+// song change.
 //
 //   test_editor --unit-pure           the `edit` line grammar and the script's setup (no firmware)
-//   test_editor --engine CARD TMP     CARD: a copy of firmware/pack/ (CC0)
+//   test_editor --engine CARD TMP     CARD: a copy of firmware/pack/ (CC0) with tests/fixtures/fx-song/SONGS/
 //
 // Every check works on what the Engine reports and on voice counts and levels, never on samples: renders don't line
 // up sample for sample across loads (docs/edit-findings.md).
@@ -231,6 +233,89 @@ void allQuiet(core::Engine& engine) {
 	}
 	engine.editorNote(false, 60, 0);
 	renderUntil(engine, 10.0, [&] { return engine.voiceCount() == 0; });
+}
+
+// The value of `key` in Engine::songFxSummary()'s key=value lines.
+std::string fxValue(const std::string& summary, const std::string& key) {
+	const std::string k = key + "=";
+	for (size_t at = 0; at < summary.size();) {
+		const size_t end = summary.find('\n', at);
+		const std::string line = summary.substr(at, end == std::string::npos ? std::string::npos : end - at);
+		if (line.starts_with(k)) {
+			return line.substr(k.size());
+		}
+		at = end == std::string::npos ? summary.size() : end + 1;
+	}
+	return "(missing)";
+}
+
+// The keys whose values differ between two summaries, as "key: a -> b" lines. With the reverb's ducking at Auto
+// (a volume below 0), the AudioEngine takes the sidechain's attack, release and sync from the sound sending the most
+// reverb whenever it updates the reverb (AudioEngine::updateReverbParams), so those follow the sounds, not the Song:
+// left out then.
+std::string fxDiff(const std::string& a, const std::string& b) {
+	std::string out;
+	for (size_t at = 0; at < a.size();) {
+		const size_t end = a.find('\n', at);
+		const std::string line = a.substr(at, end == std::string::npos ? std::string::npos : end - at);
+		const std::string key = line.substr(0, line.find('='));
+		const bool followsSounds = key == "reverb_sidechain_attack" || key == "reverb_sidechain_release"
+		                           || key == "reverb_sidechain_sync_file";
+		if (followsSounds && fxValue(a, "reverb_sidechain_volume").starts_with("-")
+		    && fxValue(b, "reverb_sidechain_volume").starts_with("-")) {
+			at = end == std::string::npos ? a.size() : end + 1;
+			continue;
+		}
+		if (fxValue(a, key) != fxValue(b, key)) {
+			out += key + ": " + fxValue(a, key) + " -> " + fxValue(b, key) + "; ";
+		}
+		at = end == std::string::npos ? a.size() : end + 1;
+	}
+	return out;
+}
+
+const core::HiddenSetting* hiddenOf(const std::vector<core::HiddenSetting>& hidden, const std::string& name) {
+	for (const auto& h : hidden) {
+		if (h.name == name) {
+			return &h;
+		}
+	}
+	return nullptr;
+}
+
+const core::SettingOptions* optionsOf(const std::vector<core::SettingOptions>& options, const std::string& name) {
+	for (const auto& o : options) {
+		if (o.name == name) {
+			return &o;
+		}
+	}
+	return nullptr;
+}
+
+// The XML with the arp's random notePattern masked (docs/implementation-notes/editor.md).
+std::string maskNotePattern(std::string xml) {
+	const std::string tag = "notePattern=\"";
+	for (size_t at = xml.find(tag); at != std::string::npos; at = xml.find(tag, at + 1)) {
+		const size_t end = xml.find('"', at + tag.size());
+		if (end != std::string::npos) {
+			xml.replace(at + tag.size(), end - at - tag.size(), "*");
+		}
+	}
+	return xml;
+}
+
+// Zero crossings a second of the left channel, over `seconds`: a held note's pitch, whatever its waveform.
+double crossingsPerSecond(core::Engine& engine, double seconds) {
+	const size_t frames = static_cast<size_t>(seconds * core::kSampleRate);
+	std::vector<int32_t> audio(frames * core::kChannels);
+	engine.render(audio.data(), frames);
+	int crossings = 0;
+	for (size_t f = 1; f < frames; ++f) {
+		const int32_t a = audio[(f - 1) * core::kChannels];
+		const int32_t b = audio[f * core::kChannels];
+		crossings += (a < 0) != (b < 0) ? 1 : 0;
+	}
+	return crossings / seconds;
 }
 
 // 1. Opening, and edits to params and cables with their reports and ramps.
@@ -776,6 +861,171 @@ void testEditLines() {
 	      && err.find("edit open") != std::string::npos);
 }
 
+// 6. The values the user may try (E51, spec-v2 §15): the Song's reverb with its sidechain and the clip's two bend
+// ranges, through the same edits, hidden as the firmware's isRelevant() says, never written, and the reverb back to
+// the Song's own when the sound closes and at an FX song change (compared on the whole Song FX summary, as
+// test_setup --fx-song compares them).
+void testTryUnsaved(core::Engine& engine) {
+	constexpr const char* kFxSong = "SONGS/FX SONG.XML";
+	std::string err;
+	allQuiet(engine);
+	CHECK_MSG(engine.setSetup({}, "").ok, "an empty Setup, no FX song");
+	const std::string blank = engine.songFxSummary();
+	CHECK(fxValue(blank, "audio_engine_reverb_model") == "1");
+
+	// A plain sine (testSaveAndLateFiles left GEN Sine Sub silent in the overlay).
+	std::string sine = kOddCablesXml;
+	sine.erase(sine.find("\t\t<patchCables>"), sine.find("</patchCables>") + 15 - sine.find("\t\t<patchCables>"));
+	core::OpenSoundRequest open;
+	open.xml = sine;
+	open.name = "Sine";
+	core::SoundState s = engine.openSound(open);
+	CHECK_MSG(s.ok, s.error);
+	// Every value §15 brings back, with the blank song's reverb and a new clip's bend ranges, as the menu shows them;
+	// not the play direction.
+	const std::vector<std::pair<const char*, int64_t>> expected = {
+	    {"song.reverb.roomSize", 30}, {"song.reverb.dampening", 36}, {"song.reverb.width", 50},
+	    {"song.reverb.model", 1},     {"song.reverb.pan", 0},        {"song.reverb.hpf", 0},
+	    {"song.reverb.lpf", 50},      {"song.reverb.compressor.volume", -1},
+	    {"song.reverb.compressor.shape", 18},
+	    {"song.reverb.compressor.attack", 7}, {"song.reverb.compressor.release", 28},
+	    {"clip.bendRange", 2},        {"clip.bendRangeMPE", 48}};
+	for (const auto& [name, value] : expected) {
+		const core::SettingValue* v = valueOf(s.values, name);
+		CHECK_MSG(v != nullptr && !v->value.isText && v->value.number == value,
+		          std::string(name) + " = " + (v == nullptr ? "(none)" : std::to_string(v->value.number)));
+	}
+	const core::SettingValue* sync = valueOf(s.values, "song.reverb.compressor.sync");
+	CHECK_MSG(sync != nullptr && sync->value.isText && sync->value.text == "0:" + fxValue(blank, "reverb_sidechain_sync_file"),
+	          sync == nullptr ? "(none)" : sync->value.text);
+	CHECK(valueOf(s.values, "clip.sequenceDirection") == nullptr);
+	// The Mutable reverb shows its filters; an Auto ducking hides the sidechain's other items.
+	CHECK(hiddenOf(s.hidden, "song.reverb.hpf") == nullptr && hiddenOf(s.hidden, "song.reverb.lpf") == nullptr);
+	for (const char* name : {"song.reverb.compressor.shape", "song.reverb.compressor.attack",
+	                         "song.reverb.compressor.release", "song.reverb.compressor.sync"}) {
+		const core::HiddenSetting* h = hiddenOf(s.hidden, name);
+		CHECK_MSG(h != nullptr && h->reason == "The reverb's sidechain volume is Auto", name);
+	}
+	CHECK(hiddenOf(s.hidden, "clip.bendRange") == nullptr && hiddenOf(s.hidden, "clip.bendRangeMPE") == nullptr);
+	CHECK(hiddenOf(s.hidden, "song.reverb.compressor.volume") == nullptr);
+	const core::SettingOptions* models = optionsOf(s.options, "song.reverb.model");
+	CHECK(models != nullptr && models->choices.size() == 3 && models->choices[0].value == core::EditValue::ofNumber(0)
+	      && models->choices[0].label == "Freeverb" && models->choices[2].label == "Digital");
+	const core::SettingOptions* syncs = optionsOf(s.options, "song.reverb.compressor.sync");
+	CHECK(syncs != nullptr && syncs->choices.size() == 10 && syncs->choices[0].value == core::EditValue::ofText("0:0"));
+
+	std::string before;
+	CHECK_MSG(engine.writeSound("_ENGINE/E51A.XML", &before, &err), err);
+
+	// The Song's reverb: the AudioEngine's live one changes, not the Song's own.
+	core::EditResult r = engine.edit(settings({num("song.reverb.roomSize", 40)}));
+	const core::SettingChange* room = changeOf(r, "song.reverb.roomSize");
+	CHECK_MSG(r.ok && r.errors.empty() && room != nullptr && room->oldValue.number == 30 && room->newValue.number == 40,
+	          describe(r));
+	CHECK(r.changes.size() == 1 && !r.hiddenChanged);
+	std::string now = engine.songFxSummary();
+	CHECK_MSG(fxValue(now, "audio_engine_reverb_room_size") == "0.800", now);
+	CHECK(fxValue(now, "reverb_room_size") == fxValue(blank, "reverb_room_size"));
+	// Out of range: the item's own clamp.
+	r = engine.edit(settings({num("song.reverb.width", 99)}));
+	CHECK_MSG(changeOf(r, "song.reverb.width") == nullptr && r.errors.empty(), describe(r)); // 50 already
+	CHECK(engine.edit(settings({{"song.reverb.width", core::EditValue::ofText("x")}})).errors.size() == 1);
+	CHECK(errorOf(engine.edit(settings({num("clip.sequenceDirection", 1)})), "clip.sequenceDirection") != nullptr);
+
+	// Another model; the filters show for it too. (Not the Freeverb: its constructor reads members it hasn't set yet,
+	// so UBSan may stop the switch to it, whatever the old model left there. A firmware fix, not this test's.)
+	r = engine.edit(settings({num("song.reverb.hpf", 10), num("song.reverb.model", 2)}));
+	CHECK_MSG(r.errors.empty() && changeOf(r, "song.reverb.hpf") != nullptr && changeOf(r, "song.reverb.model") != nullptr,
+	          describe(r));
+	now = engine.songFxSummary();
+	CHECK_MSG(fxValue(now, "audio_engine_reverb_model") == "2" && fxValue(now, "audio_engine_reverb_hpf") == "0.200", now);
+	// A hidden item (the ducking's attack while its volume is Auto, sidechain/attack.h's isRelevant()) is refused.
+	r = engine.edit(settings({num("song.reverb.compressor.attack", 20)}));
+	CHECK_MSG(errorOf(r, "song.reverb.compressor.attack") != nullptr && r.changes.empty(), describe(r));
+	// The volume goes first (changes_shown), so the items it shows apply in the same edit, listed before it.
+	r = engine.edit(settings({num("song.reverb.compressor.attack", 20), num("song.reverb.compressor.volume", 10),
+	                          {"song.reverb.compressor.sync", core::EditValue::ofText("0:8")}}));
+	CHECK_MSG(r.errors.empty() && r.hiddenChanged && changeOf(r, "song.reverb.compressor.attack") != nullptr
+	              && changeOf(r, "song.reverb.compressor.sync") != nullptr,
+	          describe(r));
+	CHECK(hiddenOf(r.hidden, "song.reverb.compressor.shape") == nullptr);
+	now = engine.songFxSummary();
+	CHECK_MSG(fxValue(now, "reverb_sidechain_volume") == std::to_string(10 * 21474836)
+	              && fxValue(now, "reverb_sidechain_sync_file") == "8",
+	          now);
+	CHECK(fxValue(now, "reverb_sidechain_volume") != fxValue(blank, "reverb_sidechain_volume"));
+
+	// The bend ranges: the clip's, and they take effect. A held note bent all the way up plays 10 semitones higher
+	// with a range of 12 than with 2.
+	r = engine.edit(settings({num("clip.bendRange", 12)}));
+	CHECK_MSG(r.errors.empty() && changeOf(r, "clip.bendRange") != nullptr, describe(r));
+	r = engine.edit(settings({num("clip.bendRangeMPE", 24)}));
+	CHECK_MSG(r.errors.empty() && changeOf(r, "clip.bendRangeMPE") != nullptr, describe(r));
+	auto bentPitch = [&](int64_t range) {
+		CHECK(engine.edit(settings({num("clip.bendRange", range)})).ok);
+		midi(engine, 0x9F, 48, 100);
+		renderSeconds(engine, 0.1);
+		midi(engine, 0xEF, 0x7F, 0x7F);
+		renderSeconds(engine, 0.3);
+		const double rate = crossingsPerSecond(engine, 0.5);
+		midi(engine, 0xEF, 0x00, 0x40);
+		midi(engine, 0x8F, 48, 64);
+		allQuiet(engine);
+		return rate;
+	};
+	const double two = bentPitch(2);
+	const double twelve = bentPitch(12);
+	const double want = std::pow(2.0, 10.0 / 12.0);
+	CHECK_MSG(two > 0 && std::fabs(twelve / two - want) < 0.03 * want,
+	          std::to_string(two) + " -> " + std::to_string(twelve) + " crossings/s");
+
+	// Never written: the sound's XML is what it was (the arp's random note pattern aside), and holds no bend range.
+	std::string after;
+	CHECK_MSG(engine.writeSound("_ENGINE/E51B.XML", &after, &err), err);
+	CHECK(maskNotePattern(after) == maskNotePattern(before));
+	CHECK(after.find("bendRange") == std::string::npos && after.find("roomSize") == std::string::npos);
+
+	// Closing the sound: the Song's own reverb again, every Song FX value as before; the bend ranges went with it.
+	CHECK(engine.closeSound(&err));
+	CHECK_MSG(fxDiff(blank, engine.songFxSummary()).empty(), fxDiff(blank, engine.songFxSummary()));
+	s = engine.openSound(open);
+	CHECK(s.ok && valueOf(s.values, "clip.bendRange")->value.number == 2
+	      && valueOf(s.values, "song.reverb.roomSize")->value.number == 30);
+
+	// Opening another sound closes this one.
+	CHECK(engine.edit(settings({num("song.reverb.roomSize", 45)})).changes.size() == 1);
+	core::OpenSoundRequest dub;
+	dub.path = kDub;
+	dub.name = "GEN Dub Sub";
+	s = engine.openSound(dub);
+	CHECK(s.ok && valueOf(s.values, "song.reverb.roomSize")->value.number == 30);
+	CHECK_MSG(fxDiff(blank, engine.songFxSummary()).empty(), fxDiff(blank, engine.songFxSummary()));
+
+	// An FX song: its reverb is the one tried against, and the one that comes back.
+	CHECK(engine.setSetup({}, kFxSong).fxSong.status == core::FxSongStatus::Applied);
+	const std::string fx = engine.songFxSummary();
+	CHECK(fx != blank && fxValue(fx, "audio_engine_reverb_room_size") == "0.900");
+	s = engine.soundState();
+	CHECK(valueOf(s.values, "song.reverb.roomSize")->value.number == 45);
+	CHECK(engine.edit(settings({num("song.reverb.roomSize", 20)})).changes.size() == 1);
+	// The same FX song again changes nothing: the tried reverb stays.
+	CHECK(engine.setSetup({}, kFxSong).fxSong.status == core::FxSongStatus::Unchanged);
+	CHECK(fxValue(engine.songFxSummary(), "audio_engine_reverb_room_size") == "0.400");
+	CHECK(engine.closeSound(&err));
+	CHECK_MSG(fxDiff(fx, engine.songFxSummary()).empty(), fxDiff(fx, engine.songFxSummary()));
+	// The next FX song change (here to None) puts its reverb in, the tried one gone.
+	s = engine.openSound(open);
+	CHECK(s.ok && engine.edit(settings({num("song.reverb.roomSize", 20)})).changes.size() == 1);
+	CHECK(engine.setSetup({}, "").fxSong.status == core::FxSongStatus::Applied);
+	CHECK_MSG(fxDiff(blank, engine.songFxSummary()).empty(), fxDiff(blank, engine.songFxSummary()));
+	CHECK(valueOf(engine.soundState().values, "song.reverb.roomSize")->value.number == 30);
+	// Unloading the Setup for a Piece frees the sound: its reverb goes back too.
+	CHECK(engine.edit(settings({num("song.reverb.roomSize", 20)})).changes.size() == 1);
+	CHECK_MSG(engine.unloadSetup("test", &err), err);
+	CHECK_MSG(fxDiff(blank, engine.songFxSummary()).empty(), fxDiff(blank, engine.songFxSummary()));
+	CHECK(!engine.soundOpen());
+}
+
 int runEngineTests(const std::string& card, const std::string& tmp) {
 	core::Engine engine;
 	core::Config cfg;
@@ -792,6 +1042,7 @@ int runEngineTests(const std::string& card, const std::string& tmp) {
 	testBesideSetup(engine);
 	testOverlayWriter(engine);
 	testSaveAndLateFiles(engine, card);
+	testTryUnsaved(engine);
 	CHECK(engine.voiceCount() == 0);
 	CHECK(engine.dmaOverruns() == overrunsAtBoot);
 	std::fprintf(stderr, "editor tests: %d failure(s)\n", gFailures);

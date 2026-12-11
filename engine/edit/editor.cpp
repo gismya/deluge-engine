@@ -26,6 +26,7 @@
 // through FatFS. The recovery copy, GetSoundXml, PlayPiece and SaveSound use it.
 #include "core/engine.h"
 #include "core/engine_internal.h"
+#include "core/sound_diff.h"
 #include "edit/menu_route.h"
 
 #include "definitions_cxx.hpp"
@@ -449,12 +450,17 @@ CableRead readCables() {
 	return out;
 }
 
-// What the menu hides now (spec-v2 §5.5): every Setting the preset stores whose item isn't relevant.
+// Whether the editor offers Setting i: every Setting the preset stores, and the values §15 lets the user try.
+bool offered(const edit::MenuSettingInfo& info) {
+	return !info.notInPreset || info.tryUnsaved;
+}
+
+// What the menu hides now (spec-v2 §5.5): every Setting the editor offers whose item isn't relevant.
 std::vector<HiddenSetting> hiddenNow(const std::vector<bool>& shown) {
 	std::vector<HiddenSetting> out;
 	for (size_t i = 0; i < kNumSettings; ++i) {
 		const edit::MenuSettingInfo& info = edit::menuSetting(i);
-		if (!shown[i] && !info.notInPreset) {
+		if (!shown[i] && offered(info)) {
 			out.push_back({info.name, info.hiddenReason != nullptr ? info.hiddenReason : ""});
 		}
 	}
@@ -495,49 +501,7 @@ Snapshot snapshot() {
 }
 
 void diff(const Snapshot& before, const Snapshot& after, EditResult* out) {
-	for (const SettingValue& a : after.values) {
-		for (const SettingValue& b : before.values) {
-			if (b.name == a.name) {
-				if (b.value != a.value) {
-					out->changes.push_back({a.name, b.value, a.value});
-				}
-				break;
-			}
-		}
-	}
-	auto find = [](const std::vector<CableValue>& list, const CableId& id) -> const CableValue* {
-		for (const CableValue& v : list) {
-			if (v.cable == id) {
-				return &v;
-			}
-		}
-		return nullptr;
-	};
-	for (const CableValue& b : before.cables) {
-		const CableValue* a = find(after.cables, b.cable);
-		if (a == nullptr) {
-			out->cableChanges.push_back({b.cable, b.amount, 0, b.polarity, ""});
-		}
-		else if (a->amount != b.amount || a->polarity != b.polarity) {
-			out->cableChanges.push_back({b.cable, b.amount, a->amount, b.polarity, a->polarity});
-		}
-	}
-	for (const CableValue& a : after.cables) {
-		if (find(before.cables, a.cable) == nullptr) {
-			out->cableChanges.push_back({a.cable, 0, a.amount, "", a.polarity});
-		}
-	}
-	if (after.hidden != before.hidden) {
-		out->hiddenChanged = true;
-		out->hidden = after.hidden;
-	}
-	for (const SettingOptions& a : after.options) {
-		const auto b = std::find_if(before.options.begin(), before.options.end(),
-		                            [&](const SettingOptions& o) { return o.name == a.name; });
-		if (b == before.options.end() || *b != a) {
-			out->options.push_back(a);
-		}
-	}
+	diffSound(before, after, out);
 }
 
 // ---- Applying (spec-v2 §5.4).
@@ -852,6 +816,7 @@ namespace detail {
 
 void forgetEditorSound() {
 	gEditor = EditorSound{};
+	detail::restoreSongReverb();
 }
 
 void serviceEditor() {
@@ -918,6 +883,7 @@ SoundState Engine::openSound(const OpenSoundRequest& request) {
 	if (!detail::loadEditorInstrument(*this, kOpenPath, &result.error)) {
 		return result;
 	}
+	detail::restoreSongReverb(); // the old sound closed (spec-v2 §15)
 	gEditor = EditorSound{};
 	gEditor.open = true;
 	gEditor.name = request.name;
@@ -943,6 +909,7 @@ SoundState Engine::openBlankSynth(const std::string& name) {
 	if (!detail::loadBlankEditorInstrument(*this, &result.error)) {
 		return result;
 	}
+	detail::restoreSongReverb(); // the old sound closed (spec-v2 §15)
 	gEditor = EditorSound{};
 	gEditor.open = true;
 	gEditor.name = name;
@@ -963,6 +930,7 @@ bool Engine::closeSound(std::string* error) {
 		return refuse("busy: a Setup change or audition is running");
 	}
 	detail::releaseEditorInstrument();
+	detail::restoreSongReverb(); // spec-v2 §15; the bend ranges go with the clip
 	gEditor = EditorSound{};
 	return true;
 }
@@ -998,7 +966,7 @@ EditResult Engine::edit(const EditRequest& request) {
 		if (info.cutsVoices && settingValue(*e, &now) && now != s.value) {
 			cuts = true;
 		}
-		if (info.changesShown && !info.notInPreset) {
+		if (info.changesShown && offered(info)) {
 			first.emplace_back(e, &s);
 		}
 	}
@@ -1017,7 +985,7 @@ EditResult Engine::edit(const EditRequest& request) {
 		}
 		std::string why;
 		EditValue now;
-		if (e != nullptr && !e->readOnly && !shown[indexOf(*e)] && !edit::menuSetting(indexOf(*e)).notInPreset) {
+		if (e != nullptr && !e->readOnly && !shown[indexOf(*e)] && offered(edit::menuSetting(indexOf(*e)))) {
 			if (!settingValue(*e, &now) || now != s.value) {
 				why = hiddenError(indexOf(*e));
 			}
@@ -1044,6 +1012,11 @@ EditResult Engine::edit(const EditRequest& request) {
 		}
 	}
 	diff(before, snapshot(), &result);
+	// The Song's reverb is the AudioEngine's now, not the Song's: it goes back when the sound closes (spec-v2 §15).
+	if (std::any_of(result.changes.begin(), result.changes.end(),
+	                [](const SettingChange& c) { return c.name.starts_with("song.reverb."); })) {
+		detail::markSongReverbTried();
+	}
 	return result;
 }
 

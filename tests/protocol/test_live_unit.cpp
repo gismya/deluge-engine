@@ -153,7 +153,12 @@ public:
 	void setSetup(const srv::LiveSetup& setup, std::function<void(srv::LiveSetupResult)> done) override {
 		post("setup " + std::to_string(setup.bindings.size()) + (setup.fxSong.empty() ? "" : " fx " + setup.fxSong)
 		         + (setup.editorChannel == 0 ? "" : " editor " + std::to_string(setup.editorChannel)),
-		     [setup, done = std::move(done)] {
+		     [this, setup, done = std::move(done)] {
+			     // An FX song change puts the Song's reverb in (spec-v2 §15).
+			     if (setup.fxSong != fxApplied) {
+				     fxApplied = setup.fxSong;
+				     reverb = songReverb();
+			     }
 			     srv::LiveSetupResult result;
 			     // Auto is 16 here; with no bindings it takes every channel.
 			     result.editorChannel = setup.editorChannel == 0 ? 16 : setup.editorChannel;
@@ -186,7 +191,9 @@ public:
 		post("play " + piece.genre + " " + std::to_string(piece.seed) + " picks " + std::to_string(piece.picks.size())
 		         + xmlPicks,
 		     [this, piece, done = std::move(done)] {
-			     soundOpen = false; // the Setup's unload frees the Editor sound too
+			     soundOpen = false; // the Setup's unload frees the Editor sound too, and its reverb goes back
+			     reverb = songReverb();
+			     fxApplied = "(none: read again after the Piece)";
 			     const bool bad = piece.genre == "no-such-genre";
 			     done(!bad, bad ? "Perform never entered" : "");
 		     });
@@ -198,7 +205,9 @@ public:
 		});
 	}
 	// The Editor sound: one value, "v", which an edit's settings set (a setting named "refuse" is refused whole, as
-	// the Engine's "no sound is open" or "busy" are). The overlay writer writes "<sound v=N/>".
+	// the Engine's "no sound is open" or "busy" are). The overlay writer writes "<sound v=N/>". E51: the Song's reverb
+	// room size, "song.reverb.roomSize", which edits set too and the file never holds: 30 under no FX song, 45 under
+	// one, back at an FX song change and when the sound closes; reading it (soundState) isn't logged in ran().
 	void openSound(const core::OpenSoundRequest& request, std::function<void(core::SoundState)> done) override {
 		post("open " + (request.xml.empty() ? request.path : "xml " + request.xml),
 		     [this, request, done = std::move(done)] {
@@ -215,22 +224,22 @@ public:
 				     soundValue = 1;
 			     }
 			     soundOpen = true;
-			     s.ok = true;
+			     reverb = songReverb();
+			     s = state();
 			     s.name = request.name;
 			     s.sourcePath = request.sourcePath;
-			     s.kind = "synth";
-			     s.values.push_back({"v", core::EditValue::ofNumber(soundValue)});
-			     s.cables.push_back({{"lfo1", "defaultParams.pan", ""}, 5, "bipolar"});
-			     s.hidden.push_back({"osc2.type", "ring mod"});
-			     s.options.push_back({"osc1.type", {{core::EditValue::ofText("saw"), "Saw"}}});
 			     s.warnings.push_back("kept cable");
 			     done(std::move(s));
 		     });
+	}
+	void soundState(std::function<void(core::SoundState)> done) override {
+		post({}, [this, done = std::move(done)] { done(soundOpen ? state() : core::SoundState{}); });
 	}
 	void closeSound(std::function<void(bool, std::string)> done) override {
 		post("close", [this, done = std::move(done)] {
 			const bool was = soundOpen;
 			soundOpen = false;
+			reverb = songReverb();
 			done(was, was ? "" : "no sound is open");
 		});
 	}
@@ -256,7 +265,11 @@ public:
 					r.changes.push_back({"v", core::EditValue::ofNumber(soundValue), v.value});
 					soundValue = v.value.number;
 				}
-				else if (v.name != "v") {
+				else if (v.name == "song.reverb.roomSize" && v.value.number != reverb) {
+					r.changes.push_back({v.name, core::EditValue::ofNumber(reverb), v.value});
+					reverb = v.value.number;
+				}
+				else if (v.name != "v" && v.name != "song.reverb.roomSize") {
 					r.errors.push_back({v.name, "unknown name"});
 				}
 			}
@@ -347,6 +360,21 @@ public:
 	// The engine thread's (the fake's thread) only.
 	bool soundOpen = false;
 	int64_t soundValue = 0;
+	int64_t reverb = 30;
+	std::string fxApplied;
+	int64_t songReverb() const { return fxApplied.empty() || fxApplied.starts_with("(") ? 30 : 45; }
+	// The Editor sound as soundState() reads it.
+	core::SoundState state() const {
+		core::SoundState s;
+		s.ok = true;
+		s.kind = "synth";
+		s.values.push_back({"v", core::EditValue::ofNumber(soundValue)});
+		s.values.push_back({"song.reverb.roomSize", core::EditValue::ofNumber(reverb)});
+		s.cables.push_back({{"lfo1", "defaultParams.pan", ""}, 5, "bipolar"});
+		s.hidden.push_back({"osc2.type", "ring mod"});
+		s.options.push_back({"osc1.type", {{core::EditValue::ofText("saw"), "Saw"}}});
+		return s;
+	}
 	int stops = 0;
 	int maxInFlight = 0;
 
@@ -370,7 +398,9 @@ private:
 			std::this_thread::sleep_for(5ms);
 			fn();
 			lock.lock();
-			ran_.push_back(what);
+			if (!what.empty()) {
+				ran_.push_back(what);
+			}
 			cv_.notify_all();
 		}
 	}
@@ -515,7 +545,7 @@ void testCapabilitiesAndBeforeTheCard() {
 	const std::vector<std::string> caps = rig.handler->capabilities();
 	CHECK((caps
 	       == std::vector<std::string>{"pieces", "render", "setups", "audition", "play_live", "editor", "save",
-	                                   "try_in_piece"}));
+	                                   "try_in_piece", "try_unsaved"}));
 	CHECK(rig.handler->heartbeatStats().voices == 0); // next's until the firmware runs
 
 	// Devices at connect carries both lists.
@@ -967,6 +997,64 @@ void testPieceLive() {
 
 // E36 (spec §5): the Setup's FX song goes to the firmware with its bindings, SetupApplied says how it went, and it
 // comes back with the Setup after a live Piece.
+// E51 (spec-v2 §10.3, §15): what moves the sound with no Edit behind it (the Song's reverb at an FX song change, the
+// values a Piece's reload reset) reaches the GUI as a SoundChanged with seq 0, in queue order, answering no Edit. A
+// change to a value only tried (never in the file) makes no recovery copy.
+void testChangesWithoutAnEdit() {
+	Rig rig(true, 100ms);
+	rig.setCard("/cards/pack");
+	CHECK(rig.waitBooted());
+	epb::FromEngine msg;
+	size_t at = 0;
+	auto isSeq0 = [](const epb::FromEngine& m) { return m.sound_changed().seq() == 0; };
+	rig.setSetup({});
+	rig.openSound("SYNTHS/B.XML");
+	CHECK(rig.sender.waitFor(epb::FromEngine::kSoundOpened, &msg, &at));
+	rig.edit(1, "song.reverb.roomSize", 40);
+	CHECK((rig.editReplies(1) == std::vector<std::string>{"1"}));
+	std::this_thread::sleep_for(400ms); // four recovery delays
+	CHECK(rig.sender.count(epb::FromEngine::kSoundXml) == 0);
+
+	// An FX song: its reverb comes in, and the GUI hears it after SetupApplied, before the next Edit's reply.
+	rig.setSetup({}, "SONGS/S.XML");
+	rig.edit(2, "v", 7);
+	CHECK(rig.sender.waitFor(epb::FromEngine::kSetupApplied, &msg, &at));
+	size_t changedAt = at;
+	CHECK(rig.sender.waitFor(epb::FromEngine::kSoundChanged, &msg, &changedAt));
+	CHECK(isSeq0(msg) && msg.sound_changed().changes_size() == 1);
+	CHECK(msg.sound_changed().changes(0).name() == "song.reverb.roomSize"
+	      && msg.sound_changed().changes(0).old_value().number() == 40
+	      && msg.sound_changed().changes(0).new_value().number() == 45);
+	CHECK(rig.sender.waitFor(epb::FromEngine::kSoundChanged, &msg, &changedAt));
+	CHECK(msg.sound_changed().seq() == 2);
+	std::this_thread::sleep_for(400ms);
+	CHECK(rig.sender.count(epb::FromEngine::kSoundXml) == 1); // edit 2's, not the reverb's
+	// The same FX song: nothing moves, nothing is said.
+	rig.setSetup({}, "SONGS/S.XML");
+	rig.edit(3, "song.reverb.roomSize", 20);
+	CHECK(rig.sender.waitFor(epb::FromEngine::kSetupApplied, &msg, &at));
+	changedAt = at;
+	CHECK(rig.sender.waitFor(epb::FromEngine::kSoundChanged, &msg, &changedAt));
+	CHECK(msg.sound_changed().seq() == 3);
+
+	// A Piece: the sound comes back from its XML, the tried reverb as the Song has it.
+	rig.send(playPiece("techno-dub", 7));
+	rig.send(stopPiece());
+	rig.edit(4, "v", 8);
+	CHECK(rig.sender.waitFor(epb::FromEngine::kSetupApplied, &msg, &at));
+	changedAt = at;
+	CHECK(rig.sender.waitFor(epb::FromEngine::kSoundChanged, &msg, &changedAt));
+	CHECK(isSeq0(msg) && msg.sound_changed().changes_size() == 1
+	      && msg.sound_changed().changes(0).old_value().number() == 20
+	      && msg.sound_changed().changes(0).new_value().number() == 45);
+	CHECK(rig.sender.waitFor(epb::FromEngine::kSoundChanged, &msg, &changedAt));
+	CHECK(msg.sound_changed().seq() == 4);
+	CHECK(rig.sender.count(epb::FromEngine::kSoundOpened) == 1);
+	// Every Edit still has its one reply, in order; the seq-0 messages answer none.
+	CHECK((rig.editReplies(6) == std::vector<std::string>{"1", "0", "2", "3", "0", "4"}));
+	CHECK(rig.sender.count(epb::FromEngine::kSoundChanged, isSeq0) == 2);
+}
+
 void testFxSong() {
 	Rig rig;
 	rig.setCard("/cards/pack");
@@ -1066,7 +1154,8 @@ void testEditorMessages() {
 	CHECK(rig.sender.waitFor(epb::FromEngine::kSoundOpened, &msg, &at));
 	const epb::SoundOpened& o = msg.sound_opened();
 	CHECK(o.ok() && o.name() == "Sound" && o.source_path() == "SYNTHS/A.XML" && o.kind() == "synth");
-	CHECK(o.values_size() == 1 && o.values(0).name() == "v" && o.values(0).value().number() == 1);
+	CHECK(o.values_size() == 2 && o.values(0).name() == "v" && o.values(0).value().number() == 1
+	      && o.values(1).name() == "song.reverb.roomSize");
 	CHECK(o.cables_size() == 1 && o.cables(0).cable().source() == "lfo1" && !o.cables(0).has_depth_of()
 	      && o.cables(0).amount() == 5 && o.cables(0).polarity() == "bipolar");
 	CHECK(o.hidden_size() == 1 && o.hidden(0).name() == "osc2.type" && o.hidden(0).reason() == "ring mod");
@@ -1624,6 +1713,7 @@ int main() {
 	testSaveSound();
 	testLateFiles();
 	testTryInPiece();
+	testChangesWithoutAnEdit();
 	if (gFailures != 0) {
 		std::fprintf(stderr, "test_live_unit: %d failure(s)\n", gFailures);
 		return 1;

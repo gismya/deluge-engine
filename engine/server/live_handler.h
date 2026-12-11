@@ -190,6 +190,9 @@ public:
 	virtual void openSound(const core::OpenSoundRequest& request, std::function<void(core::SoundState)> done) = 0;
 	virtual void closeSound(std::function<void(bool ok, std::string error)> done) = 0;
 	virtual void edit(const core::EditRequest& request, std::function<void(core::EditResult)> done) = 0;
+	// After boot, like setSetup (E51): the Editor sound as the Engine reads it now (core::Engine::soundState: values,
+	// cables, hidden Settings, options); ok false with no sound open.
+	virtual void soundState(std::function<void(core::SoundState)> done) = 0;
 	// After boot, like setSetup: the overlay writer (core::Engine::writeSound) to `overlayPath`, with the bytes it read
 	// back.
 	virtual void writeSound(const std::string& overlayPath,
@@ -302,6 +305,13 @@ private:
 	bool keepSoundForPiece(std::string* error);
 	// Live thread, once the Setup is back after a Piece: opens the kept sound again.
 	void reopenKeptSound();
+	// Live thread (E51): the open Editor sound as the engine thread reads it now. Empty when shutting down, or when no
+	// sound is open.
+	std::optional<core::SoundState> readSound();
+	// Live thread (E51): tells the GUI what changed between two readings of the sound with no Edit behind it (the
+	// Song's reverb at an FX song change, the values a Piece reset): a SoundChanged with seq 0, which answers no Edit
+	// (spec-v2 §10.3). Nothing when nothing changed.
+	void reportChangesWithoutEdit(const core::SoundState& before, const core::SoundState& after);
 	void runPlayPiece(const core::PieceRequest& piece);
 	void runStopPiece();
 	// Live thread: leaves the Piece (if one plays or a start failed in Perform) and loads the Setup again. False when
@@ -363,6 +373,8 @@ private:
 		bool dirty = false;   // an edit changed it since the last SoundXml
 	} sound_;
 	std::optional<core::OpenSoundRequest> keptSound_;
+	// Live thread only (E51): the sound as the GUI knew it when it left for a Piece, to report what its reload changed.
+	std::optional<core::SoundState> keptState_;
 	// Live thread only (E45): the card folder the firmware booted on, and the stamp of each file its card image holds
 	// (keyed by card_folder::foldCase of the path), updated as late files and saves reach the overlay.
 	std::string liveCard_;

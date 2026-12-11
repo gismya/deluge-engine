@@ -432,6 +432,8 @@ A `value` is `oneof {int64 number, string text}`. A `cable` is `{source, destina
 
 **Every `Edit` gets exactly one reply,** `SoundChanged{seq}` or `ErrorReply{edit}`, in the order the Edits came. A refusal of a whole edit (no sound open, busy with a Setup change or audition, a Piece playing live) is `ErrorReply{edit}`, decided on the engine thread in queue order. Edits are never dropped. The GUI's undo relies on it (§11.7): an undo waits until every edit before it has its reply.
 
+**An Engine-initiated `SoundChanged` has `seq` 0 and answers no Edit** (E51): it reports what moved the sound with no Edit behind it, such as the Song's reverb going back at an FX song change (§15), sent right after that `SetupApplied`, or the values §15 lets the user try as the reload after a live Piece left them. It comes in queue order like every reply, so it never takes an Edit's place. The GUI numbers its Edits from 1. It shows a seq-0 change's values but makes no undo step of it and doesn't mark the sound Edited, even for a Setting the file holds.
+
 Engine to GUI:
 
 | Message | Fields |

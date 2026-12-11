@@ -147,7 +147,7 @@ class CardTest(unittest.TestCase):
             # No send_to_deluge (E61): EngineClient sets DELUGE_ENGINE_NO_DELUGE_MIDI.
             self.assertEqual(list(client.hello.capabilities),
                              ["pieces", "render", "roll", "setups", "audition", "play_live", "editor", "save",
-                              "try_in_piece"])
+                              "try_in_piece", "try_unsaved"])
             seen = set_card(client)
             kinds = [kind(m) for m in seen if kind(m) not in ("heartbeat", "devices")]
             self.assertTrue(all(k == "card_status" for k in kinds[:-4]), kinds)

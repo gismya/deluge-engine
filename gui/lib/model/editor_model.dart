@@ -964,15 +964,19 @@ class EditorModel extends ChangeNotifier {
       _applyCableChange(cc);
     }
     // The Not saved values (spec-v2 §15) don't make the sound Edited and are
-    // no undo step: the file never holds them.
-    final saved = _withoutNotSaved(c);
-    final changed = saved.changes.isNotEmpty || saved.cableChanges.isNotEmpty;
-    if (changed) {
-      _edited = true;
-      final r = _recovery;
-      if (r != null && !r.edited) _setRecovery(r.copyWith(edited: true));
+    // no undo step: the file never holds them. Nor does a change the Engine
+    // sends by itself (seq 0, spec-v2 §10.3, e.g. the reload after a Piece):
+    // no edit of the user's made it, so it only updates what shows.
+    if (seq != 0) {
+      final saved = _withoutNotSaved(c);
+      final changed = saved.changes.isNotEmpty || saved.cableChanges.isNotEmpty;
+      if (changed) {
+        _edited = true;
+        final r = _recovery;
+        if (r != null && !r.edited) _setRecovery(r.copyWith(edited: true));
+      }
+      _recordStep(saved);
     }
-    _recordStep(saved);
     if (c.hiddenChanged) {
       _hidden
         ..clear()

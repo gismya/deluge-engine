@@ -37,6 +37,7 @@ class EditorThroughTheEngineApi(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             card = Path(tmp) / "card"
             shutil.copytree(PACK, card)
+            shutil.copytree(ROOT / "tests" / "fixtures" / "fx-song" / "SONGS", card / "SONGS")  # CC0 (E51)
             r = subprocess.run([str(build_dir() / "test_editor"), "--engine", str(card), tmp], capture_output=True,
                                text=True, timeout=TEST_TIMEOUT_S)
             self.assertEqual(r.returncode, 0, r.stdout + r.stderr[-6000:])

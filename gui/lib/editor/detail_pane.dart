@@ -565,8 +565,9 @@ class _NotSavedNote extends StatelessWidget {
               reverb
                   ? "For trying only: not saved, and Undo leaves it. It's "
                         "the Song's reverb, so it changes for the Setup's "
-                        "Bindings too, and it goes back to the FX song's "
-                        'when the sound closes.'
+                        "Bindings too, and it goes back to the FX song's (or "
+                        "the blank song's) when the sound closes, the FX song "
+                        'changes, or the Engine restarts.'
                   : 'For trying only: not saved, and Undo leaves them. They '
                         'go back when the sound closes.',
               style: t.small.copyWith(color: t.text2),

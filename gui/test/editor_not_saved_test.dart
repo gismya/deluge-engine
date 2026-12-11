@@ -177,6 +177,38 @@ void main() {
       expect(env.editor.edited, isFalse);
     });
 
+    test('a SoundChanged the Engine sends by itself that moves a saved '
+        'Setting (the reload after a Piece) shows, is no step and leaves the '
+        'sound Saved', () async {
+      final env = _Env();
+      await env.open();
+      final res = settingNamed(_res)!;
+      final before = env.shown(_res);
+      final after = before == 30 ? 31 : 30;
+      env.backend.emitEvent(
+        pb.FromEngine(
+          soundChanged: pb.SoundChanged(
+            seq: Int64.ZERO,
+            changes: [
+              pb.SettingChange(
+                name: _res,
+                oldValue: numberValue(storedNumber(res, before)),
+                newValue: numberValue(storedNumber(res, after)),
+              ),
+            ],
+          ),
+        ),
+      );
+      await pumpEventQueue();
+      expect(env.shown(_res), after);
+      expect(env.editor.canUndo, isFalse);
+      expect(env.editor.edited, isFalse);
+      // The user's next edit is still a step of its own.
+      await env.set(_res, before == 45 || after == 45 ? 46 : 45);
+      expect(env.editor.canUndo, isTrue);
+      expect(env.editor.edited, isTrue);
+    });
+
     test('the recovery copy never holds the Not saved values', () async {
       final env = _Env();
       await env.open();

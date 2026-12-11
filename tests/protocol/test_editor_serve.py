@@ -4,11 +4,12 @@
 Edit in order (refusals included), SoundChanged's changes, hidden list and options, GetSoundXml and the recovery copy,
 the editor channel in SetSetup and Audition's channel, Note on channel 0 (and a `Note` on another channel isn't
 rewritten to the editor's), the Editor sound kept across a live Piece, and a restarted serve reopening the recovery
-copy.
+copy. E51 (spec-v2 §15): the Song's reverb and the clip's bend ranges, tried through Edit, never in the XML, and the
+reverb back (a SoundChanged with seq 0) at an FX song change.
 
     DELUGE_ENGINE_BUILD=build/release python3 -m unittest tests/protocol/test_editor_serve.py
 
-Every Engine run has a timeout, plays to no speaker, and reads only pack/ (CC0).
+Every Engine run has a timeout, plays to no speaker, and reads only pack/ and the repo's fixtures (CC0).
 """
 
 import re
@@ -25,6 +26,7 @@ sys.path.insert(0, str(ROOT / "tests/protocol"))
 import engine_client  # noqa: E402
 import test_pieces  # noqa: E402  (its CC0 picks)
 from tests.protocol.test_live import DUB, MELODICA, SINE, STEP_TIMEOUT_S, Live, kind, note  # noqa: E402
+from tests.setup.test_fx_song import make_fx_song_card  # noqa: E402
 from proto_gen import engine_pb2 as pb  # noqa: E402
 
 LPF_OPEN = 0x7FFFFFFF
@@ -57,7 +59,9 @@ def open_xml(xml, name="Sound", source_path=""):
 
 
 def is_edit_reply(m):
-    return kind(m) == "sound_changed" or (kind(m) == "error" and m.error.command == "edit")
+    """A reply to an Edit; a SoundChanged with seq 0 answers none (spec-v2 §10.3, E51)."""
+    return ((kind(m) == "sound_changed" and m.sound_changed.seq != 0)
+            or (kind(m) == "error" and m.error.command == "edit"))
 
 
 class Sound:
@@ -298,6 +302,70 @@ class EditorServeTests(unittest.TestCase):
             self.assertTrue(reopened.ok, reopened.error)
             self.assertEqual((reopened.name, reopened.source_path), ("Sine Sub", SINE))
             self.assert_same_sound(reopened, sound)
+
+
+    def test_trying_the_songs_reverb_and_the_bend_ranges(self):
+        """E51 (spec-v2 §15): the values the preset doesn't store, edited as any Setting, never saved, and the Song's
+        reverb back at an FX song change (SoundChanged with seq 0, after SetupApplied) and after a restart."""
+        card = self.tmp / "card"
+        make_fx_song_card(card)
+        with EditorLive(self.tmp) as live:
+            self.assertIn("try_unsaved", list(live.client.hello.capabilities))
+            live.set_card(card)
+            live.setup_applied()
+            opened = live.open(open_path(DUB, name="Dub Sub"))
+            self.assertTrue(opened.ok, opened.error)
+            sound = Sound(opened)
+            self.assertEqual(sound.values["song.reverb.roomSize"], ("number", 30))
+            self.assertEqual(sound.values["clip.bendRange"], ("number", 2))
+            self.assertEqual(sound.values["clip.bendRangeMPE"], ("number", 48))
+            self.assertEqual(sound.values["song.reverb.compressor.volume"], ("number", -1))
+            self.assertNotIn("clip.sequenceDirection", sound.values)
+            hidden = {h.name: h.reason for h in opened.hidden}
+            self.assertEqual(hidden["song.reverb.compressor.shape"], "The reverb's sidechain volume is Auto")
+            options = {o.name: [c.value for c in o.choices] for o in opened.options}
+            self.assertEqual(options["song.reverb.model"], ["0", "1", "2"])
+            self.assertEqual(len(options["song.reverb.compressor.sync"]), 10)
+            self.assertEqual(options["song.reverb.compressor.sync"][0], "0:0")
+
+            live.send(edit(1, [("song.reverb.roomSize", number(40)), ("clip.bendRange", number(12))]))
+            changed = live.changed(1)
+            self.assertEqual({c.name: (c.old_value.number, c.new_value.number) for c in changed.changes},
+                             {"song.reverb.roomSize": (30, 40), "clip.bendRange": (2, 12)})
+            self.assertEqual(list(changed.errors), [])
+            xml = live.sound_xml().xml
+            self.assertNotIn("roomSize", xml)
+            self.assertNotIn("bendRange", xml)
+
+            # An FX song change: its reverb comes in, and the GUI hears it with seq 0 right after SetupApplied.
+            live.send(setup_with_fx("SONGS/FX SONG.XML"))
+            live.send(edit(2, [("song.reverb.width", number(10))]))
+            live.recv_until(lambda m: kind(m) == "setup_applied")
+            back = live.recv_until(lambda m: kind(m) == "sound_changed").sound_changed
+            self.assertEqual(back.seq, 0)
+            moved = {c.name: (value(c.old_value), value(c.new_value)) for c in back.changes}
+            self.assertEqual(moved["song.reverb.roomSize"], (("number", 40), ("number", 45)))  # the song's 0.9
+            self.assertEqual(moved["song.reverb.model"], (("number", 1), ("number", 2)))  # Digital
+            self.assertNotIn("clip.bendRange", moved)  # the clip's: it stays until the sound closes
+            self.assertEqual(live.edit_replies(1), [2])
+
+            # Closing the sound: the bend ranges go with its clip, the reverb is the FX song's.
+            live.send(pb.ToEngine(close_sound=pb.CloseSound()))
+            again = Sound(live.open(open_path(DUB, name="Dub Sub")))
+            self.assertEqual(again.values["clip.bendRange"], ("number", 2))
+            self.assertEqual(again.values["song.reverb.roomSize"], ("number", 45))
+            live.send(edit(3, [("song.reverb.roomSize", number(5))]))
+            live.changed(3)
+        # A restart: the blank song's reverb again, whatever was tried.
+        with EditorLive(self.tmp) as live:
+            live.set_card(card)
+            live.setup_applied()
+            opened = Sound(live.open(open_path(DUB, name="Dub Sub")))
+            self.assertEqual(opened.values["song.reverb.roomSize"], ("number", 30))
+
+
+def setup_with_fx(fx_song):
+    return engine_client.setup_message((), fx_song)
 
 
 if __name__ == "__main__":
