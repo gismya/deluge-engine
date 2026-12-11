@@ -5,7 +5,7 @@
 //
 // or by hand, from gui/, after `python3 tools/cc0_card.py --out ../build/e2e/card` and an Engine build:
 //
-//   flutter test integration_test/editor_flow_test.dart -d macos --dart-define=DELUGE_E2E_CARD=$PWD/../build/e2e/card
+//   DELUGE_ENGINE_NO_DELUGE_MIDI=1 flutter test integration_test/editor_flow_test.dart -d macos --dart-define=DELUGE_E2E_CARD=$PWD/../build/e2e/card
 //
 // It opens a pack/ preset in the Editor, edits a param, a choice and a cable, undoes one more edit, saves the sound
 // with Save as, closes it, opens the saved file and finds the edits; then rolls a Starting sound, edits it, kills the
@@ -90,6 +90,13 @@ void main() {
 
   testWidgets('open a pack preset, edit a param, a choice and a cable, undo, Save as, close, reopen it; roll a Starting sound, '
       'kill the Engine and find the recovery copy open', (tester) async {
+    // First: the guard variable reached this app, so the Engines it starts have no route to a real Deluge (E61).
+    expect(
+      Platform.environment['DELUGE_ENGINE_NO_DELUGE_MIDI'],
+      '1',
+      reason:
+          'run through tools/check.py, or set DELUGE_ENGINE_NO_DELUGE_MIDI=1',
+    );
     expect(
       _card,
       isNotEmpty,
@@ -129,7 +136,14 @@ void main() {
       work.deleteSync(recursive: true);
     });
 
+    // The Engine is the one in this app's bundle, unless DELUGE_ENGINE_BIN says otherwise (G5).
     final exe = backend.resolveExecutablePath();
+    if ((Platform.environment['DELUGE_ENGINE_BIN'] ?? '').isEmpty) {
+      expect(
+        exe,
+        p.join(p.dirname(Platform.resolvedExecutable), 'deluge-engine'),
+      );
+    }
     expect(
       File(exe).existsSync(),
       isTrue,
@@ -442,7 +456,8 @@ void main() {
     final volumeBefore = number(_volume);
     final writesBefore = recovery.writes;
     await step(_volume, 'Down one');
-    // Already at its least: up instead.
+    // Already at its least: up instead. The Engine writes the copy about 1 s after the last edit, so the SoundXml
+    // the test waits for below holds the final value either way.
     if (number(_volume) == volumeBefore) await step(_volume, 'Up one');
     final volume = number(_volume);
     expect(volume, isNot(volumeBefore));
