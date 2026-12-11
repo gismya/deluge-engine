@@ -346,6 +346,54 @@ void testKitScript() {
 	CHECK(shortTail.frames == shortTail.held[0].to + 66150); // the tail: at least 1.5 s
 }
 
+// render --metrics (E59): per held step, on a 1 kHz sine at -20 dBFS peak that decays with a 0.1 s time constant
+// after each note-off.
+void testNoteMetrics() {
+	const roll::PlayScript s = roll::playabilityScript(0.5);
+	std::vector<int32_t> audio(s.frames * 2, 0);
+	const double amp = 0.1 * 2147483648.0;
+	for (size_t n = 0; n < s.held.size(); ++n) {
+		const roll::HeldNote& h = s.held[n];
+		const size_t end = n + 1 < s.held.size() ? s.held[n + 1].from : s.frames;
+		for (size_t i = h.from; i < end; ++i) {
+			const double decay = i < h.to ? 1.0 : std::exp(-static_cast<double>(i - h.to) / 44100.0 / 0.1);
+			const int32_t v =
+			    static_cast<int32_t>(amp * decay * std::sin(2.0 * M_PI * 1000.0 * static_cast<double>(i) / 44100.0));
+			audio[i * 2] = v;
+			audio[i * 2 + 1] = v;
+		}
+	}
+	const std::vector<roll::NoteMetrics> notes = roll::measureNotes(s, audio.data(), s.frames);
+	CHECK(notes.size() == 3);
+	CHECK((notes[2].pitches == std::vector<uint8_t>{60, 64, 67}));
+	for (const roll::NoteMetrics& m : notes) {
+		CHECK(m.envelopeDbfs.size() == (m.end - m.on) / roll::kEnvelopeWindow);
+		CHECK(std::fabs(m.envelopeDbfs[10] + 23.01) < 0.05);
+		CHECK(std::fabs(m.peakDbfs + 20.0) < 0.01);
+		CHECK(m.attackS > 0.009 && m.attackS < 0.011);
+		// 20 dB down at 0.1 s * ln 10 = 0.230 s; the first 10 ms window wholly below ends a little later.
+		CHECK(m.hasRelease && m.releaseS > 0.22 && m.releaseS < 0.26);
+		CHECK(m.bands.size() == roll::kBandCount);
+		size_t loudest = 0;
+		for (size_t b = 0; b < m.bands.size(); ++b) {
+			CHECK(m.bands[b].judged); // a hold of 1 s or more: every band from 25 Hz up
+			if (m.bands[b].db > m.bands[loudest].db) {
+				loudest = b;
+			}
+		}
+		CHECK(loudest == 16); // the 1 kHz band
+		CHECK(std::fabs(m.bands[16].hz - 1000.0) < 1e-9);
+		CHECK(std::fabs(m.bands[16].db + 23.01) < 0.2); // the sine's mean square, both channels
+	}
+	// A hold shorter than a frame: one zero-padded frame, and the bands narrower than two of its steps aren't judged.
+	const std::vector<roll::Band> shortHold = roll::thirdOctaveBands(audio.data(), s.frames, s.held[0].from,
+	                                                                 s.held[0].from + 11025);
+	CHECK(!shortHold[0].judged && shortHold[16].judged);
+	// Silence: no release to judge.
+	std::vector<int32_t> silent(s.frames * 2, 0);
+	CHECK(!roll::measureNotes(s, silent.data(), s.frames)[0].hasRelease);
+}
+
 int main() {
 	testSplitMix64();
 	testPicks();
@@ -354,6 +402,7 @@ int main() {
 	testDraw();
 	testScript();
 	testMeasureAndRules();
+	testNoteMetrics();
 	testAreas();
 	std::fprintf(stderr, "roll unit tests: %d failure(s)\n", gFailures);
 	return gFailures == 0 ? 0 : 1;

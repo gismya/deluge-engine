@@ -487,6 +487,9 @@ add_executable(deluge-engine
   engine/cli/play_cmd.cpp
   engine/cli/serve_live.cpp
   engine/cli/roll_cmd.cpp
+  engine/cli/agent_cmd.cpp
+  engine/cli/agent_values.cpp
+  engine/cli/cli_util.cpp
   engine/cli/worker_frames.cpp
   engine/cli/setup_cli.cpp)
 set_target_properties(deluge-engine PROPERTIES CXX_STANDARD 23)

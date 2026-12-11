@@ -171,3 +171,6 @@ Part of the [implementation notes](../implementation-notes.md): the settings cat
   before `mode`. (E58)
 - **The Kit writer puts each attribute on a line of its own** (`\n\t\t\tname="…"`), so a test that looks for
   `" name=\""` finds nothing; match the name after any whitespace. (E58)
+- **Display values live in two places:** `gui/lib/catalogue/values.dart` and its C++ port `engine/cli/agent_values.cpp`
+  (the agent CLI's `get`/`set`), both reading the catalogue's display kinds. A new display kind or a change to the
+  scaling must go into both, or the CLI and the GUI show one value differently. (E59)

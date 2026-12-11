@@ -6,6 +6,7 @@
 #include "core/engine.h"
 #include "core/midi_input.h"
 #include "core/test_script.h"
+#include "cli/agent_cmd.h"
 #include "core/wav.h"
 #include "edit/edit_line.h"
 
@@ -419,6 +420,9 @@ int cmdRender(int argc, char** argv) {
 	for (int i = 0; i < argc; ++i) {
 		if (std::strcmp(argv[i], "--piece") == 0) {
 			return cmdRenderPiece(argc, argv);
+		}
+		if (std::strcmp(argv[i], "--metrics") == 0) {
+			return cmdRenderMetrics(argc, argv); // the agent verb (E59)
 		}
 	}
 	std::string cardFolder;
