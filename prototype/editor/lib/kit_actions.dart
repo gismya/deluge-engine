@@ -186,6 +186,28 @@ extension KitActions on EditorModel {
     changed();
   }
 
+  /// ⌘⇧D, or the column's own button: the drum column becomes a rail and back.
+  void toggleDrums() {
+    drumsCollapsed = !drumsCollapsed;
+    status = drumsCollapsed ? 'Drum list as a rail (⌘⇧D shows it again)' : 'Drum list shown (⌘⇧D makes it a rail)';
+    changed();
+  }
+
+  /// ⌘⇧U, the dock's minimize button, or the top bar's send trigger.
+  void toggleDock() {
+    dockCollapsed = !dockCollapsed;
+    changed();
+  }
+
+  /// Starting sound › New Kit from a sample…: pick a WAV; a one-drum Kit plays it.
+  void newKitFromSample() {
+    browser = BrowserState(Browse.newKit, 0, 'SAMPLES/Breaks');
+    dx7Bank = false;
+    slicing = null;
+    status = 'New Kit from a sample: pick the WAV its one drum plays';
+    changed();
+  }
+
   void drill(bool into) {
     drillIn = into;
     changed();
@@ -250,6 +272,18 @@ extension KitActions on EditorModel {
     final b = browser!;
     final path = '${b.folder}/${b.highlight}';
     final f = fileAt(path)!;
+    if (b.purpose == Browse.newKit) {
+      // OpenSound{kit_from_sample: path} → SoundOpened{kind: kit}: unsaved, one drum.
+      final base = f.name.replaceAll('.wav', '');
+      openKit('$base Kit', KitState([Drum(base, sound: drumSound(path)..v['sample0RepeatMenu'] = 0)]));
+      saved = false;
+      userMade = false;
+      dirty = true;
+      template = null;
+      status = 'New Kit: one drum playing ${f.name}, on C1. Not saved yet. Slice it into drums, or add more.';
+      changed();
+      return;
+    }
     final old = cur.samples[b.osc];
     final s = cur;
     s.samples[b.osc] = SampleRef(path, f);
@@ -517,6 +551,27 @@ extension KitActions on EditorModel {
     s.selPoint = s.points.indexWhere((p) => p.$1 == at);
     status = 'Point ${s.selPoint! + 1} at ${secs(at * s.file.seconds)}';
     changed();
+  }
+
+  /// Audition{path, note, velocity, ms, start_frame, end_frame}: hear one slice before slicing.
+  void auditionSlice(int i) {
+    final s = slicing!;
+    final n = s.manual ? s.points.length : s.count;
+    if (n == 0) return;
+    i = i.clamp(0, n - 1);
+    final starts = s.manual ? [for (final p in s.points) p.$1] : [for (var k = 0; k < n; k++) k / n];
+    final a = starts[i], e = i + 1 < n ? starts[i + 1] : 1.0;
+    s.auditioned = i;
+    if (s.manual) s.selPoint = i;
+    status = 'Audition ${s.path}, frames ${(a * s.file.frames).round()} to ${(e * s.file.frames).round()} (slice ${i + 1})';
+    changed();
+  }
+
+  /// A tap on the waveform in equal mode plays the slice under it.
+  void auditionAt(double at) {
+    final s = slicing!;
+    if (s.manual) return tapSlice(at);
+    auditionSlice((at * s.count).floor());
   }
 
   void selectPoint(int i) {

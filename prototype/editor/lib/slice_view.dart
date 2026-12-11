@@ -47,10 +47,11 @@ class SliceView extends StatelessWidget {
     final per = f.seconds / n;
     final label = s.manual ? n <= 64 : n <= 32;
     final waveH = MediaQuery.sizeOf(context).height < 800 ? 130.0 : 190.0;
+    final playing = s.auditioned != null && s.auditioned! < n ? s.auditioned : null;
     final waveform = LayoutBuilder(
       builder: (context, box) => GestureDetector(
         behavior: HitTestBehavior.opaque,
-        onTapDown: (d) => m.tapSlice(d.localPosition.dx / box.maxWidth),
+        onTapDown: (d) => m.auditionAt(d.localPosition.dx / box.maxWidth),
         child: Container(
           height: waveH,
           decoration: BoxDecoration(color: t.bg0, borderRadius: BorderRadius.circular(8), border: Border.all(color: s.manual ? t.accentLine : t.line)),
@@ -62,14 +63,40 @@ class SliceView extends StatelessWidget {
                 line: t.line,
                 text: t.cap,
                 slices: starts,
-                sliceOn: s.selPoint,
+                sliceOn: s.auditioned ?? s.selPoint,
                 marks: [
+                  // The playhead in the slice being auditioned.
+                  if (playing != null) WaveMark(starts[playing] + ((playing + 1 < n ? starts[playing + 1] : 1.0) - starts[playing]) * 0.4, t.ok, ''),
                   for (var i = 0; i < n; i++)
                     WaveMark(starts[i], s.manual && i == s.selPoint ? t.warn : t.text2.withValues(alpha: 0.8), label && (n <= 16 || i % 2 == 0) ? '${i + 1}' : '', on: s.manual && i == s.selPoint),
                 ]),
           ),
         ),
       ),
+    );
+    // Hear a slice before slicing: Audition plays its range of the file (no transpose yet).
+    final cur = playing ?? (s.manual ? (s.selPoint ?? 0) : 0);
+    final hear = Container(
+      padding: const EdgeInsets.fromLTRB(4, 0, 12, 0),
+      decoration: BoxDecoration(color: t.bg1, borderRadius: BorderRadius.circular(10), border: Border.all(color: playing != null ? t.ok.withValues(alpha: 0.5) : t.line)),
+      child: Row(children: [
+        IconBtn(Icons.skip_previous_rounded, tooltip: 'Play the slice before', onTap: cur > 0 ? () => m.auditionSlice(cur - 1) : null),
+        Btn('Play slice ${cur + 1}', icon: Icons.play_arrow_rounded, kind: BtnKind.ghost, onTap: () => m.auditionSlice(cur)),
+        IconBtn(Icons.skip_next_rounded, tooltip: 'Play the next slice', onTap: cur < n - 1 ? () => m.auditionSlice(cur + 1) : null),
+        const SizedBox(width: 8),
+        Icon(playing != null ? Icons.volume_up_rounded : Icons.volume_off_outlined, size: 18, color: playing != null ? t.ok : t.text3),
+        const SizedBox(width: 8),
+        Expanded(
+          child: Text(
+            playing != null
+                ? 'Playing slice ${playing + 1} of $n  ·  ${secs(starts[playing] * f.seconds)} to ${secs((playing + 1 < n ? starts[playing + 1] : 1.0) * f.seconds)}'
+                : (s.manual ? 'Hear a slice before slicing: ▶ on a point, or the buttons here' : 'Hear a slice before slicing: tap it on the waveform, or the buttons here'),
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: t.small.copyWith(color: playing != null ? t.text : t.text2),
+          ),
+        ),
+      ]),
     );
     final equal = Wrap(spacing: 12, runSpacing: 8, crossAxisAlignment: WrapCrossAlignment.center, children: [
       Row(mainAxisSize: MainAxisSize.min, children: [
@@ -101,6 +128,8 @@ class SliceView extends StatelessWidget {
                 SizedBox(width: 32, child: Text('${i + 1}', style: t.numSmall.copyWith(color: on ? t.text : t.text3))),
                 SizedBox(width: 96, child: Text(secs(p.$1 * f.seconds), style: t.num)),
                 Expanded(child: Text(EditorModel.noteName(36 + i), style: t.cap)),
+                IconBtn(s.auditioned == i ? Icons.volume_up_rounded : Icons.play_arrow_rounded, tooltip: 'Play this slice', color: s.auditioned == i ? t.ok : null, onTap: () => m.auditionSlice(i)),
+                const SizedBox(width: 8),
                 Text('Transpose', style: t.cap),
                 const SizedBox(width: 6),
                 IconBtn(Icons.remove_rounded, tooltip: 'Down a semitone', onTap: () => m.transposePoint(i, -1)),
@@ -136,6 +165,8 @@ class SliceView extends StatelessWidget {
           maxLines: 2,
           style: t.cap,
         ),
+        const SizedBox(height: 8),
+        hear,
         const SizedBox(height: 12),
         s.manual ? points : equal,
         const SizedBox(height: 12),

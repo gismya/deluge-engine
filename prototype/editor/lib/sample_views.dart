@@ -73,7 +73,7 @@ class SamplePanel extends StatelessWidget {
     final actions = [
       Btn('Browse…', icon: Icons.folder_open_outlined, onTap: () => m.openBrowser(Browse.sample, osc)),
       Btn('Add sample…', icon: Icons.upload_file_outlined, tooltip: 'Copy a WAV from elsewhere on this computer into SAMPLES/IMPORTED/', onTap: () => m.openBrowser(Browse.sample, osc)),
-      if (m.kit != null && osc == 0) Btn('Slice…', icon: Icons.content_cut_rounded, tooltip: 'Cut this sample into a drum per slice', onTap: m.openSlicer),
+      if (m.kit != null && osc == 0) Btn('Slice…', icon: Icons.content_cut_rounded, tooltip: 'Cut this sample into a drum per slice', kind: m.kit!.drums.length == 1 ? BtnKind.primary : BtnKind.secondary, onTap: m.openSlicer),
     ];
     if (s == null) {
       return Container(
@@ -310,6 +310,7 @@ class SampleBrowser extends StatelessWidget {
     final m = model;
     final b = m.browser!;
     final wt = b.purpose == Browse.wavetable;
+    final nk = b.purpose == Browse.newKit;
     final (folders, files) = card[b.folder] ?? (const <String>[], const <SampleFile>[]);
     final parts = b.folder.split('/');
     final hi = b.highlight == null ? null : fileAt('${b.folder}/${b.highlight}');
@@ -393,7 +394,7 @@ class SampleBrowser extends StatelessWidget {
                 if (b.justAdded != null && b.justAdded == b.highlight)
                   Btn('Done', icon: Icons.check_rounded, kind: BtnKind.primary, onTap: m.closeBrowser)
                 else
-                  Btn(wt ? 'Use this wavetable' : 'Use this sample', icon: Icons.check_rounded, kind: BtnKind.primary, onTap: m.assignHighlighted),
+                  Btn(nk ? 'Make a Kit' : (wt ? 'Use this wavetable' : 'Use this sample'), icon: nk ? Icons.grid_view_rounded : Icons.check_rounded, kind: BtnKind.primary, onTap: m.assignHighlighted),
               ]),
             ]),
     );
@@ -407,10 +408,10 @@ class SampleBrowser extends StatelessWidget {
         child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
           PickerHeader(
             icon: wt ? Icons.view_in_ar_outlined : Icons.library_music_outlined,
-            title: wt ? 'Choose a wavetable' : 'Choose a sample',
-            sub: 'for $forWhat',
+            title: nk ? 'New Kit from a sample' : (wt ? 'Choose a wavetable' : 'Choose a sample'),
+            sub: nk ? 'a Kit with one drum that plays it, ready to slice' : 'for $forWhat',
             actions: [
-              if (!wt) Btn(wide ? 'Add sample…' : 'Add…', icon: Icons.upload_file_outlined, tooltip: 'Copy a WAV from elsewhere on this computer into SAMPLES/IMPORTED/', onTap: m.importSample),
+              if (!wt && !nk) Btn(wide ? 'Add sample…' : 'Add…', icon: Icons.upload_file_outlined, tooltip: 'Copy a WAV from elsewhere on this computer into SAMPLES/IMPORTED/', onTap: m.importSample),
               IconBtn(Icons.close_rounded, tooltip: 'Close', filled: true, onTap: m.closeBrowser),
             ],
           ),

@@ -1,7 +1,7 @@
 // PROTOTYPE — renders the Kits round's scenes to PNG with the real fonts, so they can be looked at
 // without running the app: flutter test --update-goldens test/kits_test.dart
-// The recommended variants at v1's four sizes; the other variants at 1440x900 (and the drum
-// placements at 800x1280 too, since that's where they differ most).
+// The variants the user picked (H1) at v1's four sizes in goldens/kits/; the others, kept for the
+// record, at 1440x900 (drum placements at 800x1280 too) in goldens/kits/variants/.
 import 'dart:io';
 
 import 'package:editor_prototype/kit_model.dart';
@@ -27,6 +27,12 @@ const wide = [Size(1440, 900)];
 const recommended = {
   'kit-drum': all,
   'kit-fx': all,
+  'kit-drums-collapsed': all,
+  'new-kit-browse': all,
+  'new-kit': all,
+  'send-collapsed': all,
+  'slice-audition': all,
+  'slice-audition-manual': wide,
   'kit-add-drum': all,
   'browser': all,
   'add-sample': all,
@@ -62,7 +68,7 @@ final others = <(String, String, void Function(EditorModel), List<Size>)>[
 
 String _px(Size s) => '${s.width.toInt()}x${s.height.toInt()}';
 
-void _shot(String file, String scene, Size size, [void Function(EditorModel)? variant]) {
+void _shot(String file, String scene, Size size, [void Function(EditorModel)? variant, String dir = 'kits']) {
   testWidgets(file, (tester) async {
     tester.view.physicalSize = size;
     tester.view.devicePixelRatio = 1;
@@ -73,7 +79,7 @@ void _shot(String file, String scene, Size size, [void Function(EditorModel)? va
     applyScene(m, scenes.indexWhere((s) => s.id == scene));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 50));
-    await expectLater(find.byType(MaterialApp), matchesGoldenFile('goldens/kits/$file.png'));
+    await expectLater(find.byType(MaterialApp), matchesGoldenFile('goldens/$dir/$file.png'));
   });
 }
 
@@ -91,7 +97,7 @@ void main() {
   }
   for (final (scene, name, set, sizes) in others) {
     for (final size in sizes) {
-      _shot('$scene-$name-${_px(size)}', scene, size, set);
+      _shot('$scene-$name-${_px(size)}', scene, size, set, 'kits/variants');
     }
   }
 }

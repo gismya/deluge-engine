@@ -26,6 +26,7 @@
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
+import 'kit_actions.dart';
 import 'model.dart';
 import 'scenes.dart';
 import 'shell.dart';
@@ -76,6 +77,13 @@ class PrototypeAppState extends State<PrototypeApp> {
           bindings: {
             const SingleActivator(LogicalKeyboardKey.arrowLeft): () => _cycle(-1),
             const SingleActivator(LogicalKeyboardKey.arrowRight): () => _cycle(1),
+            // The drum column and the send dock collapse from the keyboard too.
+            const SingleActivator(LogicalKeyboardKey.keyD, meta: true, shift: true): () {
+              if (model.kit != null) model.toggleDrums();
+            },
+            const SingleActivator(LogicalKeyboardKey.keyU, meta: true, shift: true): () {
+              if (model.sending != null) model.toggleDock();
+            },
           },
           child: ListenableBuilder(
             listenable: model,

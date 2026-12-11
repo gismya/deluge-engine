@@ -46,7 +46,7 @@ class Shell extends StatelessWidget {
             _TopBar(model: m, trailing: trailing),
             PresetBar(model: m),
             const Hr(),
-            if (m.sending != null && m.sendStyle == SendStyle.dock) SendPanel(model: m),
+            if (m.sending != null && m.sendStyle == SendStyle.dock && !m.dockCollapsed) SendPanel(model: m),
             Expanded(
               child: m.kit != null
                   ? KitLayout(model: m)
@@ -120,8 +120,10 @@ class _TopBar extends StatelessWidget {
           Icon(Icons.sd_card_outlined, size: 20, color: t.text3),
           const SizedBox(width: 8),
           Text('~/Music/Deluge card', style: t.small),
-          const SizedBox(width: 16),
+          const SizedBox(width: 8),
         ],
+        // The send trigger: while a send runs (and until its dock is closed), next to the card.
+        if (model.sending != null && model.sendStyle == SendStyle.dock) ...[SendTrigger(model: model), const SizedBox(width: 8)] else if (!narrow) const SizedBox(width: 8),
         Container(width: 8, height: 8, decoration: BoxDecoration(color: t.ok, shape: BoxShape.circle)),
         const SizedBox(width: 8),
         Text('Engine', style: t.small),
@@ -153,7 +155,7 @@ class PresetBar extends StatelessWidget {
         const SizedBox(width: 12),
         Flexible(
           child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
-            Text(m.saved ? '${m.folder}/${m.name}.XML' : 'Not saved yet  ·  from the ${m.template} template', maxLines: 1, overflow: TextOverflow.ellipsis, style: t.cap),
+            Text(m.saved ? '${m.folder}/${m.name}.XML' : (m.template == null ? 'Not saved yet' : 'Not saved yet  ·  from the ${m.template} template'), maxLines: 1, overflow: TextOverflow.ellipsis, style: t.cap),
             const SizedBox(height: 2),
             Text(m.name, maxLines: 1, overflow: TextOverflow.ellipsis, style: t.display.copyWith(fontSize: 20)),
           ]),
@@ -173,9 +175,9 @@ class PresetBar extends StatelessWidget {
           icon: Icons.casino_outlined,
           text: short ? 'Starting sound' : 'Starting sound…',
           tooltip: 'Roll a new sound from a template, within the ranges it allows',
-          items: {for (final x in templates) x: x == m.template ? '$x  (again)' : x},
+          items: {for (final x in templates) x: x == m.template ? '$x  (again)' : x, newKitItem: 'New Kit from a sample…'},
           header: 'Roll from a template',
-          onPick: m.startingSound,
+          onPick: (x) => x == newKitItem ? m.newKitFromSample() : m.startingSound(x),
         ),
         const SizedBox(width: 8),
         Btn('Save', icon: Icons.save_outlined, tooltip: canSave ? 'Overwrite ${m.name}.XML: you made it' : (m.userMade ? 'Nothing to save' : 'Only files you made can be overwritten: use Save as'), onTap: canSave ? m.save : null),
@@ -315,6 +317,11 @@ class _StatusBar extends StatelessWidget {
   }
 }
 
+const newKitItem = '__newkit';
+
+/// The user picked one variant of each (H1); `--dart-define=VARIANTS=true` brings the others back.
+const showVariants = bool.fromEnvironment('VARIANTS');
+
 /// The prototype's own control: jumps between the scenes of the Kits round, and cycles the
 /// variant that applies to the scene. Not part of the design.
 class LayoutSwitcher extends StatelessWidget {
@@ -340,7 +347,7 @@ class LayoutSwitcher extends StatelessWidget {
           child: SizedBox(width: 250, height: 48, child: Center(child: Text(sc.title, textAlign: TextAlign.center, style: ink))),
         ),
         IconBtn(Icons.chevron_right_rounded, tooltip: 'Next scene (→)', color: Colors.black87, onTap: () => go(1)),
-        if (sc.variant != null) ...[
+        if (sc.variant != null && showVariants) ...[
           Container(width: 1, height: 28, color: Colors.black26),
           TextButton.icon(
             onPressed: () => cycleVariant(m, sc.variant!),

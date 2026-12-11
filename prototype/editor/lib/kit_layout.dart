@@ -49,6 +49,9 @@ class KitLayout extends StatelessWidget {
           return Row(children: [SizedBox(width: listW ?? (w >= 1240 ? 320 : 280), child: ModuleList(model: m)), const Vr(), Expanded(child: ModuleDetail(model: m))]);
         }
 
+        // The drum column, or its rail when collapsed (⌘⇧D).
+        Widget drums(double width) => m.drumsCollapsed ? SizedBox(width: DrumRail.width, child: DrumRail(model: m)) : SizedBox(width: width, child: DrumList(model: m, compact: width < 248 || narrow));
+
         switch (m.drumPlacement) {
           case DrumPlacement.column:
             if (narrow) {
@@ -57,9 +60,9 @@ class KitLayout extends StatelessWidget {
                 DrumBar(model: m),
                 const Hr(),
                 if (overlay != null)
-                  Expanded(child: Row(children: [SizedBox(width: 248, child: DrumList(model: m, compact: true)), const Vr(), Expanded(child: Container(color: t.bg0, child: overlay))]))
+                  Expanded(child: Row(children: [drums(248), const Vr(), Expanded(child: Container(color: t.bg0, child: overlay))]))
                 else ...[
-                  SizedBox(height: box.maxHeight * 0.38, child: Row(children: [SizedBox(width: 248, child: DrumList(model: m, compact: true)), const Vr(), Expanded(child: ModuleList(model: m))])),
+                  SizedBox(height: box.maxHeight * 0.38, child: Row(children: [drums(248), const Vr(), Expanded(child: ModuleList(model: m))])),
                   const Hr(),
                   Expanded(child: ModuleDetail(model: m)),
                 ],
@@ -67,7 +70,7 @@ class KitLayout extends StatelessWidget {
             }
             final dw = w >= 1240 ? 248.0 : 216.0;
             return Row(children: [
-              SizedBox(width: dw, child: DrumList(model: m, compact: w < 1240)),
+              drums(dw),
               const Vr(),
               Expanded(child: Column(children: [DrumBar(model: m), const Hr(), Expanded(child: listAndPane(listW: w >= 1240 ? 300 : 260))])),
             ]);
@@ -307,7 +310,11 @@ class DrumList extends StatelessWidget {
             padding: const EdgeInsets.only(left: 16, right: 4),
             child: Row(children: [
               Expanded(child: Label('Drums  ·  ${k.drums.length}')),
-              Btn('Add', icon: m.addingDrum ? Icons.close_rounded : Icons.add_rounded, kind: BtnKind.ghost, onTap: m.toggleAddDrum),
+              if (compact)
+                IconBtn(m.addingDrum ? Icons.close_rounded : Icons.add_rounded, tooltip: 'Add a drum', onTap: m.toggleAddDrum)
+              else
+                Btn('Add', icon: m.addingDrum ? Icons.close_rounded : Icons.add_rounded, kind: BtnKind.ghost, onTap: m.toggleAddDrum),
+              if (m.drumPlacement == DrumPlacement.column) IconBtn(Icons.keyboard_double_arrow_left_rounded, tooltip: 'Make the drum list a rail (⌘⇧D)', onTap: m.toggleDrums),
             ]),
           ),
         ),
@@ -321,6 +328,72 @@ class DrumList extends StatelessWidget {
               if (m.addingDrum && i == k.sel) _AddDrum(model: m),
             ],
             if (m.addingDrum && k.sel < 0) _AddDrum(model: m),
+          ]),
+        ),
+      ]),
+    );
+  }
+}
+
+/// The drum column collapsed (⌘⇧D): a rail of notes, the selected drum lit, still a way to pick
+/// a drum. The drum bar beside it keeps the selected drum's name and actions.
+class DrumRail extends StatelessWidget {
+  const DrumRail({super.key, required this.model});
+  final EditorModel model;
+  static const width = 76.0;
+  @override
+  Widget build(BuildContext context) {
+    final t = Tk.of(context);
+    final m = model;
+    final k = m.kit!;
+    Widget cell(int i) {
+      final fx = i < 0;
+      final on = k.sel == i;
+      final d = fx ? null : k.drums[i];
+      final midi = d != null && d.kind != DrumKind.sound;
+      final short = fx ? 'Kit FX' : (d!.name.contains(' · ') ? 'Slice ${d.name.split(' · ').last}' : d.name);
+      return Opacity(
+        opacity: midi ? 0.6 : 1,
+        child: Hover(
+          tooltip: fx ? 'Kit FX' : '${EditorModel.noteName(36 + i)}  ${d!.name}',
+          onTap: () => m.selectDrum(i),
+          builder: (_, h) => Container(
+            height: 52,
+            margin: const EdgeInsets.fromLTRB(6, 0, 6, 2),
+            decoration: BoxDecoration(
+              color: on ? t.accentSoft : (h ? t.bg2 : Colors.transparent),
+              borderRadius: BorderRadius.circular(8),
+              border: Border.all(color: on ? t.accentLine : Colors.transparent),
+            ),
+            child: Column(mainAxisAlignment: MainAxisAlignment.center, children: [
+              fx ? Icon(Icons.tune_rounded, size: 18, color: on ? t.accent : t.text3) : Text(EditorModel.noteName(36 + i), style: t.numSmall.copyWith(fontSize: 12, color: on ? t.accent : t.text3, fontWeight: on ? FontWeight.w600 : FontWeight.w400)),
+              const SizedBox(height: 2),
+              Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 4),
+                child: Text(short, maxLines: 1, overflow: TextOverflow.ellipsis, style: t.cap.copyWith(fontSize: 11, color: on ? t.text : t.text2)),
+              ),
+            ]),
+          ),
+        ),
+      );
+    }
+
+    return Container(
+      color: t.bg1,
+      child: Column(children: [
+        SizedBox(height: 52, child: Center(child: IconBtn(Icons.keyboard_double_arrow_right_rounded, tooltip: 'Show the drum list (⌘⇧D)', onTap: m.toggleDrums))),
+        const Hr(),
+        Expanded(
+          child: ListView(padding: const EdgeInsets.only(top: 6, bottom: 24), children: [
+            cell(-1),
+            Padding(padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 4), child: Container(height: 1, color: t.line)),
+            for (var i = 0; i < k.drums.length; i++) cell(i),
+            Center(
+              child: IconBtn(Icons.add_rounded, tooltip: 'Add a drum', onTap: () {
+                m.toggleDrums();
+                m.toggleAddDrum();
+              }),
+            ),
           ]),
         ),
       ]),

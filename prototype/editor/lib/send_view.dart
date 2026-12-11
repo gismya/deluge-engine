@@ -64,11 +64,15 @@ class _SendPanelState extends State<SendPanel> {
     final narrow = MediaQuery.sizeOf(context).width < 900;
     final buttons = <Widget>[
       if (s.phase == SendPhase.sending) ...[
-        Btn(s.showFiles ? 'Hide files' : 'Files', icon: s.showFiles ? Icons.expand_less_rounded : Icons.expand_more_rounded, kind: BtnKind.ghost, onTap: m.toggleSendFiles),
+        Btn(s.showFiles ? 'Hide files' : 'Files', icon: Icons.list_rounded, kind: BtnKind.ghost, onTap: m.toggleSendFiles),
         const SizedBox(width: 6),
         Btn('Cancel', icon: Icons.stop_rounded, onTap: m.cancelSend),
       ] else
         Btn('Close', kind: s.phase == SendPhase.clash ? BtnKind.primary : BtnKind.secondary, onTap: m.closeSend),
+      if (!widget.dialog) ...[
+        const SizedBox(width: 4),
+        IconBtn(Icons.minimize_rounded, tooltip: 'Minimize to the send trigger in the top bar (⌘⇧U)', onTap: m.toggleDock),
+      ],
     ];
     final head = Row(children: [
       Icon(icon, color: color, size: 22),
@@ -164,4 +168,71 @@ class _SendPanelState extends State<SendPanel> {
       child: content,
     );
   }
+}
+
+/// The send trigger in the top bar, next to the card: a send icon in a progress ring and the
+/// percentage, while a send runs and until its dock is closed. A tap (or ⌘⇧U) shows or
+/// minimizes the dock; minimized, it's the send's only presence, and Cancel is in the dock.
+class SendTrigger extends StatelessWidget {
+  const SendTrigger({super.key, required this.model});
+  final EditorModel model;
+  @override
+  Widget build(BuildContext context) {
+    final t = Tk.of(context);
+    final m = model;
+    final s = m.sending!;
+    final frac = s.total == 0 ? 1.0 : s.done / s.total;
+    final (icon, color, text) = switch (s.phase) {
+      SendPhase.checking || SendPhase.sending => (Icons.send_to_mobile_outlined, t.accent, '${(frac * 100).round()}%'),
+      SendPhase.done => (Icons.check_rounded, t.ok, 'Sent'),
+      SendPhase.cancelled => (Icons.close_rounded, t.warn, 'Cancelled'),
+      SendPhase.clash => (Icons.priority_high_rounded, t.err, 'Not sent'),
+    };
+    final open = !m.dockCollapsed;
+    return Hover(
+      tooltip: open ? 'Minimize the send (⌘⇧U)' : 'Show the send (⌘⇧U)',
+      onTap: m.toggleDock,
+      builder: (_, h) => hitBox(Container(
+        height: 40,
+        padding: const EdgeInsets.only(left: 6, right: 10),
+        decoration: BoxDecoration(
+          color: open ? t.bg3 : (h ? t.bg2 : Colors.transparent),
+          borderRadius: BorderRadius.circular(8),
+          border: Border.all(color: open ? t.lineStrong : Colors.transparent),
+        ),
+        child: Row(mainAxisSize: MainAxisSize.min, children: [
+          SizedBox(
+            width: 30,
+            height: 30,
+            child: CustomPaint(
+              painter: _Ring(s.phase == SendPhase.sending ? frac : 1, color, t.bg3),
+              child: Center(child: Icon(icon, size: 16, color: color)),
+            ),
+          ),
+          const SizedBox(width: 6),
+          Text(text, style: t.numSmall.copyWith(color: t.text, fontWeight: FontWeight.w600)),
+        ]),
+      )),
+    );
+  }
+}
+
+class _Ring extends CustomPainter {
+  _Ring(this.frac, this.color, this.track);
+  final double frac;
+  final Color color;
+  final Color track;
+  @override
+  void paint(Canvas c, Size s) {
+    final r = Rect.fromCircle(center: s.center(Offset.zero), radius: s.width / 2 - 2);
+    final p = Paint()
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 3
+      ..strokeCap = StrokeCap.round;
+    c.drawArc(r, 0, 6.2832, false, p..color = track);
+    c.drawArc(r, -1.5708, 6.2832 * frac, false, p..color = color);
+  }
+
+  @override
+  bool shouldRepaint(_Ring o) => o.frac != frac || o.color != color;
 }

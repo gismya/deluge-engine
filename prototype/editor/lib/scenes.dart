@@ -86,6 +86,10 @@ void _synth(EditorModel m, Layout l) {
 
 final scenes = <Scene>[
   Scene('kit-drum', 'Kit · a drum', (m) => _kit(m), variant: VariantKind.drums),
+  Scene('kit-drums-collapsed', 'Kit · drum column as a rail', (m) {
+    _kit(m, sel: 1);
+    m.drumsCollapsed = true;
+  }),
   Scene('kit-fx', 'Kit · Kit FX', (m) {
     _kit(m);
     m.selectDrum(-1);
@@ -111,6 +115,17 @@ final scenes = <Scene>[
     m.openBrowser(Browse.sample, 0);
     m.importSample();
   }, variant: VariantKind.browser),
+  Scene('new-kit-browse', 'New Kit from a sample · pick', (m) {
+    _synth(m, Layout.modules);
+    m.newKitFromSample();
+    m.highlightFile('Break Loop 02.wav');
+  }),
+  Scene('new-kit', 'New Kit from a sample · made', (m) {
+    _synth(m, Layout.modules);
+    m.newKitFromSample();
+    m.highlightFile('Break Loop 02.wav');
+    m.assignHighlighted();
+  }),
   Scene('sample-loop', 'Sample · loop points', _choirScene),
   Scene('sample-zoom', 'Sample · zoomed ×64', (m) {
     _choirScene(m);
@@ -131,6 +146,11 @@ final scenes = <Scene>[
     _kit(m);
     m.startSend(at: 0.42);
   }, variant: VariantKind.send),
+  Scene('send-collapsed', 'Send · minimized to the top bar', (m) {
+    _kit(m);
+    m.dockCollapsed = true;
+    m.startSend(at: 0.42);
+  }, variant: VariantKind.send),
   Scene('send-clash', 'Send · sample clash', (m) {
     _kit(m);
     m.startSend(clash: true);
@@ -145,6 +165,18 @@ final scenes = <Scene>[
     m.startSend(at: 1);
   }, variant: VariantKind.send),
   Scene('slice', 'Slice · equal slices', _breakScene),
+  Scene('slice-audition', 'Slice · hearing slice 6', (m) {
+    _breakScene(m);
+    m.auditionSlice(5);
+  }),
+  Scene('slice-audition-manual', 'Slice · hearing manual point 3', (m) {
+    _breakScene(m);
+    m.setSliceManual(true);
+    m.slicing!.points
+      ..clear()
+      ..addAll([(0.0, 0), (0.1875, 0), (0.25, 7), (0.5, 0), (0.6875, -5), (0.75, 0), (0.875, 12)]);
+    m.auditionSlice(2);
+  }),
   Scene('slice-manual', 'Slice · manual points', (m) {
     _breakScene(m);
     m.setSliceManual(true);

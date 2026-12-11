@@ -174,7 +174,7 @@ enum SendStyle { dock, dialog }
 const sendStyleNames = {SendStyle.dock: 'Send dock', SendStyle.dialog: 'Send dialog'};
 
 /// What the sample browser is choosing for.
-enum Browse { sample, wavetable }
+enum Browse { sample, wavetable, newKit }
 
 class BrowserState {
   BrowserState(this.purpose, this.osc, this.folder);

@@ -159,16 +159,31 @@ class Hover extends StatefulWidget {
 
 class _HoverState extends State<Hover> {
   bool over = false;
+  bool focused = false;
   @override
   Widget build(BuildContext context) {
-    Widget w = MouseRegion(
-      cursor: widget.onTap != null ? SystemMouseCursors.click : MouseCursor.defer,
-      onEnter: (_) => setState(() => over = true),
-      onExit: (_) => setState(() => over = false),
-      child: GestureDetector(
-        behavior: HitTestBehavior.opaque,
-        onTap: widget.onTap,
-        child: widget.builder(context, over && widget.onTap != null),
+    // Every target is keyboard-reachable too: Tab moves to it, Enter or Space activates it.
+    Widget w = FocusableActionDetector(
+      enabled: widget.onTap != null,
+      onShowFocusHighlight: (v) => setState(() => focused = v),
+      actions: {
+        ActivateIntent: CallbackAction<ActivateIntent>(onInvoke: (_) {
+          widget.onTap?.call();
+          return null;
+        }),
+      },
+      child: MouseRegion(
+        cursor: widget.onTap != null ? SystemMouseCursors.click : MouseCursor.defer,
+        onEnter: (_) => setState(() => over = true),
+        onExit: (_) => setState(() => over = false),
+        child: GestureDetector(
+          behavior: HitTestBehavior.opaque,
+          onTap: widget.onTap,
+          child: Container(
+            foregroundDecoration: focused ? BoxDecoration(borderRadius: BorderRadius.circular(8), border: Border.all(color: Tk.of(context).accent, width: 2)) : null,
+            child: widget.builder(context, (over || focused) && widget.onTap != null),
+          ),
+        ),
       ),
     );
     if (widget.tooltip != null) w = Tooltip(message: widget.tooltip!, child: w);

@@ -128,6 +128,9 @@ class EditorModel extends ChangeNotifier {
   bool get kitFx => kit != null && kit!.sel < 0;
   Drum? get drum => kit == null || kit!.sel < 0 ? null : kit!.drums[kit!.sel];
   DrumPlacement drumPlacement = DrumPlacement.column;
+  // Kept for the session (not across quits), whatever sound is open.
+  bool drumsCollapsed = false; // the drum column is a rail
+  bool dockCollapsed = false; // the send dock lives only as the top bar's send trigger
   BrowserStyle browserStyle = BrowserStyle.pane;
   SendStyle sendStyle = SendStyle.dock;
   bool drillIn = true; // drill-down variant: showing the selected drum's modules
