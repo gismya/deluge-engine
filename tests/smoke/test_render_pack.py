@@ -11,11 +11,15 @@ import os
 import shutil
 import struct
 import subprocess
+import sys
 import tempfile
 import unittest
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(ROOT))  # run as a script too: `tests` and `tools` import from the repo root
+from tests.helpers import build_dir  # noqa: E402
+
 FIRMWARE = Path(os.environ.get("DELUGE_FIRMWARE_DIR", ROOT / "firmware"))  # tools/check.py --firmware-dir
 
 # CC0 presets listed under "Generated files" in firmware/pack/LICENSES.md.
@@ -97,10 +101,6 @@ CC0_KIT_XML = """<?xml version="1.0" encoding="UTF-8"?>
 \t</soundSources>
 </kit>
 """
-
-
-def build_dir():
-    return Path(os.environ.get("DELUGE_ENGINE_BUILD", ROOT / "build/release"))
 
 
 def render_cli(card_folder, cache_dir, preset, out, *, notes=None, midi=None, lead_in=LEAD_IN_S, tail=TAIL_S):

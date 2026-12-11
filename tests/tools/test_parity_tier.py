@@ -5,15 +5,17 @@ repo."""
 import json
 import math
 import os
+import sys
 import tempfile
 import unittest
 from pathlib import Path
 from unittest import mock
 
-from tests.tools.test_parity_metrics import SYNTH, synth
-from tools.parity import driver, metrics, tier
-
 ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(ROOT))  # run as a script too: `tests` and `tools` import from the repo root
+from tests.tools.test_parity_metrics import SYNTH, synth  # noqa: E402
+from tools.parity import driver, metrics, tier  # noqa: E402
+
 FIRMWARE = Path(os.environ.get("DELUGE_FIRMWARE_DIR", ROOT / "firmware"))
 SINE = FIRMWARE / "pack" / "SYNTHS" / "GENERATIVE" / "GEN Sine Sub.XML"
 CLEAN = {m: 0.0 for m in metrics.METRICS}

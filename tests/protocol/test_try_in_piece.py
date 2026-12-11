@@ -19,22 +19,21 @@ import unittest
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(ROOT))  # run as a script too: `tests` and `tools` import from the repo root
 sys.path.insert(0, str(ROOT / "tools"))
 sys.path.insert(0, str(ROOT / "tests/protocol"))
 
 import cc0_card  # noqa: E402
+import engine_client  # noqa: E402
 import test_pieces  # noqa: E402  (its CC0 picks for techno-dub)
-from tests.protocol.test_editor_serve import EditorLive, edit, number, open_path  # noqa: E402
+from tests.protocol.test_editor_serve import EditorLive  # noqa: E402
 from tests.protocol.test_live import DUB, PACK, RENDER_TIMEOUT_S, STEP_TIMEOUT_S, kind  # noqa: E402
 from proto_gen import engine_pb2 as pb  # noqa: E402
+from tests.helpers import files_under  # noqa: E402
 
 PART = 1  # techno-dub's SUB, a Synth Part (test_pieces.PICKS picks GEN Dub Sub for it)
 LENGTH_S = 8.0
 NO_SOUND = "no sound is open"
-
-
-def files_under(folder):
-    return {str(p.relative_to(folder)): p.read_bytes() for p in Path(folder).rglob("*") if p.is_file()}
 
 
 def recipe(sound_pick, seed=5):
@@ -62,9 +61,7 @@ class TryLive(EditorLive):
     def rendered(self, rid, timeout=RENDER_TIMEOUT_S):
         """RenderDone or RenderFailed for `rid`, already received (two renders run at once and finish in either
         order) or waited for."""
-        def ends(m):
-            return kind(m) in ("render_done", "render_failed") and getattr(m, kind(m)).id == rid
-        return next((m for m in self.seen if ends(m)), None) or self.recv_until(ends, timeout=timeout)
+        return self.ended(rid, ("render_done", "render_failed"), timeout)
 
 
 class TryInPieceTests(unittest.TestCase):
@@ -93,13 +90,13 @@ class TryInPieceTests(unittest.TestCase):
 
             # The Editor sound with an edit; the editor pick takes it as it is at the request: the Edit after the
             # RenderPiece isn't in it.
-            opened = live.open(open_path(DUB, name="My Dub"))
+            opened = live.open(engine_client.open_sound_message(path=DUB, name="My Dub", source_path=DUB))
             self.assertTrue(opened.ok, opened.error)
-            live.send(edit(1, [("defaultParams.lpfFrequency", number(0x20000000))]))
+            live.send(engine_client.edit_message(1, [("defaultParams.lpfFrequency", 0x20000000)]))
             self.assertEqual(live.edit_replies(1), [1])
             at_request = live.sound_xml().xml
             live.send(render("E", self.renders / "E.wav", recipe(editor_pick())))
-            live.send(edit(2, [("defaultParams.lpfFrequency", number(0x50000000))]))
+            live.send(engine_client.edit_message(2, [("defaultParams.lpfFrequency", 0x50000000)]))
             self.assertEqual(live.edit_replies(1), [2])
             after = live.sound_xml().xml
             self.assertNotEqual(at_request, after)

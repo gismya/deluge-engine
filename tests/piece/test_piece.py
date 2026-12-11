@@ -19,6 +19,7 @@ ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT))
 from tools import cc0_card  # noqa: E402
 from tools.parity import piece, tempo_grid  # noqa: E402
+from tests.helpers import build_dir  # noqa: E402
 FIRMWARE = Path(os.environ.get("DELUGE_FIRMWARE_DIR", ROOT / "firmware"))  # tools/check.py --firmware-dir
 PACK = FIRMWARE / "pack"
 RENDER_TIMEOUT_S = 300  # ASan renders a 30 s Piece in well under a minute
@@ -44,10 +45,6 @@ PICKS = {
     ("lane", 12): "SYNTHS/GENERATIVE/FX/GEN Fall.XML",
     ("lane", 13): "SYNTHS/GENERATIVE/FX/GEN Impact Boom.XML",
 }
-
-
-def build_dir():
-    return Path(os.environ.get("DELUGE_ENGINE_BUILD", ROOT / "build/release"))
 
 
 def engine_binary():

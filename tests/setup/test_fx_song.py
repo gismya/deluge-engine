@@ -15,8 +15,8 @@ import unittest
 from pathlib import Path
 
 from tests.core.test_engine import make_cc0_card_with_kit
-from tests.setup.test_setup import (_acf_peak, build_dir, db, engine_binary, env_delta, read_wav24, rms, seg,
-                                    write_midi)
+from tests.helpers import build_dir
+from tests.setup.test_setup import (_acf_peak, db, engine_binary, env_delta, read_wav24, rms, seg, write_midi)
 
 ROOT = Path(__file__).resolve().parents[2]
 FIXTURE = ROOT / "tests/fixtures/fx-song"
