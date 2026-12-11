@@ -3,11 +3,13 @@
 // firmware with MidiActivity throttled per channel, the MIDI half of SetDevices and Devices, Freeze, the card change.
 // E44 (spec-v2 §5, §10.3): the editor's commands, one reply per Edit in order, the recovery copy, and the Editor sound
 // kept across a live Piece. E45 (spec-v2 §6): SaveSound in the queue's order, its path checks and `exists`, the copy
-// into a temporary card folder, the refresh after SoundSaved, and late files copied into the overlay.
+// into a temporary card folder, the refresh after SoundSaved, and late files copied into the overlay. E64: the
+// LiveEditor on its own, through the LiveThread seam, with a fake live thread whose jobs run when the test says.
 // The real firmware behind it is tested end to end by tests/protocol/test_live.py.
 
 #include "server/card_folder.h"
 #include "server/devices.h"
+#include "server/live_editor.h"
 #include "server/live_handler.h"
 
 #include <algorithm>
@@ -15,10 +17,12 @@
 #include <chrono>
 #include <condition_variable>
 #include <cstdio>
+#include <deque>
 #include <filesystem>
 #include <fstream>
 #include <functional>
 #include <mutex>
+#include <optional>
 #include <string>
 #include <sys/stat.h>
 #include <thread>
@@ -80,6 +84,10 @@ public:
 	size_t size() {
 		std::lock_guard<std::mutex> lock(mutex_);
 		return sent_.size();
+	}
+	std::vector<epb::FromEngine> all() {
+		std::lock_guard<std::mutex> lock(mutex_);
+		return sent_;
 	}
 
 private:
@@ -1825,6 +1833,364 @@ void testTryInPiece() {
 	CHECK(failed("R6", "no sound is open"));
 }
 
+// ---- E64: the LiveEditor on its own, through the LiveThread seam.
+
+// The live thread for a LiveEditor without a LiveHandler: queued jobs wait until the test runs them, on its own
+// thread, so a job's place in the queue, a cancel that finds it still queued and the recovery copy's due time are
+// tested without holding the firmware or waiting out a delay.
+class FakeLiveThread final : public srv::LiveThread {
+public:
+	void enqueue(std::function<void()> job) override {
+		std::lock_guard<std::mutex> lock(mutex_);
+		jobs_.push_back(std::move(job));
+	}
+	bool stopping() override { return stop.load(); }
+	bool booted() const override { return isBooted.load(); }
+	bool piecePlaying() const override { return piece; }
+	srv::MessageSender* sender() const override { return client; }
+	std::optional<std::string> bringInLateFile(const std::string& cardPath) override {
+		lateAsked.push_back(cardPath);
+		return lateAnswer;
+	}
+	std::string liveCard() const override { return card; }
+	void overlayHolds(const std::string& path, std::optional<cf::Stamp> stamp) override { held.emplace_back(path, stamp); }
+
+	size_t queued() {
+		std::lock_guard<std::mutex> lock(mutex_);
+		return jobs_.size();
+	}
+	// Runs the jobs queued so far, in order. Returns how many ran.
+	size_t run() {
+		std::deque<std::function<void()>> now;
+		{
+			std::lock_guard<std::mutex> lock(mutex_);
+			now.swap(jobs_);
+		}
+		for (std::function<void()>& job : now) {
+			job();
+		}
+		return now.size();
+	}
+
+	std::atomic<bool> stop{false};
+	std::atomic<bool> isBooted{true};
+	bool piece = false;
+	srv::MessageSender* client = nullptr;
+	std::optional<std::string> lateAnswer = std::string(); // what bringInLateFile answers: nothing to copy
+	std::vector<std::string> lateAsked;
+	std::string card;
+	std::vector<std::pair<std::string, std::optional<cf::Stamp>>> held; // overlayHolds' calls
+
+private:
+	std::mutex mutex_;
+	std::deque<std::function<void()>> jobs_;
+};
+
+// What went out, one word or two each: "opened ok", "changed 3", "xml <sound v=1/> 3", "error edit", ...
+std::string describe(const epb::FromEngine& m) {
+	switch (m.kind_case()) {
+	case epb::FromEngine::kSoundOpened:
+		return std::string("opened ") + (m.sound_opened().ok() ? "ok" : "failed")
+		       + (m.sound_opened().engine_initiated() ? " engine" : "");
+	case epb::FromEngine::kSoundChanged:
+		return "changed " + std::to_string(m.sound_changed().seq());
+	case epb::FromEngine::kSoundXml:
+		return "xml " + m.sound_xml().xml() + " " + std::to_string(m.sound_xml().seq());
+	case epb::FromEngine::kError:
+		return "error " + m.error().command();
+	case epb::FromEngine::kRenderFailed:
+		return "render failed " + m.render_failed().id() + " " + m.render_failed().error();
+	case epb::FromEngine::kRollFailed:
+		return "roll failed " + m.roll_failed().id() + " " + m.roll_failed().error();
+	case epb::FromEngine::kSoundSaved:
+		return "saved " + m.sound_saved().path() + (m.sound_saved().ok() ? "" : " " + m.sound_saved().error());
+	default:
+		return "other";
+	}
+}
+
+struct EditorRig {
+	FakeFirmware firmware;
+	NextHandler next;
+	RecordingSender sender;
+	FakeLiveThread live;
+	std::vector<std::pair<std::string, std::string>> rolls; // config.roll's calls: the Roll's id, the base XML
+	std::unique_ptr<srv::LiveEditor> editor;
+
+	EditorRig() {
+		live.client = &sender;
+		srv::LiveEditorConfig config;
+		config.roll = [this](const epb::Roll& roll, const std::string& base, srv::MessageSender&) {
+			rolls.emplace_back(roll.id(), base);
+		};
+		editor = std::make_unique<srv::LiveEditor>(firmware, live, next, std::move(config));
+	}
+
+	bool send(const epb::ToEngine& msg) { return editor->handle(msg, sender); }
+	// What went out from `from` on.
+	std::vector<std::string> sent(size_t from = 0) {
+		std::vector<std::string> out;
+		const std::vector<epb::FromEngine> all = sender.all();
+		for (size_t i = from; i < all.size(); ++i) {
+			out.push_back(describe(all[i]));
+		}
+		return out;
+	}
+	bool openSound(const std::string& path = "SYNTHS/A.XML") {
+		epb::ToEngine m;
+		m.mutable_open_sound()->set_path(path);
+		m.mutable_open_sound()->set_name("A");
+		m.mutable_open_sound()->set_source_path(path);
+		return send(m);
+	}
+	bool edit(uint64_t seq, const std::string& name, int64_t value) {
+		epb::ToEngine m;
+		m.mutable_edit()->set_seq(seq);
+		auto* v = m.mutable_edit()->add_settings();
+		v->set_name(name);
+		v->mutable_value()->set_number(value);
+		return send(m);
+	}
+	bool getSoundXml() {
+		epb::ToEngine m;
+		m.mutable_get_sound_xml();
+		return send(m);
+	}
+	bool closeSound() {
+		epb::ToEngine m;
+		m.mutable_close_sound();
+		return send(m);
+	}
+	bool roll(const std::string& id, const std::string& area = {}) {
+		epb::ToEngine m;
+		m.mutable_roll()->set_id(id);
+		m.mutable_roll()->set_template_id("pad");
+		if (!area.empty()) {
+			m.mutable_roll()->set_area(area);
+		}
+		return send(m);
+	}
+	bool cancelRender(const std::string& id) {
+		epb::ToEngine m;
+		m.mutable_cancel_render()->set_id(id);
+		return send(m);
+	}
+};
+
+// What the editor takes, and what it hands back to the LiveHandler to pass on: a RenderPiece with no editor pick, a
+// CancelRender of none queued, a whole roll and a wrong area roll. Its own messages wait in the queue: nothing goes out
+// before their turn.
+void testEditorTakesAndPassesOn() {
+	EditorRig rig;
+	epb::ToEngine plain = editorRender("P");
+	plain.mutable_render_piece()->mutable_recipe()->mutable_picks()->RemoveLast();
+	CHECK(srv::LiveEditor::takes(editorRender("E")));
+	CHECK(!srv::LiveEditor::takes(plain));
+	epb::ToEngine msg;
+	msg.mutable_roll()->set_id("r");
+	CHECK(!srv::LiveEditor::takes(msg));
+	msg.mutable_cancel_render()->set_id("r");
+	CHECK(!srv::LiveEditor::takes(msg));
+	msg.mutable_save_sound()->set_path("SYNTHS/S.XML");
+	CHECK(srv::LiveEditor::takes(msg));
+	msg.mutable_note();
+	CHECK(!srv::LiveEditor::takes(msg) && !rig.send(msg));
+
+	CHECK(!rig.send(plain));
+	CHECK(!rig.cancelRender("nothing-queued"));
+	CHECK(!rig.roll("whole"));
+	CHECK(!rig.roll("lfo", "lfo")); // no such area: the PiecesHandler says why
+	CHECK(rig.live.queued() == 0 && rig.sender.size() == 0);
+
+	CHECK(rig.openSound() && rig.edit(1, "v", 2) && rig.getSoundXml() && rig.closeSound());
+	CHECK(rig.live.queued() == 4 && rig.sender.size() == 0 && rig.firmware.ran().empty());
+	CHECK(rig.live.run() == 4);
+	CHECK((rig.sent() == std::vector<std::string>{"opened ok", "changed 1", "xml <sound v=2/> 1"}));
+	CHECK((rig.firmware.ran() == std::vector<std::string>{"open SYNTHS/A.XML", "edit 1", "write _ENGINE/EDITOR.XML",
+	                                                      "close"}));
+}
+
+// Before the firmware runs, each job refuses when its turn comes, with the LiveHandler's words; CloseSound says
+// nothing. The firmware is never asked.
+void testEditorBeforeBoot() {
+	EditorRig rig;
+	rig.live.isBooted = false;
+	rig.openSound();
+	rig.edit(1, "v", 2);
+	rig.getSoundXml();
+	rig.send(saveSound("SYNTHS/S.XML", false));
+	rig.closeSound();
+	rig.live.run();
+	CHECK((rig.sent()
+	       == std::vector<std::string>{"error open_sound", "error edit", "error get_sound_xml", "error save_sound"}));
+	for (const epb::FromEngine& m : rig.sender.all()) {
+		CHECK(m.error().message() == srv::kNotRunning);
+	}
+	CHECK(rig.firmware.ran().empty());
+}
+
+// OpenSound by path asks the live thread for a late file first: a file it couldn't copy answers SoundOpened{ok false}
+// with why, without the firmware; shutting down meanwhile answers nothing. An open from XML names no card file.
+void testEditorLateFileBeforeOpen() {
+	EditorRig rig;
+	rig.live.lateAnswer = "the card folder's SYNTHS/A.XML couldn't be read: denied";
+	rig.openSound();
+	rig.live.run();
+	CHECK((rig.live.lateAsked == std::vector<std::string>{"SYNTHS/A.XML"}));
+	CHECK((rig.sent() == std::vector<std::string>{"opened failed"}));
+	CHECK(rig.sender.all()[0].sound_opened().error() == *rig.live.lateAnswer);
+	rig.live.lateAnswer.reset();
+	rig.openSound();
+	rig.live.run();
+	CHECK(rig.sender.size() == 1 && rig.firmware.ran().empty());
+	epb::ToEngine fromXml;
+	fromXml.mutable_open_sound()->set_xml("<sound v=7/>");
+	rig.send(fromXml);
+	rig.live.run();
+	CHECK(rig.live.lateAsked.size() == 2);
+	CHECK((rig.sent(1) == std::vector<std::string>{"opened ok"}));
+}
+
+// The recovery copy's due time (spec-v2 §5.7), read by the live thread's wait: none until an edit changes the preset
+// (a try-unsaved value never does); a copy then clears it, and so do GetSoundXml and CloseSound.
+void testEditorRecoveryDue() {
+	EditorRig rig;
+	rig.openSound();
+	rig.live.run();
+	CHECK(!rig.editor->recoveryDue());
+	rig.edit(1, "v", 1);                      // changes nothing
+	rig.edit(2, "song.reverb.roomSize", 50); // not in the file
+	rig.live.run();
+	CHECK(!rig.editor->recoveryDue());
+	const auto before = std::chrono::steady_clock::now();
+	rig.edit(3, "v", 5);
+	rig.live.run();
+	CHECK(rig.editor->recoveryDue() && *rig.editor->recoveryDue() >= before + 1000ms);
+	const size_t at = rig.sender.size();
+	rig.editor->runRecoveryCopy();
+	CHECK(!rig.editor->recoveryDue());
+	CHECK((rig.sent(at) == std::vector<std::string>{"xml <sound v=5/> 3"}));
+	rig.editor->runRecoveryCopy(); // nothing changed since: no copy
+	CHECK(rig.sender.size() == at + 1);
+	rig.edit(4, "v", 6);
+	rig.live.run();
+	CHECK(rig.editor->recoveryDue());
+	rig.getSoundXml();
+	rig.live.run();
+	CHECK(!rig.editor->recoveryDue());
+	rig.edit(5, "v", 7);
+	rig.closeSound();
+	rig.live.run();
+	CHECK(!rig.editor->recoveryDue());
+	rig.editor->runRecoveryCopy();
+	CHECK((rig.sent(at + 1) == std::vector<std::string>{"changed 4", "xml <sound v=6/> 4", "changed 5"}));
+}
+
+// A RenderPiece with an editor pick and an area roll wait in the queue: a CancelRender, or any newer Roll, answers
+// one still there at once, and its job then ends with no reply and hands nothing on.
+void testEditorQueuedRenderAndRoll() {
+	EditorRig rig;
+	rig.openSound();
+	rig.live.run();
+	const size_t at = rig.sender.size();
+	CHECK(rig.send(editorRender("R1")));
+	CHECK(rig.send(editorRender("R1"))); // the same id while it waits
+	CHECK(rig.cancelRender("R1"));
+	CHECK(rig.send(editorRender("R1"))); // free again
+	CHECK(rig.roll("A1", "filter"));
+	CHECK(rig.roll("A2", "filter"));
+	CHECK(!rig.roll("W")); // a whole roll goes on, after it has cancelled A2
+	CHECK(rig.roll("A3", "filter"));
+	CHECK((rig.sent(at)
+	       == std::vector<std::string>{"error render_piece", "render failed R1 cancelled", "roll failed A1 cancelled",
+	                                   "roll failed A2 cancelled"}));
+	CHECK(rig.live.run() == 5); // R1, R1 again, A1, A2, A3
+	CHECK(rig.sender.size() == at + 4);
+	CHECK(rig.next.count(epb::ToEngine::kRenderPiece) == 1);
+	const epb::SoundPick& pick = rig.next.got.back().render_piece().recipe().picks(1);
+	CHECK(pick.has_xml() && pick.xml().name() == "A" && pick.xml().xml() == "<sound v=1/>");
+	CHECK((rig.rolls == std::vector<std::pair<std::string, std::string>>{{"A3", "<sound v=1/>"}}));
+	// With no sound open: the render fails here, the roll goes on with no base.
+	rig.closeSound();
+	rig.send(editorRender("R2"));
+	rig.roll("A4", "filter");
+	rig.live.run();
+	CHECK((rig.sent(at + 4) == std::vector<std::string>{"render failed R2 no sound is open"}));
+	CHECK(rig.rolls.size() == 2 && rig.rolls.back() == std::make_pair(std::string("A4"), std::string()));
+}
+
+// Across a Piece (spec-v2 §5.8), through the LiveHandler's hooks: keepSoundForPiece sends the edits the GUI lacks;
+// while the Piece plays, GetSoundXml, renders and rolls get the kept bytes without the firmware, and Edit is refused;
+// reopenKeptSound opens them again with no SoundOpened. Then CloseSound during a Piece drops them.
+void testEditorAcrossAPiece() {
+	EditorRig rig;
+	rig.openSound();
+	rig.edit(1, "v", 4);
+	rig.live.run();
+	std::string why;
+	CHECK(rig.editor->keepSoundForPiece(&why) && why.empty());
+	CHECK(!rig.editor->recoveryDue());
+	CHECK((rig.sent(2) == std::vector<std::string>{"xml <sound v=4/> 1"}));
+	CHECK(!rig.editor->readBeforeSetup()); // away: a Setup's load reports nothing for it
+	rig.live.piece = true;
+	const size_t writes = countRan(rig.firmware.ran(), "write ");
+	rig.getSoundXml();
+	rig.edit(2, "v", 9);
+	rig.roll("A", "filter");
+	rig.live.run();
+	CHECK(countRan(rig.firmware.ran(), "write ") == writes);
+	CHECK((rig.sent(3) == std::vector<std::string>{"xml <sound v=4/> 1", "error edit"}));
+	CHECK((rig.rolls == std::vector<std::pair<std::string, std::string>>{{"A", "<sound v=4/>"}}));
+	rig.live.piece = false;
+	rig.editor->reopenKeptSound();
+	CHECK(rig.firmware.ran().back() == "open xml <sound v=4/>");
+	CHECK(rig.sender.size() == 5); // no SoundOpened
+	CHECK(rig.editor->readBeforeSetup().has_value());
+
+	CHECK(rig.editor->keepSoundForPiece(&why));
+	CHECK(rig.sender.size() == 5); // nothing new to send
+	rig.live.piece = true;
+	rig.closeSound();
+	rig.getSoundXml();
+	rig.live.run();
+	CHECK((rig.sent(5) == std::vector<std::string>{"error get_sound_xml"}));
+	const size_t ran = rig.firmware.ran().size();
+	rig.live.piece = false;
+	rig.editor->reopenKeptSound();
+	CHECK(rig.firmware.ran().size() == ran);
+}
+
+// A save tells the live thread what the overlay holds: the saved file's stamp once its bytes are in, and the card
+// refresh names the live card.
+void testEditorSaveTellsTheOverlay() {
+	TempCard card;
+	EditorRig rig;
+	rig.live.card = card.dir.string();
+	rig.openSound();
+	rig.live.run();
+	rig.send(saveSound("SYNTHS/NEW.XML", false));
+	rig.live.run();
+	CHECK((rig.sent(1) == std::vector<std::string>{"saved SYNTHS/NEW.XML"}));
+	CHECK(rig.live.held.size() == 1 && rig.live.held[0].first == "SYNTHS/NEW.XML");
+	const core::CardFile saved = card.file("SYNTHS/NEW.XML");
+	CHECK(rig.live.held[0].second && rig.live.held[0].second->size == saved.size && saved.size > 0
+	      && rig.live.held[0].second->mtimeNs == saved.mtimeNs);
+	CHECK(rig.next.count(epb::ToEngine::kSetCard) == 1 && rig.next.got.back().set_card().folder() == card.dir.string());
+}
+
+// A job waiting on the firmware gives up when the live thread stops, and says nothing.
+void testEditorStopsWaiting() {
+	EditorRig rig;
+	rig.openSound();
+	rig.live.run();
+	rig.firmware.hold(true);
+	rig.edit(1, "v", 2);
+	rig.live.stop = true;
+	rig.live.run();
+	CHECK(rig.sender.size() == 1);
+	rig.firmware.hold(false);
+}
+
 int main() {
 	testDevicesReporter();
 	testActivityThrottle();
@@ -1850,6 +2216,14 @@ int main() {
 	testLateFiles();
 	testTryInPiece();
 	testChangesWithoutAnEdit();
+	testEditorTakesAndPassesOn();
+	testEditorBeforeBoot();
+	testEditorLateFileBeforeOpen();
+	testEditorRecoveryDue();
+	testEditorQueuedRenderAndRoll();
+	testEditorAcrossAPiece();
+	testEditorSaveTellsTheOverlay();
+	testEditorStopsWaiting();
 	if (gFailures != 0) {
 		std::fprintf(stderr, "test_live_unit: %d failure(s)\n", gFailures);
 		return 1;

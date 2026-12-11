@@ -341,6 +341,7 @@ add_library(engine_server STATIC
   engine/server/player_handler.cpp
   engine/server/devices.cpp
   engine/server/editor_messages.cpp
+  engine/server/live_editor.cpp
   engine/server/live_handler.cpp
   engine/server/card_folder.cpp
   engine/server/send_handler.cpp
