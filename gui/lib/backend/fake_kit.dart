@@ -427,6 +427,24 @@ class FakeKit {
     );
   }
 
+  /// `LoadDx7Patch` on drum [load]'s `drum` (E54): refused as a whole as
+  /// the Engine refuses it, else the voice's Settings as one edit.
+  pb.FromEngine loadDx7Patch(pb.LoadDx7Patch load) {
+    pb.FromEngine refused(String message) => pb.FromEngine(
+      error: pb.ErrorReply(command: 'load_dx7_patch', message: message),
+    );
+    if (!load.hasDrum()) return refused("a Kit's load needs its drum");
+    final i = load.drum;
+    final d = i < _drums.length ? _drums[i] : null;
+    final drum = d?.editor;
+    if (drum == null) return refused('drum $i isn\'t a sound drum');
+    final error = drum.dx7LoadError(load);
+    if (error != null) return refused(error);
+    return pb.FromEngine(
+      soundChanged: edit(FakeEditor.dx7LoadEdit(load, prefix: _prefix(i))),
+    );
+  }
+
   static final RegExp _drumName = RegExp(r'^soundSources\.(\d+)\.(.+)$');
 
   /// A name's drum and the rest (`soundSources.2.lpfMode`: 2, `lpfMode`);

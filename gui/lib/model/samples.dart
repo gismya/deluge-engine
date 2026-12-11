@@ -11,6 +11,9 @@ import 'package:flutter/foundation.dart';
 /// The card folder samples live under (spec-v2 §13.2).
 const String kSamplesFolder = 'SAMPLES';
 
+/// Where Choose… opens for a wavetable without a file (spec-v2 §13.4).
+const String kWavetablesFolder = 'SAMPLES/WAVETABLES';
+
 /// Where Add sample… copies a file (spec-v2 §13.3).
 const String kImportedFolder = 'SAMPLES/IMPORTED';
 
@@ -30,6 +33,9 @@ const int _kWaveformsKept = 300;
 enum BrowserMode {
   /// Use this sample: assigns it to an oscillator of the shown sound.
   assign,
+
+  /// Use this wavetable: a Wavetable oscillator's file (spec-v2 §13.4).
+  wavetable,
 
   /// New Kit from a sample: Make a Kit opens a one-drum Kit that plays it.
   newKit,
@@ -304,20 +310,21 @@ class SamplesModel extends ChangeNotifier {
 
   /// Opens the browser for oscillator [osc] (or New Kit from a sample), at
   /// [folder], else the folder of the file the oscillator plays, else the
-  /// last folder browsed.
+  /// last folder browsed (for a wavetable, `SAMPLES/WAVETABLES`).
   void openBrowser({
     BrowserMode mode = BrowserMode.assign,
     int osc = 1,
     String? folder,
     String? highlight,
   }) {
-    final playing = mode == BrowserMode.assign
+    editor.dx7.closePicker();
+    final playing = mode != BrowserMode.newKit
         ? editor.value('osc$osc.fileName')?.text ?? ''
         : '';
     final at =
         folder ??
         (playing.isNotEmpty ? folderOf(playing) : null) ??
-        _lastFolder;
+        (mode == BrowserMode.wavetable ? kWavetablesFolder : _lastFolder);
     _browser = SampleBrowser(
       mode: mode,
       osc: osc,
@@ -331,7 +338,9 @@ class SamplesModel extends ChangeNotifier {
   /// Closes the browser when it chooses for the shown sound (another sound
   /// opened, or Kit FX shown).
   void closeAssigning() {
-    if (_browser?.mode == BrowserMode.assign) closeBrowser();
+    if (_browser != null && _browser!.mode != BrowserMode.newKit) {
+      closeBrowser();
+    }
   }
 
   void closeBrowser() {
@@ -364,23 +373,44 @@ class SamplesModel extends ChangeNotifier {
     if (path != null) _audition(path);
   }
 
-  /// Use this sample: sets the oscillator's file to the highlighted one,
-  /// an edit and one undo step (spec-v2 §13.2), and closes the browser.
+  /// Use this sample (or wavetable): sets the oscillator's file to the
+  /// highlighted one, an edit and one undo step (spec-v2 §13.2, §13.4),
+  /// and closes the browser.
   Future<void> useHighlighted() async {
     final b = _browser;
     final path = b?.highlighted;
-    if (b == null || path == null || b.mode != BrowserMode.assign) return;
+    if (b == null || path == null || b.mode == BrowserMode.newKit) return;
     final target = _targetName(b.osc);
     _browser = null;
     notifyListeners();
-    await assign(b.osc, path);
-    editor.onStatus?.call('$target plays ${sampleFileName(path)}');
+    // Said once the Engine took it: a refusal says why instead.
+    await assign(
+      b.osc,
+      path,
+      then: () => editor.onStatus?.call(
+        '$target plays '
+        '${b.mode == BrowserMode.wavetable ? 'the wavetable ' : ''}'
+        '${sampleFileName(path)}',
+      ),
+    );
   }
 
   /// Sets oscillator [osc]'s file (in a Kit, the shown drum's) to card
-  /// [path]: an edit, so one undo step.
-  Future<void> assign(int osc, String path) =>
-      editor.setValue('osc$osc.fileName', pb.Value(text: path));
+  /// [path]: an edit, so one undo step. [then] runs when the Engine has
+  /// taken it.
+  Future<void> assign(int osc, String path, {void Function()? then}) =>
+      editor.setValue(
+        'osc$osc.fileName',
+        pb.Value(text: path),
+        then: then == null
+            ? null
+            : (reply) {
+                final name = editor.drum == null
+                    ? 'osc$osc.fileName'
+                    : 'soundSources.${editor.drum}.osc$osc.fileName';
+                if (!reply.errors.any((e) => e.name == name)) then();
+              },
+      );
 
   /// What plays a sample assigned now: the drum on its note, or the
   /// oscillator.

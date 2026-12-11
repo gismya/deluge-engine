@@ -1,6 +1,8 @@
 import 'package:deluge_engine_gui/backend/backend.dart';
 import 'package:deluge_engine_gui/catalogue/catalogue.g.dart';
 import 'package:deluge_engine_gui/catalogue/values.dart';
+import 'package:deluge_engine_gui/editor/wavetable_panel.dart';
+import 'package:deluge_engine_gui/model/dx7.dart';
 import 'package:deluge_engine_gui/model/editor_model.dart';
 import 'package:deluge_engine_gui/model/samples.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -15,6 +17,86 @@ const kitCapabilities = [
   Capabilities.kits,
   Capabilities.samples,
 ];
+
+/// The capabilities with DX7 banks too (spec-v2 §13.4).
+const dx7Capabilities = [...kitCapabilities, Capabilities.dx7Banks];
+
+/// Opens a Synth from [attrs] (a `<sound>`'s attributes) as [name], shows
+/// Oscillator 1 and plays A1 at velocity 92, as the prototype's goldens.
+Future<EditorEnv> _pumpSynthFrom(
+  WidgetTester tester,
+  Size size,
+  String name,
+  Map<String, String> attrs, {
+  String cables = '',
+}) async {
+  final env = await pumpEditor(
+    tester,
+    size: size,
+    capabilities: dx7Capabilities,
+  );
+  final e = env.model.editor;
+  await e.open(
+    xml:
+        '<sound ${attrs.entries.map((a) => '${a.key}="${a.value}"').join(' ')}>'
+        '$cables</sound>',
+    name: name,
+    sourcePath: 'SYNTHS/$name.XML',
+  );
+  e.selectModule('Oscillator 1');
+  await env.settle();
+  return env;
+}
+
+Future<void> _playA1(EditorEnv env) async {
+  await env.model.editor.playNote(45, on: true, velocity: 92);
+  env.backend.setVoices(2);
+  await env.settle();
+}
+
+/// The prototype's wavetable state: Glass Table's oscillator 1 plays Glass
+/// Steps at wave index 18 (cycle 24 of 64), with LFO 2 into it, the wave
+/// index row selected.
+Future<EditorEnv> pumpWavetable(WidgetTester tester, Size size) async {
+  final index = waveIndexName(1);
+  final s = settingNamed(index)!;
+  final env = await _pumpSynthFrom(
+    tester,
+    size,
+    'Glass Table',
+    {
+      'osc1.type': 'wavetable',
+      'osc1.fileName': 'SAMPLES/WAVETABLES/Glass Steps.wav',
+      'osc1.sampleRanges': '1',
+      index: '${storedNumber(s, 18)}',
+      'osc2.type': 'analogSaw',
+    },
+    cables:
+        '<patchCable source="lfo2" destination="$index" amount="343597384"/>',
+  );
+  env.model.editor.selectSetting(index);
+  await _playA1(env);
+  return env;
+}
+
+/// The prototype's DX7 state: Felt Keys DX's oscillator 1 plays voice 31 of
+/// Hand Made 1.SYX, operator 3 shown.
+Future<EditorEnv> pumpDx7(WidgetTester tester, Size size) async {
+  final env = await _pumpSynthFrom(tester, size, 'Felt Keys DX', {
+    'osc1.type': 'dx7',
+    'osc2.type': 'sine',
+  });
+  final e = env.model.editor;
+  e.dx7.openPicker();
+  await env.settle();
+  await e.dx7.load('DX7/Hand Made 1.SYX', 30);
+  await env.settle();
+  await env.tester.pump(kDx7TryLength);
+  await env.settle();
+  e.dx7.selectOp(3);
+  await _playA1(env);
+  return env;
+}
 
 /// Add sample…'s picker in the goldens: a file in Downloads.
 class GoldenSamplePicker implements SampleFilePicker {
@@ -192,6 +274,36 @@ void main() {
       await _golden('sample-loop-${_tag(size)}');
     });
   }
+
+  for (final size in _sizes) {
+    testWidgets('wavetable-${_tag(size)}', (tester) async {
+      await pumpWavetable(tester, size);
+      await _golden('wavetable-${_tag(size)}');
+    });
+
+    testWidgets('dx7-bank-${_tag(size)}', (tester) async {
+      await pumpDx7(tester, size);
+      await _golden('dx7-bank-${_tag(size)}');
+    });
+
+    testWidgets('dx7-edit-${_tag(size)}', (tester) async {
+      final env = await pumpDx7(tester, size);
+      final e = env.model.editor;
+      e.dx7.closePicker();
+      e.selectSetting('$kDx7Patch.op3.outputLevel');
+      await env.settle();
+      await _golden('dx7-edit-${_tag(size)}');
+    });
+  }
+
+  testWidgets('wavetable-browse-1440x900', (tester) async {
+    final env = await pumpWavetable(tester, const Size(1440, 900));
+    final s = env.model.editor.samples;
+    s.openBrowser(mode: BrowserMode.wavetable);
+    s.highlight('SAMPLES/WAVETABLES/Reed Morph.wav');
+    await env.settle();
+    await _golden('wavetable-browse-1440x900');
+  });
 
   testWidgets('sample-zoom-1440x900', (tester) async {
     final env = await pumpSampleSynth(tester, const Size(1440, 900));

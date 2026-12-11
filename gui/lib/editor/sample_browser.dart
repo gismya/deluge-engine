@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:deluge_engine_gui/editor/waveform.dart';
+import 'package:deluge_engine_gui/editor/wavetable_panel.dart';
 import 'package:deluge_engine_gui/model/editor_model.dart';
 import 'package:deluge_engine_gui/model/samples.dart';
 import 'package:deluge_engine_gui/proto/engine.pb.dart' as pb;
@@ -97,13 +98,18 @@ class SampleBrowserView extends StatelessWidget {
     final t = AppTokens.of(context);
     final e = editor;
     final newKit = b.mode == BrowserMode.newKit;
+    final wavetable = b.mode == BrowserMode.wavetable;
     final d = e.drum;
     final forWhat = newKit
         ? 'a Kit with one drum that plays it, ready to slice'
         : 'for ${d != null ? e.drumName(d) : e.name}  ·  Oscillator ${b.osc}';
     return Row(
       children: [
-        Icon(Icons.photo_library_outlined, size: 24, color: t.text3),
+        Icon(
+          wavetable ? Icons.view_in_ar_outlined : Icons.photo_library_outlined,
+          size: 24,
+          color: t.text3,
+        ),
         const SizedBox(width: 12),
         Expanded(
           child: Column(
@@ -111,7 +117,11 @@ class SampleBrowserView extends StatelessWidget {
             mainAxisSize: MainAxisSize.min,
             children: [
               Text(
-                newKit ? 'New Kit from a sample' : 'Choose a sample',
+                newKit
+                    ? 'New Kit from a sample'
+                    : wavetable
+                    ? 'Choose a wavetable'
+                    : 'Choose a sample',
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
                 style: t.title.copyWith(fontSize: 20),
@@ -126,7 +136,7 @@ class SampleBrowserView extends StatelessWidget {
             ],
           ),
         ),
-        if (!newKit)
+        if (b.mode == BrowserMode.assign)
           AppButton(
             wide ? 'Add sample…' : 'Add…',
             key: const ValueKey('browser-add'),
@@ -403,6 +413,7 @@ class _Preview extends StatelessWidget {
     final path = browser.highlighted;
     final wave = path == null ? null : s.waveform(path);
     final newKit = browser.mode == BrowserMode.newKit;
+    final wavetable = browser.mode == BrowserMode.wavetable;
     final done = path != null && path == browser.added;
     final Widget action;
     if (newKit) {
@@ -427,7 +438,7 @@ class _Preview extends StatelessWidget {
       );
     } else {
       action = AppButton(
-        'Use this sample',
+        wavetable ? 'Use this wavetable' : 'Use this sample',
         key: const ValueKey('browser-use'),
         icon: Icons.check_rounded,
         kind: BtnKind.primary,
@@ -457,6 +468,8 @@ class _Preview extends StatelessWidget {
                 ? 'Tap a file to hear it'
                 : s.waveformError(path) != null
                 ? 'No waveform: ${s.waveformError(path)}'
+                : wavetable
+                ? wavetableFacts(wave, s.sizeOf(path))
                 : sampleFacts(wave, s.sizeOf(path)),
             maxLines: 1,
             overflow: TextOverflow.ellipsis,
@@ -464,22 +477,29 @@ class _Preview extends StatelessWidget {
           ),
           const SizedBox(height: 10),
           Expanded(
-            child: Container(
-              decoration: BoxDecoration(
-                color: t.bg0,
-                borderRadius: BorderRadius.circular(6),
-                border: Border.all(color: t.line),
-              ),
-              child: CustomPaint(
-                painter: WaveformPainter(
-                  wave: wave,
-                  from: 0,
-                  to: wave?.frames.toInt() ?? 0,
-                  color: t.accent,
-                  centreLine: t.line,
-                ),
-              ),
-            ),
+            // A wavetable shows its cycles, the oscillator's wave index lit.
+            child: wavetable && path != null && cyclesOf(wave) > 0
+                ? WavetableView(
+                    samples: s,
+                    path: path,
+                    fraction: waveIndexFraction(editor, browser.osc),
+                  )
+                : Container(
+                    decoration: BoxDecoration(
+                      color: t.bg0,
+                      borderRadius: BorderRadius.circular(6),
+                      border: Border.all(color: t.line),
+                    ),
+                    child: CustomPaint(
+                      painter: WaveformPainter(
+                        wave: wave,
+                        from: 0,
+                        to: wave?.frames.toInt() ?? 0,
+                        color: t.accent,
+                        centreLine: t.line,
+                      ),
+                    ),
+                  ),
           ),
           const SizedBox(height: 8),
           Row(

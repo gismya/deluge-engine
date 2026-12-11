@@ -170,6 +170,12 @@ test. The protocol's generated Dart names are in [protocol-serve.md](protocol-se
 - **A sample Setting shows only with a file loaded:** the fake hides an oscillator's markers, repeat mode and
   transpose until `osc<n>.fileName` is set, so a test that needs one sets the file (the fake loads it), not just
   `osc<n>.type = sample`. (G32)
+- **`setValue` returns once the Edit is sent, not answered:** a status that says the Engine took a value (Use this
+  sample's "plays …") goes in `setValue(…, then:)`, which runs with the `SoundChanged` and never for an Edit refused as
+  a whole or not sent. A refused file comes back in that reply's `errors`, under its full name. (G33)
+- **The DX7 view puts about 40 rows under Oscillator 1's Type,** so the module's later rows (the engine version, the
+  transpose) lie past the detail pane's 4000 px build cache: a test scrolls to them (`scrollUntilVisible`) before
+  finding them. (G33)
 - **`KitChanged` has no seq:** the model matches it to the oldest `EditKit` in `_inFlight`, and gives each `EditKit`
   a GUI-only seq (`++_seq`, never sent) so `currentXml`'s waiters and the undo queue wait for it too. The next `Edit`'s
   seq then skips one; serve doesn't mind gaps. (G31)
