@@ -252,6 +252,36 @@ extension BackendCommands on Backend {
   Future<void> getSoundXml() =>
       send(pb.ToEngine(getSoundXml: pb.GetSoundXml()));
 
+  /// EditKit (spec-v2 §13.1): a drum after drum [after] (-1: first), from
+  /// [xml] (one drum element, such as a `KitChanged.removed_xml`) or, without,
+  /// the firmware's new drum; [selected] makes it the Kit's selected drum (the
+  /// undo of a remove passes back its `removed_selected`). One reply:
+  /// KitChanged or ErrorReply{edit_kit}.
+  Future<void> addDrum({int after = -1, String? xml, bool selected = false}) =>
+      send(
+        pb.ToEngine(
+          editKit: pb.EditKit(
+            addDrum: xml == null
+                ? pb.AddDrum(after: after, selected: selected)
+                : pb.AddDrum(after: after, xml: xml, selected: selected),
+          ),
+        ),
+      );
+
+  Future<void> removeDrum(int index) => send(
+        pb.ToEngine(
+          editKit: pb.EditKit(removeDrum: pb.RemoveDrum(index: index)),
+        ),
+      );
+
+  Future<void> moveDrum({required int from, required int to}) => send(
+        pb.ToEngine(
+          editKit: pb.EditKit(
+            moveDrum: pb.MoveDrum(fromIndex: from, toIndex: to),
+          ),
+        ),
+      );
+
   Future<void> saveSound({required String path, bool overwrite = false}) =>
       send(
         pb.ToEngine(

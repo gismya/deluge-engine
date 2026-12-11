@@ -36,6 +36,8 @@ const char* commandName(const proto::ToEngine& msg) {
 		return "close_sound";
 	case proto::ToEngine::kEdit:
 		return "edit";
+	case proto::ToEngine::kEditKit:
+		return "edit_kit";
 	case proto::ToEngine::kGetSoundXml:
 		return "get_sound_xml";
 	case proto::ToEngine::kSaveSound:

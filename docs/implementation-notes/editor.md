@@ -42,6 +42,18 @@ Part of the [implementation notes](../implementation-notes.md): the settings cat
 - **`test_editor --engine` leaves GEN Sine Sub silent in its overlay:** testSaveAndLateFiles saves it with the volume
   at its minimum, so a later test in that process that needs sound opens another one. (E51)
 
+- **`SoundEditor::setup` on a Kit edits `kit->selectedDrum`, or the Kit itself when `setupKitGlobalFXMenu` is set**,
+  and the Kit items' `isRelevant()`s read the same two (`editingKitRow()`, `editingKitAffectEntire()`): the menu route
+  sets both around every item (`KitSelection`) and puts them back. (E52)
+- **Kit FX has no patch cable set** (the clip's ParamManager holds the Kit's unpatched GlobalEffectable params, whose
+  IDs aren't a Sound's): `getPatchCableSet()` is null there, so never read cables for Kit FX. (E52)
+- **A drum with no `<patchCables>` reads with none**, unlike a Synth, which gets the default aftertouch and y cables.
+  (E52)
+- **A drum's arp settings are its own** (`Drum::arpSettings`); a Synth's, and Kit FX's, are the clip's. (E52)
+- **A Kit file's `<selectedDrumIndex>` comes after `</soundSources>`**, and `Kit::getDrumFromIndex` reads an index past
+  the end as the first drum: a drum-list rewrite must move the index with its drum, or undo isn't byte-exact.
+  (E52)
+
 ## Starting sounds (`engine/roll/`, `templates/`)
 
 - **A preset with no `<patchCables>` element reads with the firmware's default cables** (aftertouch → volume, y →

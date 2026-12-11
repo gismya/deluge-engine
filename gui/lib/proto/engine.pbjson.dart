@@ -20,14 +20,14 @@ const ProtocolVersion$json = {
   '1': 'ProtocolVersion',
   '2': [
     {'1': 'PROTOCOL_VERSION_UNSPECIFIED', '2': 0},
-    {'1': 'PROTOCOL_VERSION_CURRENT', '2': 2},
+    {'1': 'PROTOCOL_VERSION_CURRENT', '2': 3},
   ],
 };
 
 /// Descriptor for `ProtocolVersion`. Decode as a `google.protobuf.EnumDescriptorProto`.
 final $typed_data.Uint8List protocolVersionDescriptor = $convert.base64Decode(
     'Cg9Qcm90b2NvbFZlcnNpb24SIAocUFJPVE9DT0xfVkVSU0lPTl9VTlNQRUNJRklFRBAAEhwKGF'
-    'BST1RPQ09MX1ZFUlNJT05fQ1VSUkVOVBAC');
+    'BST1RPQ09MX1ZFUlNJT05fQ1VSUkVOVBAD');
 
 @$core.Deprecated('Use toEngineDescriptor instead')
 const ToEngine$json = {
@@ -222,6 +222,15 @@ const ToEngine$json = {
       '9': 0,
       '10': 'roll'
     },
+    {
+      '1': 'edit_kit',
+      '3': 22,
+      '4': 1,
+      '5': 11,
+      '6': '.deluge.engine.proto.EditKit',
+      '9': 0,
+      '10': 'editKit'
+    },
   ],
   '8': [
     {'1': 'kind'},
@@ -253,7 +262,8 @@ final $typed_data.Uint8List toEngineDescriptor = $convert.base64Decode(
     'ZBJJCg5zZW5kX3RvX2RlbHVnZRgTIAEoCzIhLmRlbHVnZS5lbmdpbmUucHJvdG8uU2VuZFRvRG'
     'VsdWdlSABSDHNlbmRUb0RlbHVnZRJCCgtjYW5jZWxfc2VuZBgUIAEoCzIfLmRlbHVnZS5lbmdp'
     'bmUucHJvdG8uQ2FuY2VsU2VuZEgAUgpjYW5jZWxTZW5kEi8KBHJvbGwYFSABKAsyGS5kZWx1Z2'
-    'UuZW5naW5lLnByb3RvLlJvbGxIAFIEcm9sbEIGCgRraW5k');
+    'UuZW5naW5lLnByb3RvLlJvbGxIAFIEcm9sbBI5CghlZGl0X2tpdBgWIAEoCzIcLmRlbHVnZS5l'
+    'bmdpbmUucHJvdG8uRWRpdEtpdEgAUgdlZGl0S2l0QgYKBGtpbmQ=');
 
 @$core.Deprecated('Use fromEngineDescriptor instead')
 const FromEngine$json = {
@@ -475,6 +485,15 @@ const FromEngine$json = {
       '9': 0,
       '10': 'rollFailed'
     },
+    {
+      '1': 'kit_changed',
+      '3': 25,
+      '4': 1,
+      '5': 11,
+      '6': '.deluge.engine.proto.KitChanged',
+      '9': 0,
+      '10': 'kitChanged'
+    },
   ],
   '8': [
     {'1': 'kind'},
@@ -511,7 +530,8 @@ final $typed_data.Uint8List fromEngineDescriptor = $convert.base64Decode(
     '4KCXRlbXBsYXRlcxgWIAEoCzIeLmRlbHVnZS5lbmdpbmUucHJvdG8uVGVtcGxhdGVzSABSCXRl'
     'bXBsYXRlcxI8Cglyb2xsX2RvbmUYFyABKAsyHS5kZWx1Z2UuZW5naW5lLnByb3RvLlJvbGxEb2'
     '5lSABSCHJvbGxEb25lEkIKC3JvbGxfZmFpbGVkGBggASgLMh8uZGVsdWdlLmVuZ2luZS5wcm90'
-    'by5Sb2xsRmFpbGVkSABSCnJvbGxGYWlsZWRCBgoEa2luZA==');
+    'by5Sb2xsRmFpbGVkSABSCnJvbGxGYWlsZWQSQgoLa2l0X2NoYW5nZWQYGSABKAsyHy5kZWx1Z2'
+    'UuZW5naW5lLnByb3RvLktpdENoYW5nZWRIAFIKa2l0Q2hhbmdlZEIGCgRraW5k');
 
 @$core.Deprecated('Use setCardDescriptor instead')
 const SetCard$json = {
@@ -1652,6 +1672,14 @@ const SoundOpened$json = {
     },
     {'1': 'warnings', '3': 10, '4': 3, '5': 9, '10': 'warnings'},
     {'1': 'engine_initiated', '3': 11, '4': 1, '5': 8, '10': 'engineInitiated'},
+    {
+      '1': 'drums',
+      '3': 12,
+      '4': 3,
+      '5': 11,
+      '6': '.deluge.engine.proto.Drum',
+      '10': 'drums'
+    },
   ],
 };
 
@@ -1664,7 +1692,8 @@ final $typed_data.Uint8List soundOpenedDescriptor = $convert.base64Decode(
     'UGF0Y2hDYWJsZVIGY2FibGVzEjoKBmhpZGRlbhgIIAMoCzIiLmRlbHVnZS5lbmdpbmUucHJvdG'
     '8uSGlkZGVuU2V0dGluZ1IGaGlkZGVuEj0KB29wdGlvbnMYCSADKAsyIy5kZWx1Z2UuZW5naW5l'
     'LnByb3RvLlNldHRpbmdPcHRpb25zUgdvcHRpb25zEhoKCHdhcm5pbmdzGAogAygJUgh3YXJuaW'
-    '5ncxIpChBlbmdpbmVfaW5pdGlhdGVkGAsgASgIUg9lbmdpbmVJbml0aWF0ZWQ=');
+    '5ncxIpChBlbmdpbmVfaW5pdGlhdGVkGAsgASgIUg9lbmdpbmVJbml0aWF0ZWQSLwoFZHJ1bXMY'
+    'DCADKAsyGS5kZWx1Z2UuZW5naW5lLnByb3RvLkRydW1SBWRydW1z');
 
 @$core.Deprecated('Use settingChangeDescriptor instead')
 const SettingChange$json = {
@@ -1822,6 +1851,168 @@ const SoundXml$json = {
 /// Descriptor for `SoundXml`. Decode as a `google.protobuf.DescriptorProto`.
 final $typed_data.Uint8List soundXmlDescriptor = $convert.base64Decode(
     'CghTb3VuZFhtbBIQCgN4bWwYASABKAlSA3htbBIQCgNzZXEYAiABKARSA3NlcQ==');
+
+@$core.Deprecated('Use drumDescriptor instead')
+const Drum$json = {
+  '1': 'Drum',
+  '2': [
+    {'1': 'name', '3': 1, '4': 1, '5': 9, '10': 'name'},
+    {'1': 'kind', '3': 2, '4': 1, '5': 9, '10': 'kind'},
+    {'1': 'sample_path', '3': 3, '4': 1, '5': 9, '10': 'samplePath'},
+  ],
+};
+
+/// Descriptor for `Drum`. Decode as a `google.protobuf.DescriptorProto`.
+final $typed_data.Uint8List drumDescriptor = $convert.base64Decode(
+    'CgREcnVtEhIKBG5hbWUYASABKAlSBG5hbWUSEgoEa2luZBgCIAEoCVIEa2luZBIfCgtzYW1wbG'
+    'VfcGF0aBgDIAEoCVIKc2FtcGxlUGF0aA==');
+
+@$core.Deprecated('Use addDrumDescriptor instead')
+const AddDrum$json = {
+  '1': 'AddDrum',
+  '2': [
+    {'1': 'after', '3': 1, '4': 1, '5': 5, '10': 'after'},
+    {'1': 'xml', '3': 2, '4': 1, '5': 9, '9': 0, '10': 'xml', '17': true},
+    {'1': 'selected', '3': 3, '4': 1, '5': 8, '10': 'selected'},
+  ],
+  '8': [
+    {'1': '_xml'},
+  ],
+};
+
+/// Descriptor for `AddDrum`. Decode as a `google.protobuf.DescriptorProto`.
+final $typed_data.Uint8List addDrumDescriptor = $convert.base64Decode(
+    'CgdBZGREcnVtEhQKBWFmdGVyGAEgASgFUgVhZnRlchIVCgN4bWwYAiABKAlIAFIDeG1siAEBEh'
+    'oKCHNlbGVjdGVkGAMgASgIUghzZWxlY3RlZEIGCgRfeG1s');
+
+@$core.Deprecated('Use removeDrumDescriptor instead')
+const RemoveDrum$json = {
+  '1': 'RemoveDrum',
+  '2': [
+    {'1': 'index', '3': 1, '4': 1, '5': 13, '10': 'index'},
+  ],
+};
+
+/// Descriptor for `RemoveDrum`. Decode as a `google.protobuf.DescriptorProto`.
+final $typed_data.Uint8List removeDrumDescriptor =
+    $convert.base64Decode('CgpSZW1vdmVEcnVtEhQKBWluZGV4GAEgASgNUgVpbmRleA==');
+
+@$core.Deprecated('Use moveDrumDescriptor instead')
+const MoveDrum$json = {
+  '1': 'MoveDrum',
+  '2': [
+    {'1': 'from_index', '3': 1, '4': 1, '5': 13, '10': 'fromIndex'},
+    {'1': 'to_index', '3': 2, '4': 1, '5': 13, '10': 'toIndex'},
+  ],
+};
+
+/// Descriptor for `MoveDrum`. Decode as a `google.protobuf.DescriptorProto`.
+final $typed_data.Uint8List moveDrumDescriptor = $convert.base64Decode(
+    'CghNb3ZlRHJ1bRIdCgpmcm9tX2luZGV4GAEgASgNUglmcm9tSW5kZXgSGQoIdG9faW5kZXgYAi'
+    'ABKA1SB3RvSW5kZXg=');
+
+@$core.Deprecated('Use editKitDescriptor instead')
+const EditKit$json = {
+  '1': 'EditKit',
+  '2': [
+    {
+      '1': 'add_drum',
+      '3': 1,
+      '4': 1,
+      '5': 11,
+      '6': '.deluge.engine.proto.AddDrum',
+      '9': 0,
+      '10': 'addDrum'
+    },
+    {
+      '1': 'remove_drum',
+      '3': 2,
+      '4': 1,
+      '5': 11,
+      '6': '.deluge.engine.proto.RemoveDrum',
+      '9': 0,
+      '10': 'removeDrum'
+    },
+    {
+      '1': 'move_drum',
+      '3': 3,
+      '4': 1,
+      '5': 11,
+      '6': '.deluge.engine.proto.MoveDrum',
+      '9': 0,
+      '10': 'moveDrum'
+    },
+  ],
+  '8': [
+    {'1': 'change'},
+  ],
+};
+
+/// Descriptor for `EditKit`. Decode as a `google.protobuf.DescriptorProto`.
+final $typed_data.Uint8List editKitDescriptor = $convert.base64Decode(
+    'CgdFZGl0S2l0EjkKCGFkZF9kcnVtGAEgASgLMhwuZGVsdWdlLmVuZ2luZS5wcm90by5BZGREcn'
+    'VtSABSB2FkZERydW0SQgoLcmVtb3ZlX2RydW0YAiABKAsyHy5kZWx1Z2UuZW5naW5lLnByb3Rv'
+    'LlJlbW92ZURydW1IAFIKcmVtb3ZlRHJ1bRI8Cgltb3ZlX2RydW0YAyABKAsyHS5kZWx1Z2UuZW'
+    '5naW5lLnByb3RvLk1vdmVEcnVtSABSCG1vdmVEcnVtQggKBmNoYW5nZQ==');
+
+@$core.Deprecated('Use kitChangedDescriptor instead')
+const KitChanged$json = {
+  '1': 'KitChanged',
+  '2': [
+    {
+      '1': 'drums',
+      '3': 1,
+      '4': 3,
+      '5': 11,
+      '6': '.deluge.engine.proto.Drum',
+      '10': 'drums'
+    },
+    {'1': 'removed_xml', '3': 2, '4': 3, '5': 9, '10': 'removedXml'},
+    {
+      '1': 'values',
+      '3': 3,
+      '4': 3,
+      '5': 11,
+      '6': '.deluge.engine.proto.SettingValue',
+      '10': 'values'
+    },
+    {
+      '1': 'cables',
+      '3': 4,
+      '4': 3,
+      '5': 11,
+      '6': '.deluge.engine.proto.PatchCable',
+      '10': 'cables'
+    },
+    {
+      '1': 'hidden',
+      '3': 5,
+      '4': 3,
+      '5': 11,
+      '6': '.deluge.engine.proto.HiddenSetting',
+      '10': 'hidden'
+    },
+    {
+      '1': 'options',
+      '3': 6,
+      '4': 3,
+      '5': 11,
+      '6': '.deluge.engine.proto.SettingOptions',
+      '10': 'options'
+    },
+    {'1': 'removed_selected', '3': 7, '4': 3, '5': 8, '10': 'removedSelected'},
+  ],
+};
+
+/// Descriptor for `KitChanged`. Decode as a `google.protobuf.DescriptorProto`.
+final $typed_data.Uint8List kitChangedDescriptor = $convert.base64Decode(
+    'CgpLaXRDaGFuZ2VkEi8KBWRydW1zGAEgAygLMhkuZGVsdWdlLmVuZ2luZS5wcm90by5EcnVtUg'
+    'VkcnVtcxIfCgtyZW1vdmVkX3htbBgCIAMoCVIKcmVtb3ZlZFhtbBI5CgZ2YWx1ZXMYAyADKAsy'
+    'IS5kZWx1Z2UuZW5naW5lLnByb3RvLlNldHRpbmdWYWx1ZVIGdmFsdWVzEjcKBmNhYmxlcxgEIA'
+    'MoCzIfLmRlbHVnZS5lbmdpbmUucHJvdG8uUGF0Y2hDYWJsZVIGY2FibGVzEjoKBmhpZGRlbhgF'
+    'IAMoCzIiLmRlbHVnZS5lbmdpbmUucHJvdG8uSGlkZGVuU2V0dGluZ1IGaGlkZGVuEj0KB29wdG'
+    'lvbnMYBiADKAsyIy5kZWx1Z2UuZW5naW5lLnByb3RvLlNldHRpbmdPcHRpb25zUgdvcHRpb25z'
+    'EikKEHJlbW92ZWRfc2VsZWN0ZWQYByADKAhSD3JlbW92ZWRTZWxlY3RlZA==');
 
 @$core.Deprecated('Use saveSoundDescriptor instead')
 const SaveSound$json = {

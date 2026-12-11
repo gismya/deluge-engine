@@ -494,7 +494,7 @@ InstrumentClip* editorClip() {
 namespace {
 
 // Links `fresh` (an instrument not yet in the song, or null after a failed load) and makes it the Editor sound.
-bool takeEditorInstrument(Instrument* fresh, const std::string& path, std::string* error) {
+bool takeEditorInstrument(Instrument* fresh, const std::string& path, PresetKind kind, std::string* error) {
 	InstrumentClip* clip = fresh != nullptr ? link(fresh, error) : nullptr;
 	if (clip == nullptr) {
 		setSetupFreezeContext();
@@ -507,7 +507,7 @@ bool takeEditorInstrument(Instrument* fresh, const std::string& path, std::strin
 	g.editor.instrument = fresh;
 	g.editor.clip = clip;
 	g.editor.path = path;
-	g.editor.kind = PresetKind::Synth;
+	g.editor.kind = kind;
 	g.editor.missing = missingSamples(fresh);
 	g.editorBoundChannel = -2; // nothing held yet
 	bindEditor();
@@ -539,16 +539,17 @@ Instrument* newBlankSynth(std::string* error) {
 
 } // namespace
 
-bool loadEditorInstrument(Engine& engine, const std::string& path, std::string* error) {
+bool loadEditorInstrument(Engine& engine, const std::string& path, bool kit, std::string* error) {
 	enterSetupMode(engine);
 	plat::setFreezeLoadedContext(("editor " + path).c_str());
-	return takeEditorInstrument(loadInstrument(path, PresetKind::Synth, error), path, error);
+	const PresetKind kind = kit ? PresetKind::Kit : PresetKind::Synth;
+	return takeEditorInstrument(loadInstrument(path, kind, error), path, kind, error);
 }
 
 bool loadBlankEditorInstrument(Engine& engine, std::string* error) {
 	enterSetupMode(engine);
 	plat::setFreezeLoadedContext("editor new synth");
-	return takeEditorInstrument(newBlankSynth(error), "", error);
+	return takeEditorInstrument(newBlankSynth(error), "", PresetKind::Synth, error);
 }
 
 void releaseEditorInstrument() {

@@ -89,6 +89,8 @@ public:
 	virtual void openSound(const core::OpenSoundRequest& request, std::function<void(core::SoundState)> done) = 0;
 	virtual void closeSound(std::function<void(bool ok, std::string error)> done) = 0;
 	virtual void edit(const core::EditRequest& request, std::function<void(core::EditResult)> done) = 0;
+	// After boot, like setSetup (E52): core::Engine's editKit, the Editor Kit's drum list.
+	virtual void editKit(const core::EditKitRequest& request, std::function<void(core::KitChangeResult)> done) = 0;
 	// After boot, like setSetup (E51): the Editor sound as the Engine reads it now (core::Engine::soundState: values,
 	// cables, hidden Settings, options); ok false with no sound open.
 	virtual void soundState(std::function<void(core::SoundState)> done) = 0;

@@ -1,6 +1,8 @@
 // The editor's messages (E44). See editor_messages.h.
 #include "server/editor_messages.h"
 
+#include <algorithm>
+#include <cstdint>
 #include <string>
 
 namespace deluge::engine::server {
@@ -78,14 +80,11 @@ core::EditRequest editRequestFrom(const proto::Edit& msg) {
 	return r;
 }
 
-proto::FromEngine soundOpenedFrom(const core::SoundState& state, const core::OpenSoundRequest& request) {
-	proto::FromEngine out;
-	auto* o = out.mutable_sound_opened();
-	o->set_ok(state.ok);
-	o->set_error(state.error);
-	o->set_name(state.ok ? state.name : request.name);
-	o->set_source_path(state.ok ? state.sourcePath : request.sourcePath);
-	o->set_kind(state.kind);
+namespace {
+
+// The whole sound's values, cables, hidden Settings and options, and a Kit's drums: SoundOpened's and KitChanged's.
+template <class M>
+void addWholeSound(M* o, const core::SoundState& state) {
 	for (const core::SettingValue& v : state.values) {
 		auto* item = o->add_values();
 		item->set_name(v.name);
@@ -103,8 +102,65 @@ proto::FromEngine soundOpenedFrom(const core::SoundState& state, const core::Ope
 	}
 	addHidden(o->mutable_hidden(), state.hidden);
 	addOptions(o->mutable_options(), state.options);
+	for (const core::DrumInfo& d : state.drums) {
+		auto* item = o->add_drums();
+		item->set_name(d.name);
+		item->set_kind(d.kind);
+		item->set_sample_path(d.samplePath);
+	}
+}
+
+} // namespace
+
+proto::FromEngine soundOpenedFrom(const core::SoundState& state, const core::OpenSoundRequest& request) {
+	proto::FromEngine out;
+	auto* o = out.mutable_sound_opened();
+	o->set_ok(state.ok);
+	o->set_error(state.error);
+	o->set_name(state.ok ? state.name : request.name);
+	o->set_source_path(state.ok ? state.sourcePath : request.sourcePath);
+	o->set_kind(state.kind);
+	addWholeSound(o, state);
 	for (const std::string& w : state.warnings) {
 		o->add_warnings(w);
+	}
+	return out;
+}
+
+core::EditKitRequest editKitRequestFrom(const proto::EditKit& msg) {
+	core::EditKitRequest r;
+	switch (msg.change_case()) {
+	case proto::EditKit::kAddDrum:
+		r.op = core::EditKitRequest::Op::AddDrum;
+		r.after = msg.add_drum().after();
+		r.hasXml = msg.add_drum().has_xml();
+		r.xml = msg.add_drum().xml();
+		r.selected = msg.add_drum().selected();
+		break;
+	case proto::EditKit::kRemoveDrum:
+		r.op = core::EditKitRequest::Op::RemoveDrum;
+		r.index = static_cast<int32_t>(std::min<uint32_t>(msg.remove_drum().index(), INT32_MAX));
+		break;
+	case proto::EditKit::kMoveDrum:
+		r.op = core::EditKitRequest::Op::MoveDrum;
+		r.from = static_cast<int32_t>(std::min<uint32_t>(msg.move_drum().from_index(), INT32_MAX));
+		r.to = static_cast<int32_t>(std::min<uint32_t>(msg.move_drum().to_index(), INT32_MAX));
+		break;
+	case proto::EditKit::CHANGE_NOT_SET:
+		break;
+	}
+	return r;
+}
+
+proto::FromEngine kitChangedFrom(const core::KitChangeResult& result) {
+	proto::FromEngine out;
+	auto* k = out.mutable_kit_changed();
+	addWholeSound(k, result.state);
+	for (const std::string& xml : result.removedXml) {
+		k->add_removed_xml(xml);
+	}
+	for (const bool selected : result.removedSelected) {
+		k->add_removed_selected(selected);
 	}
 	return out;
 }

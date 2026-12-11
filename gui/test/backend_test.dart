@@ -1256,8 +1256,8 @@ os._exit(0)
   });
 
   group('Protocol v2 schema and FakeBackend unimplemented commands (E41)', () {
-    test('PROTOCOL_VERSION_CURRENT is 2 and v2 messages round-trip', () {
-      expect(pb.ProtocolVersion.PROTOCOL_VERSION_CURRENT.value, 2);
+    test('PROTOCOL_VERSION_CURRENT is 3 and v2 messages round-trip', () {
+      expect(pb.ProtocolVersion.PROTOCOL_VERSION_CURRENT.value, 3); // E52
 
       // Value oneof: number vs text
       final numVal = pb.Value.fromBuffer(
@@ -1346,7 +1346,7 @@ os._exit(0)
         }
       });
       await backend.start();
-      expect(backend.hello?.protocolVersion, 2);
+      expect(backend.hello?.protocolVersion, 3);
 
       await backend.openSound(pb.OpenSound(path: 'SYNTHS/A.XML', name: 'A'));
       await backend.closeSound();
@@ -1356,6 +1356,9 @@ os._exit(0)
       await backend.sendToDeluge(id: 's1', path: 'SYNTHS/Out.XML');
       await backend.cancelSend('s1');
       await backend.roll(pb.Roll(id: 'r1', templateId: 'pad'));
+      await backend.removeDrum(0);
+      await backend.addDrum(after: -1, xml: '<sound/>');
+      await backend.moveDrum(from: 1, to: 0);
       await Future<void>.delayed(const Duration(milliseconds: 20));
 
       expect(
@@ -1369,8 +1372,12 @@ os._exit(0)
           'send_to_deluge',
           'cancel_send',
           'roll',
+          'edit_kit',
+          'edit_kit',
+          'edit_kit',
         ],
       );
+      expect(backend.hasCapability(Capabilities.kits), isFalse);
     });
   });
 }

@@ -157,6 +157,26 @@ def get_sound_xml_message():
     return pb.ToEngine(get_sound_xml=pb.GetSoundXml())
 
 
+def add_drum_message(after=-1, xml=None, selected=False):
+    """Build an EditKit that adds a drum after drum `after` (-1: first), from `xml` (one drum element) or, without,
+    the firmware's new drum (spec-v2 §13.1, E52); `selected` makes it the Kit's selected drum (the undo of removing
+    the selected one passes back KitChanged.removed_selected)."""
+    add = pb.AddDrum(after=after, selected=selected)
+    if xml is not None:
+        add.xml = xml
+    return pb.ToEngine(edit_kit=pb.EditKit(add_drum=add))
+
+
+def remove_drum_message(index):
+    """Build an EditKit that removes drum `index` (spec-v2 §13.1)."""
+    return pb.ToEngine(edit_kit=pb.EditKit(remove_drum=pb.RemoveDrum(index=index)))
+
+
+def move_drum_message(from_index, to_index):
+    """Build an EditKit that moves drum `from_index` to `to_index` (spec-v2 §13.1)."""
+    return pb.ToEngine(edit_kit=pb.EditKit(move_drum=pb.MoveDrum(from_index=from_index, to_index=to_index)))
+
+
 def save_sound_message(path, overwrite=False):
     """Build a SaveSound command (spec-v2 §10.4)."""
     return pb.ToEngine(save_sound=pb.SaveSound(path=path, overwrite=overwrite))
@@ -385,6 +405,15 @@ class EngineClient:
 
     def save_sound(self, path, overwrite=False):
         self.send(save_sound_message(path, overwrite=overwrite))
+
+    def add_drum(self, after=-1, xml=None):
+        self.send(add_drum_message(after=after, xml=xml))
+
+    def remove_drum(self, index):
+        self.send(remove_drum_message(index))
+
+    def move_drum(self, from_index, to_index):
+        self.send(move_drum_message(from_index, to_index))
 
     def send_to_deluge(self, send_id, path, on_clash=pb.SendToDeluge.ASK):
         self.send(send_to_deluge_message(send_id, path, on_clash=on_clash))

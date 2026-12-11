@@ -64,7 +64,7 @@ class GenProtoTests(unittest.TestCase):
         sys.path.insert(0, str(ROOT / "tools"))
         from proto_gen import engine_pb2  # noqa: PLC0415
 
-        self.assertEqual(engine_pb2.PROTOCOL_VERSION_CURRENT, 2)
+        self.assertEqual(engine_pb2.PROTOCOL_VERSION_CURRENT, 3)
 
         expected_to = {
             "set_card", "set_setup", "audition", "note", "set_devices", "shutdown",
@@ -72,6 +72,7 @@ class GenProtoTests(unittest.TestCase):
             "open_sound", "close_sound", "edit", "get_sound_xml",
             "save_sound", "send_to_deluge", "cancel_send",
             "roll",
+            "edit_kit",  # E52
         }
         actual_to = {f.name for f in engine_pb2.ToEngine.DESCRIPTOR.oneofs_by_name["kind"].fields}
         self.assertEqual(actual_to, expected_to)
@@ -83,6 +84,7 @@ class GenProtoTests(unittest.TestCase):
             "sound_opened", "sound_changed", "sound_xml",
             "sound_saved", "send_progress", "send_clash", "send_done",
             "templates", "roll_done", "roll_failed",
+            "kit_changed",  # E52
         }
         actual_from = {f.name for f in engine_pb2.FromEngine.DESCRIPTOR.oneofs_by_name["kind"].fields}
         self.assertEqual(actual_from, expected_from)

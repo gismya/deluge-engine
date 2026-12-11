@@ -27,12 +27,17 @@
 #include "core/engine.h"
 #include "core/engine_internal.h"
 #include "core/sound_diff.h"
+#include "edit/kit_xml.h"
 #include "edit/menu_route.h"
 
 #include "definitions_cxx.hpp"
 #include "fatfs/ff.h"
+#include "memory/general_memory_allocator.h"
 #include "model/clip/instrument_clip.h"
+#include "model/drum/drum.h"
+#include "model/instrument/kit.h"
 #include "model/instrument/melodic_instrument.h"
+#include "model/note/note_row.h"
 #include "model/model_stack.h"
 #include "model/song/song.h"
 #include "modulation/params/param.h"
@@ -42,13 +47,18 @@
 #include "OSLikeStuff/scheduler_api.h"
 #include "platform/host_platform.h"
 #include "processing/sound/sound.h"
+#include "processing/sound/sound_drum.h"
 #include "processing/sound/sound_instrument.h"
+#include "storage/audio/audio_file_holder.h"
+#include "storage/multi_range/multi_range.h"
 #include "storage/storage_manager.h"
 #include "util/functions.h"
 
 #include <algorithm>
 #include <cctype>
+#include <charconv>
 #include <cstring>
+#include <iterator>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -66,7 +76,8 @@ namespace {
 
 // ---- The catalogue's names (engine/edit/catalogue.g.inc, E40).
 
-enum class Route : uint8_t { Patched, Unpatched, Cable, Menu };
+enum class Route : uint8_t { Patched, Unpatched, Cable, Menu, DrumName };
+using edit::MenuScope;
 
 struct SettingEntry {
 	const char* name;
@@ -77,6 +88,7 @@ struct SettingEntry {
 	bool readOnly;
 	int64_t min; // params and cable rows: the stored value's range
 	int64_t max;
+	MenuScope scope = MenuScope::Sound; // E52: a Sound row, a drum's own (KitRow) or the Kit's (KitFx)
 };
 
 struct DestinationEntry {
@@ -88,6 +100,9 @@ struct DestinationEntry {
 #define CATALOGUE_ROUTE_MENU 0
 #define CATALOGUE_ROUTE_LOOP_POINT 0
 #define CATALOGUE_ROUTE_DX7 0
+#define CATALOGUE_ROUTE_DRUM_NAME 1
+#define CATALOGUE_SCOPE_KIT_ROW MenuScope::KitRow
+#define CATALOGUE_SCOPE_KIT_FX MenuScope::KitFx
 #define CATALOGUE_SOURCE_BIT(s) (1u << static_cast<unsigned>(s))
 
 #define CATALOGUE_PATCHED(name, param, item, cls, lo, hi)                                                              \
@@ -100,6 +115,11 @@ struct DestinationEntry {
 	{name, Route::Menu, -1, PatchSource::NONE, nullptr, read_only, 0, 0},
 #define CATALOGUE_ITEM(name, item, cls, source, changes_shown, cuts_voices, not_in_preset, hidden_reason, via)
 #define CATALOGUE_CABLE_DESTINATION(name, param, patch_cable_name, sources)
+// The Kit's rows after the Sound's (E52): one index space, as menu_route.cpp's.
+#define CATALOGUE_KIT_UNPATCHED(scope, name, param, item, cls, lo, hi)                                                \
+	{name, Route::Unpatched, static_cast<int32_t>(param), PatchSource::NONE, nullptr, false, lo, hi, scope},
+#define CATALOGUE_KIT_MENU(scope, name, route, item, cls, read_only)                                                  \
+	{name, (route) != 0 ? Route::DrumName : Route::Menu, -1, PatchSource::NONE, nullptr, read_only, 0, 0, scope},
 constexpr SettingEntry kSettings[] = {
 #include "edit/catalogue.g.inc"
 };
@@ -108,6 +128,8 @@ constexpr SettingEntry kSettings[] = {
 #undef CATALOGUE_CABLE
 #undef CATALOGUE_MENU
 #undef CATALOGUE_CABLE_DESTINATION
+#undef CATALOGUE_KIT_UNPATCHED
+#undef CATALOGUE_KIT_MENU
 
 #define CATALOGUE_PATCHED(name, param, item, cls, lo, hi)
 #define CATALOGUE_UNPATCHED(name, param, item, cls, lo, hi)
@@ -142,16 +164,9 @@ constexpr int32_t kRampSteps = 32;
 constexpr double kRampStepSeconds = 0.002;
 constexpr double kFastReleaseSeconds = 0.010; // spec-v2 §5.4: a voice-killing Setting applies this long after
 constexpr const char* kOpenPath = "_ENGINE/OPEN.XML";
+constexpr const char* kKitEditPath = "_ENGINE/KIT.XML";   // the Kit as written before an EditKit (E52)
+constexpr const char* kNewDrumPath = "_ENGINE/DRUM.XML";  // the firmware's new drum, as its writer writes it (E52)
 constexpr size_t kNumSettings = std::size(kSettings);
-
-const SettingEntry* findSetting(std::string_view name) {
-	for (const SettingEntry& e : kSettings) {
-		if (name == e.name) {
-			return &e;
-		}
-	}
-	return nullptr;
-}
 
 size_t indexOf(const SettingEntry& e) {
 	return static_cast<size_t>(&e - kSettings);
@@ -211,8 +226,26 @@ std::string cableText(const CableId& id) {
 
 // ---- The editor's own state.
 
+// What the helpers below act on (E52): the Synth; or, in a Kit, drum i (its NoteRow's ParamManager, its own arp
+// settings) or the Kit's own effects (Kit FX: the clip's ParamManager). Set with TargetScope.
+constexpr int32_t kTargetSynth = -2;
+constexpr int32_t kTargetKitFx = -1;
+int32_t gTarget = kTargetSynth;
+
+class TargetScope {
+public:
+	explicit TargetScope(int32_t target) : old_(gTarget) { gTarget = target; }
+	~TargetScope() { gTarget = old_; }
+	TargetScope(const TargetScope&) = delete;
+	TargetScope& operator=(const TargetScope&) = delete;
+
+private:
+	int32_t old_;
+};
+
 struct Ramp {
-	Route route = Route::Patched; // Patched, Unpatched, or Cable (an amount)
+	int32_t target = gTarget;     // E52: whose param or cable (the target it was made under)
+	Route route = Route::Patched;  // Patched, Unpatched, or Cable (an amount)
 	int32_t param = 0;            // params
 	PatchSource source = PatchSource::NONE;   // cables
 	ParamDescriptor destination;              // cables
@@ -222,7 +255,7 @@ struct Ramp {
 	double startedAt = 0.0;
 
 	bool sameTarget(const Ramp& o) const {
-		return route == o.route
+		return target == o.target && route == o.route
 		       && (route == Route::Cable ? source == o.source && destination == o.destination : param == o.param);
 	}
 };
@@ -232,34 +265,87 @@ struct EditorSound {
 	std::string name;
 	std::string sourcePath;
 	std::vector<Ramp> ramps;
+	// A Kit's hidden lists by target (Kit FX, then each drum), so an Edit to one reports the whole list (E52).
+	std::vector<std::vector<HiddenSetting>> kitHidden;
 };
 
 EditorSound gEditor;
-
-SoundInstrument* sound() {
-	return static_cast<SoundInstrument*>(detail::editorInstrument());
-}
 
 InstrumentClip* clip() {
 	return detail::editorClip();
 }
 
+bool isKit() {
+	return detail::editorInstrument() != nullptr && detail::editorInstrument()->type == OutputType::KIT;
+}
+
+Kit* kit() {
+	return static_cast<Kit*>(detail::editorInstrument());
+}
+
+// A Kit's drums are its clip's NoteRows, in file order (link() makes one per drum; the writer writes them in that
+// order).
+int32_t drumCount() {
+	return isKit() ? clip()->noteRows.getNumElements() : 0;
+}
+
+NoteRow* drumRow(int32_t i) {
+	return clip()->noteRows.getElement(i);
+}
+
+bool isSoundDrum(int32_t i) {
+	return i >= 0 && i < drumCount() && drumRow(i)->drum != nullptr && drumRow(i)->drum->type == DrumType::SOUND;
+}
+
+// The target's Sound: the Synth or the drum; nullptr for Kit FX.
+Sound* sound() {
+	if (gTarget == kTargetSynth) {
+		return static_cast<SoundInstrument*>(detail::editorInstrument());
+	}
+	return gTarget >= 0 ? static_cast<SoundDrum*>(drumRow(gTarget)->drum) : nullptr;
+}
+
+ModControllableAudio* targetMca() {
+	return gTarget == kTargetKitFx ? static_cast<ModControllableAudio*>(kit()) : sound();
+}
+
+ParamManagerForTimeline& paramManager() {
+	return gTarget >= 0 ? drumRow(gTarget)->paramManager : clip()->paramManager;
+}
+
 edit::MenuTarget menuTarget() {
-	return {sound(), clip()};
+	edit::MenuTarget t;
+	t.clip = clip();
+	t.sound = sound();
+	t.mca = targetMca();
+	t.arp = &clip()->arpSettings;
+	if (gTarget != kTargetSynth) {
+		t.kit = kit();
+		if (gTarget >= 0) {
+			t.drum = drumRow(gTarget)->drum;
+			t.arp = &t.drum->arpSettings;
+		}
+	}
+	return t;
 }
 
 ModelStackWithThreeMainThings* stackOf(char* memory) {
-	return setupModelStackWithSong(memory, currentSong)
-	    ->addTimelineCounter(clip())
-	    ->addOtherTwoThingsButNoNoteRow(sound(), &clip()->paramManager);
+	ModelStackWithTimelineCounter* ms = setupModelStackWithSong(memory, currentSong)->addTimelineCounter(clip());
+	if (gTarget >= 0) {
+		return ms->addNoteRow(gTarget, drumRow(gTarget))->addOtherTwoThings(sound(), &drumRow(gTarget)->paramManager);
+	}
+	if (gTarget == kTargetKitFx) {
+		return ms->addOtherTwoThingsButNoNoteRow(kit()->toModControllable(), &clip()->paramManager);
+	}
+	return ms->addOtherTwoThingsButNoNoteRow(sound(), &clip()->paramManager);
 }
 
 PatchCableSet* cableSet() {
-	return clip()->paramManager.getPatchCableSet();
+	return paramManager().getPatchCableSet();
 }
 
 int32_t readParam(Route route, int32_t p) {
-	ParamManagerForTimeline& pm = clip()->paramManager;
+	ParamManagerForTimeline& pm = paramManager();
 	return route == Route::Patched ? pm.getPatchedParamSet()->getValue(p) : pm.getUnpatchedParamSet()->getValue(p);
 }
 
@@ -320,6 +406,7 @@ int32_t rampValue(const Ramp& r, int32_t k) {
 }
 
 void applyRampStep(Ramp& r, int32_t k) {
+	const TargetScope target(r.target);
 	const int32_t v = rampValue(r, k);
 	if (r.route == Route::Cable) {
 		writeCableAmount(r.destination, r.source, v);
@@ -388,6 +475,12 @@ bool settingValue(const SettingEntry& e, EditValue* out) {
 	}
 	case Route::Menu:
 		return edit::menuRead(menuTarget(), indexOf(e), out);
+	case Route::DrumName:
+		if (gTarget < 0) {
+			return false;
+		}
+		*out = EditValue::ofText(drumRow(gTarget)->drum->drumName);
+		return true;
 	}
 	return false;
 }
@@ -455,13 +548,44 @@ bool offered(const edit::MenuSettingInfo& info) {
 	return !info.notInPreset || info.tryUnsaved;
 }
 
-// What the menu hides now (spec-v2 §5.5): every Setting the editor offers whose item isn't relevant.
+// Whether Setting i is one of the target's (E52): a Synth's are the Sound rows; a drum's the Sound rows a drum row
+// doesn't replace, and its own (KitRow); Kit FX's the KitFx rows.
+bool inScope(size_t i) {
+	const edit::MenuSettingInfo& info = edit::menuSetting(i);
+	switch (gTarget) {
+	case kTargetSynth:
+		return info.scope == MenuScope::Sound;
+	case kTargetKitFx:
+		return info.scope == MenuScope::KitFx;
+	default:
+		return info.scope == MenuScope::KitRow || (info.scope == MenuScope::Sound && !info.replacedInDrum);
+	}
+}
+
+// Whether the editor offers Setting i on the target: a Synth's as `offered`; a Kit's are what its file stores (it
+// tries none of §15's values).
+bool offeredHere(size_t i) {
+	const edit::MenuSettingInfo& info = edit::menuSetting(i);
+	return inScope(i) && (gTarget == kTargetSynth ? offered(info) : !info.notInPreset);
+}
+
+// The target's names (spec-v2 §13.1): a drum's under `soundSources.<i>.`; the Synth's and Kit FX's as they are.
+std::string prefix() {
+	return gTarget >= 0 ? "soundSources." + std::to_string(gTarget) + "." : std::string();
+}
+
+constexpr const char* kNotInKitDrum = "Not in a Kit drum"; // the catalogue's KIT_DRUM_HIDDEN
+
+// What the menu hides now (spec-v2 §5.5): every Setting the editor offers whose item isn't relevant. A drum hides
+// what only a Synth shows with the catalogue's reason for it.
 std::vector<HiddenSetting> hiddenNow(const std::vector<bool>& shown) {
 	std::vector<HiddenSetting> out;
+	const std::string pre = prefix();
 	for (size_t i = 0; i < kNumSettings; ++i) {
 		const edit::MenuSettingInfo& info = edit::menuSetting(i);
-		if (!shown[i] && offered(info)) {
-			out.push_back({info.name, info.hiddenReason != nullptr ? info.hiddenReason : ""});
+		if (!shown[i] && offeredHere(i)) {
+			const char* reason = gTarget >= 0 && info.notInKitDrum ? kNotInKitDrum : info.hiddenReason;
+			out.push_back({pre + info.name, reason != nullptr ? reason : ""});
 		}
 	}
 	return out;
@@ -469,10 +593,11 @@ std::vector<HiddenSetting> hiddenNow(const std::vector<bool>& shown) {
 
 std::vector<SettingOptions> optionsNow() {
 	std::vector<SettingOptions> out;
+	const std::string pre = prefix();
 	for (size_t i = 0; i < kNumSettings; ++i) {
 		SettingOptions o;
-		if (edit::menuOptions(menuTarget(), i, &o.choices)) {
-			o.name = kSettings[i].name;
+		if (offeredHere(i) && edit::menuOptions(menuTarget(), i, &o.choices)) {
+			o.name = pre + kSettings[i].name;
 			out.push_back(std::move(o));
 		}
 	}
@@ -486,18 +611,56 @@ struct Snapshot {
 	std::vector<SettingOptions> options;
 };
 
+// The target's reading, under its names. Kit FX has no cables (the Kit's params are unpatched).
 Snapshot snapshot() {
 	Snapshot s;
-	for (const SettingEntry& e : kSettings) {
+	const std::string pre = prefix();
+	for (size_t i = 0; i < kNumSettings; ++i) {
 		EditValue v;
-		if (settingValue(e, &v)) {
-			s.values.push_back({e.name, v});
+		if (offeredHere(i) && settingValue(kSettings[i], &v)) {
+			s.values.push_back({pre + kSettings[i].name, v});
 		}
 	}
-	s.cables = readCables().named;
+	if (gTarget != kTargetKitFx) {
+		s.cables = readCables().named;
+		for (CableValue& c : s.cables) {
+			c.cable.destination = pre + c.cable.destination;
+		}
+	}
 	s.hidden = hiddenNow(edit::menuRelevance(menuTarget()));
 	s.options = optionsNow();
 	return s;
+}
+
+// The targets of the open sound: the Synth; or Kit FX, then each sound drum in file order (MIDI and gate drums have
+// no Settings).
+std::vector<int32_t> targets() {
+	if (!isKit()) {
+		return {kTargetSynth};
+	}
+	std::vector<int32_t> out{kTargetKitFx};
+	for (int32_t i = 0; i < drumCount(); ++i) {
+		if (isSoundDrum(i)) {
+			out.push_back(i);
+		}
+	}
+	return out;
+}
+
+// The whole sound's reading: every target's, Kit FX first.
+Snapshot snapshotAll() {
+	Snapshot all;
+	gEditor.kitHidden.clear();
+	for (int32_t t : targets()) {
+		const TargetScope scope(t);
+		Snapshot s = snapshot();
+		std::move(s.values.begin(), s.values.end(), std::back_inserter(all.values));
+		std::move(s.cables.begin(), s.cables.end(), std::back_inserter(all.cables));
+		all.hidden.insert(all.hidden.end(), s.hidden.begin(), s.hidden.end());
+		std::move(s.options.begin(), s.options.end(), std::back_inserter(all.options));
+		gEditor.kitHidden.push_back(std::move(s.hidden));
+	}
+	return all;
 }
 
 void diff(const Snapshot& before, const Snapshot& after, EditResult* out) {
@@ -515,7 +678,7 @@ int32_t clampTo(int64_t v, int64_t lo, int64_t hi) {
 // local one only a cable to a local param. The controlled cable's own source isn't checked again, as the menu doesn't.
 bool disallowed(PatchSource source, int32_t p, PatchSource depthOf) {
 	if (depthOf == PatchSource::NONE) {
-		return sound()->maySourcePatchToParam(source, p, &clip()->paramManager) == PatchCableAcceptance::DISALLOWED;
+		return sound()->maySourcePatchToParam(source, p, &paramManager()) == PatchCableAcceptance::DISALLOWED;
 	}
 	return source >= kFirstLocalSource && p >= params::FIRST_GLOBAL;
 }
@@ -609,6 +772,9 @@ std::string applySetting(const SettingEntry* e, const SettingValue& want, bool d
 	if (e->readOnly) {
 		return "read only: no route sets this Setting yet";
 	}
+	if (gTarget != kTargetSynth && !offeredHere(indexOf(*e))) {
+		return "not in the preset: a Kit file doesn't store it (a Kit tries none of the Song's and clip's values)";
+	}
 	switch (e->route) {
 	case Route::Menu: {
 		EditValue now;
@@ -638,12 +804,31 @@ std::string applySetting(const SettingEntry* e, const SettingValue& want, bool d
 		cable.amount = want.value.number;
 		return applyCable(cable, drag);
 	}
+	case Route::DrumName: {
+		// The drum's own name (Drum::drumName), which its row shows and the writer writes as <name>.
+		if (!want.value.isText) {
+			return "wrong value type: the name";
+		}
+		if (want.value.text.empty()) {
+			return "wrong value: a drum's name isn't empty";
+		}
+		// RenameDrumUI::trySetName refuses another drum's name, whatever its case: the Deluge matches NoteRows to
+		// drums by name when a clip changes Kit.
+		Drum* drum = drumRow(gTarget)->drum;
+		const Drum* other = kit()->getDrumFromName(want.value.text);
+		if (other != nullptr && other != drum) {
+			return "wrong value: another drum has this name (Duplicate names)";
+		}
+		drum->drumName = want.value.text;
+		return {};
+	}
 	}
 	return "unknown Setting";
 }
 
 std::string hiddenError(size_t i) {
-	const char* reason = edit::menuSetting(i).hiddenReason;
+	const edit::MenuSettingInfo& info = edit::menuSetting(i);
+	const char* reason = gTarget >= 0 && info.notInKitDrum ? kNotInKitDrum : info.hiddenReason; // as hiddenNow
 	return std::string("hidden: the menu doesn't show this Setting now")
 	       + (reason != nullptr ? std::string(" (") + reason + ")" : "");
 }
@@ -653,7 +838,7 @@ std::string hiddenError(size_t i) {
 double gReleaseUntil = 0.0;
 
 bool releaseVoicesFirst() {
-	if (sound()->numActiveVoices() == 0) {
+	if (sound() == nullptr || sound()->numActiveVoices() == 0) {
 		return false;
 	}
 	char memory[MODEL_STACK_MAX_SIZE];
@@ -758,8 +943,23 @@ bool writeOpenFile(const std::string& bytes, std::string* error) {
 	return true;
 }
 
-// Whether a preset file's root element is <sound> (a Synth), not <kit>: the first of the two tags in the file (a
-// Kit holds <sound> rows inside <kit>; <firmwareVersion> and comments may come first).
+// Whether a preset file's root element is <sound> (a Synth) or <kit>: the first of the two tags in the file (a Kit
+// holds <sound> rows inside <kit>; <firmwareVersion> and comments may come first). Neither: not a preset.
+enum class PresetRoot : uint8_t { None, Synth, Kit };
+bool isSynthPreset(std::string_view xml);
+PresetRoot presetRoot(std::string_view xml) {
+	if (isSynthPreset(xml)) {
+		return PresetRoot::Synth;
+	}
+	const size_t kitAt = xml.find("<kit");
+	if (kitAt == std::string_view::npos) {
+		return PresetRoot::None;
+	}
+	const size_t end = kitAt + 4;
+	const unsigned char next = end < xml.size() ? static_cast<unsigned char>(xml[end]) : '\0';
+	return next == '>' || std::isspace(next) != 0 ? PresetRoot::Kit : PresetRoot::None;
+}
+
 bool isSynthPreset(std::string_view xml) {
 	auto first = [&](std::string_view tag) {
 		for (size_t at = xml.find(tag); at != std::string_view::npos; at = xml.find(tag, at + 1)) {
@@ -782,32 +982,230 @@ std::string normalisePath(std::string_view path) {
 	return std::string(path);
 }
 
+// osc 1's sample file: a SampleHolder's path (empty for none, and for an oscillator that isn't a sample).
+std::string samplePathOf(Sound* sound) {
+	Source& source = sound->sources[0];
+	if (source.oscType != OscType::SAMPLE || source.ranges.getNumElements() == 0) {
+		return {};
+	}
+	AudioFileHolder* holder = source.ranges.getElement(0)->getAudioFileHolder();
+	return holder != nullptr ? std::string(holder->filePath.get()) : std::string();
+}
+
+// A Kit's drums, in file order (spec-v2 §13.1).
+std::vector<DrumInfo> drumsNow() {
+	std::vector<DrumInfo> out;
+	for (int32_t i = 0; i < drumCount(); ++i) {
+		Drum* d = drumRow(i)->drum;
+		DrumInfo info;
+		if (d == nullptr) {
+			out.push_back(info);
+			continue;
+		}
+		info.name = d->drumName;
+		info.kind = d->type == DrumType::SOUND ? "sound" : d->type == DrumType::MIDI ? "midi" : "gate";
+		if (d->type == DrumType::SOUND) {
+			info.samplePath = samplePathOf(static_cast<SoundDrum*>(d));
+		}
+		out.push_back(std::move(info));
+	}
+	return out;
+}
+
 SoundState stateNow(bool withWarnings) {
 	SoundState s;
 	s.ok = true;
 	s.name = gEditor.name;
 	s.sourcePath = gEditor.sourcePath;
-	s.kind = "synth";
-	Snapshot snap = snapshot();
+	s.kind = isKit() ? "kit" : "synth";
+	Snapshot snap = snapshotAll();
 	s.values = std::move(snap.values);
 	s.cables = std::move(snap.cables);
 	s.hidden = std::move(snap.hidden);
 	s.options = std::move(snap.options);
 	if (withWarnings) {
-		s.warnings = readCables().nameless;
+		for (int32_t t : targets()) {
+			if (t == kTargetKitFx) {
+				continue;
+			}
+			const TargetScope scope(t);
+			for (std::string& w : readCables().nameless) {
+				s.warnings.push_back(t >= 0 ? "drum " + std::to_string(t) + ": " + w : w);
+			}
+		}
+	}
+	if (isKit()) {
+		s.drums = drumsNow();
 	}
 	return s;
+}
+
+// Whether a ramp's cable is still there (a Setting may unpatch it another way: its ramp goes with it).
+bool rampAlive(const Ramp& r) {
+	const TargetScope target(r.target);
+	return r.route != Route::Cable || cableIndex(r.destination, r.source) >= 0;
 }
 
 // Every running ramp jumps to its target (the overlay writer: the file holds what the replies said).
 void finishRamps() {
 	for (Ramp& r : gEditor.ramps) {
-		if (r.route == Route::Cable && cableIndex(r.destination, r.source) < 0) {
+		if (!rampAlive(r)) {
 			continue; // gone another way: its ramp goes with it
 		}
 		applyRampStep(r, kRampSteps);
 	}
 	gEditor.ramps.clear();
+}
+
+// A Setting's name resolved on the open sound (E52): its target and its row (nullptr: no such Setting there). A
+// Kit's drum Settings are `soundSources.<i>.<name>` (i the drum's place, written as a plain number), the rest Kit
+// FX's.
+struct Resolved {
+	int32_t target = kTargetSynth;
+	const SettingEntry* e = nullptr;
+};
+
+const SettingEntry* rowNamed(std::string_view name, int32_t target) {
+	const TargetScope scope(target);
+	for (size_t i = 0; i < kNumSettings; ++i) {
+		if (name == kSettings[i].name && inScope(i)) {
+			return &kSettings[i];
+		}
+	}
+	return nullptr;
+}
+
+constexpr std::string_view kDrumPrefix = "soundSources.";
+
+// `soundSources.<i>.<rest>` for a sound drum i: i and rest; -1 otherwise.
+int32_t drumOf(std::string_view name, std::string_view* rest) {
+	if (!name.starts_with(kDrumPrefix)) {
+		return -1;
+	}
+	const std::string_view tail = name.substr(kDrumPrefix.size());
+	int32_t i = -1;
+	const auto [p, ec] = std::from_chars(tail.data(), tail.data() + tail.size(), i);
+	const size_t digits = static_cast<size_t>(p - tail.data());
+	if (ec != std::errc{} || digits == 0 || digits >= tail.size() || tail[digits] != '.'
+	    || std::to_string(i) != tail.substr(0, digits) || !isSoundDrum(i)) {
+		return -2;
+	}
+	*rest = tail.substr(digits + 1);
+	return i;
+}
+
+Resolved resolve(std::string_view name) {
+	if (!isKit()) {
+		return {kTargetSynth, rowNamed(name, kTargetSynth)};
+	}
+	std::string_view rest;
+	const int32_t i = drumOf(name, &rest);
+	if (i >= 0) {
+		return {i, rowNamed(rest, i)};
+	}
+	return {kTargetKitFx, i == -1 ? rowNamed(name, kTargetKitFx) : nullptr};
+}
+
+// A cable's target, its destination stripped of the drum's prefix. False for a Kit's cable with no drum.
+bool resolveCable(CableValue* cable, int32_t* target) {
+	if (!isKit()) {
+		*target = kTargetSynth;
+		return true;
+	}
+	std::string_view rest;
+	const int32_t i = drumOf(cable->cable.destination, &rest);
+	if (i < 0) {
+		return false;
+	}
+	*target = i;
+	cable->cable.destination = std::string(rest);
+	return true;
+}
+
+// One target's part of an edit (spec-v2 §5.4), as an Edit of a Synth runs whole: the first pass, the rest in the
+// edit's order, then the cables; its changes and options join `result`. Its hidden list replaces the target's in
+// gEditor.kitHidden for a Kit.
+void editTarget(const std::vector<std::pair<const SettingValue*, const SettingEntry*>>& settings,
+                const std::vector<std::pair<const CableValue*, CableValue>>& cables, bool drag, EditResult* result,
+                std::vector<std::pair<const SettingValue*, std::string>>* errors,
+                std::vector<std::pair<const CableValue*, std::string>>* cableErrors) {
+	const Snapshot before = snapshot();
+
+	// Which Settings go first, and whether one of them kills voices on its way.
+	std::vector<std::pair<const SettingEntry*, const SettingValue*>> first;
+	bool cuts = false;
+	for (const auto& [sv, e] : settings) {
+		if (e == nullptr || e->route != Route::Menu || e->readOnly) {
+			continue;
+		}
+		const edit::MenuSettingInfo& info = edit::menuSetting(indexOf(*e));
+		EditValue now;
+		if (info.cutsVoices && settingValue(*e, &now) && now != sv->value) {
+			cuts = true;
+		}
+		if (info.changesShown && offeredHere(indexOf(*e))) {
+			first.emplace_back(e, sv);
+		}
+	}
+	if (cuts && releaseVoicesFirst()) {
+		result->voicesReleased = true;
+	}
+	firstPass(first, errors);
+
+	// The other Settings in the order given: one the menu hides now is refused unless it's already at the value.
+	const std::vector<bool> shown = edit::menuRelevance(menuTarget());
+	for (const auto& [sv, e] : settings) {
+		if (e != nullptr && std::any_of(first.begin(), first.end(), [&](const auto& f) { return f.second == sv; })) {
+			continue;
+		}
+		std::string why;
+		EditValue now;
+		if (e != nullptr && !e->readOnly && !shown[indexOf(*e)] && offeredHere(indexOf(*e))) {
+			if (!settingValue(*e, &now) || now != sv->value) {
+				why = hiddenError(indexOf(*e));
+			}
+		}
+		else {
+			why = applySetting(e, *sv, drag);
+		}
+		if (!why.empty()) {
+			errors->emplace_back(sv, std::move(why));
+		}
+	}
+	for (const auto& [cv, local] : cables) {
+		std::string why = applyCable(local, drag);
+		if (!why.empty()) {
+			cableErrors->emplace_back(cv, std::move(why));
+		}
+	}
+	const Snapshot after = snapshot();
+	EditResult part;
+	diff(before, after, &part);
+	std::move(part.changes.begin(), part.changes.end(), std::back_inserter(result->changes));
+	std::move(part.cableChanges.begin(), part.cableChanges.end(), std::back_inserter(result->cableChanges));
+	std::move(part.options.begin(), part.options.end(), std::back_inserter(result->options));
+	if (part.hiddenChanged) {
+		result->hiddenChanged = true;
+		result->hidden = part.hidden;
+		if (isKit()) {
+			const std::vector<int32_t> all = targets();
+			const auto at = std::find(all.begin(), all.end(), gTarget);
+			if (at != all.end() && static_cast<size_t>(at - all.begin()) < gEditor.kitHidden.size()) {
+				gEditor.kitHidden[static_cast<size_t>(at - all.begin())] = part.hidden;
+			}
+		}
+	}
+}
+
+// Loads a Synth's or Kit's bytes as the Editor sound, through the overlay's _ENGINE/OPEN.XML (spec-v2 §5.1). A file
+// that is neither is refused before anything is loaded, so the open sound stays; so does one that fails to load.
+bool openBytes(Engine& engine, const std::string& bytes, std::string* error) {
+	const PresetRoot root = presetRoot(bytes);
+	if (root == PresetRoot::None) {
+		*error = "the editor opens Synths and Kits only";
+		return false;
+	}
+	return writeOpenFile(bytes, error) && detail::loadEditorInstrument(engine, kOpenPath, root == PresetRoot::Kit, error);
 }
 
 } // namespace
@@ -827,7 +1225,7 @@ void serviceEditor() {
 	for (size_t i = 0; i < gEditor.ramps.size();) {
 		Ramp& r = gEditor.ramps[i];
 		// The cable may have gone another way (a Setting that unpatches it): its ramp goes with it.
-		if (r.route == Route::Cable && cableIndex(r.destination, r.source) < 0) {
+		if (!rampAlive(r)) {
 			gEditor.ramps.erase(gEditor.ramps.begin() + static_cast<std::ptrdiff_t>(i));
 			continue;
 		}
@@ -872,15 +1270,7 @@ SoundState Engine::openSound(const OpenSoundRequest& request) {
 			return result;
 		}
 	}
-	// Synths only (E52 adds Kits): refused before anything is loaded, so the open sound stays.
-	if (!isSynthPreset(bytes)) {
-		result.error = "the editor opens Synths only";
-		return result;
-	}
-	if (!writeOpenFile(bytes, &result.error)) {
-		return result;
-	}
-	if (!detail::loadEditorInstrument(*this, kOpenPath, &result.error)) {
+	if (!openBytes(*this, bytes, &result.error)) {
 		return result;
 	}
 	detail::restoreSongReverb(); // the old sound closed (spec-v2 §15)
@@ -914,6 +1304,149 @@ SoundState Engine::openBlankSynth(const std::string& name) {
 	gEditor.open = true;
 	gEditor.name = name;
 	return stateNow(true);
+}
+
+namespace {
+
+// The Deluge's own new drum, written by its writer, for add_drum with no XML (E52). A small host copy (spec-v2 §2) of
+// the drum steps of InstrumentClipView::enterDrumCreator (gui/views/instrument_clip_view.cpp, firmware fc5aa8f67; the
+// text-hash guard engine/edit/new_drum_hashes.json covers it): the name "U" made unique in the Kit, a SoundDrum on a
+// ParamManager with patching and Sound::initParams, setupAsSample, the name. The UI's parts (backing up the
+// ParamManager for a NoteRow, setSelectedDrum(newDrum), the browser it opens) aren't the drum's and are skipped: the
+// new drum isn't selected (add_drum{selected} selects one), and it is written with SoundDrum::writeToFile (the Kit
+// writer's own call for each drum) and freed, and the Kit reads it back with the rest.
+bool newDrumXml(std::string* xml, std::string* error) {
+	String soundName;
+	soundName.set("U");
+	if (kit()->makeDrumNameUnique(&soundName, 1) != Error::NONE) {
+		*error = "no name for the new drum";
+		return false;
+	}
+	void* memory = GeneralMemoryAllocator::get().allocMaxSpeed(sizeof(SoundDrum));
+	if (memory == nullptr) {
+		*error = "out of memory for the new drum";
+		return false;
+	}
+	ParamManagerForTimeline paramManager;
+	if (paramManager.setupWithPatching() != Error::NONE) {
+		delugeDealloc(memory);
+		*error = "out of memory for the new drum's params";
+		return false;
+	}
+	Sound::initParams(&paramManager);
+	auto* drum = new (memory) SoundDrum();
+	drum->setupAsSample(&paramManager);
+	drum->drumName = soundName.get();
+	drum->nameIsDiscardable = true;
+
+	bool ok = StorageManager::createXMLFile(kNewDrumPath, smSerializer, true, false) == Error::NONE;
+	if (ok) {
+		drum->writeToFile(GetSerializer(), false, &paramManager);
+		ok = GetSerializer().closeFileAfterWriting() == Error::NONE;
+	}
+	drum->~SoundDrum();
+	delugeDealloc(memory);
+	if (!ok) {
+		*error = std::string("writing the new drum to ") + kNewDrumPath + " failed";
+		return false;
+	}
+	std::string bytes;
+	return readCardFile(kNewDrumPath, &bytes, error) && edit::drumElement(bytes, xml, error);
+}
+
+} // namespace
+
+KitChangeResult Engine::editKit(const EditKitRequest& request) {
+	KitChangeResult result;
+	if (!gEditor.open || detail::editorInstrument() == nullptr) {
+		result.error = kNoSoundOpen;
+		return result;
+	}
+	if (!isKit()) {
+		result.error = "the open sound isn't a Kit";
+		return result;
+	}
+	if (detail::setupBusy()) {
+		result.error = "busy: a Setup change or audition is running";
+		return result;
+	}
+	if (sdRoutineLock) {
+		result.error = "busy: the card routine is running";
+		return result;
+	}
+	std::string written;
+	if (!writeSound(kKitEditPath, &written, &result.error)) {
+		return result;
+	}
+	edit::KitXml kitXml;
+	if (!edit::splitKitXml(written, &kitXml, &result.error)) {
+		return result;
+	}
+	std::vector<std::string>& drums = kitXml.drums;
+	const auto n = static_cast<int32_t>(drums.size());
+	// The selected drum's index moves with its drum (the writer writes it after the list; kit_xml.h). Nothing is
+	// remembered here: a remove says whether its drum was the selected one, and its undo's add passes that back.
+	int32_t selected = edit::selectedDrumIndex(kitXml.tail);
+	auto inRange = [n](int32_t i) { return i >= 0 && i < n; };
+	switch (request.op) {
+	case EditKitRequest::Op::AddDrum: {
+		if (request.after < -1 || request.after >= n) {
+			result.error = "index out of range: after is -1 (first) to " + std::to_string(n - 1);
+			return result;
+		}
+		std::string element;
+		const bool made = request.hasXml ? edit::drumElement(request.xml, &element, &result.error)
+		                                 : newDrumXml(&element, &result.error);
+		if (!made) {
+			return result;
+		}
+		const int32_t at = request.after + 1;
+		selected = request.selected ? at : edit::selectionAfterAdd(selected, at);
+		drums.insert(drums.begin() + at, std::move(element));
+		break;
+	}
+	case EditKitRequest::Op::RemoveDrum:
+		if (!inRange(request.index)) {
+			result.error = "index out of range: the Kit has " + std::to_string(n) + " drums";
+			return result;
+		}
+		if (n == 1) {
+			result.error = "a Kit keeps at least one drum";
+			return result;
+		}
+		result.removedXml.push_back(drums[request.index]);
+		result.removedSelected.push_back(selected == request.index);
+		selected = edit::selectionAfterRemove(selected, request.index);
+		drums.erase(drums.begin() + request.index);
+		break;
+	case EditKitRequest::Op::MoveDrum: {
+		if (!inRange(request.from) || !inRange(request.to)) {
+			result.error = "index out of range: the Kit has " + std::to_string(n) + " drums";
+			return result;
+		}
+		std::string moving = std::move(drums[request.from]);
+		drums.erase(drums.begin() + request.from);
+		drums.insert(drums.begin() + request.to, std::move(moving));
+		selected = edit::selectionAfterMove(selected, request.from, request.to);
+		break;
+	}
+	}
+	kitXml.tail = edit::withSelectedDrumIndex(kitXml.tail, selected);
+	detail::SetupBusy busy;
+	if (!openBytes(*this, edit::joinKitXml(kitXml), &result.error)) {
+		result.removedXml.clear();
+		result.removedSelected.clear();
+		return result;
+	}
+	const std::string name = gEditor.name;
+	const std::string sourcePath = gEditor.sourcePath;
+	gEditor = EditorSound{};
+	gEditor.open = true;
+	gEditor.name = name;
+	gEditor.sourcePath = sourcePath;
+	result.ok = true;
+	result.state = stateNow(false);
+	return result;
 }
 
 bool Engine::closeSound(std::string* error) {
@@ -951,67 +1484,70 @@ EditResult Engine::edit(const EditRequest& request) {
 		return result;
 	}
 	result.ok = true;
-	const Snapshot before = snapshot();
 
-	// Which Settings go first, and whether one of them kills voices on its way.
-	std::vector<std::pair<const SettingEntry*, const SettingValue*>> first;
-	bool cuts = false;
-	for (const SettingValue& s : request.settings) {
-		const SettingEntry* e = findSetting(s.name);
-		if (e == nullptr || e->route != Route::Menu || e->readOnly) {
-			continue;
+	// Each Setting and cable to its target (E52: a Kit's drum or Kit FX, by name); the targets in the edit's order.
+	std::vector<int32_t> order;
+	std::vector<std::vector<std::pair<const SettingValue*, const SettingEntry*>>> settings;
+	std::vector<std::vector<std::pair<const CableValue*, CableValue>>> cables;
+	auto slot = [&](int32_t target) {
+		const auto at = std::find(order.begin(), order.end(), target);
+		if (at != order.end()) {
+			return static_cast<size_t>(at - order.begin());
 		}
-		const edit::MenuSettingInfo& info = edit::menuSetting(indexOf(*e));
-		EditValue now;
-		if (info.cutsVoices && settingValue(*e, &now) && now != s.value) {
-			cuts = true;
-		}
-		if (info.changesShown && offered(info)) {
-			first.emplace_back(e, &s);
-		}
-	}
-	if (cuts) {
-		result.voicesReleased = releaseVoicesFirst();
-	}
+		order.push_back(target);
+		settings.emplace_back();
+		cables.emplace_back();
+		return order.size() - 1;
+	};
 	std::vector<std::pair<const SettingValue*, std::string>> errors;
-	firstPass(first, &errors);
-
-	// The other Settings in the order given: one the menu hides now is refused unless it's already at the value.
-	const std::vector<bool> shown = edit::menuRelevance(menuTarget());
-	for (const SettingValue& s : request.settings) {
-		const SettingEntry* e = findSetting(s.name);
-		if (e != nullptr && std::any_of(first.begin(), first.end(), [&](const auto& f) { return f.second == &s; })) {
+	std::vector<std::pair<const CableValue*, std::string>> cableErrors;
+	for (const SettingValue& sv : request.settings) {
+		const Resolved r = resolve(sv.name);
+		settings[slot(r.target)].emplace_back(&sv, r.e);
+	}
+	for (const CableValue& cv : request.cables) {
+		CableValue local = cv;
+		int32_t target = kTargetSynth;
+		if (!resolveCable(&local, &target)) {
+			cableErrors.emplace_back(&cv, "unknown cable: a Kit's cables are a drum's, named soundSources.<i>.<name>");
 			continue;
 		}
-		std::string why;
-		EditValue now;
-		if (e != nullptr && !e->readOnly && !shown[indexOf(*e)] && offered(edit::menuSetting(indexOf(*e)))) {
-			if (!settingValue(*e, &now) || now != s.value) {
-				why = hiddenError(indexOf(*e));
+		cables[slot(target)].emplace_back(&cv, std::move(local));
+	}
+
+	bool hiddenChanged = false;
+	for (size_t k = 0; k < order.size(); ++k) {
+		const TargetScope target(order[k]);
+		editTarget(settings[k], cables[k], request.drag, &result, &errors, &cableErrors);
+		if (isKit() && result.hiddenChanged) {
+			hiddenChanged = true;
+		}
+	}
+	if (isKit()) {
+		// The whole Kit's hidden list (spec-v2 §10.3), when an edit changed any target's.
+		result.hiddenChanged = hiddenChanged;
+		result.hidden.clear();
+		if (hiddenChanged) {
+			for (const std::vector<HiddenSetting>& h : gEditor.kitHidden) {
+				result.hidden.insert(result.hidden.end(), h.begin(), h.end());
 			}
-		}
-		else {
-			why = applySetting(e, s, request.drag);
-		}
-		if (!why.empty()) {
-			errors.emplace_back(&s, std::move(why));
 		}
 	}
 	// The errors in the edit's order.
-	for (const SettingValue& s : request.settings) {
+	for (const SettingValue& sv : request.settings) {
 		for (auto& [which, why] : errors) {
-			if (which == &s) {
-				result.errors.push_back({s.name, std::move(why)});
+			if (which == &sv) {
+				result.errors.push_back({sv.name, std::move(why)});
 			}
 		}
 	}
-	for (const CableValue& c : request.cables) {
-		std::string why = applyCable(c, request.drag);
-		if (!why.empty()) {
-			result.errors.push_back({cableText(c.cable), std::move(why)});
+	for (const CableValue& cv : request.cables) {
+		for (auto& [which, why] : cableErrors) {
+			if (which == &cv) {
+				result.errors.push_back({cableText(cv.cable), std::move(why)});
+			}
 		}
 	}
-	diff(before, snapshot(), &result);
 	// The Song's reverb is the AudioEngine's now, not the Song's: it goes back when the sound closes (spec-v2 §15).
 	if (std::any_of(result.changes.begin(), result.changes.end(),
 	                [](const SettingChange& c) { return c.name.starts_with("song.reverb."); })) {
@@ -1051,9 +1587,9 @@ bool Engine::writeSound(std::string_view overlayPath, std::string* xml, std::str
 		return refuse("creating " + path + " in the overlay failed (error " + std::to_string(static_cast<int>(made))
 		              + ")");
 	}
-	static_cast<Instrument*>(sound())->writeToFile(clip(), currentSong);
+	detail::editorInstrument()->writeToFile(clip(), currentSong);
 	const Error closed = GetSerializer().closeFileAfterWriting(
-	    path.c_str(), "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n", "\n</sound>\n");
+	    path.c_str(), "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n", isKit() ? "\n</kit>\n" : "\n</sound>\n");
 	if (closed != Error::NONE) {
 		return refuse("writing " + path + " in the overlay failed (error " + std::to_string(static_cast<int>(closed))
 		              + ")");
@@ -1142,11 +1678,12 @@ bool Engine::liveSettingValue(std::string_view name, EditValue* out) const {
 	if (!gEditor.open || detail::editorInstrument() == nullptr) {
 		return false;
 	}
-	const SettingEntry* e = findSetting(name);
-	if (e == nullptr || (e->route != Route::Patched && e->route != Route::Unpatched)) {
+	const Resolved r = resolve(name);
+	if (r.e == nullptr || (r.e->route != Route::Patched && r.e->route != Route::Unpatched)) {
 		return false;
 	}
-	*out = EditValue::ofNumber(readParam(e->route, e->param));
+	const TargetScope target(r.target);
+	*out = EditValue::ofNumber(readParam(r.e->route, r.e->param));
 	return true;
 }
 
@@ -1159,6 +1696,9 @@ bool Engine::editorNote(bool on, uint8_t note, uint8_t velocity) {
 		const uint8_t msg[3] = {static_cast<uint8_t>((on ? 0x90 : 0x80) | channel), static_cast<uint8_t>(note & 0x7F),
 		                        static_cast<uint8_t>(on ? std::max<uint8_t>(1, velocity & 0x7F) : 64)};
 		return plat::injectDinMidi(msg, sizeof(msg));
+	}
+	if (isKit()) {
+		return false; // a Kit plays only from its channel (E52): no pad audition with all 16 bound
 	}
 	// No channel (all 16 bound): the instrument's own audition, as pressing a pad does.
 	auto* instrument = static_cast<MelodicInstrument*>(detail::editorInstrument());
@@ -1182,7 +1722,24 @@ bool Engine::rampsRunning() const {
 }
 
 int32_t Engine::soundVoiceCount() const {
-	return soundOpen() ? static_cast<int32_t>(sound()->numActiveVoices()) : 0;
+	if (!soundOpen()) {
+		return 0;
+	}
+	if (!isKit()) {
+		return static_cast<int32_t>(sound()->numActiveVoices());
+	}
+	int32_t n = 0;
+	for (int32_t i = 0; i < drumCount(); ++i) {
+		n += kitDrumVoiceCount(i);
+	}
+	return n;
+}
+
+int32_t Engine::kitDrumVoiceCount(int32_t drum) const {
+	if (!soundOpen() || !isSoundDrum(drum)) {
+		return 0;
+	}
+	return static_cast<int32_t>(static_cast<SoundDrum*>(drumRow(drum)->drum)->numActiveVoices());
 }
 
 bool Engine::soundClipIsCurrent() const {

@@ -172,13 +172,14 @@ std::string foldCase(std::string_view text) {
 	return out;
 }
 
-std::string checkSavePath(std::string_view path) {
+std::string checkSavePath(std::string_view path, bool kit) {
 	if (path.empty()) {
 		return "a save needs a path";
 	}
 	const std::vector<std::string> parts = split(path);
-	if (parts.size() < 2 || foldCase(parts.front()) != "SYNTHS") {
-		return "a Synth is saved under SYNTHS/: " + std::string(path);
+	if (parts.size() < 2 || foldCase(parts.front()) != (kit ? "KITS" : "SYNTHS")) {
+		return kit ? "a Kit is saved under KITS/: " + std::string(path)
+		           : "a Synth is saved under SYNTHS/: " + std::string(path);
 	}
 	for (const std::string& part : parts) {
 		if (part.empty()) {

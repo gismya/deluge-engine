@@ -117,6 +117,7 @@ std::vector<std::string> LiveHandler::capabilities() const {
 	caps.emplace_back(capabilities::kAudition);
 	caps.emplace_back(capabilities::kPlayLive);
 	caps.emplace_back(capabilities::kEditor);
+	caps.emplace_back(capabilities::kKits);
 	caps.emplace_back(capabilities::kSave);
 	caps.emplace_back(capabilities::kTryInPiece);
 	caps.emplace_back(capabilities::kTryUnsaved);
@@ -180,10 +181,11 @@ void LiveHandler::handle(const proto::ToEngine& msg, MessageSender& sender) {
 		enqueue([this, setup = std::move(setup)] { runSetup(setup); });
 		return;
 	}
-	// The editor (E44, E45, E47, E50): its jobs go in this queue, so every Edit's one reply comes in turn.
+	// The editor (E44, E45, E47, E50, E52): its jobs go in this queue, so every Edit's one reply comes in turn.
 	case proto::ToEngine::kOpenSound:
 	case proto::ToEngine::kCloseSound:
 	case proto::ToEngine::kEdit:
+	case proto::ToEngine::kEditKit:
 	case proto::ToEngine::kGetSoundXml:
 	case proto::ToEngine::kSaveSound:
 	case proto::ToEngine::kRenderPiece:

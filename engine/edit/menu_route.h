@@ -15,13 +15,27 @@
 
 class Sound;
 class InstrumentClip;
+class ModControllableAudio;
+class ArpeggiatorSettings;
+class Kit;
+class Drum;
 
 namespace deluge::engine::edit {
 
+// What an item runs on (E52): a Synth; a Kit's drum (the firmware's Kit::selectedDrum while it runs); or the Kit's
+// own effects (Kit FX: SoundEditor::setupKitGlobalFXMenu while it runs).
 struct MenuTarget {
-	Sound* sound = nullptr;
-	InstrumentClip* clip = nullptr; // the song's current clip
+	Sound* sound = nullptr;              // the Synth or the drum; nullptr for Kit FX
+	InstrumentClip* clip = nullptr;      // the song's current clip
+	ModControllableAudio* mca = nullptr; // whose effects: the sound's, or the Kit's for Kit FX
+	ArpeggiatorSettings* arp = nullptr;  // the clip's (a Synth, Kit FX) or the drum's
+	Kit* kit = nullptr;                  // a Kit; nullptr for a Synth
+	Drum* drum = nullptr;                // the drum; nullptr for Kit FX
 };
+
+// Which list a Setting comes from (catalogue.g.inc): the Sound menu (a Synth, and every Kit drum), the drum-only
+// items, or the Kit's own (Kit FX).
+enum class MenuScope : uint8_t { Sound, KitRow, KitFx };
 
 // What the catalogue says of Setting `i` (catalogue.g.inc's CATALOGUE_ITEM rows).
 struct MenuSettingInfo {
@@ -35,6 +49,10 @@ struct MenuSettingInfo {
 	// A not_in_preset item the user may try (spec-v2 §15, E51): the Song's reverb and the clip's two bend ranges. Its
 	// value is the menu's own; the preset never holds it.
 	bool tryUnsaved;
+	MenuScope scope;     // E52
+	bool replaces;       // a KitRow Setting that takes the place of the Sound Setting of its name in a drum
+	bool notInKitDrum;   // a Sound Setting only a Synth shows (a drum hides it: "Not in a Kit drum")
+	bool replacedInDrum; // a Sound Setting a KitRow one replaces in a drum
 };
 
 size_t menuSettingCount();
@@ -51,7 +69,8 @@ bool menuRead(const MenuTarget& target, size_t i, core::EditValue* out);
 std::string menuApply(const MenuTarget& target, size_t i, const core::EditValue& want);
 
 // Whether each Setting's menu item is relevant now (isRelevant(), as the Deluge's menu asks it): one entry per
-// Setting. Params and cables too.
+// Setting. Params and cables too. Only the target's own Settings are asked (a drum's: Sound and KitRow; Kit FX's:
+// KitFx; a Synth's: Sound); the rest read true.
 std::vector<bool> menuRelevance(const MenuTarget& target);
 
 // The options Setting i's item offers now (getOptions(), or a sync's levels), as stored values with the firmware's

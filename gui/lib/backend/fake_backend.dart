@@ -688,6 +688,10 @@ class FakeBackend extends Backend {
         } else {
           _roll(message.roll);
         }
+      // Kits (E52): the fake has no Kit yet (G31 builds it), and doesn't
+      // offer `kits`.
+      case pb.ToEngine_Kind.editKit:
+        _emitUnimplemented('edit_kit');
       case pb.ToEngine_Kind.notSet:
         _emit(
           pb.FromEngine(

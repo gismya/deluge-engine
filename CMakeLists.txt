@@ -256,6 +256,7 @@ add_library(engine_core STATIC
   engine/core/midi_input.cpp
   engine/core/test_script.cpp
   engine/edit/edit_line.cpp
+  engine/edit/kit_xml.cpp
   engine/core/setup_spec.cpp
   engine/core/piece_render.cpp
   engine/core/live_piece.cpp)
@@ -407,6 +408,13 @@ set_target_properties(test_editor PROPERTIES CXX_STANDARD 23)
 target_compile_options(test_editor PRIVATE ${ENGINE_WARNINGS} ${SAN_FLAGS})
 target_link_libraries(test_editor PRIVATE engine_core)
 target_link_options(test_editor PRIVATE -Wl,-dead_strip ${SAN_FLAGS})
+
+# Kits in the editor (E52): open, edit, EditKit, notes, the Kit XML helpers.
+add_executable(test_kit tests/edit/test_kit.cpp)
+set_target_properties(test_kit PROPERTIES CXX_STANDARD 23)
+target_compile_options(test_kit PRIVATE ${ENGINE_WARNINGS} ${SAN_FLAGS})
+target_link_libraries(test_kit PRIVATE engine_core)
+target_link_options(test_kit PRIVATE -Wl,-dead_strip ${SAN_FLAGS})
 
 # The menu route (E43): Settings that aren't params, the first pass, hidden Settings and options from the firmware.
 add_executable(test_menu_route tests/edit/test_menu_route.cpp)

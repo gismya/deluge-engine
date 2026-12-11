@@ -782,6 +782,8 @@ class AppModel extends ChangeNotifier {
       case pb.FromEngine_Kind.rollDone:
       case pb.FromEngine_Kind.rollFailed:
         starting.handleEvent(msg);
+      // Kits (E52): the Editor shows Synths until G31.
+      case pb.FromEngine_Kind.kitChanged:
       case pb.FromEngine_Kind.notSet:
         break;
     }

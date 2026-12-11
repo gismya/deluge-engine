@@ -88,6 +88,12 @@ void testPathRules() {
 	// Each rule refuses.
 	CHECK(!cf::checkSavePath("").empty());
 	CHECK(!cf::checkSavePath("KITS/A.XML").empty());
+	// A Kit is saved under KITS/ (E52), with the same rules, and never under SYNTHS/.
+	CHECK(cf::checkSavePath("KITS/A.XML", true).empty());
+	CHECK(cf::checkSavePath("kits/Deep/My Kit 2.XML", true).empty());
+	CHECK(!cf::checkSavePath("SYNTHS/A.XML", true).empty());
+	CHECK(!cf::checkSavePath("KITS/../A.XML", true).empty());
+	CHECK(!cf::checkSavePath("KITS/A.WAV", true).empty());
 	CHECK(!cf::checkSavePath("SONGS/A.XML").empty());
 	CHECK(!cf::checkSavePath("A.XML").empty());
 	CHECK(!cf::checkSavePath("/SYNTHS/A.XML").empty());

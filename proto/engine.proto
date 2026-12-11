@@ -21,7 +21,7 @@ package deluge.engine.proto;
 // Requires an exact match; raise this when adding a new message kind (spec §7.6).
 enum ProtocolVersion {
   PROTOCOL_VERSION_UNSPECIFIED = 0;
-  PROTOCOL_VERSION_CURRENT = 2;
+  PROTOCOL_VERSION_CURRENT = 3; // 3: Kits in the editor (E52: EditKit, KitChanged, SoundOpened.drums)
 }
 
 // ---- Envelopes (spec §7.1, spec-v2 §10) ----
@@ -58,6 +58,9 @@ message ToEngine {
 
     // Starting sounds (spec-v2 §10.5)
     Roll roll = 21;
+
+    // Kits (spec-v2 §13.1)
+    EditKit edit_kit = 22;
   }
 }
 
@@ -98,6 +101,9 @@ message FromEngine {
     Templates templates = 22;
     RollDone roll_done = 23;
     RollFailed roll_failed = 24;
+
+    // Kits (spec-v2 §13.1)
+    KitChanged kit_changed = 25;
   }
 }
 
@@ -466,6 +472,9 @@ message SoundOpened {
   // True when it answers no OpenSound: the Engine dropped the open sound (it didn't load again after a live Piece,
   // spec-v2 §10.3). Every reply to an OpenSound has it false.
   bool engine_initiated = 11;
+  // A Kit's drums, in file order (spec-v2 §13.1); empty for a Synth. Drum i plays on MIDI note 36 + i and its
+  // Settings are `soundSources.<i>.<name>`; a drum's cable is named with its destination under the same prefix.
+  repeated Drum drums = 12;
 }
 
 message SettingChange {
@@ -503,6 +512,55 @@ message SoundChanged {
 message SoundXml {
   string xml = 1;
   uint64 seq = 2; // the last edit this XML holds
+}
+
+// ---- v2: Kits (spec-v2 §13.1, E52) ----
+
+// A Kit's drum. i counts every drum of any kind, in file order.
+message Drum {
+  string name = 1;
+  string kind = 2;        // "sound", "midi" or "gate"
+  string sample_path = 3; // osc 1's file; empty for none (and for a MIDI or gate drum)
+}
+
+message AddDrum {
+  int32 after = 1;         // the new drum goes after drum `after`; -1 puts it first
+  optional string xml = 2; // one drum element (a removed_xml, to put it back); absent: the firmware's new drum
+  bool selected = 3;       // make it the Kit's selected drum (the undo of removing the selected one: removed_selected)
+}
+
+message RemoveDrum {
+  uint32 index = 1;
+}
+
+message MoveDrum {
+  // Named from_index / to_index (spec-v2 §13.1's from, to): `from` is a Python keyword.
+  uint32 from_index = 1;
+  uint32 to_index = 2;
+}
+
+// Changes the Editor Kit's drum list. Exactly one reply, KitChanged or ErrorReply{edit_kit}, in queue order with Edits.
+message EditKit {
+  oneof change {
+    AddDrum add_drum = 1;
+    RemoveDrum remove_drum = 2;
+    MoveDrum move_drum = 3;
+    // set_drums (E58, spec-v2 §13.6) takes 4.
+  }
+}
+
+// The whole Kit after a list change, under the new names (a change renames drums: soundSources.<i> shifts with i),
+// and the XML of every drum it removed. One undo step; marks the sound Edited.
+message KitChanged {
+  repeated Drum drums = 1;
+  repeated string removed_xml = 2;
+  repeated SettingValue values = 3;
+  repeated PatchCable cables = 4;
+  repeated HiddenSetting hidden = 5;
+  repeated SettingOptions options = 6;
+  // One per removed_xml: whether that drum was the Kit's selected drum. Its undo is add_drum{xml, selected}, so the
+  // Kit comes back byte for byte (the file stores the selection as its selectedDrumIndex).
+  repeated bool removed_selected = 7;
 }
 
 // ---- v2: Saving and sending (spec-v2 §10.4) ----
