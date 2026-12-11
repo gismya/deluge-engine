@@ -22,6 +22,7 @@ import unittest
 from pathlib import Path
 
 from tests.core.test_engine import CC0_TEST_KIT_XML, make_cc0_card_with_kit
+from tests.helpers import build_dir
 
 ROOT = Path(__file__).resolve().parents[2]
 RENDER_TIMEOUT_S = 180
@@ -67,10 +68,6 @@ MISSING_SAMPLE_XML = """<?xml version="1.0" encoding="UTF-8"?>
 \t</defaultParams>
 </sound>
 """
-
-
-def build_dir():
-    return Path(os.environ.get("DELUGE_ENGINE_BUILD", ROOT / "build/release"))
 
 
 def engine_binary():

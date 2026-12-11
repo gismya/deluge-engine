@@ -24,7 +24,8 @@ import cc0_card  # noqa: E402
 import engine_client  # noqa: E402
 from proto_gen import engine_pb2 as pb  # noqa: E402
 
-from tests.send.test_send import FIRMWARE, FakeDeluge, SmSysexUdpReader, build_dir, free_udp_port  # noqa: E402
+from tests.helpers import build_dir  # noqa: E402
+from tests.send.test_send import FIRMWARE, FakeDeluge, SmSysexUdpReader, free_udp_port  # noqa: E402
 
 REPLY_TIMEOUT_S = 60
 

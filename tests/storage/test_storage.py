@@ -13,14 +13,12 @@ import time
 import unittest
 from pathlib import Path
 
+from tests.helpers import build_dir
+
 ROOT = Path(__file__).resolve().parents[2]
 FIRMWARE = Path(os.environ.get("DELUGE_FIRMWARE_DIR", ROOT / "firmware"))
 TIMEOUT_S = 180
 FREEZE_TIMEOUT_S = 20
-
-
-def build_dir():
-    return Path(os.environ.get("DELUGE_ENGINE_BUILD", ROOT / "build/release"))
 
 
 def binary():

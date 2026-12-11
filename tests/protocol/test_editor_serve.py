@@ -36,28 +36,6 @@ def value(v):
     return (v.WhichOneof("kind"), getattr(v, v.WhichOneof("kind") or "number"))
 
 
-def number(n):
-    return pb.Value(number=n)
-
-
-def text(t):
-    return pb.Value(text=t)
-
-
-def edit(seq, settings=(), cables=(), drag=False):
-    return pb.ToEngine(edit=pb.Edit(
-        seq=seq, drag=drag, settings=[pb.SettingValue(name=n, value=v) for n, v in settings],
-        cables=[pb.PatchCable(cable=pb.Cable(source=s, destination=d), amount=a) for s, d, a in cables]))
-
-
-def open_path(path, name="Sound"):
-    return pb.ToEngine(open_sound=pb.OpenSound(path=path, name=name, source_path=path))
-
-
-def open_xml(xml, name="Sound", source_path=""):
-    return pb.ToEngine(open_sound=pb.OpenSound(xml=xml, name=name, source_path=source_path))
-
-
 def is_edit_reply(m):
     """A reply to an Edit; a SoundChanged with seq 0 answers none (spec-v2 §10.3, E51)."""
     return ((kind(m) == "sound_changed" and m.sound_changed.seq != 0)
@@ -99,7 +77,7 @@ class EditorLive(Live):
         return self.recv_until(lambda m: kind(m) == "sound_changed" and m.sound_changed.seq == seq).sound_changed
 
     def sound_xml(self):
-        self.send(pb.ToEngine(get_sound_xml=pb.GetSoundXml()))
+        self.send(engine_client.get_sound_xml_message())
         return self.recv_until(lambda m: kind(m) == "sound_xml").sound_xml
 
     def setup_applied(self, *bindings, editor_channel=0, timeout=STEP_TIMEOUT_S):
@@ -128,7 +106,7 @@ class EditorServeTests(unittest.TestCase):
             self.assertEqual((applied.editor_channel, applied.editor_all_channels), (16, True))
 
             # Open by path: every Setting, the cables, what hides, the options.
-            opened = live.open(open_path(SINE, name="Sine Sub"))
+            opened = live.open(engine_client.open_sound_message(path=SINE, name="Sine Sub", source_path=SINE))
             self.assertTrue(opened.ok, opened.error)
             self.assertEqual((opened.name, opened.source_path, opened.kind), ("Sine Sub", SINE, "synth"))
             sound = Sound(opened)
@@ -138,9 +116,10 @@ class EditorServeTests(unittest.TestCase):
             self.assertIn("sample", [c.value for o in opened.options if o.name == "osc1.type" for c in o.choices])
 
             # A param, a choice that changes what shows, a cable: each reply has its edit's seq and the changes.
-            live.send(edit(1, [("defaultParams.lpfFrequency", number(0x40000000))]))
-            live.send(edit(2, [("mode", text("ringmod"))]))
-            live.send(edit(3, cables=[("lfo1", "defaultParams.pan", 0x10000000)]))
+            live.send(engine_client.edit_message(1, [("defaultParams.lpfFrequency", 0x40000000)]))
+            live.send(engine_client.edit_message(2, [("mode", "ringmod")]))
+            live.send(engine_client.edit_message(
+                3, cables=[engine_client.patch_cable_message("lfo1", "defaultParams.pan", 0x10000000)]))
             self.assertEqual(live.edit_replies(3), [1, 2, 3])
             c1, c2, c3 = (m.sound_changed for m in live.seen if kind(m) == "sound_changed")
             self.assertEqual([(c.name, value(c.old_value), value(c.new_value)) for c in c1.changes],
@@ -161,10 +140,10 @@ class EditorServeTests(unittest.TestCase):
             # A burst of drags, GetSoundXml, then a whole-edit refusal (no sound open between a close and an open of
             # that XML) and one more edit: one reply per Edit, in order.
             for seq in range(10, 20):
-                live.send(edit(seq, [("defaultParams.pan", number(seq * 0x100000))], drag=True))
-            live.send(pb.ToEngine(get_sound_xml=pb.GetSoundXml()))
-            live.send(pb.ToEngine(close_sound=pb.CloseSound()))
-            live.send(edit(20, [("defaultParams.pan", number(0))]))
+                live.send(engine_client.edit_message(seq, [("defaultParams.pan", seq * 0x100000)], drag=True))
+            live.send(engine_client.get_sound_xml_message())
+            live.send(engine_client.close_sound_message())
+            live.send(engine_client.edit_message(20, [("defaultParams.pan", 0)]))
             self.assertEqual(live.edit_replies(11), list(range(10, 20)) + ["error"])
             for m in live.seen:
                 if kind(m) == "sound_changed" and 10 <= m.sound_changed.seq < 20:
@@ -179,12 +158,12 @@ class EditorServeTests(unittest.TestCase):
             self.assertIn("ringmod", xml)
 
             # Opening that XML gives the same values and cables.
-            reopened = live.open(open_xml(xml, name="Sine Sub", source_path=SINE))
+            reopened = live.open(engine_client.open_sound_message(xml=xml, name="Sine Sub", source_path=SINE))
             self.assertTrue(reopened.ok, reopened.error)
             self.assert_same_sound(reopened, sound)
 
             # The recovery copy about 1 s after the last edit that changed something, holding it.
-            live.send(edit(21, [("defaultParams.lpfFrequency", number(0x30000000))]))
+            live.send(engine_client.edit_message(21, [("defaultParams.lpfFrequency", 0x30000000)]))
             changed_at = time.monotonic()
             sound.apply(live.changed(21))
             copy = live.recv_until(lambda m: kind(m) == "sound_xml", timeout=10).sound_xml
@@ -213,9 +192,9 @@ class EditorServeTests(unittest.TestCase):
             opened_count = sum(1 for m in live.seen if kind(m) == "sound_opened")
             piece_at = len(live.seen)
             live.send(pb.ToEngine(play_piece=pb.PlayPiece(recipe=test_pieces.recipe(1))))
-            live.send(edit(30, [("defaultParams.lpfFrequency", number(0x20000000))]))
-            live.send(open_path(DUB))
-            live.send(pb.ToEngine(save_sound=pb.SaveSound(path="SYNTHS/E44.XML")))
+            live.send(engine_client.edit_message(30, [("defaultParams.lpfFrequency", 0x20000000)]))
+            live.send(engine_client.open_sound_message(path=DUB, name="Sound", source_path=DUB))
+            live.send(engine_client.save_sound_message("SYNTHS/E44.XML"))
             self.assertEqual(live.edit_replies(1), ["error"])
             def refused():
                 return {m.error.command for m in live.seen[piece_at:] if kind(m) == "error"}
@@ -225,7 +204,7 @@ class EditorServeTests(unittest.TestCase):
             live.send(pb.ToEngine(stop_piece=pb.StopPiece()))
             live.recv_until(lambda m: kind(m) == "setup_applied")
             self.assertEqual(live.sound_xml().xml, before_piece)
-            live.send(edit(31, [("defaultParams.lpfFrequency", number(0x20000000))]))
+            live.send(engine_client.edit_message(31, [("defaultParams.lpfFrequency", 0x20000000)]))
             after = live.changed(31)
             self.assertEqual([(c.name, value(c.old_value)) for c in after.changes],
                              [("defaultParams.lpfFrequency", sound.values["defaultParams.lpfFrequency"])])
@@ -238,7 +217,7 @@ class EditorServeTests(unittest.TestCase):
             live.set_card()
             applied = live.setup_applied()
             self.assertEqual((applied.editor_channel, applied.editor_all_channels), (16, True))
-            self.assertTrue(live.open(open_path(SINE)).ok)
+            self.assertTrue(live.open(engine_client.open_sound_message(path=SINE, name="Sound", source_path=SINE)).ok)
 
             # The editor on a Binding's channel: refused as a whole; nothing changes.
             applied = live.setup_applied((1, DUB), editor_channel=1)
@@ -286,19 +265,21 @@ class EditorServeTests(unittest.TestCase):
         with EditorLive(self.tmp) as live:
             live.set_card()
             live.setup_applied((1, DUB))
-            opened = live.open(open_path(SINE, name="Sine Sub"))
+            opened = live.open(engine_client.open_sound_message(path=SINE, name="Sine Sub", source_path=SINE))
             sound = Sound(opened)
-            live.send(edit(1, [("defaultParams.lpfFrequency", number(0x35000000)), ("osc1.type", text("saw"))],
-                           cables=[("lfo1", "defaultParams.pan", -0x8000000)]))
+            live.send(engine_client.edit_message(
+                1, [("defaultParams.lpfFrequency", 0x35000000), ("osc1.type", "saw")],
+                cables=[engine_client.patch_cable_message("lfo1", "defaultParams.pan", -0x8000000)]))
             sound.apply(live.changed(1))
             copy = live.recv_until(lambda m: kind(m) == "sound_xml", timeout=10).sound_xml
             self.assertEqual(copy.seq, 1)
         with EditorLive(self.tmp) as live:  # the same card cache
-            live.send(edit(1, [("defaultParams.lpfFrequency", number(0))]))  # before the card: refused in turn
+            # Before the card: refused in turn.
+            live.send(engine_client.edit_message(1, [("defaultParams.lpfFrequency", 0)]))
             self.assertEqual(live.edit_replies(1), ["error"])
             live.set_card()
             live.setup_applied((1, DUB))
-            reopened = live.open(open_xml(copy.xml, name="Sine Sub", source_path=SINE))
+            reopened = live.open(engine_client.open_sound_message(xml=copy.xml, name="Sine Sub", source_path=SINE))
             self.assertTrue(reopened.ok, reopened.error)
             self.assertEqual((reopened.name, reopened.source_path), ("Sine Sub", SINE))
             self.assert_same_sound(reopened, sound)
@@ -313,7 +294,7 @@ class EditorServeTests(unittest.TestCase):
             self.assertIn("try_unsaved", list(live.client.hello.capabilities))
             live.set_card(card)
             live.setup_applied()
-            opened = live.open(open_path(DUB, name="Dub Sub"))
+            opened = live.open(engine_client.open_sound_message(path=DUB, name="Dub Sub", source_path=DUB))
             self.assertTrue(opened.ok, opened.error)
             sound = Sound(opened)
             self.assertEqual(sound.values["song.reverb.roomSize"], ("number", 30))
@@ -328,7 +309,7 @@ class EditorServeTests(unittest.TestCase):
             self.assertEqual(len(options["song.reverb.compressor.sync"]), 10)
             self.assertEqual(options["song.reverb.compressor.sync"][0], "0:0")
 
-            live.send(edit(1, [("song.reverb.roomSize", number(40)), ("clip.bendRange", number(12))]))
+            live.send(engine_client.edit_message(1, [("song.reverb.roomSize", 40), ("clip.bendRange", 12)]))
             changed = live.changed(1)
             self.assertEqual({c.name: (c.old_value.number, c.new_value.number) for c in changed.changes},
                              {"song.reverb.roomSize": (30, 40), "clip.bendRange": (2, 12)})
@@ -339,7 +320,7 @@ class EditorServeTests(unittest.TestCase):
 
             # An FX song change: its reverb comes in, and the GUI hears it with seq 0 right after SetupApplied.
             live.send(setup_with_fx("SONGS/FX SONG.XML"))
-            live.send(edit(2, [("song.reverb.width", number(10))]))
+            live.send(engine_client.edit_message(2, [("song.reverb.width", 10)]))
             live.recv_until(lambda m: kind(m) == "setup_applied")
             back = live.recv_until(lambda m: kind(m) == "sound_changed").sound_changed
             self.assertEqual(back.seq, 0)
@@ -350,17 +331,17 @@ class EditorServeTests(unittest.TestCase):
             self.assertEqual(live.edit_replies(1), [2])
 
             # Closing the sound: the bend ranges go with its clip, the reverb is the FX song's.
-            live.send(pb.ToEngine(close_sound=pb.CloseSound()))
-            again = Sound(live.open(open_path(DUB, name="Dub Sub")))
+            live.send(engine_client.close_sound_message())
+            again = Sound(live.open(engine_client.open_sound_message(path=DUB, name="Dub Sub", source_path=DUB)))
             self.assertEqual(again.values["clip.bendRange"], ("number", 2))
             self.assertEqual(again.values["song.reverb.roomSize"], ("number", 45))
-            live.send(edit(3, [("song.reverb.roomSize", number(5))]))
+            live.send(engine_client.edit_message(3, [("song.reverb.roomSize", 5)]))
             live.changed(3)
         # A restart: the blank song's reverb again, whatever was tried.
         with EditorLive(self.tmp) as live:
             live.set_card(card)
             live.setup_applied()
-            opened = Sound(live.open(open_path(DUB, name="Dub Sub")))
+            opened = Sound(live.open(engine_client.open_sound_message(path=DUB, name="Dub Sub", source_path=DUB)))
             self.assertEqual(opened.values["song.reverb.roomSize"], ("number", 30))
 
 

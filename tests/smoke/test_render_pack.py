@@ -15,6 +15,8 @@ import tempfile
 import unittest
 from pathlib import Path
 
+from tests.helpers import build_dir
+
 ROOT = Path(__file__).resolve().parents[2]
 FIRMWARE = Path(os.environ.get("DELUGE_FIRMWARE_DIR", ROOT / "firmware"))  # tools/check.py --firmware-dir
 
@@ -97,10 +99,6 @@ CC0_KIT_XML = """<?xml version="1.0" encoding="UTF-8"?>
 \t</soundSources>
 </kit>
 """
-
-
-def build_dir():
-    return Path(os.environ.get("DELUGE_ENGINE_BUILD", ROOT / "build/release"))
 
 
 def render_cli(card_folder, cache_dir, preset, out, *, notes=None, midi=None, lead_in=LEAD_IN_S, tail=TAIL_S):

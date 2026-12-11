@@ -27,6 +27,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "tools"))
 import cc0_card  # noqa: E402
+from tests.helpers import build_dir  # noqa: E402
 
 FIRMWARE = Path(os.environ.get("DELUGE_FIRMWARE_DIR", ROOT / "firmware"))
 UNIT_TIMEOUT_S = 60
@@ -41,10 +42,6 @@ SYSEX_HEADER = bytes([0xF0, 0x00, 0x21, 0x7B, 0x01])
 # a session. tearDownClass stops the fake, so this only has to outlast the class: ~28 min at 36 times, ~10 min on a
 # Mac three times faster. Bounded, so a fake orphaned by a killed run (a check.py timeout kills only Python) stops.
 FAKE_VIRTUAL_S = 60_000
-
-
-def build_dir():
-    return Path(os.environ.get("DELUGE_ENGINE_BUILD", ROOT / "build/release"))
 
 
 def free_udp_port():

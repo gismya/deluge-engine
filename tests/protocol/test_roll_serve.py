@@ -25,20 +25,15 @@ import engine_client  # noqa: E402
 from tests.protocol.test_editor_serve import EditorLive  # noqa: E402
 from tests.protocol.test_live import CARD_TIMEOUT_S, PACK, kind  # noqa: E402
 from proto_gen import engine_pb2 as pb  # noqa: E402
+from tests.helpers import files_under  # noqa: E402
 
 ROLL_TIMEOUT_S = 240  # a roll is at most 20 draws of about 12 s of audio each, offline (ASan is slower)
-
-
-def files_under(folder):
-    return {str(p.relative_to(folder)): p.read_bytes() for p in Path(folder).rglob("*") if p.is_file()}
 
 
 class RollLive(EditorLive):
     def rolled(self, rid, timeout=ROLL_TIMEOUT_S):
         """RollDone or RollFailed for `rid`, already received or waited for."""
-        def ends(m):
-            return kind(m) in ("roll_done", "roll_failed") and getattr(m, kind(m)).id == rid
-        return next((m for m in self.seen if ends(m)), None) or self.recv_until(ends, timeout=timeout)
+        return self.ended(rid, ("roll_done", "roll_failed"), timeout)
 
     def card_with_templates(self, folder):
         self.send(pb.ToEngine(set_card=pb.SetCard(folder=str(folder))))
@@ -82,7 +77,7 @@ class RollServeTests(unittest.TestCase):
             self.assertFalse(d.HasField("area_edit"))
 
             # It doesn't open itself: the GUI opens it as XML.
-            opened = live.open(pb.ToEngine(open_sound=pb.OpenSound(xml=d.xml, name="Pad 3")))
+            opened = live.open(engine_client.open_sound_message(xml=d.xml, name="Pad 3"))
             self.assertTrue(opened.ok, opened.error)
 
             # The same Roll number gives the same sound; with none, serve draws one and reports it.
@@ -129,11 +124,10 @@ class RollServeTests(unittest.TestCase):
 
             live.send(engine_client.roll_message("w", "pad", roll_number=2))
             whole = live.rolled("w").roll_done
-            opened = live.open(pb.ToEngine(open_sound=pb.OpenSound(xml=whole.xml, name="Pad 2")))
+            opened = live.open(engine_client.open_sound_message(xml=whole.xml, name="Pad 2"))
             self.assertTrue(opened.ok, opened.error)
             # An Edit just before the Roll: the roll sees it (the same queue), and keeps it (not its area).
-            resonance = pb.SettingValue(name="defaultParams.lpfResonance", value=pb.Value(number=-1717986923))
-            live.send(pb.ToEngine(edit=pb.Edit(seq=1, settings=[resonance])))
+            live.send(engine_client.edit_message(1, [("defaultParams.lpfResonance", -1717986923)]))
             for seq, area in ((2, "envelopes"), (3, "modulation"), (4, "oscillators")):
                 with self.subTest(area=area):
                     rid = f"area-{area}"
@@ -159,7 +153,7 @@ class RollServeTests(unittest.TestCase):
             # cables the template lists (amount 0), and the round trip still gives the rolled bytes.
             live.send(engine_client.roll_message("fx", "fx", roll_number=1))
             fx = live.rolled("fx").roll_done
-            opened = live.open(pb.ToEngine(open_sound=pb.OpenSound(xml=fx.xml, name="FX 1")))
+            opened = live.open(engine_client.open_sound_message(xml=fx.xml, name="FX 1"))
             self.assertTrue(opened.ok, opened.error)
             live.send(engine_client.roll_message("fx-mod", "fx", roll_number=3, area="modulation"))
             done = live.rolled("fx-mod")
@@ -175,7 +169,7 @@ class RollServeTests(unittest.TestCase):
             self.assertEqual(live.sound_xml().xml, done.roll_done.xml)
 
             # A newer Roll cancels an area roll still waiting for its turn (a GetSoundXml ahead of it in the queue).
-            live.send(pb.ToEngine(get_sound_xml=pb.GetSoundXml()))
+            live.send(engine_client.get_sound_xml_message())
             live.send(engine_client.roll_message("q1", "pad", roll_number=5, area="filter"))
             live.send(engine_client.roll_message("q2", "bell", roll_number=1))
             self.assertEqual(live.rolled("q1").roll_failed.error, "cancelled")
@@ -191,8 +185,8 @@ class RollServeTests(unittest.TestCase):
             self.assertEqual(failed.roll_failed.freeze_code, "TEST")
             self.assertIn("freeze", failed.roll_failed.error)
             # serve goes on: it still answers.
-            opened = live.open(pb.ToEngine(open_sound=pb.OpenSound(path="SYNTHS/GENERATIVE/GEN Dub Sub.XML",
-                                                                   name="Dub Sub")))
+            opened = live.open(engine_client.open_sound_message(path="SYNTHS/GENERATIVE/GEN Dub Sub.XML",
+                                                                name="Dub Sub"))
             self.assertTrue(opened.ok, opened.error)
 
     def test_a_roll_whose_every_draw_fails(self):

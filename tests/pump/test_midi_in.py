@@ -19,6 +19,7 @@ import uuid
 import wave
 from pathlib import Path
 
+from tests.helpers import build_dir
 from tests.pump.midi_sender import MidiSender
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -27,10 +28,6 @@ PACK = FIRMWARE / "pack"
 PRESET = "SYNTHS/GENERATIVE/GEN Sine Sub.XML"  # CC0 (firmware/pack/LICENSES.md)
 TIMEOUT_S = 60
 SILENCE_24 = 16
-
-
-def build_dir():
-    return Path(os.environ.get("DELUGE_ENGINE_BUILD", ROOT / "build/release"))
 
 
 def run(binary, *args, timeout=TIMEOUT_S):

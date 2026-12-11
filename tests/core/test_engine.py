@@ -11,6 +11,8 @@ import unittest
 import wave
 from pathlib import Path
 
+from tests.helpers import build_dir
+
 ROOT = Path(__file__).resolve().parents[2]
 FIRMWARE = Path(os.environ.get("DELUGE_FIRMWARE_DIR", ROOT / "firmware"))
 TIMEOUT_S = 180
@@ -189,10 +191,6 @@ def wav_peak(path: Path) -> int:
         raw = w.readframes(w.getnframes())
     return max((abs(int.from_bytes(raw[i:i + width], "little", signed=True)) for i in range(0, len(raw), width)),
                default=0)
-
-
-def build_dir():
-    return Path(os.environ.get("DELUGE_ENGINE_BUILD", ROOT / "build/release"))
 
 
 def test_binary():

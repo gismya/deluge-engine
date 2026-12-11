@@ -12,12 +12,13 @@ On CC0 content only (a copy of firmware/pack/). Every Engine run has a timeout a
 """
 
 import json
-import os
 import shutil
 import subprocess
 import tempfile
 import unittest
 from pathlib import Path
+
+from tests.helpers import build_dir
 
 ROOT = Path(__file__).resolve().parents[2]
 PACK = ROOT / "firmware" / "pack"
@@ -27,10 +28,6 @@ TEST_TIMEOUT_S = 600
 # Displays whose menu value rounds the stored one (the knob position, a rate table's index, whole degrees, Max Voices
 # past 16): setting back an arbitrary stored value can land on the nearest one the menu writes.
 ROUNDED_DISPLAYS = {"knob128", "rate_table", "phase"}
-
-
-def build_dir():
-    return Path(os.environ.get("DELUGE_ENGINE_BUILD", ROOT / "build/release"))
 
 
 def run_tool(*args):

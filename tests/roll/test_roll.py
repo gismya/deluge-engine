@@ -30,16 +30,13 @@ sys.path.insert(0, str(ROOT / "tools"))
 import cc0_card  # noqa: E402
 import templates  # noqa: E402
 from tools.parity import saved  # noqa: E402
+from tests.helpers import build_dir  # noqa: E402
 
 ROLL_TIMEOUT_S = 300  # one roll: at most 20 draws of about 12 s of audio, offline (ASan is slower)
 TEMPLATES = ["bass", "lead", "pad", "pluck", "keys", "bell", "texture", "fx", "blank"]
 AREAS = ["oscillators", "filter", "envelopes", "modulation", "fx"]
 CATALOGUE = templates.load_catalogue()
 ROLL_AREA = {s["name"]: s.get("roll_area") for s in CATALOGUE["settings"]}
-
-
-def build_dir():
-    return Path(os.environ.get("DELUGE_ENGINE_BUILD", ROOT / "build/release"))
 
 
 def engine():

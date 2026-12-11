@@ -6,7 +6,6 @@ On CC0 content only: a copy of firmware/pack/ and presets the tests write. Every
 no speaker (`render` writes a WAV).
 """
 
-import os
 import re
 import shutil
 import subprocess
@@ -14,15 +13,12 @@ import tempfile
 import unittest
 from pathlib import Path
 
+from tests.helpers import build_dir
 from tests.setup.test_setup import db, read_wav24, rms, seg
 
 ROOT = Path(__file__).resolve().parents[2]
 PACK = ROOT / "firmware" / "pack"
 TEST_TIMEOUT_S = 300
-
-
-def build_dir():
-    return Path(os.environ.get("DELUGE_ENGINE_BUILD", ROOT / "build/release"))
 
 
 class EditLineGrammar(unittest.TestCase):
