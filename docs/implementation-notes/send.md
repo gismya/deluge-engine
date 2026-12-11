@@ -18,6 +18,14 @@ Part of the [implementation notes](../implementation-notes.md): `engine/send/`, 
   `"tag"`, or `session` times out with "no file API". (E48)
 - **Request JSON must end with `}` directly before the `0x00`** (`writeBlock()` matches `}` twice), and wire paths must
   start with `/`. Over DIN, replies share a 1024-byte TX buffer, so `read` requests stay at 512 data bytes. (E48)
+- **A `dir` reply over 1 KiB never comes over DIN** (`MIDICableDINPorts::sendSysex` drops a frame that won't fit the
+  TX buffer whole), and the fake Deluge is DIN-over-UDP: 12 entries with 50-character names already time out. Ask
+  for a few entries a time. (E55)
+- **`dir` writes names raw** (CP437 with `FF_LFN_UNICODE 0`, no JSON escaping) and sizes through an `int32_t`
+  attribute: a folder holding a non-ASCII name puts bytes of 0x80 or more in the SysEx reply. Untested on hardware;
+  the sender falls back to `open` per sample when a folder won't list. (E55)
+- **`dir` keeps one cursor for every client** (`activeDirName`, `dirOffsetCounter`): always pass `offset`; the
+  firmware reopens and skips ahead when it isn't where its last listing stopped. (E55)
 
 ## Retries and late replies
 

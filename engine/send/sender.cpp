@@ -1,5 +1,7 @@
 #include "send/sender.h"
 
+#include "send/sender_steps.h"
+
 #include <algorithm>
 #include <filesystem>
 #include <fstream>
@@ -13,15 +15,26 @@ namespace {
 
 constexpr int kMaxKeepBothAttempts = 1000;
 
-bool cancelled(const SendOptions& opts) {
-	return opts.isCancelled && opts.isCancelled();
+using detail::cancelled;
+
+// What sendBytes refuses before it opens a session.
+bool checkSendable(size_t size, const uint8_t* data, const SendOptions& options, std::string* errorOut) {
+	if (options.blockSize == 0 || options.blockSize > 768) {
+		*errorOut = "invalid block size";
+		return false;
+	}
+	if (size > 0 && data == nullptr) {
+		*errorOut = "null data pointer with non-zero size";
+		return false;
+	}
+	if (size > std::numeric_limits<uint32_t>::max()) {
+		*errorOut = "file exceeds 4 GiB smSysex offset limit";
+		return false;
+	}
+	return true;
 }
 
-enum class ExistsStatus {
-	Missing,
-	Exists,
-	Error,
-};
+using detail::ExistsStatus;
 
 // A retry passes the msgId of a try that timed out: that try may have run on the Deluge, and the retry's wait then
 // also takes its late reply (smsysex.h, EarlierReply).
@@ -54,12 +67,15 @@ bool closeWithRetry(SmSysexClient& client, uint32_t fid, std::chrono::millisecon
 	return false;
 }
 
-ExistsStatus probeExists(SmSysexClient& client, std::string_view delugePath, const SendOptions& opts,
-                         std::string& errorOut) {
+} // namespace
+
+ExistsStatus detail::probeExists(SmSysexClient& client, std::string_view delugePath, const SendOptions& opts,
+                                 std::string& errorOut, uint64_t* sizeOut) {
 	const auto decisive = [](int err) { return err == kFrOk || err == kFrNoFile || err == kFrNoPath; };
 	// The answer that decides, and every read handle the Deluge opened, so none is left open.
 	bool answered = false;
 	int err = -1;
+	uint64_t size = 0;
 	std::string transportError;
 	std::vector<uint32_t> fids;
 
@@ -67,6 +83,7 @@ ExistsStatus probeExists(SmSysexClient& client, std::string_view delugePath, con
 	if (first.transportOk) {
 		answered = true;
 		err = first.err;
+		size = first.size;
 		if (first.err == kFrOk && first.fid != 0) {
 			fids.push_back(first.fid);
 		}
@@ -83,6 +100,7 @@ ExistsStatus probeExists(SmSysexClient& client, std::string_view delugePath, con
 		if (retry.earlier.answered) {
 			answered = true;
 			err = retry.earlier.err;
+			size = retry.earlier.size;
 			if (retry.earlier.err == kFrOk && retry.earlier.fid != 0) {
 				fids.push_back(retry.earlier.fid);
 			}
@@ -90,6 +108,7 @@ ExistsStatus probeExists(SmSysexClient& client, std::string_view delugePath, con
 		if (retry.transportOk) {
 			answered = true;
 			err = retry.err;
+			size = retry.size;
 			if (retry.err == kFrOk && retry.fid != 0) {
 				fids.push_back(retry.fid);
 			}
@@ -115,8 +134,15 @@ ExistsStatus probeExists(SmSysexClient& client, std::string_view delugePath, con
 		errorOut = "clash check open failed: " + formatFresult(err);
 		return ExistsStatus::Error;
 	}
+	if (sizeOut != nullptr) {
+		*sizeOut = size;
+	}
 	return ExistsStatus::Exists;
 }
+
+namespace {
+
+using detail::probeExists;
 
 // A write open that timed out may have left a handle open on the Deluge, and a handle left open writes its stale
 // directory entry (an empty file, or into a deleted slot) when the firmware recycles its slot. Its late reply names
@@ -237,100 +263,61 @@ std::string keepBothCandidate(std::string_view cardPath, int number) {
 	return std::string(cardPath) + " " + std::to_string(number);
 }
 
-SendResult sendBytes(SysexLink& link, std::string_view cardPath, const uint8_t* data, size_t size,
-                     const SendOptions& options) {
-	SendResult res;
-	std::string normPath;
-	if (!normalizeCardPath(cardPath, &normPath, &res.error)) {
-		res.status = SendStatus::Error;
-		return res;
-	}
-	res.delugePath = normPath;
+namespace detail {
 
-	if (options.blockSize == 0 || options.blockSize > 768) {
-		res.status = SendStatus::Error;
-		res.error = "invalid block size";
-		return res;
+Target resolveTarget(SmSysexClient& client, const std::string& normPath, const SendOptions& options) {
+	Target out;
+	out.path = normPath;
+	if (options.onClash == ClashPolicy::Replace) {
+		out.status = SendStatus::Ok;
+		return out;
 	}
-	if (size > 0 && data == nullptr) {
-		res.status = SendStatus::Error;
-		res.error = "null data pointer with non-zero size";
-		return res;
-	}
-	if (size > std::numeric_limits<uint32_t>::max()) {
-		res.status = SendStatus::Error;
-		res.error = "file exceeds 4 GiB smSysex offset limit";
-		return res;
-	}
-
+	const auto stopped = [&](std::string error) {
+		out.status = cancelled(options) ? SendStatus::Cancelled : SendStatus::Error;
+		out.error = std::move(error);
+		return out;
+	};
 	if (cancelled(options)) {
-		res.status = SendStatus::Cancelled;
-		res.error = "cancelled";
-		return res;
+		return stopped("cancelled");
 	}
-
-	// 1. Open a session and use only its message IDs.
-	SmSysexClient client(link);
-	SessionInfo sess;
-	std::string sessErr;
-	if (!client.openSession(options.sessionTag, &sess, options.timeout, &sessErr)) {
-		res.status = SendStatus::Error;
-		res.error = sessErr;
-		return res;
+	std::string probeErr;
+	const ExistsStatus exists = probeExists(client, "/" + normPath, options, probeErr);
+	if (exists == ExistsStatus::Error) {
+		return stopped(probeErr);
 	}
-
-	// 2 & 3. Clash check and Keep-both free-name search.
-	std::string targetPath = normPath;
-	if (options.onClash != ClashPolicy::Replace) {
+	if (exists == ExistsStatus::Missing) {
+		out.status = SendStatus::Ok;
+		return out;
+	}
+	if (options.onClash == ClashPolicy::Ask || options.onClash == ClashPolicy::Fail) {
+		out.status = SendStatus::Clash;
+		out.error = "file already exists on Deluge: " + normPath;
+		return out;
+	}
+	// KeepBoth: find first free "<name> 2.XML", "<name> 3.XML", ...
+	for (int n = 2; n <= kMaxKeepBothAttempts + 1; ++n) {
 		if (cancelled(options)) {
-			res.status = SendStatus::Cancelled;
-			res.error = "cancelled";
-			return res;
+			return stopped("cancelled");
 		}
-		std::string probeErr;
-		const ExistsStatus exists = probeExists(client, "/" + targetPath, options, probeErr);
-		if (exists == ExistsStatus::Error) {
-			res.status = cancelled(options) ? SendStatus::Cancelled : SendStatus::Error;
-			res.error = probeErr;
-			return res;
+		const std::string cand = keepBothCandidate(normPath, n);
+		const ExistsStatus st = probeExists(client, "/" + cand, options, probeErr);
+		if (st == ExistsStatus::Error) {
+			return stopped(probeErr);
 		}
-		if (exists == ExistsStatus::Exists) {
-			if (options.onClash == ClashPolicy::Ask || options.onClash == ClashPolicy::Fail) {
-				res.status = SendStatus::Clash;
-				res.delugePath = targetPath;
-				res.error = "file already exists on Deluge: " + targetPath;
-				return res;
-			}
-			// KeepBoth: find first free "<name> 2.XML", "<name> 3.XML", ...
-			bool foundFree = false;
-			for (int n = 2; n <= kMaxKeepBothAttempts + 1; ++n) {
-				if (cancelled(options)) {
-					res.status = SendStatus::Cancelled;
-					res.error = "cancelled";
-					return res;
-				}
-				const std::string cand = keepBothCandidate(normPath, n);
-				const ExistsStatus st = probeExists(client, "/" + cand, options, probeErr);
-				if (st == ExistsStatus::Error) {
-					res.status = cancelled(options) ? SendStatus::Cancelled : SendStatus::Error;
-					res.error = probeErr;
-					return res;
-				}
-				if (st == ExistsStatus::Missing) {
-					targetPath = cand;
-					foundFree = true;
-					break;
-				}
-			}
-			if (!foundFree) {
-				res.status = SendStatus::Error;
-				res.error = "no free Keep-both name available on Deluge for: " + normPath;
-				return res;
-			}
+		if (st == ExistsStatus::Missing) {
+			out.status = SendStatus::Ok;
+			out.path = cand;
+			return out;
 		}
 	}
-	res.delugePath = targetPath;
+	out.status = SendStatus::Error;
+	out.error = "no free Keep-both name available on Deluge for: " + normPath;
+	return out;
+}
 
+Written writeFile(SmSysexClient& client, const std::string& targetPath, const uint8_t* data, size_t size,
+                  bool replacing, const SendOptions& options, const std::function<void(uint64_t)>& onBlock) {
+	Written res;
 	if (cancelled(options)) {
 		res.status = SendStatus::Cancelled;
 		res.error = "cancelled";
@@ -341,7 +328,6 @@ SendResult sendBytes(SysexLink& link, std::string_view cardPath, const uint8_t* 
 	// may have run: it then created (or, with Replace, emptied) the file and holds a write handle on the Deluge. The
 	// retry is part of the same request, so a cancel waits until both tries are done.
 	const std::string wirePath = "/" + targetPath;
-	const bool replacing = (options.onClash == ClashPolicy::Replace);
 	uint32_t fid = 0;
 	bool openTimedOut = false;
 	std::string openReason;
@@ -404,7 +390,7 @@ SendResult sendBytes(SysexLink& link, std::string_view cardPath, const uint8_t* 
 	while (offset < size) {
 		if (cancelled(options)) {
 			res.status = SendStatus::Cancelled;
-			res.bytesSent = offset;
+			res.bytes = offset;
 			res.error = cleanupPartialFile(client, fid, /*closeFirst=*/true, wirePath, options.timeout, "cancelled");
 			return res;
 		}
@@ -427,7 +413,7 @@ SendResult sendBytes(SysexLink& link, std::string_view cardPath, const uint8_t* 
 		if (!blockOk) {
 			if (cancelled(options)) {
 				res.status = SendStatus::Cancelled;
-				res.bytesSent = offset;
+				res.bytes = offset;
 				res.error =
 				    cleanupPartialFile(client, fid, /*closeFirst=*/true, wirePath, options.timeout, "cancelled");
 				return res;
@@ -441,19 +427,18 @@ SendResult sendBytes(SysexLink& link, std::string_view cardPath, const uint8_t* 
 		}
 		if (!blockOk) {
 			res.status = SendStatus::Error;
-			res.bytesSent = offset;
+			res.bytes = offset;
 			res.error = cleanupPartialFile(client, fid, /*closeFirst=*/true, wirePath, options.timeout, failReason);
 			return res;
 		}
 		offset += chunk;
-		res.bytesSent = offset;
-		if (options.onProgress) {
-			options.onProgress(SendProgress{offset, size});
+		res.bytes = offset;
+		if (onBlock) {
+			onBlock(offset);
 		}
 	}
-
-	if (size == 0 && options.onProgress) {
-		options.onProgress(SendProgress{0, 0});
+	if (size == 0 && onBlock) {
+		onBlock(0);
 	}
 
 	if (cancelled(options)) {
@@ -466,7 +451,7 @@ SendResult sendBytes(SysexLink& link, std::string_view cardPath, const uint8_t* 
 	std::string closeDetail;
 	if (closeWithRetry(client, fid, options.timeout, &closeDetail)) {
 		res.status = SendStatus::Ok;
-		res.bytesSent = size;
+		res.bytes = size;
 		return res;
 	}
 	res.status = SendStatus::Error;
@@ -474,31 +459,104 @@ SendResult sendBytes(SysexLink& link, std::string_view cardPath, const uint8_t* 
 	                               "close failed: " + closeDetail);
 	return res;
 }
-bool loadCardFile(std::string_view cardFolder, std::string_view cardPath, CardFile* out, std::string* errorOut) {
+
+} // namespace detail
+
+SendResult sendBytes(SysexLink& link, std::string_view cardPath, const uint8_t* data, size_t size,
+                     const SendOptions& options) {
+	SendResult res;
+	std::string normPath;
+	if (!normalizeCardPath(cardPath, &normPath, &res.error)) {
+		res.status = SendStatus::Error;
+		return res;
+	}
+	res.delugePath = normPath;
+	if (std::string err; !checkSendable(size, data, options, &err)) {
+		res.status = SendStatus::Error;
+		res.error = std::move(err);
+		return res;
+	}
+	if (cancelled(options)) {
+		res.status = SendStatus::Cancelled;
+		res.error = "cancelled";
+		return res;
+	}
+
+	// 1. Open a session and use only its message IDs.
+	SmSysexClient client(link);
+	SessionInfo sess;
+	if (!client.openSession(options.sessionTag, &sess, options.timeout, &res.error)) {
+		res.status = SendStatus::Error;
+		return res;
+	}
+
+	// 2 & 3. Clash check and Keep-both free-name search.
+	const detail::Target target = detail::resolveTarget(client, normPath, options);
+	res.delugePath = target.path;
+	if (target.status != SendStatus::Ok) {
+		res.status = target.status;
+		res.error = target.error;
+		return res;
+	}
+
+	// 4-6. Open, write, close.
+	const auto onBlock = [&](uint64_t done) {
+		if (options.onProgress) {
+			options.onProgress(SendProgress{done, size});
+		}
+	};
+	const detail::Written written = detail::writeFile(client, target.path, data, size,
+	                                                  options.onClash == ClashPolicy::Replace, options, onBlock);
+	res.status = written.status;
+	res.bytesSent = written.bytes;
+	res.error = written.error;
+	return res;
+}
+
+CardFileState findCardFile(std::string_view cardFolder, std::string_view cardPath, std::string* normPathOut,
+                           uint64_t* sizeOut, std::string* errorOut) {
 	std::string normPath;
 	if (!normalizeCardPath(cardPath, &normPath, errorOut)) {
-		return false;
+		return CardFileState::Refused;
 	}
 	std::error_code ec;
 	const std::filesystem::path root = std::filesystem::weakly_canonical(std::filesystem::path(cardFolder), ec);
 	if (ec || !std::filesystem::is_directory(root, ec)) {
 		*errorOut = "card folder not found: " + std::string(cardFolder);
-		return false;
+		return CardFileState::Refused;
 	}
+	*normPathOut = normPath;
 	const std::filesystem::path fullPath = std::filesystem::weakly_canonical(root / normPath, ec);
 	if (ec || !std::filesystem::is_regular_file(fullPath, ec)) {
 		*errorOut = "file not found in card folder: " + normPath;
-		return false;
+		return CardFileState::Missing;
 	}
 	// Ensure resolved path does not escape cardFolder (e.g., via symlink).
 	const auto rel = fullPath.lexically_relative(root);
 	if (rel.empty() || *rel.begin() == "..") {
 		*errorOut = "path escapes card folder: " + normPath;
+		return CardFileState::Refused;
+	}
+	const uintmax_t size = std::filesystem::file_size(fullPath, ec);
+	if (ec) {
+		*errorOut = "failed to stat file: " + fullPath.string();
+		return CardFileState::Refused;
+	}
+	*sizeOut = static_cast<uint64_t>(size);
+	return CardFileState::Found;
+}
+
+bool loadCardFile(std::string_view cardFolder, std::string_view cardPath, CardFile* out, std::string* errorOut) {
+	std::string normPath;
+	uint64_t ignored = 0;
+	if (findCardFile(cardFolder, cardPath, &normPath, &ignored, errorOut) != CardFileState::Found) {
 		return false;
 	}
-
+	std::error_code ec;
+	const std::filesystem::path fullPath =
+	    std::filesystem::weakly_canonical(std::filesystem::path(cardFolder) / normPath, ec);
 	std::ifstream in(fullPath, std::ios::binary | std::ios::ate);
-	if (!in) {
+	if (ec || !in) {
 		*errorOut = "failed to open file: " + fullPath.string();
 		return false;
 	}
@@ -518,8 +576,6 @@ bool loadCardFile(std::string_view cardFolder, std::string_view cardPath, CardFi
 	return true;
 }
 
-namespace {
-
 SendResult loadFailed(std::string_view cardPath, std::string error) {
 	SendResult res;
 	res.status = SendStatus::Error;
@@ -531,8 +587,6 @@ SendResult loadFailed(std::string_view cardPath, std::string error) {
 	return res;
 }
 
-} // namespace
-
 SendResult sendCardFile(SysexLink& link, std::string_view cardFolder, std::string_view cardPath,
                         const SendOptions& options) {
 	CardFile file;
@@ -541,23 +595,6 @@ SendResult sendCardFile(SysexLink& link, std::string_view cardFolder, std::strin
 		return loadFailed(cardPath, std::move(err));
 	}
 	return sendBytes(link, file.cardPath, file.bytes.data(), file.bytes.size(), options);
-}
-
-SendResult sendCardFileVia(const LinkFactory& openLink, std::string_view cardFolder, std::string_view cardPath,
-                           const SendOptions& options) {
-	CardFile file;
-	std::string err;
-	if (!loadCardFile(cardFolder, cardPath, &file, &err)) {
-		return loadFailed(cardPath, std::move(err));
-	}
-	std::unique_ptr<SysexLink> link = openLink(&err);
-	if (!link) {
-		SendResult res;
-		res.status = SendStatus::Error;
-		res.error = std::move(err);
-		return res;
-	}
-	return sendBytes(*link, file.cardPath, file.bytes.data(), file.bytes.size(), options);
 }
 
 bool readFile(SysexLink& link, std::string_view cardPath, std::vector<uint8_t>* dataOut,
