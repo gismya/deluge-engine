@@ -99,6 +99,15 @@ Part of the [implementation notes](../implementation-notes.md): the settings cat
 - **A Setting's `range` is the stored value, not the menu's.** Compressor knobs store position << 24; retrigger phase
   is a `uint32_t` written signed (off is -1); the MIDI channel's off is 255. `display` and `display_map` carry the
   conversions. (E40, G20)
+- **A Kit file doesn't store the Kit arpeggiator's mode, sync, step repeat or note mode:** `Kit::writeDataToFile`
+  writes only its unpatched params (rate, gate, rhythm, the randomizer's); the clip holds the rest, as a song file
+  does. The catalogue lists them as `clip.arpeggiator.*`, not in the preset, so a Kit FX "shown when" that reads the
+  arp mode reads `clip.arpeggiator.arpMode` (`KIT_FX_SHOWN_IF_STATE`), not the Synth's name. (E52)
+- **The Kit FX menu also lists items it never shows:** the drum-only ones (`editingKitRow()`), octaves and octave mode
+  (not `editingKitAffectEntire()`), and the randomizer's octave spread and chord items, which
+  `Kit::renderGlobalEffectableForClip` zeroes on every render anyway. The "shown when" test walks a Synth, where every
+  Kit term is false, so the generator reads each isRelevant()'s Kit terms itself and fails on a CLASSES row that
+  disagrees. (E52)
 - **A file can make a cable to an unpatched param** (`<patchCable destination="portamento">`), which the patcher then
   writes past the patched set ([#205](https://github.com/gismya/deluge-engine/issues/205)). It is in
   `cable_rules.unpatched_destinations` and has no protocol name. (E40)

@@ -14,6 +14,8 @@ It writes, under --out-dir (the repo by default), three committed files:
 
 What it reads (under the firmware checkout; nothing is copied into this repo, the tables are data):
 
+- the Sound menu from soundEditorRootMenu and the Kit FX menu from soundEditorRootMenuKitGlobalFX (E52); the Kit's
+  param names from GlobalEffectable::writeParamAttributesToFile and writeParamTagsToFile;
 - the menu items and their child lists: src/deluge/gui/ui/menus.cpp, src/deluge/gui/menu_item/generate/g_menus.inc,
   and the three DX7 items in gui/menu_item/dx/*.cpp; the shortcut pads: paramShortcutsForSounds and
   paramShortcutsForSoundsSecondLayer (menus.cpp), modSourceShortcuts and modSourceShortcutsSecondLayer
@@ -30,7 +32,9 @@ What it reads (under the firmware checkout; nothing is copied into this repo, th
 
 What is hand-kept: CLASSES below, one entry per menu-item class: where the class stores its value, the Setting names
 it gives, range and display scaling, "shown when" (a reading of isRelevant(), checked against the firmware by E43),
-and the hidden reason. Every class the Synth tree reaches must have an entry or the run fails. Each class's source is
+and the hidden reason; for a Kit (E52), `scope` (`kit_row`: a drum's item only, `kit_fx`: Kit FX only), `kit_drum`
+(False: a drum hides it) and `kit_fx` (False: Kit FX never shows it; a dict: what differs there). Every class the
+Synth tree reaches must have an entry or the run fails. Each class's source is
 hashed, as is every other file read, so --check fails after a pin move that touches any of them: re-read the classes
 it names, update CLASSES, regenerate, review the diff. The cable rules are hand-read too (CABLE_RULE_TEXT): the run
 fails when maySourcePatchToParam has a case or a condition the table doesn't know.
@@ -83,6 +87,25 @@ catalogue/sound-menu.json, the schema (schema 1):
     `not_in_preset`; `note`: why the item is odd, where it is.
   - The 15 items not in the preset (`song.*`, `clip.*`) are never saved, so they follow one rule: their value is the
     menu's own value, a number; `range` equals `display_range`, and options are the menu's indexes.
+  - `in_kit_drum`: false for a Setting only a Synth shows; a Kit drum hides it with the reason KIT_DRUM_HIDDEN.
+- `kit_row_settings[]` (E52, spec-v2 §13.1): the Settings only a Kit drum has, as `settings[]` holds them: the 5
+  Kit-row items (`stored_in` `arp` or `sound`) and the drum's name (`name`, `stored_in` `drum`, `route`
+  `drum_name`: the Engine sets Drum::drumName, which Drum::writeDrumTagsToFile writes, not the rename action). In a
+  Kit a drum's Setting is `soundSources.<i>.<name>`, for these and `settings[]` alike. `replaces`: a kit-row Setting
+  named like a sound Setting takes its place in a drum (the Note mode, whose drum item offers the drum modes only).
+- `kit_fx_settings[]` (E52): the Kit's own Settings, from the Kit FX menu (soundEditorRootMenuKitGlobalFX), named as
+  the Kit file names them: GlobalEffectable's writer for its unpatched params (`defaultParams.lpf.frequency`), the
+  Sound's names for the shared ModControllableAudio ones. No patched params, no cables, no pads (the Kit FX grid is
+  another table), no roll areas. A Kit file doesn't store the Kit arpeggiator's ArpeggiatorSettings (the clip holds
+  them, as a song does): those are `clip.arpeggiator.*`, `stored_in` `clip`, `not_in_preset`. The Song's reverb items
+  appear here too, `not_in_preset` as in `settings[]`. Not listed: the items the Kit FX menu never shows, whose
+  isRelevant() ANDs in a Kit term false there (octaves and octave mode: not editingKitAffectEntire(); the
+  randomizer's sound-only and non-Kit items), CLASSES `kit_fx=False`. `shown_if` reads the Kit's state
+  (KIT_FX_SHOWN_IF_STATE: the Kit arpeggiator's mode is `clip.arpeggiator.arpMode`), and `changes_shown` follows it.
+- Both Kit lists have a `shown_if` as `settings[]` does (every kit-row Setting shows always). The run reads each
+  item's isRelevant() for the Kit terms it ANDs in (editingKit(), editingKitRow(), editingKitAffectEntire()) and fails
+  when CLASSES' `scope`, `kit_drum` or `kit_fx` disagrees: the "shown when" test walks a Synth, where they're all
+  false.
 - `not_settings[]`: menu items that are not Settings, `{var, class, menu_path, reason}`.
 - `cable_destinations[]`: every destination a cable can have, `{name, targets: [{param, patch_cable_name,
   sources, refused}], setting}`. A cable `source → name` means the target whose `sources` holds the source; `refused`
@@ -179,17 +202,27 @@ CLASSES: dict[str, dict] = {
     "arpeggiator::ArpUnpatchedParam": dict(kind=U, display="std50", shown="always"),
     "arpeggiator::Sync": sync("arpeggiator", "arp"),
     "arpeggiator::Rate": dict(kind=P, display="std50", shown="always"),
-    "arpeggiator::KitRate": dict(kind=U, not_setting="Kit affect-entire only (E52)"),
+    "arpeggiator::KitRate": dict(kind=U, display="std50", shown="always", scope="kit_fx",
+                                 note="the Kit arpeggiator's rate: an unpatched param of the Kit (Kit FX only)"),
     "arpeggiator::Octaves": dict(kind="arp", names=["arpeggiator.numOctaves"], display="int", range=[1, 8],
-                                 shown="always"),
+                                 shown="always", kit_fx=False),
     "arpeggiator::StepRepeat": dict(kind="arp", names=["arpeggiator.stepRepeat"], display="int", range=[1, 8],
                                     shown="always"),
     "arpeggiator::OctaveMode": dict(kind="arp", names=["arpeggiator.octaveMode"], display="enum",
-                                    enum_fn="arpOctaveModeToString", enum_type="ArpOctaveMode", shown="always"),
+                                    enum_fn="arpOctaveModeToString", enum_type="ArpOctaveMode", shown="always",
+                                    kit_fx=False),
     "arpeggiator::NoteMode": dict(kind="arp", names=["arpeggiator.noteMode"], display="enum",
-                                  enum_fn="arpNoteModeToString", enum_type="ArpNoteMode", shown="not a Kit row"),
-    "arpeggiator::NoteModeForDrums": dict(kind="arp", not_setting="Kit row only (E52)"),
-    "arpeggiator::ChordType": dict(kind="arp", not_setting="Kit row only (E52)"),
+                                  enum_fn="arpNoteModeToString", enum_type="ArpNoteMode", shown="not a Kit row",
+                                  kit_drum=False, kit_fx=dict(shown="always")),
+    "arpeggiator::NoteModeForDrums": dict(kind="arp", names=["arpeggiator.noteMode"], display="enum",
+                                          enum_fn="arpNoteModeToString", enum_type="ArpNoteMode", scope="kit_row",
+                                          shown="always",
+                                          note="a Kit drum's Note mode: the Synth's item's Setting, with the drum "
+                                               "modes only"),
+    "arpeggiator::ChordType": dict(kind="arp", names=["arpeggiator.chordType"], display="enum",
+                                   values_define=("src/deluge/util/lookuptables/lookuptables.h", "MAX_CHORD_TYPES"),
+                                   scope="kit_row", shown="always",
+                                   note="the chord simulator: the file stores the chord type's index"),
     "arpeggiator::Rhythm": dict(kind=U, display="std50_named", shown="always",
                                 names_table=("src/deluge/modulation/arpeggiator_rhythms.h", "arpRhythmPatternNames"),
                                 note="the menu's 0..50 (std50) picks a rhythm pattern; it shows the pattern's name "
@@ -198,7 +231,10 @@ CLASSES: dict[str, dict] = {
     "arpeggiator::ArpMpeVelocity": dict(kind="arp", names=["arpeggiator.mpeVelocity"], display="enum",
                                         enum_fn="arpMpeModSourceToString", enum_type="ArpMpeModSource",
                                         shown="always"),
-    "arpeggiator::IncludeInKitArp": dict(kind="arp", not_setting="Kit row only (E52)"),
+    "arpeggiator::IncludeInKitArp": dict(kind="arp", names=["arpeggiator.kitArp"], display="enum", values=[0, 1],
+                                         scope="kit_row", shown="always",
+                                         note="the menu shows Off for a drum that allows no note tails, whatever the "
+                                              "file holds, and sets only drums that allow them"),
     **{f"arpeggiator::midi_cv::{c}": dict(kind="other", not_setting="MIDI/CV clips and non-audio drums only")
        for c in ["Gate", "Rhythm", "SequenceLength", "Rate"]},
     # Randomizer
@@ -209,9 +245,11 @@ CLASSES: dict[str, dict] = {
                                                        "the rest: arp on",
                                                  hidden="Only does something with the arpeggiator on"),
     "randomizer::RandomizerSoundOnlyUnpatchedParam": dict(kind=U, display="std50", shown="arp on",
-                                                          hidden="Only does something with the arpeggiator on"),
+                                                          hidden="Only does something with the arpeggiator on",
+                                                          kit_fx=False),
     "randomizer::RandomizerNonKitSoundUnpatchedParam": dict(kind=U, display="std50", shown="arp on, not in a Kit",
-                                                            hidden="Only does something with the arpeggiator on"),
+                                                            hidden="Only does something with the arpeggiator on",
+                                                            kit_drum=False, kit_fx=False),
     **{f"randomizer::midi_cv::{c}": dict(kind="other", not_setting="MIDI/CV clips and MIDI drum rows only")
        for c in ["SpreadGate", "SpreadOctave", "SpreadVelocity", "RatchetAmount", "RatchetProbability",
                  "ChordPolyphony", "ChordProbability", "NoteProbability", "SwapProbability", "BassProbability",
@@ -266,7 +304,9 @@ CLASSES: dict[str, dict] = {
                                     "entry nearest the stored value"),
     "sidechain::Sync": sync("sidechain", "mca", note=SYNC_NOTE + "; the sidechain offers the first 10 options only"),
     "sidechain::Shape": dict(kind=U, display="std50", shown="always"),
-    "sidechain::Send": dict(kind="sound", not_setting="Kit only (E52)"),
+    "sidechain::Send": dict(kind="sound", names=["sideChainSend"], display="half50", range=[0, INT32_MAX],
+                            scope="kit_row", shown="always",
+                            note="the file leaves it out at 0; the menu writes its 50 as INT32_MAX"),
     "stutter::Rate": dict(kind=U, param="UNPATCHED_STUTTER_RATE", display="std50", shown="always",
                           note="shown as a note length when Quantize is on"),
     "stutter::StutterDirection": dict(kind="mca", names=["stutter.direction"], compound=True, value_type="text",
@@ -292,6 +332,19 @@ CLASSES: dict[str, dict] = {
     "fx::Clipping": dict(kind="mca", names=["clippingAmount"], display="int", range=[0, 15], shown="always",
                          note="0 = Off; the file leaves it out at 0"),
     "UnpatchedParam": dict(kind=U, display="std50", shown="always"),
+    # Kit FX (E52): the Kit's own unpatched params (GlobalEffectable). Reached only from soundEditorRootMenuKitGlobalFX.
+    "unpatched_param::Pan": dict(kind=U, display="pan25", shown="always"),
+    "filter::UnpatchedFilterParam": dict(kind=U, display="std50", shown="the filter's mode != Off",
+                                         hidden="The filter is off"),
+    "delay::Amount_Unpatched": dict(kind=U, display="std50", shown="always"),
+    "reverb::Amount_Unpatched": dict(kind=U, display="std50", shown="always"),
+    "mod_fx::Depth_Unpatched": dict(kind=U, display="std50",
+                                    shown="mod FX is Chorus, Stereo chorus, Grain, Phaser, Warble or Dimension",
+                                    hidden="This Mod-FX type has no depth"),
+    "mod_fx::Rate_Unpatched": dict(kind=U, display="std50", shown="mod FX != None", hidden="Mod-FX is off"),
+    "sidechain::GlobalVolume": dict(kind=U, display="std50", shown="always"),
+    "ToggleBool": dict(kind="action", not_setting="an export option (Actions > Export Audio), not in the preset"),
+    "menu_item::stem_export::Start": dict(kind="action", not_setting="an action: exports the Kit's audio"),
     # Oscillators
     "osc::Type": dict(kind="source", names=["osc{n}.type"], display="enum", enum_fn="oscTypeToString",
                       enum_type="OscType", cuts_voices=True, shown="synthMode != FM", options_drop=["Input"],
@@ -388,7 +441,11 @@ CLASSES: dict[str, dict] = {
                                            shown="always",
                                            note="the file stores 0..15, and 255 (MIDI_CHANNEL_NONE) for off; the "
                                                 "menu shows stored + 1, and off as 0"),
-    "midi::sound::OutputMidiNoteForDrum": dict(kind="sound", not_setting="Kit row only (E52)"),
+    "midi::sound::OutputMidiNoteForDrum": dict(kind="sound", names=["midiOutput.noteForDrum"], display="int",
+                                               range=[0, 127], display_range=[0, 127], display_map={"255": 60},
+                                               scope="kit_row", shown="always",
+                                               note="the note a drum sends on MIDI out; the file's 255 "
+                                                    "(MIDI_NOTE_NONE) shows as 60 (kNoteForDrum)"),
     # Actions
     "menu_item::EditName": dict(kind="action", not_setting="an action: renames the track or clip"),
     "osc::AudioRecorder": dict(kind="action", not_setting="an action: records audio into the oscillator"),
@@ -430,8 +487,12 @@ SHOWN_IF = {
     "randomizer::RandomizerSoundOnlyUnpatchedParam": "arpMode != 'off'",
     "randomizer::RandomizerNonKitSoundUnpatchedParam": "arpMode != 'off'",
     "filter::FilterParam": "(hpfMode if '.hpf' in name else lpfMode) != 'Off'",
+    "filter::UnpatchedFilterParam": "(hpfMode if '.hpf' in name else lpfMode) != 'Off'",
     "mod_fx::Depth_Patched": "modFXType in ('chorus', 'StereoChorus', 'grainFX', 'phaser', 'TapeWarble', 'dimension')",
+    "mod_fx::Depth_Unpatched": "modFXType in ('chorus', 'StereoChorus', 'grainFX', 'phaser', 'TapeWarble', "
+                               "'dimension')",
     "mod_fx::Rate": "modFXType != 'none'",
+    "mod_fx::Rate_Unpatched": "modFXType != 'none'",
     "mod_fx::Feedback": "modFXType in ('flanger', 'phaser', 'grainFX', 'TapeWarble')",
     "mod_fx::Offset": "modFXType in ('chorus', 'StereoChorus', 'grainFX', 'TapeWarble', 'dimension')",
     "osc::Type": "mode != 'fm'",
@@ -463,6 +524,12 @@ SHOWN_IF_STATE = {"mode": ["mode"], "osc1": ["osc1.type"], "osc2": ["osc2.type"]
                   "lpfMode": ["lpfMode"], "hpfMode": ["hpfMode"], "modFXType": ["modFXType"],
                   "arpMode": ["arpeggiator.arpMode"], "polyphonic": ["polyphonic"], "file": [], "name": [],
                   "useSongStutter": ["stutter.direction"]}
+# The same for a Kit FX Setting (E52): the Kit's own state; the Kit arpeggiator's mode is the clip's.
+KIT_FX_SHOWN_IF_STATE = {"lpfMode": ["lpfMode"], "hpfMode": ["hpfMode"], "modFXType": ["modFXType"],
+                         "arpMode": ["clip.arpeggiator.arpMode"], "name": [], "useSongStutter": ["stutter.direction"]}
+# The Kit terms an isRelevant() can AND into its answer (soundEditor.<term>()), and the lists each one hides an item
+# from: Kit FX is editingKit() and editingKitAffectEntire(); a drum is editingKit() and editingKitRow().
+KIT_FX_TRUE, DRUM_TRUE = {"editingKit", "editingKitAffectEntire"}, {"editingKit", "editingKitRow"}
 
 # The Song reverb's sidechain items share their classes with the Sound's sidechain, built with forReverb (§4.3).
 REVERB_SIDECHAIN = {
@@ -491,6 +558,9 @@ OFFSET_CLASSES = {
     "envelope::Segment",
 }
 ROOT_MENU = "soundEditorRootMenu"
+KIT_FX_ROOT_MENU = "soundEditorRootMenuKitGlobalFX"  # the Kit FX menu (affect entire), spec-v2 §13.1
+KIT_DRUM_HIDDEN = "Not in a Kit drum"  # the hidden reason, in a drum, of a Setting only a Synth shows (§13.1)
+DRUM_NAME_ITEM = "drumNameEditMenu"  # the drum's name: a kit-row Setting the Engine sets itself (route drum_name)
 
 MENU_SECTIONS_AREA = {  # the menu's top-level section -> roll_area (§8.5); the rest has none
     "Oscillator 1": "oscillators", "Oscillator 2": "oscillators", "FM mod 1": "oscillators",
@@ -624,6 +694,62 @@ def function_body(text: str, signature_re: str) -> str:
     if not m:
         raise SystemExit(f"function not found: {signature_re}")
     return text[m.end():balanced(text, m.end() - 1) - 1]
+
+
+def class_body(text: str, name: str) -> str | None:
+    m = re.search(r"\bclass\s+(?:\[\[[^\]]*\]\]\s*)?" + re.escape(name) + r"\b[^;{]*\{", text)
+    return text[m.end():balanced(text, m.end() - 1) - 1] if m else None
+
+
+KIT_TERM_RE = re.compile(r"(!?)\s*soundEditor\.(editingKit\w*)\(\)")
+
+
+def split_top(expr: str, op: str) -> list[str]:
+    """expr split at op where no bracket is open."""
+    parts, depth, k, last = [], 0, 0, 0
+    while k < len(expr):
+        c = expr[k]
+        depth += c in "([{"
+        depth -= c in ")]}"
+        if depth == 0 and expr.startswith(op, k):
+            parts.append(expr[last:k])
+            k += len(op)
+            last = k
+            continue
+        k += 1
+    return parts + [expr[last:]]
+
+
+def strip_parens(expr: str) -> str:
+    expr = expr.strip()
+    while expr.startswith("(") and balanced(expr, 0, "(", ")") == len(expr):
+        expr = expr[1:-1].strip()
+    return expr
+
+
+def kit_terms_of(body: str) -> set[str] | None:
+    """The Kit terms an isRelevant() body ANDs into its answer (`editingKitRow`, `!editingKit`): each one hides the
+    item wherever it's false. Reads `return a && b && ...;` and `if (a || b) return false;`. A term under a `||` can
+    only show the item in more places, so it adds nothing. None: a Kit term in a shape this doesn't read."""
+    terms, read = set(), 0
+
+    def conjuncts(expr: str, negate: bool):
+        nonlocal read
+        for part in (split_top(expr, "||") if negate else split_top(expr, "&&")):
+            part = strip_parens(part)
+            m = KIT_TERM_RE.fullmatch(part)
+            if m:
+                terms.add(("!" if (m.group(1) == "") == negate else "") + m.group(2))
+                read += 1
+            elif not negate and len(split_top(part, "||")) > 1:
+                read += len(KIT_TERM_RE.findall(part))  # under a `||`: adds nothing
+
+    for cond in re.findall(r"\bif\s*\(([^{};]*)\)\s*\{?\s*return\s+false\s*;", body):
+        conjuncts(strip_parens(cond), negate=True)
+    for ret in re.findall(r"\breturn\s+([^;]*);", body):
+        if "?" not in ret:
+            conjuncts(strip_parens(ret), negate=False)
+    return terms if read == len(KIT_TERM_RE.findall(body)) else None
 
 
 DECL_RE = re.compile(
@@ -857,6 +983,7 @@ class Builder:
         glob = parse_enum(ptext, "Global", self.pvals)
         ushared = parse_enum(ptext, "UnpatchedShared", self.pvals)
         usound = parse_enum(ptext, "UnpatchedSound", self.pvals)
+        uglobal = parse_enum(ptext, "UnpatchedGlobal", self.pvals)
         self.first_global = self.pvals["FIRST_GLOBAL"]
         self.patched_by_id = {self.pvals[n]: n for n in local + glob
                               if not n.startswith(("FIRST_", "LOCAL_LAST", "GLOBAL_NONE"))}
@@ -864,27 +991,21 @@ class Builder:
         self.unpatched_names = [n for n in ushared + usound if not n.startswith("UNPATCHED_FIRST")
                                 and n not in ("UNPATCHED_LAST_ARP_PARAM", "UNPATCHED_NUM_SHARED",
                                               "UNPATCHED_SOUND_MAX_NUM")]
+        self.unpatched_global_names = [n for n in uglobal if n != "UNPATCHED_GLOBAL_MAX_NUM"]
         pcpp = fw.code("src/deluge/modulation/params/param.cpp")
         body = function_body(pcpp, r"paramNameForFileConst")
         self.cable_name: dict[str, str] = {}
         for mm in re.finditer(r"case\s+(\w+)\s*:((?:(?!case\s).)*?)return\s+\"(\w+)\"", body, re.S):
             self.cable_name.setdefault(mm.group(1), mm.group(3))
-        self.xml_name: dict[str, str] = {}
-        for rel, fns in [("src/deluge/processing/sound/sound.cpp", ["Sound::writeParamsToFile"]),
-                         ("src/deluge/model/mod_controllable/mod_controllable_audio.cpp",
-                          ["ModControllableAudio::writeParamAttributesToFile",
-                           "ModControllableAudio::writeParamTagsToFile"])]:
-            text = fw.code(rel)
-            for fn in fns:
-                b = function_body(text, r"void\s+" + re.escape(fn))
-                tag = None
-                for mm in re.finditer(r"writeOpeningTag(?:Beginning)?\(\"(\w+)\"|writeParamAsAttribute\(\s*writer\s*,"
-                                      r"\s*\"(\w+)\"\s*,\s*params::(\w+)", b):
-                    if mm.group(1):
-                        tag = mm.group(1)
-                    else:
-                        path = ["defaultParams"] + ([tag] if tag and tag != "defaultParams" else []) + [mm.group(2)]
-                        self.xml_name.setdefault(mm.group(3), ".".join(path))
+        mca = ("src/deluge/model/mod_controllable/mod_controllable_audio.cpp",
+               ["ModControllableAudio::writeParamAttributesToFile", "ModControllableAudio::writeParamTagsToFile"])
+        # A Sound's params by the names Sound::writeParamsToFile gives them; a Kit's own (Kit FX, E52) by
+        # GlobalEffectable's writer. Both write the shared ones through ModControllableAudio's.
+        self.xml_name = self.param_file_names([("src/deluge/processing/sound/sound.cpp", ["Sound::writeParamsToFile"]),
+                                               mca])
+        self.kit_xml_name = self.param_file_names(
+            [("src/deluge/model/global_effectable/global_effectable.cpp",
+              ["GlobalEffectable::writeParamAttributesToFile", "GlobalEffectable::writeParamTagsToFile"]), mca])
         # Enums and their stored strings.
         self.ftext = (fw.code("src/deluge/util/functions.cpp")
                       + fw.code("src/deluge/model/mod_controllable/filters/filter_config.cpp"))
@@ -898,9 +1019,27 @@ class Builder:
         self.enum_headers = dtext + fw.code("src/deluge/model/mod_controllable/filters/filter_config.h")
         self.class_files: dict[str, list[str]] = {}
 
+    def param_file_names(self, writers) -> dict[str, str]:
+        """param enum name -> its name in the file (`defaultParams.<tag>.<attr>`), from the writers' calls."""
+        out: dict[str, str] = {}
+        for rel, fns in writers:
+            text = self.fw.code(rel)
+            for fn in fns:
+                b = function_body(text, r"void\s+" + re.escape(fn))
+                tag = None
+                for mm in re.finditer(r"writeOpeningTag(?:Beginning)?\(\"(\w+)\"|writeParamAsAttribute\(\s*writer\s*,"
+                                      r"\s*\"(\w+)\"\s*,\s*params::(\w+)", b):
+                    if mm.group(1):
+                        tag = mm.group(1)
+                    else:
+                        path = ["defaultParams"] + ([tag] if tag and tag != "defaultParams" else []) + [mm.group(2)]
+                        out.setdefault(mm.group(3), ".".join(path))
+        return out
+
     # ---- the tree
-    def walk(self):
-        """Depth-first over the Synth menu: (var, decl, path names, osc index for the shared DX7 menu)."""
+    def walk(self, root=None):
+        """Depth-first over the Synth menu (or the menu at `root`): (var, decl, path names, osc index for the shared
+        DX7 menu)."""
         out = []
         missing_decls = []
 
@@ -932,7 +1071,7 @@ class Builder:
             for r in EXTRA_CHILDREN.get(var, []):
                 rec(r, here, seen | {var}, int(re.search(r"\d", var).group()) + 1, var)
 
-        rec(ROOT_MENU, [], set(), None)
+        rec(root or ROOT_MENU, [], set(), None)
         if missing_decls:
             raise SystemExit("menu items whose declaration wasn't found (a static or an unnamed namespace? that is "
                              "seam S9, spec-v2 §4.4):\n  " + "\n  ".join(missing_decls))
@@ -953,6 +1092,61 @@ class Builder:
         ns = class_namespace(self.fw, files[0], cls)
         return dict(files=files, ns=ns, qualified=f"{ns}::{cls.split('::')[-1]}" if ns else cls.split("::")[-1],
                     include=files[0].removeprefix("src/deluge/"))
+
+    def kit_terms(self, cls: str, files: list[str] | None = None, seen: frozenset = frozenset()) -> set[str]:
+        """The Kit terms the class's isRelevant() ANDs in (kit_terms_of), its own or its nearest base class's under
+        gui/menu_item; empty when it has none."""
+        name = cls.split("::")[-1]
+        files = files if files is not None else self.class_info(cls)["files"]
+        for f in files:
+            text = self.fw.code(f)
+            body = class_body(text, name)
+            defn = r"isRelevant\s*\([^)]*\)\s*(?:const\s*)?(?:override\s*)?\{"
+            where = body if body is not None and re.search(r"\b" + defn, body) else \
+                text if re.search(r"\b" + re.escape(name) + "::" + defn, text) else None
+            if where is not None:
+                fn = function_body(where, r"bool\s+(?:" + re.escape(name) + r"::)?isRelevant")
+                terms = kit_terms_of(fn)
+                if terms is None:
+                    raise SystemExit(f"{cls}: its isRelevant() reads a Kit term in a shape the generator doesn't "
+                                     f"read ({f}); read it and set CLASSES' scope, kit_drum and kit_fx by hand")
+                return terms
+            if body is None or re.search(r"\bisRelevant\s*\(", body):
+                continue  # not here, or declared here and defined in the .cpp
+            m = re.search(r"\bclass\s+(?:\[\[[^\]]*\]\]\s*)?" + re.escape(name)
+                          + r"\b(?:\s+final)?\s*:([^{;]*)\{", text)
+            for base in re.findall(r"(?:public|protected|private)\s+([\w:]+)", m.group(1)) if m else []:
+                base = "::".join(p for p in base.split("::") if p not in ("deluge", "gui", "menu_item"))
+                bfiles = [b for b in find_class_files(self.fw, base) if b not in files] if base not in seen else []
+                if bfiles:
+                    return self.kit_terms(base, bfiles, seen | {base})
+            return set()
+        return set()
+
+    def check_kit_scope(self, cls: str, spec: dict, walk_scope: str):
+        """CLASSES' Kit keys against isRelevant()'s Kit terms (E52): an item whose isRelevant() is false in Kit FX
+        (a term false there) must be kit_row-scoped or kit_fx=False; one false in a drum must be kit_drum=False or a
+        Kit FX item; one true only in a Kit row, a kit_row item. The "shown when" test walks a Synth only, where
+        every Kit term is false, so this is what catches a misread Kit term."""
+        terms = self.kit_terms(cls)
+        false_in = lambda true: any((t[1:] in true) if t.startswith("!") else (t not in true) for t in terms)
+        scope = spec.get("scope")
+        if walk_scope == "kit_fx":
+            hidden, listed_hidden = false_in(KIT_FX_TRUE), scope == "kit_row" or spec.get("kit_fx") is False
+            if hidden != listed_hidden:
+                raise SystemExit(f"{cls}: isRelevant() ANDs in {sorted(terms)}, so the Kit FX menu "
+                                 f"{'never' if hidden else 'can'} show it, but CLASSES "
+                                 f"{'lists' if not listed_hidden else 'skips'} it in Kit FX (scope / kit_fx)")
+        else:
+            hidden, listed_hidden = false_in(DRUM_TRUE), spec.get("kit_drum") is False or scope == "kit_fx"
+            if hidden != listed_hidden:
+                raise SystemExit(f"{cls}: isRelevant() ANDs in {sorted(terms)}, so a Kit drum "
+                                 f"{'never' if hidden else 'can'} show it, but CLASSES says otherwise (kit_drum)")
+            kit_row_only = any(t in ("editingKit", "editingKitRow") for t in terms)
+            if kit_row_only != (scope == "kit_row"):
+                raise SystemExit(f"{cls}: isRelevant() ANDs in {sorted(terms)}, so only a Kit "
+                                 f"{'shows' if kit_row_only else 'need not show'} it, but its CLASSES scope is "
+                                 f"{scope}")
 
     # ---- options
     def enum_members(self, enum_type: str) -> list[str]:
@@ -1008,6 +1202,15 @@ class Builder:
             labels = labels[spec["options_skip"]:]
         if spec.get("values"):
             vals = spec["values"]
+        elif spec.get("values_define"):
+            # One value per index below a firmware #define (the chord types: MAX_CHORD_TYPES).
+            rel, define = spec["values_define"]
+            m = re.search(r"^#define\s+" + define + r"\s+(\d+)\s*$", self.fw.code(rel), re.M)
+            if not m:
+                raise SystemExit(f"{cls}: {rel} no longer #defines {define} as a number")
+            vals = list(range(int(m.group(1))))
+            if len(labels) != len(vals):
+                raise SystemExit(f"{cls}: {len(labels)} labels for {define} = {len(vals)}")
         elif spec.get("enum_fn"):
             stored = parse_to_string(self.ftext, spec["enum_fn"])
             members = [m for m in self.enum_members(spec["enum_type"])
@@ -1168,9 +1371,12 @@ class Builder:
     # ---- the catalogue
     def build(self) -> dict:
         fw = self.fw
-        items = self.walk()
+        # The Sound menu (a Synth, and each Kit drum), then the Kit FX menu (E52, spec-v2 §13.1).
+        items = [dict(it, scope="sound") for it in self.walk()]
+        items += [dict(it, scope="kit_fx") for it in self.walk(KIT_FX_ROOT_MENU)]
         pads, src_pads = self.pads()
         writer_text = (fw.code("src/deluge/processing/sound/sound.cpp")
+                       + fw.code("src/deluge/model/global_effectable/global_effectable.cpp")
                        + fw.code("src/deluge/model/mod_controllable/mod_controllable_audio.cpp")
                        + fw.code("src/deluge/modulation/arpeggiator.cpp")
                        + fw.code("src/deluge/model/song/song.cpp")
@@ -1183,6 +1389,8 @@ class Builder:
         always, when = self.cable_rules()
 
         settings: dict[str, dict] = {}
+        kit_row: dict[str, dict] = {}  # Settings only a Kit drum has (the Kit-row items, E52)
+        kit_fx: dict[str, dict] = {}   # the Kit's own Settings (Kit FX, E52)
         not_settings: dict[str, dict] = {}
         param_setting: dict[str, str] = {}  # patched param -> the single Setting whose item cables to it
         bad_names = []
@@ -1190,6 +1398,19 @@ class Builder:
             var, d = it["var"], it["decl"]
             cls = d["cls"]
             spec = CLASSES[cls]
+            walk_scope, spec_scope = it["scope"], spec.get("scope")
+            if not spec.get("not_setting"):
+                self.check_kit_scope(cls, spec, walk_scope)
+            if walk_scope == "kit_fx" and (spec_scope == "kit_row" or spec.get("kit_fx") is False):
+                # The Kit FX menu lists the drum items too, and hides them there (editingKitRow()), and the items
+                # a Kit can't use (octaves, octave mode: not editingKitAffectEntire(); the randomizer's sound-only
+                # and non-Kit items, which Kit::renderGlobalEffectableForClip also zeroes).
+                continue
+            if walk_scope == "kit_fx" and isinstance(spec.get("kit_fx"), dict):
+                spec = dict(spec, **spec["kit_fx"])  # what differs in Kit FX (the Note mode: no Kit row there)
+            if walk_scope == "sound" and spec_scope == "kit_fx":
+                spec = dict(spec, not_setting="Kit FX only (the Kit's own param)")
+            into = kit_fx if walk_scope == "kit_fx" else kit_row if spec_scope == "kit_row" else settings
             info = self.class_info(cls)
             menu_item = dict(var=var, **{"class": info["qualified"]}, namespace=d["ns"], decl=f"{d['file']}:{d['line']}")
             if spec.get("not_setting"):
@@ -1200,6 +1421,13 @@ class Builder:
             idx = self.index_of(var, it["osc"])
             label = it["path"][-1]
             kind = spec["kind"]
+            if walk_scope == "kit_fx":
+                if kind in (P, "sound", "source", "cable", "dx7"):
+                    raise SystemExit(f"{var} ({cls}): the Kit FX menu reaches a {kind} item, which a Kit can't hold")
+                if kind == "arp":
+                    # A Kit file doesn't store the Kit arpeggiator's ArpeggiatorSettings (Kit::writeDataToFile; only
+                    # its unpatched params): the clip holds them, as a song file does.
+                    kind = "clip"
             shown_if = SHOWN_IF.get(cls) or ("True" if spec["shown"] == "always" else None)
             if shown_if is None and spec["kind"] not in ("song", "clip"):
                 raise SystemExit(f"{cls}: shown isn't \"always\" but SHOWN_IF has no expression for it")
@@ -1235,7 +1463,7 @@ class Builder:
             elif kind in (P, U):
                 if param is None:
                     raise SystemExit(f"{var}: a param item with no param")
-                name = self.xml_name.get(param)
+                name = (self.kit_xml_name if walk_scope == "kit_fx" else self.xml_name).get(param)
                 if not name:
                     raise SystemExit(f"{var}: {param} isn't written by the preset writer")
                 e = dict(base, name=name, stored_in=kind, param=param, value_type="number", display=spec["display"])
@@ -1260,6 +1488,8 @@ class Builder:
                     name = tmpl.replace("{n}", str(idx)).replace("{part}", "modulator" if var.startswith("modulator")
                                                                  else "osc")
                     name = name.replace("{slot}", "hpf" if var.startswith("hpf") else "lpf")
+                    if kind == "clip" and spec["kind"] == "arp":
+                        name = "clip." + name
                     e = dict(base, name=name, stored_in=kind, value_type=spec.get("value_type", "number"),
                              display=spec["display"])
                     if spec.get("stores"):
@@ -1289,18 +1519,23 @@ class Builder:
                     note = spec["note"].replace("{n}", str(idx))
                     e["note"] = note.replace("{A}", "AB"[idx - 1]) if "{A}" in note else note
                 e["not_in_preset"] = e["stored_in"] in ("song", "clip")
+                if into is settings and spec.get("kit_drum") is False:
+                    e["in_kit_drum"] = False
                 if e["not_in_preset"]:
                     # Never saved, so the menu's own value: one rule for all of them, but a sync is text as every
                     # sync is (G30's GUI and E51's Engine).
                     e["value_type"] = "text" if e["display"] == "sync" else "number"
                     e.pop("stores", None)
+                    if e.get("options") and any(isinstance(o["value"], str) for o in e["options"]):
+                        # An item whose class stores a string (the Kit arpeggiator's, E52): the menu's index.
+                        e["options"] = [dict(value=i, label=o["label"]) for i, o in enumerate(e["options"])]
                     if e.get("options"):
                         e["range"] = [e["options"][0]["value"], e["options"][-1]["value"]]
                     if e["value_type"] == "number":
                         e["display_range"] = e["range"]
                 e["cuts_voices"] = bool(spec.get("cuts_voices"))
-                e["pad"] = pads.get(var)
-                e["roll_area"] = self.roll_area(e)
+                e["pad"] = pads.get(var) if walk_scope == "sound" else None  # Kit FX has a grid of its own
+                e["roll_area"] = self.roll_area(e) if into is settings else None
                 if e["stored_in"] not in (P, U, "cable") and not e["not_in_preset"]:
                     # Every tag on the path and the attribute must be a string the writer writes.
                     for part in (e.get("stores") or [e["name"]]):
@@ -1308,11 +1543,11 @@ class Builder:
                             if f'"{tag}"' not in writer_text:
                                 bad_names.append(f"{e['name']} ({tag})")
                 key = e["name"] or f"cable:{var}"
-                if key in settings:
-                    settings[key]["menu_paths"].append(it["path"])
+                if key in into:
+                    into[key]["menu_paths"].append(it["path"])
                     continue
                 e["menu_paths"] = [it["path"]]
-                settings[key] = e
+                into[key] = e
         if bad_names:
             raise SystemExit("Setting names the preset writer never writes (fix CLASSES): " + ", ".join(bad_names))
 
@@ -1345,6 +1580,7 @@ class Builder:
             raise SystemExit("two Settings share a name: " + ", ".join(dupes))
         self.mark_changes_shown(out_settings)
         out_settings = [self.order(e) for e in out_settings]
+        out_kit_row, out_kit_fx = self.kit_lists(kit_row, kit_fx, out_settings)
 
         rules = self.rules_section(always, when)
         patched = []
@@ -1369,10 +1605,13 @@ class Builder:
             schema=SCHEMA,
             counts=dict(settings=len(out_settings), not_in_preset=sum(e["not_in_preset"] for e in out_settings),
                         read_only=sum(bool(e.get("read_only")) for e in out_settings),
+                        kit_row_settings=len(out_kit_row), kit_fx_settings=len(out_kit_fx),
                         not_settings=len(not_settings), cable_destinations=len(destinations),
                         patched_params=len(patched), unpatched_params=len(unpatched),
                         patch_sources=len(self.sources)),
             settings=out_settings,
+            kit_row_settings=out_kit_row,
+            kit_fx_settings=out_kit_fx,
             not_settings=list(not_settings.values()),
             cable_destinations=destinations,
             cable_rules=rules,
@@ -1392,6 +1631,41 @@ class Builder:
                 cat["menus_includes"].append(h)
         cat["input_hashes"] = {f: fw.sha([f]) for f in sorted(fw.read_files - class_file_set)}
         return cat
+
+    def kit_lists(self, kit_row: dict[str, dict], kit_fx: dict[str, dict], sound: list[dict]):
+        """The Kit's two lists (E52, spec-v2 §13.1), ordered like the sound's. A kit-row Setting named like a sound
+        Setting replaces it in a drum (`replaces`: the Note mode, whose drum item offers the drum modes only). A Kit
+        FX Setting shows or hides others as the sound's of the same name does (the filter modes, Mod-FX type,
+        stutter direction)."""
+        by_name = {e["name"]: e for e in sound}
+        d = self.decls[DRUM_NAME_ITEM]
+        info = self.class_info(d["cls"])
+        name_row = dict(name="name", label="Name", menu_path=["Name"], source=0, stored_in="drum", value_type="text",
+                        display="text", shown="always", shown_if="True", hidden_reason=None, route="drum_name",
+                        menu_item=dict(var=DRUM_NAME_ITEM, **{"class": info["qualified"]}, namespace=d["ns"],
+                                       decl=f"{d['file']}:{d['line']}"),
+                        note="the drum's name (<name>), which its row shows; the Engine sets it (Drum::drumName), not "
+                             "the rename action")
+        out_row = [self.order(name_row)]
+        for e in kit_row.values():
+            e.pop("menu_paths") if len(e.get("menu_paths", [])) == 1 else None
+            e["changes_shown"] = False
+            if e["name"] in by_name:
+                e["replaces"] = True
+            out_row.append(self.order(e))
+        out_fx = []
+        for e in kit_fx.values():
+            e.pop("menu_paths") if len(e.get("menu_paths", [])) == 1 else None
+            out_fx.append(e)
+        # From Kit FX's own "shown when", not by name: the Kit arpeggiator's mode is clip.arpeggiator.arpMode.
+        self.mark_changes_shown(out_fx, KIT_FX_SHOWN_IF_STATE)
+        out_fx = [self.order(e) for e in out_fx]
+        for lst, what in ((out_row, "kit_row_settings"), (out_fx, "kit_fx_settings")):
+            names = [e["name"] for e in lst]
+            dupes = sorted({n for n in names if names.count(n) > 1})
+            if dupes:
+                raise SystemExit(f"two {what} share a name: " + ", ".join(dupes))
+        return out_row, out_fx
 
     @staticmethod
     def index_of(var: str, osc: int | None) -> int | None:
@@ -1535,8 +1809,9 @@ class Builder:
         )
 
     @staticmethod
-    def mark_changes_shown(settings: list[dict]):
-        """`changes_shown` for each Setting another's "shown when" reads (spec-v2 §5.4's first pass)."""
+    def mark_changes_shown(settings: list[dict], state: dict[str, list[str]] = SHOWN_IF_STATE):
+        """`changes_shown` for each Setting another's "shown when" reads (spec-v2 §5.4's first pass). state: the names
+        a "shown when" may read and the Settings each stands for (KIT_FX_SHOWN_IF_STATE for Kit FX)."""
         by_name = {e["name"]: e for e in settings}
         for e in settings:
             e["changes_shown"] = False
@@ -1554,9 +1829,13 @@ class Builder:
                 raise SystemExit(f"{e['name']}: shown_if isn't an expression: {err}")
             for node in ast.walk(tree):
                 if isinstance(node, ast.Name):
-                    if node.id not in SHOWN_IF_STATE:
-                        raise SystemExit(f"{e['name']}: shown_if reads `{node.id}`, which SHOWN_IF_STATE doesn't know")
-                    for target in SHOWN_IF_STATE[node.id]:
+                    if node.id not in state:
+                        raise SystemExit(f"{e['name']}: shown_if reads `{node.id}`, which this list's "
+                                         f"\"shown when\" state (SHOWN_IF_STATE, KIT_FX_SHOWN_IF_STATE) doesn't know")
+                    for target in state[node.id]:
+                        if target not in by_name:
+                            raise SystemExit(f"{e['name']}: shown_if reads `{node.id}`, which is {target}, not "
+                                             f"in the same list")
                         by_name[target]["changes_shown"] = True
 
     @staticmethod
@@ -1565,8 +1844,10 @@ class Builder:
                 "patch_cable_name", "cable", "stores", "value_type", "range", "display", "display_range", "display_map",
                 "display_table", "options", "shown", "shown_if", "hidden_reason", "route", "read_only",
                 "read_only_reason", "roll_area", "cuts_voices", "changes_shown", "cable_destination", "pad",
-                "not_in_preset", "note"]
+                "not_in_preset", "in_kit_drum", "replaces", "note"]
         out = {k: e[k] for k in keys if e.get(k) is not None and e.get(k) is not False}
+        if e.get("in_kit_drum") is False:
+            out["in_kit_drum"] = False  # only a Synth shows it; a drum hides it (KIT_DRUM_HIDDEN)
         out["source"] = e.get("source", 0)
         for k in ("cuts_voices", "changes_shown", "not_in_preset", "read_only", "cable_destination"):
             out.setdefault(k, bool(e.get(k)))
@@ -1650,6 +1931,8 @@ def render_dart(cat: dict) -> str:
         "    this.isCableDestination = false,",
         "    this.pad,",
         "    this.notInPreset = false,",
+        "    this.inKitDrum = true,",
+        "    this.replaces = false,",
         "  });",
         "  final String name;",
         "  final String label;",
@@ -1683,6 +1966,10 @@ def render_dart(cat: dict) -> str:
         "  final bool isCableDestination;",
         "  final CataloguePad? pad;",
         "  final bool notInPreset;",
+        "  /// False for a Setting only a Synth shows: a Kit drum hides it with [kitDrumHiddenReason] (spec-v2 §13.1).",
+        "  final bool inKitDrum;",
+        "  /// A kit-row Setting that takes the place, in a drum, of the sound Setting of the same name.",
+        "  final bool replaces;",
         "}",
         "",
         "/// One firmware param a cable destination name stands for, and the sources it stands for it from.",
@@ -1729,7 +2016,7 @@ def render_dart(cat: dict) -> str:
     def pad(p):
         return f"CataloguePad({p['x']}, {p['y']}, {p['layer']})" if p else None
 
-    for e in cat["settings"]:
+    def setting_line(e):
         args = [f"name: {dart_str(e['name'])}", f"label: {dart_str(e['label'])}",
                 "menuPath: [" + ", ".join(dart_str(p) for p in e["menu_path"]) + "]",
                 f"storedIn: {dart_str(e['stored_in'])}", f"route: {dart_str(e['route'])}",
@@ -1764,8 +2051,27 @@ def render_dart(cat: dict) -> str:
             args.append(f"rollArea: {dart_str(e['roll_area'])}")
         if e["pad"]:
             args.append(f"pad: {pad(e['pad'])}")
-        lines.append("  CatalogueSetting(" + ", ".join(args) + "),")
-    lines += ["];", "", "/// Every cable destination's protocol name.", "const cableDestinations = <CableDestination>["]
+        if e.get("in_kit_drum") is False:
+            args.append("inKitDrum: false")
+        if e.get("replaces"):
+            args.append("replaces: true")
+        return "  CatalogueSetting(" + ", ".join(args) + "),"
+
+    lines += [setting_line(e) for e in cat["settings"]]
+    lines += ["];", "",
+              "/// The Settings only a Kit drum has (the Kit-row items, spec-v2 §13.1), named under",
+              "/// `soundSources.<i>.` in a Kit as every drum Setting is. One with [CatalogueSetting.replaces] takes the",
+              "/// place of the sound Setting of its name.",
+              "const catalogueKitRowSettings = <CatalogueSetting>["]
+    lines += [setting_line(e) for e in cat["kit_row_settings"]]
+    lines += ["];", "",
+              "/// The Kit's own Settings (Kit FX, spec-v2 §13.1), named as the Kit file names them.",
+              "const catalogueKitFxSettings = <CatalogueSetting>["]
+    lines += [setting_line(e) for e in cat["kit_fx_settings"]]
+    lines += ["];", "",
+              f"/// Why a Kit drum hides a Setting only a Synth shows ([CatalogueSetting.inKitDrum] false).",
+              f"const kitDrumHiddenReason = {dart_str(KIT_DRUM_HIDDEN)};"]
+    lines += ["", "/// Every cable destination's protocol name.", "const cableDestinations = <CableDestination>["]
     for d in cat["cable_destinations"]:
         targets = ", ".join(f"CableTarget({dart_str(t['param'])}, {dart_str(t['patch_cable_name'])}, ["
                             + ", ".join(dart_str(s) for s in t["sources"]) + "]"
@@ -1787,6 +2093,9 @@ def render_dart(cat: dict) -> str:
                      f"{pad(s['pad']) or 'null'}),")
     lines += ["];", ""]
     return "\n".join(lines)
+
+
+KIT_MACROS = ("CATALOGUE_KIT_UNPATCHED", "CATALOGUE_KIT_MENU", "CATALOGUE_KIT_ITEM", "CATALOGUE_NOT_IN_KIT_DRUM")
 
 
 def render_inc(cat: dict) -> str:
@@ -1824,6 +2133,38 @@ def render_inc(cat: dict) -> str:
         via = f"&{e['entered_through']}" if e.get("entered_through") else "nullptr"
         table.append(f"CATALOGUE_ITEM({json.dumps(e['name'])}, {var_q}, {mi['class']}, {e['source']}, {flags}, "
                      f"{reason}, {via})")
+    # The Kit's lists (E52, spec-v2 §13.1): the drum-only Settings, then Kit FX, with a scope first.
+    kit_table = []
+    for scope, key in (("CATALOGUE_SCOPE_KIT_ROW", "kit_row_settings"), ("CATALOGUE_SCOPE_KIT_FX", "kit_fx_settings")):
+        for e in cat[key]:
+            mi = e["menu_item"]
+            var_q = f"{mi['namespace']}::{mi['var']}" if mi["namespace"] else mi["var"]
+            decls[var_q] = (mi["namespace"], mi["class"], mi["var"])
+            name = json.dumps(e["name"])
+            if e["route"] == "unpatched":
+                lo, hi = e["range"]
+                kit_table.append(f"CATALOGUE_KIT_UNPATCHED({scope}, {name}, {PARAMS_NS}::{e['param']}, {var_q}, "
+                                 f"{mi['class']}, {lo}, {hi})")
+            else:
+                ro = "true" if e.get("read_only") else "false"
+                kit_table.append(f"CATALOGUE_KIT_MENU({scope}, {name}, CATALOGUE_ROUTE_{e['route'].upper()}, {var_q}, "
+                                 f"{mi['class']}, {ro})")
+    for scope, key in (("CATALOGUE_SCOPE_KIT_ROW", "kit_row_settings"), ("CATALOGUE_SCOPE_KIT_FX", "kit_fx_settings")):
+        for e in cat[key]:
+            mi = e["menu_item"]
+            var_q = f"{mi['namespace']}::{mi['var']}" if mi["namespace"] else mi["var"]
+            flags = ", ".join("true" if e.get(k) else "false" for k in ("changes_shown", "cuts_voices",
+                                                                         "not_in_preset", "replaces"))
+            reason = json.dumps(e["hidden_reason"]) if e.get("hidden_reason") else "nullptr"
+            kit_table.append(f"CATALOGUE_KIT_ITEM({scope}, {json.dumps(e['name'])}, {var_q}, {mi['class']}, "
+                             f"{e['source']}, {flags}, {reason})")
+    kit_table += [f"CATALOGUE_NOT_IN_KIT_DRUM({json.dumps(e['name'])})" for e in cat["settings"]
+                  if e.get("in_kit_drum") is False]
+    for m in KIT_MACROS:
+        table.append(f"#ifndef {m}\n#define {m}(...)\n#define {m}_DEFAULTED\n#endif")
+    table += kit_table
+    for m in KIT_MACROS:
+        table.append(f"#ifdef {m}_DEFAULTED\n#undef {m}\n#undef {m}_DEFAULTED\n#endif")
     src_id = {s["name"]: s["id"] for s in cat["patch_sources"]}
     for d in cat["cable_destinations"]:
         for t in d["targets"]:
@@ -1848,6 +2189,15 @@ def render_inc(cat: dict) -> str:
         "//         entered_through: &item whose selectButtonPress() opens this item's menu, or nullptr",
         "//     CATALOGUE_CABLE_DESTINATION(name, param, patch_cable_name, sources)   sources: CATALOGUE_SOURCE_BIT(s) | ...",
         "//   and CATALOGUE_SOURCE_BIT(source) and the CATALOGUE_ROUTE_* names.",
+        "//   The Kit's lists (E52, spec-v2 §13.1), each row with a scope, CATALOGUE_SCOPE_KIT_ROW (the Settings only a",
+        "//   Kit drum has: a drum's are named `soundSources.<i>.<name>`) or CATALOGUE_SCOPE_KIT_FX (the Kit's own):",
+        "//     CATALOGUE_KIT_UNPATCHED(scope, name, param, menu_item, class, min, max)",
+        "//     CATALOGUE_KIT_MENU(scope, name, route, menu_item, class, read_only)   route also CATALOGUE_ROUTE_DRUM_NAME",
+        "//     CATALOGUE_KIT_ITEM(scope, name, menu_item, class, source, changes_shown, cuts_voices, not_in_preset,",
+        "//                        replaces, hidden_reason)   replaces: a kit-row Setting that takes the place of the",
+        "//                                                   sound Setting of its name in a drum",
+        "//     CATALOGUE_NOT_IN_KIT_DRUM(name)   a sound Setting a drum hides (only a Synth shows it)",
+        "//   An includer that doesn't define one of these four gets it empty.",
         "",
         "#ifdef CATALOGUE_DECLARATIONS",
         "// clang-format off",

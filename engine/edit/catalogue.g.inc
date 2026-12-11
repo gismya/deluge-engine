@@ -15,6 +15,15 @@
 //         entered_through: &item whose selectButtonPress() opens this item's menu, or nullptr
 //     CATALOGUE_CABLE_DESTINATION(name, param, patch_cable_name, sources)   sources: CATALOGUE_SOURCE_BIT(s) | ...
 //   and CATALOGUE_SOURCE_BIT(source) and the CATALOGUE_ROUTE_* names.
+//   The Kit's lists (E52, spec-v2 §13.1), each row with a scope, CATALOGUE_SCOPE_KIT_ROW (the Settings only a
+//   Kit drum has: a drum's are named `soundSources.<i>.<name>`) or CATALOGUE_SCOPE_KIT_FX (the Kit's own):
+//     CATALOGUE_KIT_UNPATCHED(scope, name, param, menu_item, class, min, max)
+//     CATALOGUE_KIT_MENU(scope, name, route, menu_item, class, read_only)   route also CATALOGUE_ROUTE_DRUM_NAME
+//     CATALOGUE_KIT_ITEM(scope, name, menu_item, class, source, changes_shown, cuts_voices, not_in_preset,
+//                        replaces, hidden_reason)   replaces: a kit-row Setting that takes the place of the
+//                                                   sound Setting of its name in a drum
+//     CATALOGUE_NOT_IN_KIT_DRUM(name)   a sound Setting a drum hides (only a Synth shows it)
+//   An includer that doesn't define one of these four gets it empty.
 
 #ifdef CATALOGUE_DECLARATIONS
 // clang-format off
@@ -255,10 +264,14 @@
 #include "gui/menu_item/audio_clip/specific_output_source_selector.h"
 #include "gui/menu_item/midi/y_axis_to_cc1.h"
 
+extern deluge::gui::menu_item::arpeggiator::ChordType arpChordSimulatorMenuKit;
 extern deluge::gui::menu_item::arpeggiator::ArpUnpatchedParam arpGateMenu;
+extern deluge::gui::menu_item::arpeggiator::IncludeInKitArp arpIncludeInKitArpMenu;
+extern deluge::gui::menu_item::arpeggiator::KitRate arpKitRateMenu;
 extern deluge::gui::menu_item::arpeggiator::Mode arpModeMenu;
 extern deluge::gui::menu_item::arpeggiator::ArpMpeVelocity arpMpeVelocityMenu;
 extern deluge::gui::menu_item::arpeggiator::NoteMode arpNoteModeMenu;
+extern deluge::gui::menu_item::arpeggiator::NoteModeForDrums arpNoteModeMenuForDrums;
 extern deluge::gui::menu_item::arpeggiator::OctaveMode arpOctaveModeMenu;
 extern deluge::gui::menu_item::arpeggiator::Octaves arpOctavesMenu;
 extern deluge::gui::menu_item::arpeggiator::Rate arpRateMenu;
@@ -287,6 +300,7 @@ namespace deluge::gui::menu_item { extern deluge::gui::menu_item::DxEngineSelect
 namespace deluge::gui::menu_item { extern deluge::gui::menu_item::DxGlobalParams dxGlobalParams; }
 namespace deluge::gui::menu_item::unison { extern deluge::gui::menu_item::unison::StereoSpread stereoSpreadMenu; }
 namespace deluge::gui::menu_item::voice { extern deluge::gui::menu_item::voice::VoiceCount polyphonicVoiceCountMenu; }
+extern deluge::gui::menu_item::EditName drumNameEditMenu;
 extern deluge::gui::menu_item::envelope::Segment env1AttackMenu;
 extern deluge::gui::menu_item::envelope::Segment env1DecayMenu;
 extern deluge::gui::menu_item::envelope::Segment env1ReleaseMenu;
@@ -306,6 +320,21 @@ extern deluge::gui::menu_item::envelope::Segment env4SustainMenu;
 extern deluge::gui::menu_item::FilterRouting filterRoutingMenu;
 extern deluge::gui::menu_item::patched_param::Integer foldMenu;
 extern deluge::gui::menu_item::randomizer::RandomizerUnpatchedParam glideProbabilityMenu;
+extern deluge::gui::menu_item::delay::Amount_Unpatched globalDelayFeedbackMenu;
+extern deluge::gui::menu_item::UnpatchedParam globalDelayRateMenu;
+extern deluge::gui::menu_item::filter::UnpatchedFilterParam globalHPFFreqMenu;
+extern deluge::gui::menu_item::filter::UnpatchedFilterParam globalHPFMorphMenu;
+extern deluge::gui::menu_item::filter::UnpatchedFilterParam globalHPFResMenu;
+extern deluge::gui::menu_item::filter::UnpatchedFilterParam globalLPFFreqMenu;
+extern deluge::gui::menu_item::filter::UnpatchedFilterParam globalLPFMorphMenu;
+extern deluge::gui::menu_item::filter::UnpatchedFilterParam globalLPFResMenu;
+extern deluge::gui::menu_item::UnpatchedParam globalLevelMenu;
+extern deluge::gui::menu_item::mod_fx::Depth_Unpatched globalModFXDepthMenu;
+extern deluge::gui::menu_item::mod_fx::Rate_Unpatched globalModFXRateMenu;
+extern deluge::gui::menu_item::unpatched_param::Pan globalPanMenu;
+extern deluge::gui::menu_item::UnpatchedParam globalPitchMenu;
+extern deluge::gui::menu_item::reverb::Amount_Unpatched globalReverbSendAmountMenu;
+extern deluge::gui::menu_item::sidechain::GlobalVolume globalSidechainVolumeMenu;
 extern deluge::gui::menu_item::filter::FilterParam hpfFreqMenu;
 extern deluge::gui::menu_item::filter::FilterModeSelection hpfModeMenu;
 extern deluge::gui::menu_item::filter::FilterParam hpfMorphMenu;
@@ -352,6 +381,7 @@ extern deluge::gui::menu_item::osc::PulseWidth osc1PulseWidthMenu;
 extern deluge::gui::menu_item::osc::Type osc1TypeMenu;
 extern deluge::gui::menu_item::osc::Sync oscSyncMenu;
 extern deluge::gui::menu_item::midi::sound::OutputMidiChannel outputMidiChannelMenu;
+extern deluge::gui::menu_item::midi::sound::OutputMidiNoteForDrum outputMidiNoteForDrumMenu;
 extern deluge::gui::menu_item::patched_param::Pan panMenu;
 extern deluge::gui::menu_item::bend_range::PerFinger perFingerBendRangeMenu;
 extern deluge::gui::menu_item::voice::PolyphonyType polyphonyMenu;
@@ -392,6 +422,7 @@ extern deluge::gui::menu_item::sample::TimeStretch sample1TimeStretchMenu;
 extern deluge::gui::menu_item::sequence::Direction sequenceDirectionMenu;
 extern deluge::gui::menu_item::sidechain::Attack sidechainAttackMenu;
 extern deluge::gui::menu_item::sidechain::Release sidechainReleaseMenu;
+extern deluge::gui::menu_item::sidechain::Send sidechainSendMenu;
 extern deluge::gui::menu_item::reverb::sidechain::Shape sidechainShapeMenu;
 extern deluge::gui::menu_item::sidechain::Sync sidechainSyncMenu;
 extern deluge::gui::menu_item::sidechain::VolumeShortcut sidechainVolumeShortcutMenu;
@@ -761,6 +792,199 @@ CATALOGUE_ITEM("clip.bendRange", mainBendRangeMenu, deluge::gui::menu_item::bend
 CATALOGUE_ITEM("clip.bendRangeMPE", perFingerBendRangeMenu, deluge::gui::menu_item::bend_range::PerFinger, 0, false, false, true, nullptr, nullptr)
 CATALOGUE_ITEM("clip.sequenceDirection", sequenceDirectionMenu, deluge::gui::menu_item::sequence::Direction, 0, false, false, true, nullptr, nullptr)
 CATALOGUE_ITEM("midiOutput.channel", outputMidiChannelMenu, deluge::gui::menu_item::midi::sound::OutputMidiChannel, 0, false, false, false, nullptr, nullptr)
+#ifndef CATALOGUE_KIT_UNPATCHED
+#define CATALOGUE_KIT_UNPATCHED(...)
+#define CATALOGUE_KIT_UNPATCHED_DEFAULTED
+#endif
+#ifndef CATALOGUE_KIT_MENU
+#define CATALOGUE_KIT_MENU(...)
+#define CATALOGUE_KIT_MENU_DEFAULTED
+#endif
+#ifndef CATALOGUE_KIT_ITEM
+#define CATALOGUE_KIT_ITEM(...)
+#define CATALOGUE_KIT_ITEM_DEFAULTED
+#endif
+#ifndef CATALOGUE_NOT_IN_KIT_DRUM
+#define CATALOGUE_NOT_IN_KIT_DRUM(...)
+#define CATALOGUE_NOT_IN_KIT_DRUM_DEFAULTED
+#endif
+CATALOGUE_KIT_MENU(CATALOGUE_SCOPE_KIT_ROW, "name", CATALOGUE_ROUTE_DRUM_NAME, drumNameEditMenu, deluge::gui::menu_item::EditName, false)
+CATALOGUE_KIT_MENU(CATALOGUE_SCOPE_KIT_ROW, "arpeggiator.noteMode", CATALOGUE_ROUTE_MENU, arpNoteModeMenuForDrums, deluge::gui::menu_item::arpeggiator::NoteModeForDrums, false)
+CATALOGUE_KIT_MENU(CATALOGUE_SCOPE_KIT_ROW, "arpeggiator.chordType", CATALOGUE_ROUTE_MENU, arpChordSimulatorMenuKit, deluge::gui::menu_item::arpeggiator::ChordType, false)
+CATALOGUE_KIT_MENU(CATALOGUE_SCOPE_KIT_ROW, "arpeggiator.kitArp", CATALOGUE_ROUTE_MENU, arpIncludeInKitArpMenu, deluge::gui::menu_item::arpeggiator::IncludeInKitArp, false)
+CATALOGUE_KIT_MENU(CATALOGUE_SCOPE_KIT_ROW, "sideChainSend", CATALOGUE_ROUTE_MENU, sidechainSendMenu, deluge::gui::menu_item::sidechain::Send, false)
+CATALOGUE_KIT_MENU(CATALOGUE_SCOPE_KIT_ROW, "midiOutput.noteForDrum", CATALOGUE_ROUTE_MENU, outputMidiNoteForDrumMenu, deluge::gui::menu_item::midi::sound::OutputMidiNoteForDrum, false)
+CATALOGUE_KIT_UNPATCHED(CATALOGUE_SCOPE_KIT_FX, "defaultParams.volume", deluge::modulation::params::UNPATCHED_VOLUME, globalLevelMenu, deluge::gui::menu_item::UnpatchedParam, -2147483648, 2147483647)
+CATALOGUE_KIT_UNPATCHED(CATALOGUE_SCOPE_KIT_FX, "defaultParams.pan", deluge::modulation::params::UNPATCHED_PAN, globalPanMenu, deluge::gui::menu_item::unpatched_param::Pan, -2147483648, 2147483647)
+CATALOGUE_KIT_UNPATCHED(CATALOGUE_SCOPE_KIT_FX, "defaultParams.pitchAdjust", deluge::modulation::params::UNPATCHED_PITCH_ADJUST, globalPitchMenu, deluge::gui::menu_item::UnpatchedParam, -2147483648, 2147483647)
+CATALOGUE_KIT_MENU(CATALOGUE_SCOPE_KIT_FX, "clip.arpeggiator.arpMode", CATALOGUE_ROUTE_MENU, arpModeMenu, deluge::gui::menu_item::arpeggiator::Mode, false)
+CATALOGUE_KIT_UNPATCHED(CATALOGUE_SCOPE_KIT_FX, "defaultParams.arpeggiatorGate", deluge::modulation::params::UNPATCHED_ARP_GATE, arpGateMenu, deluge::gui::menu_item::arpeggiator::ArpUnpatchedParam, -2147483648, 2147483647)
+CATALOGUE_KIT_MENU(CATALOGUE_SCOPE_KIT_FX, "clip.arpeggiator.sync", CATALOGUE_ROUTE_MENU, arpSyncMenu, deluge::gui::menu_item::arpeggiator::Sync, false)
+CATALOGUE_KIT_UNPATCHED(CATALOGUE_SCOPE_KIT_FX, "defaultParams.arpeggiatorRate", deluge::modulation::params::UNPATCHED_ARP_RATE, arpKitRateMenu, deluge::gui::menu_item::arpeggiator::KitRate, -2147483648, 2147483647)
+CATALOGUE_KIT_MENU(CATALOGUE_SCOPE_KIT_FX, "clip.arpeggiator.stepRepeat", CATALOGUE_ROUTE_MENU, arpStepRepeatMenu, deluge::gui::menu_item::arpeggiator::StepRepeat, false)
+CATALOGUE_KIT_MENU(CATALOGUE_SCOPE_KIT_FX, "clip.arpeggiator.noteMode", CATALOGUE_ROUTE_MENU, arpNoteModeMenu, deluge::gui::menu_item::arpeggiator::NoteMode, false)
+CATALOGUE_KIT_UNPATCHED(CATALOGUE_SCOPE_KIT_FX, "defaultParams.rhythm", deluge::modulation::params::UNPATCHED_ARP_RHYTHM, arpRhythmMenu, deluge::gui::menu_item::arpeggiator::Rhythm, -2147483648, 2147483647)
+CATALOGUE_KIT_UNPATCHED(CATALOGUE_SCOPE_KIT_FX, "defaultParams.sequenceLength", deluge::modulation::params::UNPATCHED_ARP_SEQUENCE_LENGTH, arpSequenceLengthMenu, deluge::gui::menu_item::arpeggiator::SequenceLength, -2147483648, 2147483647)
+CATALOGUE_KIT_MENU(CATALOGUE_SCOPE_KIT_FX, "clip.arpeggiator.randomizerLock", CATALOGUE_ROUTE_MENU, randomizerLockMenu, deluge::gui::menu_item::randomizer::RandomizerLock, false)
+CATALOGUE_KIT_UNPATCHED(CATALOGUE_SCOPE_KIT_FX, "defaultParams.spreadGate", deluge::modulation::params::UNPATCHED_ARP_SPREAD_GATE, spreadGateMenu, deluge::gui::menu_item::randomizer::RandomizerUnpatchedParam, -2147483648, 2147483647)
+CATALOGUE_KIT_UNPATCHED(CATALOGUE_SCOPE_KIT_FX, "defaultParams.spreadVelocity", deluge::modulation::params::UNPATCHED_SPREAD_VELOCITY, spreadVelocityMenu, deluge::gui::menu_item::randomizer::RandomizerUnpatchedParam, -2147483648, 2147483647)
+CATALOGUE_KIT_UNPATCHED(CATALOGUE_SCOPE_KIT_FX, "defaultParams.ratchetAmount", deluge::modulation::params::UNPATCHED_ARP_RATCHET_AMOUNT, ratchetAmountMenu, deluge::gui::menu_item::randomizer::RandomizerUnpatchedParam, -2147483648, 2147483647)
+CATALOGUE_KIT_UNPATCHED(CATALOGUE_SCOPE_KIT_FX, "defaultParams.ratchetProbability", deluge::modulation::params::UNPATCHED_ARP_RATCHET_PROBABILITY, ratchetProbabilityMenu, deluge::gui::menu_item::randomizer::RandomizerUnpatchedParam, -2147483648, 2147483647)
+CATALOGUE_KIT_UNPATCHED(CATALOGUE_SCOPE_KIT_FX, "defaultParams.noteProbability", deluge::modulation::params::UNPATCHED_NOTE_PROBABILITY, randomizerNoteProbabilityMenu, deluge::gui::menu_item::randomizer::RandomizerUnpatchedParam, -2147483648, 2147483647)
+CATALOGUE_KIT_UNPATCHED(CATALOGUE_SCOPE_KIT_FX, "defaultParams.swapProbability", deluge::modulation::params::UNPATCHED_ARP_SWAP_PROBABILITY, swapProbabilityMenu, deluge::gui::menu_item::randomizer::RandomizerUnpatchedParam, -2147483648, 2147483647)
+CATALOGUE_KIT_UNPATCHED(CATALOGUE_SCOPE_KIT_FX, "defaultParams.bassProbability", deluge::modulation::params::UNPATCHED_ARP_BASS_PROBABILITY, bassProbabilityMenu, deluge::gui::menu_item::randomizer::RandomizerUnpatchedParam, -2147483648, 2147483647)
+CATALOGUE_KIT_UNPATCHED(CATALOGUE_SCOPE_KIT_FX, "defaultParams.glideProbability", deluge::modulation::params::UNPATCHED_ARP_GLIDE_PROBABILITY, glideProbabilityMenu, deluge::gui::menu_item::randomizer::RandomizerUnpatchedParam, -2147483648, 2147483647)
+CATALOGUE_KIT_UNPATCHED(CATALOGUE_SCOPE_KIT_FX, "defaultParams.reverseProbability", deluge::modulation::params::UNPATCHED_REVERSE_PROBABILITY, reverseProbabilityMenu, deluge::gui::menu_item::randomizer::RandomizerUnpatchedParam, -2147483648, 2147483647)
+CATALOGUE_KIT_UNPATCHED(CATALOGUE_SCOPE_KIT_FX, "defaultParams.compressorThreshold", deluge::modulation::params::UNPATCHED_COMPRESSOR_THRESHOLD, threshold, deluge::gui::menu_item::audio_compressor::CompParam, 0, 2147483647)
+CATALOGUE_KIT_MENU(CATALOGUE_SCOPE_KIT_FX, "audioCompressor.ratio", CATALOGUE_ROUTE_MENU, compRatio, deluge::gui::menu_item::audio_compressor::Ratio, false)
+CATALOGUE_KIT_MENU(CATALOGUE_SCOPE_KIT_FX, "audioCompressor.compBlend", CATALOGUE_ROUTE_MENU, compBlend, deluge::gui::menu_item::audio_compressor::Blend, false)
+CATALOGUE_KIT_MENU(CATALOGUE_SCOPE_KIT_FX, "audioCompressor.attack", CATALOGUE_ROUTE_MENU, compAttack, deluge::gui::menu_item::audio_compressor::Attack, false)
+CATALOGUE_KIT_MENU(CATALOGUE_SCOPE_KIT_FX, "audioCompressor.release", CATALOGUE_ROUTE_MENU, compRelease, deluge::gui::menu_item::audio_compressor::Release, false)
+CATALOGUE_KIT_MENU(CATALOGUE_SCOPE_KIT_FX, "audioCompressor.compHPF", CATALOGUE_ROUTE_MENU, compHPF, deluge::gui::menu_item::audio_compressor::SideHPF, false)
+CATALOGUE_KIT_MENU(CATALOGUE_SCOPE_KIT_FX, "lpfMode", CATALOGUE_ROUTE_MENU, lpfModeMenu, deluge::gui::menu_item::filter::FilterModeSelection, false)
+CATALOGUE_KIT_UNPATCHED(CATALOGUE_SCOPE_KIT_FX, "defaultParams.lpf.frequency", deluge::modulation::params::UNPATCHED_LPF_FREQ, globalLPFFreqMenu, deluge::gui::menu_item::filter::UnpatchedFilterParam, -2147483648, 2147483647)
+CATALOGUE_KIT_UNPATCHED(CATALOGUE_SCOPE_KIT_FX, "defaultParams.lpf.resonance", deluge::modulation::params::UNPATCHED_LPF_RES, globalLPFResMenu, deluge::gui::menu_item::filter::UnpatchedFilterParam, -2147483648, 2147483647)
+CATALOGUE_KIT_UNPATCHED(CATALOGUE_SCOPE_KIT_FX, "defaultParams.lpfMorph", deluge::modulation::params::UNPATCHED_LPF_MORPH, globalLPFMorphMenu, deluge::gui::menu_item::filter::UnpatchedFilterParam, -2147483648, 2147483647)
+CATALOGUE_KIT_MENU(CATALOGUE_SCOPE_KIT_FX, "hpfMode", CATALOGUE_ROUTE_MENU, hpfModeMenu, deluge::gui::menu_item::filter::FilterModeSelection, false)
+CATALOGUE_KIT_UNPATCHED(CATALOGUE_SCOPE_KIT_FX, "defaultParams.hpf.frequency", deluge::modulation::params::UNPATCHED_HPF_FREQ, globalHPFFreqMenu, deluge::gui::menu_item::filter::UnpatchedFilterParam, -2147483648, 2147483647)
+CATALOGUE_KIT_UNPATCHED(CATALOGUE_SCOPE_KIT_FX, "defaultParams.hpf.resonance", deluge::modulation::params::UNPATCHED_HPF_RES, globalHPFResMenu, deluge::gui::menu_item::filter::UnpatchedFilterParam, -2147483648, 2147483647)
+CATALOGUE_KIT_UNPATCHED(CATALOGUE_SCOPE_KIT_FX, "defaultParams.hpfMorph", deluge::modulation::params::UNPATCHED_HPF_MORPH, globalHPFMorphMenu, deluge::gui::menu_item::filter::UnpatchedFilterParam, -2147483648, 2147483647)
+CATALOGUE_KIT_MENU(CATALOGUE_SCOPE_KIT_FX, "filterRoute", CATALOGUE_ROUTE_MENU, filterRoutingMenu, deluge::gui::menu_item::FilterRouting, false)
+CATALOGUE_KIT_UNPATCHED(CATALOGUE_SCOPE_KIT_FX, "defaultParams.equalizer.bass", deluge::modulation::params::UNPATCHED_BASS, bassMenu, deluge::gui::menu_item::eq::EqUnpatchedParam, -2147483648, 2147483647)
+CATALOGUE_KIT_UNPATCHED(CATALOGUE_SCOPE_KIT_FX, "defaultParams.equalizer.treble", deluge::modulation::params::UNPATCHED_TREBLE, trebleMenu, deluge::gui::menu_item::eq::EqUnpatchedParam, -2147483648, 2147483647)
+CATALOGUE_KIT_UNPATCHED(CATALOGUE_SCOPE_KIT_FX, "defaultParams.equalizer.bassFrequency", deluge::modulation::params::UNPATCHED_BASS_FREQ, bassFreqMenu, deluge::gui::menu_item::eq::EqUnpatchedParam, -2147483648, 2147483647)
+CATALOGUE_KIT_UNPATCHED(CATALOGUE_SCOPE_KIT_FX, "defaultParams.equalizer.trebleFrequency", deluge::modulation::params::UNPATCHED_TREBLE_FREQ, trebleFreqMenu, deluge::gui::menu_item::eq::EqUnpatchedParam, -2147483648, 2147483647)
+CATALOGUE_KIT_UNPATCHED(CATALOGUE_SCOPE_KIT_FX, "defaultParams.delay.feedback", deluge::modulation::params::UNPATCHED_DELAY_AMOUNT, globalDelayFeedbackMenu, deluge::gui::menu_item::delay::Amount_Unpatched, -2147483648, 2147483647)
+CATALOGUE_KIT_MENU(CATALOGUE_SCOPE_KIT_FX, "delay.pingPong", CATALOGUE_ROUTE_MENU, delayPingPongMenu, deluge::gui::menu_item::delay::PingPong, false)
+CATALOGUE_KIT_MENU(CATALOGUE_SCOPE_KIT_FX, "delay.sync", CATALOGUE_ROUTE_MENU, delaySyncMenu, deluge::gui::menu_item::delay::Sync, false)
+CATALOGUE_KIT_UNPATCHED(CATALOGUE_SCOPE_KIT_FX, "defaultParams.delay.rate", deluge::modulation::params::UNPATCHED_DELAY_RATE, globalDelayRateMenu, deluge::gui::menu_item::UnpatchedParam, -2147483648, 2147483647)
+CATALOGUE_KIT_MENU(CATALOGUE_SCOPE_KIT_FX, "delay.analog", CATALOGUE_ROUTE_MENU, delayAnalogMenu, deluge::gui::menu_item::delay::Analog, false)
+CATALOGUE_KIT_UNPATCHED(CATALOGUE_SCOPE_KIT_FX, "defaultParams.reverbAmount", deluge::modulation::params::UNPATCHED_REVERB_SEND_AMOUNT, globalReverbSendAmountMenu, deluge::gui::menu_item::reverb::Amount_Unpatched, -2147483648, 2147483647)
+CATALOGUE_KIT_MENU(CATALOGUE_SCOPE_KIT_FX, "song.reverb.roomSize", CATALOGUE_ROUTE_MENU, reverbRoomSizeMenu, deluge::gui::menu_item::reverb::RoomSize, false)
+CATALOGUE_KIT_MENU(CATALOGUE_SCOPE_KIT_FX, "song.reverb.dampening", CATALOGUE_ROUTE_MENU, reverbDampingMenu, deluge::gui::menu_item::reverb::Damping, false)
+CATALOGUE_KIT_MENU(CATALOGUE_SCOPE_KIT_FX, "song.reverb.width", CATALOGUE_ROUTE_MENU, reverbWidthMenu, deluge::gui::menu_item::reverb::Width, false)
+CATALOGUE_KIT_MENU(CATALOGUE_SCOPE_KIT_FX, "song.reverb.model", CATALOGUE_ROUTE_MENU, reverbModelMenu, deluge::gui::menu_item::reverb::Model, false)
+CATALOGUE_KIT_MENU(CATALOGUE_SCOPE_KIT_FX, "song.reverb.pan", CATALOGUE_ROUTE_MENU, reverbPanMenu, deluge::gui::menu_item::reverb::Pan, false)
+CATALOGUE_KIT_MENU(CATALOGUE_SCOPE_KIT_FX, "song.reverb.hpf", CATALOGUE_ROUTE_MENU, reverbHPFMenu, deluge::gui::menu_item::reverb::HPF, false)
+CATALOGUE_KIT_MENU(CATALOGUE_SCOPE_KIT_FX, "song.reverb.lpf", CATALOGUE_ROUTE_MENU, reverbLPFMenu, deluge::gui::menu_item::reverb::LPF, false)
+CATALOGUE_KIT_MENU(CATALOGUE_SCOPE_KIT_FX, "song.reverb.compressor.volume", CATALOGUE_ROUTE_MENU, reverbSidechainVolumeMenu, deluge::gui::menu_item::reverb::sidechain::Volume, false)
+CATALOGUE_KIT_MENU(CATALOGUE_SCOPE_KIT_FX, "song.reverb.compressor.shape", CATALOGUE_ROUTE_MENU, reverbSidechainShapeMenu, deluge::gui::menu_item::reverb::sidechain::Shape, false)
+CATALOGUE_KIT_MENU(CATALOGUE_SCOPE_KIT_FX, "song.reverb.compressor.attack", CATALOGUE_ROUTE_MENU, reverbSidechainAttackMenu, deluge::gui::menu_item::sidechain::Attack, false)
+CATALOGUE_KIT_MENU(CATALOGUE_SCOPE_KIT_FX, "song.reverb.compressor.release", CATALOGUE_ROUTE_MENU, reverbSidechainReleaseMenu, deluge::gui::menu_item::sidechain::Release, false)
+CATALOGUE_KIT_MENU(CATALOGUE_SCOPE_KIT_FX, "song.reverb.compressor.sync", CATALOGUE_ROUTE_MENU, reverbSidechainSyncMenu, deluge::gui::menu_item::sidechain::Sync, false)
+CATALOGUE_KIT_UNPATCHED(CATALOGUE_SCOPE_KIT_FX, "defaultParams.stutterRate", deluge::modulation::params::UNPATCHED_STUTTER_RATE, stutterRateMenu, deluge::gui::menu_item::stutter::Rate, -2147483648, 2147483647)
+CATALOGUE_KIT_MENU(CATALOGUE_SCOPE_KIT_FX, "stutter.direction", CATALOGUE_ROUTE_MENU, stutterDirectionMenu, deluge::gui::menu_item::stutter::StutterDirection, false)
+CATALOGUE_KIT_MENU(CATALOGUE_SCOPE_KIT_FX, "stutter.quantized", CATALOGUE_ROUTE_MENU, stutterQuantizedMenu, deluge::gui::menu_item::stutter::QuantizedStutter, false)
+CATALOGUE_KIT_MENU(CATALOGUE_SCOPE_KIT_FX, "modFXType", CATALOGUE_ROUTE_MENU, modFXTypeMenu, deluge::gui::menu_item::mod_fx::Type, false)
+CATALOGUE_KIT_UNPATCHED(CATALOGUE_SCOPE_KIT_FX, "defaultParams.modFXDepth", deluge::modulation::params::UNPATCHED_MOD_FX_DEPTH, globalModFXDepthMenu, deluge::gui::menu_item::mod_fx::Depth_Unpatched, -2147483648, 2147483647)
+CATALOGUE_KIT_UNPATCHED(CATALOGUE_SCOPE_KIT_FX, "defaultParams.modFXRate", deluge::modulation::params::UNPATCHED_MOD_FX_RATE, globalModFXRateMenu, deluge::gui::menu_item::mod_fx::Rate_Unpatched, -2147483648, 2147483647)
+CATALOGUE_KIT_UNPATCHED(CATALOGUE_SCOPE_KIT_FX, "defaultParams.modFXFeedback", deluge::modulation::params::UNPATCHED_MOD_FX_FEEDBACK, modFXFeedbackMenu, deluge::gui::menu_item::mod_fx::Feedback, -2147483648, 2147483647)
+CATALOGUE_KIT_UNPATCHED(CATALOGUE_SCOPE_KIT_FX, "defaultParams.modFXOffset", deluge::modulation::params::UNPATCHED_MOD_FX_OFFSET, modFXOffsetMenu, deluge::gui::menu_item::mod_fx::Offset, -2147483648, 2147483647)
+CATALOGUE_KIT_UNPATCHED(CATALOGUE_SCOPE_KIT_FX, "defaultParams.sampleRateReduction", deluge::modulation::params::UNPATCHED_SAMPLE_RATE_REDUCTION, srrMenu, deluge::gui::menu_item::UnpatchedParam, -2147483648, 2147483647)
+CATALOGUE_KIT_UNPATCHED(CATALOGUE_SCOPE_KIT_FX, "defaultParams.bitCrush", deluge::modulation::params::UNPATCHED_BITCRUSHING, bitcrushMenu, deluge::gui::menu_item::UnpatchedParam, -2147483648, 2147483647)
+CATALOGUE_KIT_UNPATCHED(CATALOGUE_SCOPE_KIT_FX, "defaultParams.sidechainCompressorVolume", deluge::modulation::params::UNPATCHED_SIDECHAIN_VOLUME, globalSidechainVolumeMenu, deluge::gui::menu_item::sidechain::GlobalVolume, -2147483648, 2147483647)
+CATALOGUE_KIT_MENU(CATALOGUE_SCOPE_KIT_FX, "sidechain.sync", CATALOGUE_ROUTE_MENU, sidechainSyncMenu, deluge::gui::menu_item::sidechain::Sync, false)
+CATALOGUE_KIT_UNPATCHED(CATALOGUE_SCOPE_KIT_FX, "defaultParams.sidechainCompressorShape", deluge::modulation::params::UNPATCHED_SIDECHAIN_SHAPE, sidechainShapeMenu, deluge::gui::menu_item::reverb::sidechain::Shape, -2147483648, 2147483647)
+CATALOGUE_KIT_MENU(CATALOGUE_SCOPE_KIT_FX, "sidechain.attack", CATALOGUE_ROUTE_MENU, sidechainAttackMenu, deluge::gui::menu_item::sidechain::Attack, false)
+CATALOGUE_KIT_MENU(CATALOGUE_SCOPE_KIT_FX, "sidechain.release", CATALOGUE_ROUTE_MENU, sidechainReleaseMenu, deluge::gui::menu_item::sidechain::Release, false)
+CATALOGUE_KIT_ITEM(CATALOGUE_SCOPE_KIT_ROW, "name", drumNameEditMenu, deluge::gui::menu_item::EditName, 0, false, false, false, false, nullptr)
+CATALOGUE_KIT_ITEM(CATALOGUE_SCOPE_KIT_ROW, "arpeggiator.noteMode", arpNoteModeMenuForDrums, deluge::gui::menu_item::arpeggiator::NoteModeForDrums, 0, false, false, false, true, nullptr)
+CATALOGUE_KIT_ITEM(CATALOGUE_SCOPE_KIT_ROW, "arpeggiator.chordType", arpChordSimulatorMenuKit, deluge::gui::menu_item::arpeggiator::ChordType, 0, false, false, false, false, nullptr)
+CATALOGUE_KIT_ITEM(CATALOGUE_SCOPE_KIT_ROW, "arpeggiator.kitArp", arpIncludeInKitArpMenu, deluge::gui::menu_item::arpeggiator::IncludeInKitArp, 0, false, false, false, false, nullptr)
+CATALOGUE_KIT_ITEM(CATALOGUE_SCOPE_KIT_ROW, "sideChainSend", sidechainSendMenu, deluge::gui::menu_item::sidechain::Send, 0, false, false, false, false, nullptr)
+CATALOGUE_KIT_ITEM(CATALOGUE_SCOPE_KIT_ROW, "midiOutput.noteForDrum", outputMidiNoteForDrumMenu, deluge::gui::menu_item::midi::sound::OutputMidiNoteForDrum, 0, false, false, false, false, nullptr)
+CATALOGUE_KIT_ITEM(CATALOGUE_SCOPE_KIT_FX, "defaultParams.volume", globalLevelMenu, deluge::gui::menu_item::UnpatchedParam, 0, false, false, false, false, nullptr)
+CATALOGUE_KIT_ITEM(CATALOGUE_SCOPE_KIT_FX, "defaultParams.pan", globalPanMenu, deluge::gui::menu_item::unpatched_param::Pan, 0, false, false, false, false, nullptr)
+CATALOGUE_KIT_ITEM(CATALOGUE_SCOPE_KIT_FX, "defaultParams.pitchAdjust", globalPitchMenu, deluge::gui::menu_item::UnpatchedParam, 0, false, false, false, false, nullptr)
+CATALOGUE_KIT_ITEM(CATALOGUE_SCOPE_KIT_FX, "clip.arpeggiator.arpMode", arpModeMenu, deluge::gui::menu_item::arpeggiator::Mode, 0, true, false, true, false, nullptr)
+CATALOGUE_KIT_ITEM(CATALOGUE_SCOPE_KIT_FX, "defaultParams.arpeggiatorGate", arpGateMenu, deluge::gui::menu_item::arpeggiator::ArpUnpatchedParam, 0, false, false, false, false, nullptr)
+CATALOGUE_KIT_ITEM(CATALOGUE_SCOPE_KIT_FX, "clip.arpeggiator.sync", arpSyncMenu, deluge::gui::menu_item::arpeggiator::Sync, 0, false, false, true, false, nullptr)
+CATALOGUE_KIT_ITEM(CATALOGUE_SCOPE_KIT_FX, "defaultParams.arpeggiatorRate", arpKitRateMenu, deluge::gui::menu_item::arpeggiator::KitRate, 0, false, false, false, false, nullptr)
+CATALOGUE_KIT_ITEM(CATALOGUE_SCOPE_KIT_FX, "clip.arpeggiator.stepRepeat", arpStepRepeatMenu, deluge::gui::menu_item::arpeggiator::StepRepeat, 0, false, false, true, false, nullptr)
+CATALOGUE_KIT_ITEM(CATALOGUE_SCOPE_KIT_FX, "clip.arpeggiator.noteMode", arpNoteModeMenu, deluge::gui::menu_item::arpeggiator::NoteMode, 0, false, false, true, false, nullptr)
+CATALOGUE_KIT_ITEM(CATALOGUE_SCOPE_KIT_FX, "defaultParams.rhythm", arpRhythmMenu, deluge::gui::menu_item::arpeggiator::Rhythm, 0, false, false, false, false, nullptr)
+CATALOGUE_KIT_ITEM(CATALOGUE_SCOPE_KIT_FX, "defaultParams.sequenceLength", arpSequenceLengthMenu, deluge::gui::menu_item::arpeggiator::SequenceLength, 0, false, false, false, false, nullptr)
+CATALOGUE_KIT_ITEM(CATALOGUE_SCOPE_KIT_FX, "clip.arpeggiator.randomizerLock", randomizerLockMenu, deluge::gui::menu_item::randomizer::RandomizerLock, 0, false, false, true, false, nullptr)
+CATALOGUE_KIT_ITEM(CATALOGUE_SCOPE_KIT_FX, "defaultParams.spreadGate", spreadGateMenu, deluge::gui::menu_item::randomizer::RandomizerUnpatchedParam, 0, false, false, false, false, "Only does something with the arpeggiator on")
+CATALOGUE_KIT_ITEM(CATALOGUE_SCOPE_KIT_FX, "defaultParams.spreadVelocity", spreadVelocityMenu, deluge::gui::menu_item::randomizer::RandomizerUnpatchedParam, 0, false, false, false, false, "Only does something with the arpeggiator on")
+CATALOGUE_KIT_ITEM(CATALOGUE_SCOPE_KIT_FX, "defaultParams.ratchetAmount", ratchetAmountMenu, deluge::gui::menu_item::randomizer::RandomizerUnpatchedParam, 0, false, false, false, false, "Only does something with the arpeggiator on")
+CATALOGUE_KIT_ITEM(CATALOGUE_SCOPE_KIT_FX, "defaultParams.ratchetProbability", ratchetProbabilityMenu, deluge::gui::menu_item::randomizer::RandomizerUnpatchedParam, 0, false, false, false, false, "Only does something with the arpeggiator on")
+CATALOGUE_KIT_ITEM(CATALOGUE_SCOPE_KIT_FX, "defaultParams.noteProbability", randomizerNoteProbabilityMenu, deluge::gui::menu_item::randomizer::RandomizerUnpatchedParam, 0, false, false, false, false, "Only does something with the arpeggiator on")
+CATALOGUE_KIT_ITEM(CATALOGUE_SCOPE_KIT_FX, "defaultParams.swapProbability", swapProbabilityMenu, deluge::gui::menu_item::randomizer::RandomizerUnpatchedParam, 0, false, false, false, false, "Only does something with the arpeggiator on")
+CATALOGUE_KIT_ITEM(CATALOGUE_SCOPE_KIT_FX, "defaultParams.bassProbability", bassProbabilityMenu, deluge::gui::menu_item::randomizer::RandomizerUnpatchedParam, 0, false, false, false, false, "Only does something with the arpeggiator on")
+CATALOGUE_KIT_ITEM(CATALOGUE_SCOPE_KIT_FX, "defaultParams.glideProbability", glideProbabilityMenu, deluge::gui::menu_item::randomizer::RandomizerUnpatchedParam, 0, false, false, false, false, "Only does something with the arpeggiator on")
+CATALOGUE_KIT_ITEM(CATALOGUE_SCOPE_KIT_FX, "defaultParams.reverseProbability", reverseProbabilityMenu, deluge::gui::menu_item::randomizer::RandomizerUnpatchedParam, 0, false, false, false, false, "Only does something with the arpeggiator on")
+CATALOGUE_KIT_ITEM(CATALOGUE_SCOPE_KIT_FX, "defaultParams.compressorThreshold", threshold, deluge::gui::menu_item::audio_compressor::CompParam, 0, false, false, false, false, nullptr)
+CATALOGUE_KIT_ITEM(CATALOGUE_SCOPE_KIT_FX, "audioCompressor.ratio", compRatio, deluge::gui::menu_item::audio_compressor::Ratio, 0, false, false, false, false, nullptr)
+CATALOGUE_KIT_ITEM(CATALOGUE_SCOPE_KIT_FX, "audioCompressor.compBlend", compBlend, deluge::gui::menu_item::audio_compressor::Blend, 0, false, false, false, false, nullptr)
+CATALOGUE_KIT_ITEM(CATALOGUE_SCOPE_KIT_FX, "audioCompressor.attack", compAttack, deluge::gui::menu_item::audio_compressor::Attack, 0, false, false, false, false, nullptr)
+CATALOGUE_KIT_ITEM(CATALOGUE_SCOPE_KIT_FX, "audioCompressor.release", compRelease, deluge::gui::menu_item::audio_compressor::Release, 0, false, false, false, false, nullptr)
+CATALOGUE_KIT_ITEM(CATALOGUE_SCOPE_KIT_FX, "audioCompressor.compHPF", compHPF, deluge::gui::menu_item::audio_compressor::SideHPF, 0, false, false, false, false, nullptr)
+CATALOGUE_KIT_ITEM(CATALOGUE_SCOPE_KIT_FX, "lpfMode", lpfModeMenu, deluge::gui::menu_item::filter::FilterModeSelection, 0, true, false, false, false, nullptr)
+CATALOGUE_KIT_ITEM(CATALOGUE_SCOPE_KIT_FX, "defaultParams.lpf.frequency", globalLPFFreqMenu, deluge::gui::menu_item::filter::UnpatchedFilterParam, 0, false, false, false, false, "The filter is off")
+CATALOGUE_KIT_ITEM(CATALOGUE_SCOPE_KIT_FX, "defaultParams.lpf.resonance", globalLPFResMenu, deluge::gui::menu_item::filter::UnpatchedFilterParam, 0, false, false, false, false, "The filter is off")
+CATALOGUE_KIT_ITEM(CATALOGUE_SCOPE_KIT_FX, "defaultParams.lpfMorph", globalLPFMorphMenu, deluge::gui::menu_item::filter::UnpatchedFilterParam, 0, false, false, false, false, "The filter is off")
+CATALOGUE_KIT_ITEM(CATALOGUE_SCOPE_KIT_FX, "hpfMode", hpfModeMenu, deluge::gui::menu_item::filter::FilterModeSelection, 0, true, false, false, false, nullptr)
+CATALOGUE_KIT_ITEM(CATALOGUE_SCOPE_KIT_FX, "defaultParams.hpf.frequency", globalHPFFreqMenu, deluge::gui::menu_item::filter::UnpatchedFilterParam, 0, false, false, false, false, "The filter is off")
+CATALOGUE_KIT_ITEM(CATALOGUE_SCOPE_KIT_FX, "defaultParams.hpf.resonance", globalHPFResMenu, deluge::gui::menu_item::filter::UnpatchedFilterParam, 0, false, false, false, false, "The filter is off")
+CATALOGUE_KIT_ITEM(CATALOGUE_SCOPE_KIT_FX, "defaultParams.hpfMorph", globalHPFMorphMenu, deluge::gui::menu_item::filter::UnpatchedFilterParam, 0, false, false, false, false, "The filter is off")
+CATALOGUE_KIT_ITEM(CATALOGUE_SCOPE_KIT_FX, "filterRoute", filterRoutingMenu, deluge::gui::menu_item::FilterRouting, 0, false, false, false, false, nullptr)
+CATALOGUE_KIT_ITEM(CATALOGUE_SCOPE_KIT_FX, "defaultParams.equalizer.bass", bassMenu, deluge::gui::menu_item::eq::EqUnpatchedParam, 0, false, false, false, false, nullptr)
+CATALOGUE_KIT_ITEM(CATALOGUE_SCOPE_KIT_FX, "defaultParams.equalizer.treble", trebleMenu, deluge::gui::menu_item::eq::EqUnpatchedParam, 0, false, false, false, false, nullptr)
+CATALOGUE_KIT_ITEM(CATALOGUE_SCOPE_KIT_FX, "defaultParams.equalizer.bassFrequency", bassFreqMenu, deluge::gui::menu_item::eq::EqUnpatchedParam, 0, false, false, false, false, nullptr)
+CATALOGUE_KIT_ITEM(CATALOGUE_SCOPE_KIT_FX, "defaultParams.equalizer.trebleFrequency", trebleFreqMenu, deluge::gui::menu_item::eq::EqUnpatchedParam, 0, false, false, false, false, nullptr)
+CATALOGUE_KIT_ITEM(CATALOGUE_SCOPE_KIT_FX, "defaultParams.delay.feedback", globalDelayFeedbackMenu, deluge::gui::menu_item::delay::Amount_Unpatched, 0, false, false, false, false, nullptr)
+CATALOGUE_KIT_ITEM(CATALOGUE_SCOPE_KIT_FX, "delay.pingPong", delayPingPongMenu, deluge::gui::menu_item::delay::PingPong, 0, false, false, false, false, nullptr)
+CATALOGUE_KIT_ITEM(CATALOGUE_SCOPE_KIT_FX, "delay.sync", delaySyncMenu, deluge::gui::menu_item::delay::Sync, 0, false, false, false, false, nullptr)
+CATALOGUE_KIT_ITEM(CATALOGUE_SCOPE_KIT_FX, "defaultParams.delay.rate", globalDelayRateMenu, deluge::gui::menu_item::UnpatchedParam, 0, false, false, false, false, nullptr)
+CATALOGUE_KIT_ITEM(CATALOGUE_SCOPE_KIT_FX, "delay.analog", delayAnalogMenu, deluge::gui::menu_item::delay::Analog, 0, false, false, false, false, nullptr)
+CATALOGUE_KIT_ITEM(CATALOGUE_SCOPE_KIT_FX, "defaultParams.reverbAmount", globalReverbSendAmountMenu, deluge::gui::menu_item::reverb::Amount_Unpatched, 0, false, false, false, false, nullptr)
+CATALOGUE_KIT_ITEM(CATALOGUE_SCOPE_KIT_FX, "song.reverb.roomSize", reverbRoomSizeMenu, deluge::gui::menu_item::reverb::RoomSize, 0, false, false, true, false, nullptr)
+CATALOGUE_KIT_ITEM(CATALOGUE_SCOPE_KIT_FX, "song.reverb.dampening", reverbDampingMenu, deluge::gui::menu_item::reverb::Damping, 0, false, false, true, false, nullptr)
+CATALOGUE_KIT_ITEM(CATALOGUE_SCOPE_KIT_FX, "song.reverb.width", reverbWidthMenu, deluge::gui::menu_item::reverb::Width, 0, false, false, true, false, nullptr)
+CATALOGUE_KIT_ITEM(CATALOGUE_SCOPE_KIT_FX, "song.reverb.model", reverbModelMenu, deluge::gui::menu_item::reverb::Model, 0, true, false, true, false, nullptr)
+CATALOGUE_KIT_ITEM(CATALOGUE_SCOPE_KIT_FX, "song.reverb.pan", reverbPanMenu, deluge::gui::menu_item::reverb::Pan, 0, false, false, true, false, nullptr)
+CATALOGUE_KIT_ITEM(CATALOGUE_SCOPE_KIT_FX, "song.reverb.hpf", reverbHPFMenu, deluge::gui::menu_item::reverb::HPF, 0, false, false, true, false, "Only the Mutable and Digital reverbs")
+CATALOGUE_KIT_ITEM(CATALOGUE_SCOPE_KIT_FX, "song.reverb.lpf", reverbLPFMenu, deluge::gui::menu_item::reverb::LPF, 0, false, false, true, false, "Only the Mutable and Digital reverbs")
+CATALOGUE_KIT_ITEM(CATALOGUE_SCOPE_KIT_FX, "song.reverb.compressor.volume", reverbSidechainVolumeMenu, deluge::gui::menu_item::reverb::sidechain::Volume, 0, true, false, true, false, nullptr)
+CATALOGUE_KIT_ITEM(CATALOGUE_SCOPE_KIT_FX, "song.reverb.compressor.shape", reverbSidechainShapeMenu, deluge::gui::menu_item::reverb::sidechain::Shape, 0, false, false, true, false, "The reverb's sidechain volume is Auto")
+CATALOGUE_KIT_ITEM(CATALOGUE_SCOPE_KIT_FX, "song.reverb.compressor.attack", reverbSidechainAttackMenu, deluge::gui::menu_item::sidechain::Attack, 0, false, false, true, false, "The reverb's sidechain volume is Auto")
+CATALOGUE_KIT_ITEM(CATALOGUE_SCOPE_KIT_FX, "song.reverb.compressor.release", reverbSidechainReleaseMenu, deluge::gui::menu_item::sidechain::Release, 0, false, false, true, false, "The reverb's sidechain volume is Auto")
+CATALOGUE_KIT_ITEM(CATALOGUE_SCOPE_KIT_FX, "song.reverb.compressor.sync", reverbSidechainSyncMenu, deluge::gui::menu_item::sidechain::Sync, 0, false, false, true, false, "The reverb's sidechain volume is Auto")
+CATALOGUE_KIT_ITEM(CATALOGUE_SCOPE_KIT_FX, "defaultParams.stutterRate", stutterRateMenu, deluge::gui::menu_item::stutter::Rate, 0, false, false, false, false, nullptr)
+CATALOGUE_KIT_ITEM(CATALOGUE_SCOPE_KIT_FX, "stutter.direction", stutterDirectionMenu, deluge::gui::menu_item::stutter::StutterDirection, 0, true, false, false, false, nullptr)
+CATALOGUE_KIT_ITEM(CATALOGUE_SCOPE_KIT_FX, "stutter.quantized", stutterQuantizedMenu, deluge::gui::menu_item::stutter::QuantizedStutter, 0, false, false, false, false, "The sound follows the song's stutter (Use Song Settings)")
+CATALOGUE_KIT_ITEM(CATALOGUE_SCOPE_KIT_FX, "modFXType", modFXTypeMenu, deluge::gui::menu_item::mod_fx::Type, 0, true, false, false, false, nullptr)
+CATALOGUE_KIT_ITEM(CATALOGUE_SCOPE_KIT_FX, "defaultParams.modFXDepth", globalModFXDepthMenu, deluge::gui::menu_item::mod_fx::Depth_Unpatched, 0, false, false, false, false, "This Mod-FX type has no depth")
+CATALOGUE_KIT_ITEM(CATALOGUE_SCOPE_KIT_FX, "defaultParams.modFXRate", globalModFXRateMenu, deluge::gui::menu_item::mod_fx::Rate_Unpatched, 0, false, false, false, false, "Mod-FX is off")
+CATALOGUE_KIT_ITEM(CATALOGUE_SCOPE_KIT_FX, "defaultParams.modFXFeedback", modFXFeedbackMenu, deluge::gui::menu_item::mod_fx::Feedback, 0, false, false, false, false, "This Mod-FX type has no feedback")
+CATALOGUE_KIT_ITEM(CATALOGUE_SCOPE_KIT_FX, "defaultParams.modFXOffset", modFXOffsetMenu, deluge::gui::menu_item::mod_fx::Offset, 0, false, false, false, false, "This Mod-FX type has no offset")
+CATALOGUE_KIT_ITEM(CATALOGUE_SCOPE_KIT_FX, "defaultParams.sampleRateReduction", srrMenu, deluge::gui::menu_item::UnpatchedParam, 0, false, false, false, false, nullptr)
+CATALOGUE_KIT_ITEM(CATALOGUE_SCOPE_KIT_FX, "defaultParams.bitCrush", bitcrushMenu, deluge::gui::menu_item::UnpatchedParam, 0, false, false, false, false, nullptr)
+CATALOGUE_KIT_ITEM(CATALOGUE_SCOPE_KIT_FX, "defaultParams.sidechainCompressorVolume", globalSidechainVolumeMenu, deluge::gui::menu_item::sidechain::GlobalVolume, 0, false, false, false, false, nullptr)
+CATALOGUE_KIT_ITEM(CATALOGUE_SCOPE_KIT_FX, "sidechain.sync", sidechainSyncMenu, deluge::gui::menu_item::sidechain::Sync, 0, false, false, false, false, nullptr)
+CATALOGUE_KIT_ITEM(CATALOGUE_SCOPE_KIT_FX, "defaultParams.sidechainCompressorShape", sidechainShapeMenu, deluge::gui::menu_item::reverb::sidechain::Shape, 0, false, false, false, false, nullptr)
+CATALOGUE_KIT_ITEM(CATALOGUE_SCOPE_KIT_FX, "sidechain.attack", sidechainAttackMenu, deluge::gui::menu_item::sidechain::Attack, 0, false, false, false, false, nullptr)
+CATALOGUE_KIT_ITEM(CATALOGUE_SCOPE_KIT_FX, "sidechain.release", sidechainReleaseMenu, deluge::gui::menu_item::sidechain::Release, 0, false, false, false, false, nullptr)
+CATALOGUE_NOT_IN_KIT_DRUM("arpeggiator.noteMode")
+CATALOGUE_NOT_IN_KIT_DRUM("defaultParams.chordPolyphony")
+CATALOGUE_NOT_IN_KIT_DRUM("defaultParams.chordProbability")
+#ifdef CATALOGUE_KIT_UNPATCHED_DEFAULTED
+#undef CATALOGUE_KIT_UNPATCHED
+#undef CATALOGUE_KIT_UNPATCHED_DEFAULTED
+#endif
+#ifdef CATALOGUE_KIT_MENU_DEFAULTED
+#undef CATALOGUE_KIT_MENU
+#undef CATALOGUE_KIT_MENU_DEFAULTED
+#endif
+#ifdef CATALOGUE_KIT_ITEM_DEFAULTED
+#undef CATALOGUE_KIT_ITEM
+#undef CATALOGUE_KIT_ITEM_DEFAULTED
+#endif
+#ifdef CATALOGUE_NOT_IN_KIT_DRUM_DEFAULTED
+#undef CATALOGUE_NOT_IN_KIT_DRUM
+#undef CATALOGUE_NOT_IN_KIT_DRUM_DEFAULTED
+#endif
 CATALOGUE_CABLE_DESTINATION("defaultParams.oscAVolume", deluge::modulation::params::LOCAL_OSC_A_VOLUME, "oscAVolume", CATALOGUE_SOURCE_BIT(PatchSource::LFO_GLOBAL_1) | CATALOGUE_SOURCE_BIT(PatchSource::LFO_GLOBAL_2) | CATALOGUE_SOURCE_BIT(PatchSource::SIDECHAIN) | CATALOGUE_SOURCE_BIT(PatchSource::ENVELOPE_0) | CATALOGUE_SOURCE_BIT(PatchSource::ENVELOPE_1) | CATALOGUE_SOURCE_BIT(PatchSource::ENVELOPE_2) | CATALOGUE_SOURCE_BIT(PatchSource::ENVELOPE_3) | CATALOGUE_SOURCE_BIT(PatchSource::LFO_LOCAL_1) | CATALOGUE_SOURCE_BIT(PatchSource::LFO_LOCAL_2) | CATALOGUE_SOURCE_BIT(PatchSource::X) | CATALOGUE_SOURCE_BIT(PatchSource::Y) | CATALOGUE_SOURCE_BIT(PatchSource::AFTERTOUCH) | CATALOGUE_SOURCE_BIT(PatchSource::VELOCITY) | CATALOGUE_SOURCE_BIT(PatchSource::NOTE) | CATALOGUE_SOURCE_BIT(PatchSource::RANDOM))
 CATALOGUE_CABLE_DESTINATION("defaultParams.oscBVolume", deluge::modulation::params::LOCAL_OSC_B_VOLUME, "oscBVolume", CATALOGUE_SOURCE_BIT(PatchSource::LFO_GLOBAL_1) | CATALOGUE_SOURCE_BIT(PatchSource::LFO_GLOBAL_2) | CATALOGUE_SOURCE_BIT(PatchSource::SIDECHAIN) | CATALOGUE_SOURCE_BIT(PatchSource::ENVELOPE_0) | CATALOGUE_SOURCE_BIT(PatchSource::ENVELOPE_1) | CATALOGUE_SOURCE_BIT(PatchSource::ENVELOPE_2) | CATALOGUE_SOURCE_BIT(PatchSource::ENVELOPE_3) | CATALOGUE_SOURCE_BIT(PatchSource::LFO_LOCAL_1) | CATALOGUE_SOURCE_BIT(PatchSource::LFO_LOCAL_2) | CATALOGUE_SOURCE_BIT(PatchSource::X) | CATALOGUE_SOURCE_BIT(PatchSource::Y) | CATALOGUE_SOURCE_BIT(PatchSource::AFTERTOUCH) | CATALOGUE_SOURCE_BIT(PatchSource::VELOCITY) | CATALOGUE_SOURCE_BIT(PatchSource::NOTE) | CATALOGUE_SOURCE_BIT(PatchSource::RANDOM))
 CATALOGUE_CABLE_DESTINATION("defaultParams.volume", deluge::modulation::params::LOCAL_VOLUME, "volume", CATALOGUE_SOURCE_BIT(PatchSource::LFO_GLOBAL_1) | CATALOGUE_SOURCE_BIT(PatchSource::LFO_GLOBAL_2) | CATALOGUE_SOURCE_BIT(PatchSource::ENVELOPE_0) | CATALOGUE_SOURCE_BIT(PatchSource::ENVELOPE_1) | CATALOGUE_SOURCE_BIT(PatchSource::ENVELOPE_2) | CATALOGUE_SOURCE_BIT(PatchSource::ENVELOPE_3) | CATALOGUE_SOURCE_BIT(PatchSource::LFO_LOCAL_1) | CATALOGUE_SOURCE_BIT(PatchSource::LFO_LOCAL_2) | CATALOGUE_SOURCE_BIT(PatchSource::X) | CATALOGUE_SOURCE_BIT(PatchSource::Y) | CATALOGUE_SOURCE_BIT(PatchSource::AFTERTOUCH) | CATALOGUE_SOURCE_BIT(PatchSource::VELOCITY) | CATALOGUE_SOURCE_BIT(PatchSource::NOTE) | CATALOGUE_SOURCE_BIT(PatchSource::RANDOM))
