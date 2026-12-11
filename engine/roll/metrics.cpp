@@ -66,6 +66,37 @@ PlayScript playabilityScript(double releaseS) {
 	return s;
 }
 
+PlayScript kitPlayabilityScript(size_t drums, double releaseS) {
+	constexpr long long kLeadInMs = 500;
+	constexpr long long kHoldMs = 250;    // tools/parity/script.py KIT_HOLD_MS
+	constexpr long long kSpacingMs = 500; // KIT_SPACING_MS
+	const long long afterReleaseMs = std::llround((releaseS + kSilenceAfterReleaseS) * 1000.0);
+	const long long tailMs = std::max(std::llround(kMinTailS * 1000.0), afterReleaseMs);
+
+	PlayScript s;
+	size_t at = waitFrames(kLeadInMs);
+	for (size_t i = 0; i < drums; ++i) {
+		const uint8_t note = static_cast<uint8_t>(36 + i);
+		const size_t on = at;
+		s.events.push_back(NoteEvent{on, true, note});
+		at += waitFrames(kHoldMs);
+		s.events.push_back(NoteEvent{at, false, note});
+		s.held.push_back(HeldNote{on, at});
+		if (i + 1 == drums) {
+			s.silenceEnd = at + waitFrames(afterReleaseMs);
+			at += waitFrames(tailMs);
+		}
+		else {
+			at += waitFrames(kSpacingMs - kHoldMs);
+		}
+	}
+	s.frames = drums == 0 ? at + waitFrames(tailMs) : at;
+	if (drums == 0) {
+		s.silenceEnd = s.frames;
+	}
+	return s;
+}
+
 Metrics measure(const PlayScript& script, const int32_t* audio, size_t frames) {
 	Metrics m;
 	const size_t n = std::min(frames, script.frames);

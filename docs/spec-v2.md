@@ -768,6 +768,24 @@ The slicer is in (the user, 2026-12-10; #156).
 - **Wavetable templates** pick from the card's wavetables: WAV files under a folder whose name contains WAVETABLE. CI generates a CC0 wavetable fixture if `pack/` has none.
 - **DX7 templates** randomise a small, safe set: algorithm, operator ratios, output levels and envelope rates within ranges, feedback under a cap. The base patch is written by hand (CC0).
 - CI uses only `pack/` samples and generated fixtures.
+- **What E56 added:**
+  - Three templates after §8.1's nine: `wavetable` (a subtractive Wavetable oscillator over a sine sub), `dx7` (a
+    hand-written voice, algorithm 5, key sync on, the modern engine set; it draws the algorithm among 1, 2, 5 and 6,
+    the modulators' coarse ratios, the output levels and some envelope rates, feedback capped at 5) and `kit` (nine
+    sample drums, one per word). The ranges table gains `kind` (`synth` or `kit`) and `samples` ({fileName Setting:
+    WORD}); a Kit's ranges name its drums' Settings, `soundSources.<i>.<name>` by the base's drums.
+  - **The pick:** the roll walks the card folder's `SAMPLES/` (any case; names starting with `.`, such as macOS's `._`
+    files, left out) and takes the `.wav` files with a folder below `SAMPLES/` whose name holds the word, any case;
+    files in a matching folder's subfolders count. They are sorted by byte, and each pick draws one, equally likely,
+    from the Roll number's stream before the ranges. The picked files are set as one edit (`osc1.fileName`, as the
+    browser loads them), then the ranges; a file the Engine refuses (a stereo WAV under a WAVETABLE folder) fails that
+    draw with the rule `file`, which draws again.
+  - **A Kit** sets every drum, then removes the drums whose word found nothing (`EditKit` remove, the last first), so
+    `--json`'s `settings` name the drums as the rolled Kit numbers them, and `left_out` lists the words. It plays
+    v1's Kit script (each kept drum on 36 + i, held 250 ms, 500 ms apart) with §8.4's tail. A Kit has no areas: its
+    roll is always whole.
+  - None found: a Kit fails with "no drum samples under SAMPLES/", the Wavetable template with "no wavetables under
+    SAMPLES/".
 
 ### 13.8 Kit Parity
 

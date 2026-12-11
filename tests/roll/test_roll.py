@@ -6,7 +6,10 @@
 - rolls at Roll numbers 1 to 3 re-save byte-identically (spec-v2 §12, tools/parity/saved.py's gate);
 - `--out` inside `--card` is refused; `--json` prints the template, the Roll number, the draws, values and metrics;
 - an area roll (`--area A --base FILE`, spec-v2 §8.5) changes only its area's Settings and cables, its rules hold on
-  the whole sound, and `area_edit` lists what it changed.
+  the whole sound, and `area_edit` lists what it changed;
+- E56 (spec-v2 §13.7): the Wavetable template picks the card's wavetable (a CC0 one cc0_card.wavetable_wav writes:
+  pack/ has none), DX7 rolls its voice's Settings, and the Kit template picks each drum's sample from the folders named
+  like its word, leaving out the drums whose word finds nothing; the same gates hold.
 
     DELUGE_ENGINE_BUILD=build/release python3 -m unittest tests/roll/test_roll.py
 
@@ -34,10 +37,19 @@ from tools.parity import saved  # noqa: E402
 from tests.helpers import build_dir  # noqa: E402
 
 ROLL_TIMEOUT_S = 300  # one roll: at most 20 draws of about 12 s of audio, offline (ASan is slower)
-TEMPLATES = ["bass", "lead", "pad", "pluck", "keys", "bell", "texture", "fx", "blank"]
+TEMPLATES = ["bass", "lead", "pad", "pluck", "keys", "bell", "texture", "fx", "blank", "wavetable", "dx7"]
 AREAS = ["oscillators", "filter", "envelopes", "modulation", "fx"]
 CATALOGUE = templates.load_catalogue()
 ROLL_AREA = {s["name"]: s.get("roll_area") for s in CATALOGUE["settings"]}
+DX7_NAMES = [s["name"] for s in CATALOGUE["settings"] if s["name"].startswith("osc1.dx7patch.")]
+WAVETABLE = "SAMPLES/WAVETABLES/E56 Table.wav"
+
+
+def make_card(card):
+    """pack/'s CC0 card with a CC0 wavetable (spec-v2 §13.7: pack/ has none)."""
+    cc0_card.make_card(FIRMWARE / "pack", card)
+    (card / WAVETABLE).parent.mkdir(parents=True, exist_ok=True)
+    (card / WAVETABLE).write_bytes(cc0_card.wavetable_wav(cycles=8))
 
 
 def engine():
@@ -61,6 +73,10 @@ def attributes(xml_text):
                 out[prefix + child.tag] = child.text.strip()
             walk(child, prefix + child.tag + ".")
     walk(sound, "")
+    if "osc1.dx7patch" in out:
+        # The DX7 voice by its Settings (spec-v2 §13.4), not as one hex attribute.
+        del out["osc1.dx7patch"]
+        out.update({n: templates.base_value(sound, n) for n in DX7_NAMES if templates.base_value(sound, n) is not None})
     return out
 
 
@@ -90,7 +106,7 @@ class Rolls(unittest.TestCase):
         cls.tmp = tempfile.TemporaryDirectory(prefix="deluge-e49-")
         cls.dir = Path(cls.tmp.name)
         cls.card = cls.dir / "card"
-        cc0_card.make_card(FIRMWARE / "pack", cls.card)
+        make_card(cls.card)
         cls.cache = cls.dir / "cache"
         cls.out = cls.dir / "out"
         cls.out.mkdir()
@@ -161,7 +177,7 @@ class Rolls(unittest.TestCase):
     def test_rolls_re_save_byte_identically(self):
         """spec-v2 §12's gate on Roll numbers 1 to 3 of each template: byte-identical, nothing masked."""
         card = self.dir / "resave-card"
-        cc0_card.make_card(FIRMWARE / "pack", card)
+        make_card(card)
         paths = []
         for template in TEMPLATES:
             for n in range(1, 4):
@@ -216,11 +232,12 @@ class Rolls(unittest.TestCase):
         for template in TEMPLATES:
             table = json.loads((ROOT / f"templates/{template}.ranges.json").read_text())
             area_of = {n: spec.get("area", ROLL_AREA.get(n)) for n, spec in table["ranges"].items()}
+            area_of.update({n: ROLL_AREA.get(n) for n in table.get("samples", {})})  # a picked file (E56)
             _, base_xml = self.rolled(template, 1)
             base_path = self.out / f"{template}-1-base.xml"
             base_path.write_bytes(base_xml)
             base = attributes(base_xml.decode())
-            areas = [a for a in AREAS if a in area_of.values() or (a == "modulation" and table["cables"]["from"])]
+            areas = [a for a in AREAS if a in area_of.values() or (a == "modulation" and table.get("cables", {}).get("from"))]
             for area in areas:
                 with self.subTest(template=template, area=area):
                     r, out = self.roll(template, 7, out=self.out / f"{template}-area-{area}.xml",
@@ -280,6 +297,157 @@ class Rolls(unittest.TestCase):
                                    capture_output=True, text=True, timeout=60, env=env())
                 self.assertEqual(r.returncode, 2, r.stderr)
                 self.assertIn(text, r.stderr)
+
+
+def run_roll(card, cache, template, number, out, extra=()):
+    r = subprocess.run([str(engine()), "roll", "--card", str(card), "--card-cache", str(cache), "--template", template,
+                        "--roll", str(number), "--out", str(out), "--json", "--audio", "null", *extra],
+                       capture_output=True, text=True, timeout=ROLL_TIMEOUT_S, env=env())
+    return r, (json.loads(r.stdout) if r.stdout.strip() else None)
+
+
+class KitRolls(unittest.TestCase):
+    """E56 (spec-v2 §13.7): the Kit template on the CC0 card, whose SAMPLES/DRUMS/Snare, Clap and Ride hold WAVs and
+    whose other drum words find no folder."""
+
+    WORDS = ["KICK", "SNARE", "HAT", "CLAP", "TOM", "PERC", "CYMBAL", "RIDE", "CRASH"]
+    FOUND = {"SNARE": "SAMPLES/DRUMS/Snare/", "CLAP": "SAMPLES/DRUMS/Clap/", "RIDE": "SAMPLES/DRUMS/Ride/"}
+
+    @classmethod
+    def setUpClass(cls):
+        cls.tmp = tempfile.TemporaryDirectory(prefix="deluge-e56-")
+        cls.dir = Path(cls.tmp.name)
+        cls.card = cls.dir / "card"
+        make_card(cls.card)
+        cls.out = cls.dir / "out"
+        cls.out.mkdir()
+        cls.results = {}
+        cls.table = json.loads((ROOT / "templates/kit.ranges.json").read_text())
+        cls.base = templates.parse_base((ROOT / "templates/kit.xml").read_text())
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.tmp.cleanup()
+
+    def rolled(self, number):
+        if number not in self.results:
+            out = self.out / f"kit-{number}.xml"
+            r, result = run_roll(self.card, self.dir / "cache", "kit", number, out)
+            self.assertEqual(r.returncode, 0, r.stderr[-3000:])
+            self.results[number] = (result, out.read_bytes())
+        return self.results[number]
+
+    def test_roll_numbers_1_to_5_pass_pick_by_folder_and_keep_what_is_fixed(self):
+        kept = [w for w in self.WORDS if w in self.FOUND]
+        for n in range(1, 6):
+            with self.subTest(roll=n):
+                result, xml = self.rolled(n)
+                self.assertTrue(result["ok"])
+                self.assertEqual(result["left_out"], [w for w in self.WORDS if w not in self.FOUND])
+                m = result["metrics"]
+                self.assertLessEqual(m["peak_dbfs"], -1.0)
+                self.assertLessEqual(abs(m["rms_dbfs"] - self.table["targets"]["rms_db"]), 3.0)
+                self.assertGreater(m["min_note_rms_dbfs"], -40.0)
+                self.assertLess(m["tail_rms_dbfs"], -60.0)
+                kit = templates.parse_base(xml.decode())
+                self.assertEqual(kit.tag, "kit")
+                self.assertEqual(len(templates.kit_drums(kit)), len(kept))
+                for j, word in enumerate(kept):
+                    path = templates.base_value(kit, f"soundSources.{j}.osc1.fileName")
+                    self.assertTrue(path.startswith(self.FOUND[word]) and path.endswith(".wav"), (word, path))
+                    self.assertTrue((self.card / path).is_file(), path)
+                # What is fixed: the Kit's volume, and each kept drum's (base drum i is rolled drum j).
+                self.assertEqual(templates.base_value(kit, "defaultParams.volume"),
+                                 templates.base_value(self.base, "defaultParams.volume"))
+                for name in self.table["fixed"]:
+                    i, _, rest = name.removeprefix("soundSources.").partition(".")
+                    if name.startswith("soundSources.") and self.WORDS[int(i)] in self.FOUND:
+                        j = kept.index(self.WORDS[int(i)])
+                        self.assertEqual(templates.base_value(kit, f"soundSources.{j}.{rest}"),
+                                         templates.base_value(self.base, name), name)
+                # Every drawn value is in the file, under the Kit's own drum numbers.
+                for s in result["settings"]:
+                    have = templates.base_value(kit, s["name"])
+                    if have is None and s["name"].endswith((".transpose", ".cents")):
+                        have = 0  # the writer leaves a sample's transpose and cents out when they are 0
+                    if s["applied"]:
+                        self.assertEqual(file_value(have), file_value(s["value"]), s)
+
+    def test_the_same_roll_number_gives_the_same_bytes(self):
+        _, first = self.rolled(1)
+        out = self.out / "kit-1-again.xml"
+        r, _ = run_roll(self.card, self.dir / "cache", "kit", 1, out)
+        self.assertEqual(r.returncode, 0, r.stderr[-3000:])
+        self.assertEqual(out.read_bytes(), first)
+
+    def test_rolls_re_save_byte_identically(self):
+        card = self.dir / "resave-card"
+        make_card(card)
+        paths = []
+        for n in range(1, 4):
+            _, xml = self.rolled(n)
+            path = f"KITS/ROLLED/KIT {n}.XML"
+            (card / path).parent.mkdir(parents=True, exist_ok=True)
+            (card / path).write_bytes(xml)
+            paths.append(path)
+        results = saved.resave(engine(), card, paths, card_cache=self.dir / "resave-cache", log=lambda *_: None)
+        self.assertEqual([(r.preset, r.ok) for r in results], [(p, True) for p in paths],
+                         [(r.preset, r.status, r.detail) for r in results])
+
+    def sample_card(self, name, files):
+        """A card folder holding only `files` (card path: CC0 WAV bytes)."""
+        card = self.dir / name
+        for path, data in files.items():
+            (card / path).parent.mkdir(parents=True, exist_ok=True)
+            (card / path).write_bytes(data)
+        return card
+
+    def test_no_drum_folders_fails(self):
+        riser = next((self.card / "SAMPLES/FX").rglob("*.wav")).read_bytes()
+        card = self.sample_card("no-drums", {"SAMPLES/FX/Riser/a.wav": riser, "SAMPLES/Kick.wav": riser})
+        r, result = run_roll(card, self.dir / "cache-no-drums", "kit", 1, self.out / "never.xml")
+        self.assertEqual(r.returncode, 1, r.stderr[-3000:])
+        self.assertIn("no drum samples under SAMPLES/", r.stderr)
+        self.assertEqual(result["error"], "no drum samples under SAMPLES/")
+        self.assertFalse((self.out / "never.xml").exists())
+
+    def test_files_in_a_matching_folders_subfolders_count(self):
+        """Real cards nest (SAMPLES/DRUMS/Kick/909/...): a file anywhere under a folder named like the word counts."""
+        clap = (self.card / "SAMPLES/DRUMS/Clap/GEN Clap 1.wav").read_bytes()
+        card = self.sample_card("nested", {"SAMPLES/Percussion/Shakers/E56 Perc.wav": clap,
+                                           "SAMPLES/Percussion/Shakers/._E56 Perc.wav": b"AppleDouble"})
+        r, result = run_roll(card, self.dir / "cache-nested", "kit", 1, self.out / "nested.xml")
+        self.assertEqual(r.returncode, 0, r.stderr[-3000:])
+        self.assertEqual(result["left_out"], [w for w in self.WORDS if w != "PERC"])
+        kit = templates.parse_base((self.out / "nested.xml").read_text())
+        self.assertEqual(len(templates.kit_drums(kit)), 1)
+        self.assertEqual(templates.base_value(kit, "soundSources.0.osc1.fileName"),
+                         "SAMPLES/Percussion/Shakers/E56 Perc.wav")
+
+
+class WavetablePicks(unittest.TestCase):
+    """E56: the Wavetable template's file comes from the card's wavetables, or the roll fails."""
+
+    def test_no_wavetables_fails(self):
+        with tempfile.TemporaryDirectory(prefix="deluge-e56-wt-") as tmp:
+            card = Path(tmp) / "card"
+            cc0_card.make_card(FIRMWARE / "pack", card)
+            r, result = run_roll(card, Path(tmp) / "cache", "wavetable", 1, Path(tmp) / "never.xml")
+            self.assertEqual(r.returncode, 1, r.stderr[-3000:])
+            self.assertEqual(result["error"], "no wavetables under SAMPLES/")
+
+    def test_a_file_that_doesnt_load_as_a_wavetable_draws_again(self):
+        """A stereo WAV under WAVETABLES/ (the firmware loads it as a sample, never a wavetable): every draw picks it,
+        the Engine refuses it, and the roll fails with the 'file' rule after 20 draws."""
+        with tempfile.TemporaryDirectory(prefix="deluge-e56-wt-") as tmp:
+            card = Path(tmp) / "card"
+            path = card / "SAMPLES/WAVETABLES/Stereo.wav"
+            path.parent.mkdir(parents=True)
+            path.write_bytes(cc0_card.wavetable_wav(cycles=4, channels=2))
+            r, result = run_roll(card, Path(tmp) / "cache", "wavetable", 1, Path(tmp) / "never.xml")
+            self.assertEqual(r.returncode, 1, r.stderr[-3000:])
+            self.assertEqual((result["draws"], result["most_failed"], result["failures"]), (20, "file", {"file": 20}))
+            self.assertIn("SAMPLES/WAVETABLES/Stereo.wav", r.stderr)
 
 
 if __name__ == "__main__":

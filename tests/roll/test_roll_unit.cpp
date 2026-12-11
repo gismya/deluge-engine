@@ -5,8 +5,11 @@
 #include "roll/splitmix64.h"
 #include "roll/templates.h"
 
+#include <algorithm>
 #include <cmath>
 #include <cstdio>
+#include <filesystem>
+#include <fstream>
 #include <iterator>
 #include <set>
 #include <string>
@@ -40,8 +43,9 @@ void testSplitMix64() {
 }
 
 void testTemplates() {
-	// spec-v2 §8.1's nine, in its order.
-	const char* const order[] = {"bass", "lead", "pad", "pluck", "keys", "bell", "texture", "fx", "blank"};
+	// spec-v2 §8.1's nine, in its order, then §13.7's (E56).
+	const char* const order[] = {"bass", "lead", "pad",   "pluck",     "keys", "bell",
+	                             "texture", "fx", "blank", "wavetable", "dx7", "kit"};
 	CHECK(roll::templates().size() == std::size(order));
 	for (size_t i = 0; i < std::size(order) && i < roll::templates().size(); ++i) {
 		CHECK(std::string(roll::templates()[i].id) == order[i]);
@@ -230,8 +234,112 @@ void testAreas() {
 
 } // namespace
 
+// E56 (spec-v2 §13.7): which card files a pick takes, the draw with picks, and a Kit's left-out drums.
+void testPicks() {
+	// The CC0 card's layout (tools/cc0_card.py: WAVs straight in SAMPLES/DRUMS/Snare ...) and a real card's nesting.
+	const std::vector<std::string> files = {
+	    "SAMPLES/DRUMS/Clap/GEN Clap 1.wav",       "SAMPLES/DRUMS/Kick/909/Deep.WAV",
+	    "SAMPLES/DRUMS/Kick/909/notes.txt",        "SAMPLES/DRUMS/Other/GEN Ping 1.wav",
+	    "SAMPLES/DRUMS/Snare/GEN Brush 1.wav",     "SAMPLES/DRUMS/Snare/GEN Brush 2.wav",
+	    "SAMPLES/hihats/closed.aif",               "SAMPLES/hihats/open.wav",
+	    "SAMPLES/Kick.wav",                        "SAMPLES/WAVETABLES/E56 Table.wav",
+	    "SAMPLES/my wavetables/Bright/saw.wav",
+	};
+	CHECK((roll::filesUnder(files, "SNARE")
+	       == std::vector<std::string>{"SAMPLES/DRUMS/Snare/GEN Brush 1.wav", "SAMPLES/DRUMS/Snare/GEN Brush 2.wav"}));
+	// A subfolder of a matching folder counts; a file named like the word doesn't; only WAVs, any case of .wav.
+	CHECK((roll::filesUnder(files, "KICK") == std::vector<std::string>{"SAMPLES/DRUMS/Kick/909/Deep.WAV"}));
+	CHECK((roll::filesUnder(files, "HAT") == std::vector<std::string>{"SAMPLES/hihats/open.wav"}));
+	CHECK((roll::filesUnder(files, "WAVETABLE")
+	       == std::vector<std::string>{"SAMPLES/WAVETABLES/E56 Table.wav", "SAMPLES/my wavetables/Bright/saw.wav"}));
+	CHECK(roll::filesUnder(files, "CRASH").empty());
+	// Only below SAMPLES/: "SAMPLES" itself is no match (no word is in it), nor is a folder outside it.
+	CHECK(roll::filesUnder({"KITS/Kick/a.wav", "SYNTHS/SNARE/a.wav"}, "KICK").empty());
+
+	// cardSampleFiles walks SAMPLES/ (any case), leaves dot files and folders out, and sorts by byte.
+	const std::filesystem::path dir = std::filesystem::temp_directory_path() / "deluge-e56-unit-card";
+	std::filesystem::remove_all(dir);
+	for (const char* f : {"samples/Snare/b.wav", "samples/Snare/a.wav", "samples/Snare/._a.wav", "samples/.Trash/Kick/x.wav",
+	                      "samples/Kick/Deep/k.wav", "KITS/Kick/no.wav"}) {
+		std::filesystem::create_directories((dir / f).parent_path());
+		std::ofstream(dir / f) << "x";
+	}
+	CHECK((roll::cardSampleFiles(dir.string())
+	       == std::vector<std::string>{"samples/Kick/Deep/k.wav", "samples/Snare/a.wav", "samples/Snare/b.wav"}));
+	std::filesystem::remove_all(dir);
+	CHECK(roll::cardSampleFiles(dir.string()).empty()); // no card folder: nothing to pick
+
+	// The Kit template: one pick per drum word, in the base's order; the drums whose word found nothing go.
+	const roll::Template& kit = *roll::findTemplate("kit");
+	CHECK(kit.isKit() && kit.samples.size() == 9 && roll::templateAreas(kit).empty());
+	CHECK(roll::areaProblem(kit, "filter") == "the template 'kit' draws nothing in the filter area");
+	const std::vector<std::vector<std::string>> lists = roll::pickLists(kit, files);
+	CHECK(lists.size() == 9 && lists[0].size() == 1 && lists[1].size() == 2 && lists[2].size() == 1 && lists[3].size() == 1);
+	CHECK((roll::drumsLeftOut(kit, lists) == std::vector<int32_t>{4, 5, 6, 7, 8})); // TOM .. CRASH found nothing
+	CHECK(roll::pickProblem(kit, lists).empty());
+	CHECK(roll::pickProblem(kit, roll::pickLists(kit, {"SAMPLES/FX/Riser/a.wav"})) == "no drum samples under SAMPLES/");
+	const roll::Template& wt = *roll::findTemplate("wavetable");
+	CHECK(roll::pickProblem(wt, roll::pickLists(wt, files)).empty());
+	CHECK(roll::pickProblem(wt, roll::pickLists(wt, {"SAMPLES/DRUMS/Kick/a.wav"})) == "no wavetables under SAMPLES/");
+
+	// The picks come first in the draw and from the same stream: the same Roll number picks the same files.
+	for (uint32_t n = 0; n < 50; ++n) {
+		roll::SplitMix64 r1(n), r2(n);
+		const roll::Draw a = roll::drawSound(kit, r1, lists);
+		const roll::Draw b = roll::drawSound(kit, r2, lists);
+		CHECK(a.settings.size() == 4 + kit.ranges.size());
+		for (size_t i = 0; i < 4; ++i) {
+			CHECK(a.settings[i].pick && a.settings[i].name == "soundSources." + std::to_string(i) + ".osc1.fileName");
+			CHECK(a.settings[i].value.isText && a.settings[i].value == b.settings[i].value);
+			CHECK(a.settings[i].shown == a.settings[i].value.text);
+			CHECK(std::find(lists[i].begin(), lists[i].end(), a.settings[i].value.text) != lists[i].end());
+		}
+		CHECK(!a.settings[4].pick);
+	}
+	std::set<std::string> snares;
+	for (uint32_t n = 0; n < 50; ++n) {
+		roll::SplitMix64 r(n);
+		snares.insert(roll::drawSound(kit, r, lists).settings[1].value.text);
+	}
+	CHECK(snares.size() == 2); // both Snare files turn up
+	// Without lists (a template that picks nothing) the stream is E50's: no draw of a pick.
+	roll::SplitMix64 r1(7), r2(7);
+	const roll::Draw plain = roll::drawSound(*roll::findTemplate("pad"), r1);
+	const roll::Draw same = roll::drawSound(*roll::findTemplate("pad"), r2, {});
+	CHECK(plain.settings.size() == same.settings.size() && plain.settings[0].value == same.settings[0].value);
+
+	// drumOf and withoutDrums: the left-out drums' Settings go, the rest take the Kit's new numbers.
+	CHECK(roll::drumOf("soundSources.12.osc1.transpose") == 12 && roll::drumOf("osc1.transpose") == -1);
+	CHECK(roll::drumOf("soundSources.x.a") == -1 && roll::drumOf("soundSources.3") == -1);
+	roll::Draw d;
+	for (const char* name : {"soundSources.0.osc1.transpose", "soundSources.1.osc1.transpose", "soundSources.3.a.b",
+	                         "soundSources.4.osc1.fileName", "defaultParams.volume"}) {
+		d.settings.push_back({name, "oscillators", "0", core::EditValue::ofNumber(0)});
+	}
+	const roll::Draw kept = roll::withoutDrums(d, {1, 3});
+	CHECK(kept.settings.size() == 3);
+	CHECK(kept.settings[0].name == "soundSources.0.osc1.transpose");
+	CHECK(kept.settings[1].name == "soundSources.2.osc1.fileName");
+	CHECK(kept.settings[2].name == "defaultParams.volume");
+}
+
+void testKitScript() {
+	const roll::PlayScript s = roll::kitPlayabilityScript(3, 2.0);
+	CHECK(s.held.size() == 3);
+	CHECK(s.held[0].from == 22050 && s.held[0].to == 22050 + 11025);   // 500 ms lead-in, held 250 ms
+	CHECK(s.held[1].from == 22050 + 22050 && s.held[2].from == 22050 + 44100); // 500 ms apart
+	CHECK(s.events.size() == 6);
+	CHECK(s.events[0].on && s.events[0].note == 36 && s.events[2].note == 37 && s.events[4].note == 38);
+	CHECK(s.silenceEnd == s.held[2].to + 3 * 44100); // release_s + 1 s after the last note-off
+	CHECK(s.frames == s.silenceEnd);
+	const roll::PlayScript shortTail = roll::kitPlayabilityScript(1, 0.1);
+	CHECK(shortTail.frames == shortTail.held[0].to + 66150); // the tail: at least 1.5 s
+}
+
 int main() {
 	testSplitMix64();
+	testPicks();
+	testKitScript();
 	testTemplates();
 	testDraw();
 	testScript();

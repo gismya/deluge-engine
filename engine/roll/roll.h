@@ -25,6 +25,8 @@ struct RollOptions {
 	// on the template's base.
 	std::string area;
 	std::string baseXml;
+	// The card's files below SAMPLES/ (cardSampleFiles), for a template that picks samples (E56, spec-v2 §13.7).
+	std::vector<std::string> cardFiles;
 	// Tests: every draw also fails this rule ("peak", "rms", "sound" or "silence"), so the redraws run to the end.
 	std::string testFailRule;
 	// Called between render chunks (about every 0.1 s of virtual time) and between draws: a worker shows it's alive.
@@ -49,7 +51,11 @@ struct RollResult {
 	core::EditRequest areaEdit; // an area roll's: the edit that turns the base into `xml` (RollDone.area_edit)
 	std::map<std::string, uint32_t> failures; // per rule, how many draws failed it
 	std::vector<DrawTry> tries;               // every draw, in order
+	std::vector<std::string> leftOut;         // a Kit's: the words of the drums left out (none found), base order
 };
+
+// A draw whose picked file the Engine refused (not a sample or a wavetable it loads) fails this rule and draws again.
+inline constexpr const char* kFileRule = "file";
 
 // Steps 1 to 4 of spec-v2 §8.3 on a booted Engine (with no sound open): for each draw, open the base as the Editor
 // sound, apply the drawn Settings and cables through Engine::edit (the editor's own code), check the caps, write it
