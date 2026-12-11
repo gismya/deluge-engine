@@ -1044,7 +1044,7 @@ struct RouteRow {
 
 // The catalogue's routes for the rows that aren't params or cables. Only the menu route has codecs. A drum's name
 // (E52), a sample marker (LoopPoint) and an oscillator's file (SampleFile, E53) are the editor's own (editor.cpp),
-// not a menu item's codec; the DX7 rows (E54) are read-only until their ticket adds their own branch.
+// not a menu item's codec, and nor are the DX7 rows (Dx7, E54: dx7_route.cpp).
 enum class MenuRoute : uint8_t { Menu, LoopPoint, SampleFile, Dx7, DrumName };
 
 template <class C, C* Item>

@@ -347,6 +347,15 @@ struct EditResult {
 	std::vector<SettingOptions> options; // only the choice Settings whose options changed
 };
 
+// A DX7 voice from a `.syx` bank (E54, spec-v2 §13.4): LoadDx7Patch. The bank's bytes are the GUI's file, read by the
+// caller (serve reads it from the card folder, as ListFolder does).
+struct Dx7LoadRequest {
+	uint64_t seq = 0;
+	std::string bank;   // the .syx file's bytes (only its first 8192 are read, as on the Deluge)
+	int32_t index = 0;  // the voice, 0 to 31 (0 for a single-voice file)
+	int32_t drum = -1;  // a Kit's drum (soundSources.<i>); -1 for a Synth
+};
+
 struct OpenSoundRequest {
 	std::string path;       // a card path to read the preset from, or empty when `xml` holds it
 	std::string xml;        // the preset's bytes (a roll, a recovery copy)
@@ -526,6 +535,15 @@ public:
 	// change to a Setting that kills voices fast-releases them and waits 10 ms of virtual time first. Returns every
 	// value that changed and what the menu hides and offers now (§5.5).
 	EditResult edit(const EditRequest& request);
+	// Loads a DX7 voice into oscillator 1 (E54, spec-v2 §13.4) as the Deluge's DX7 cartridge menu does (the firmware's
+	// DX7Cartridge reader, then DxCartridge::loadPatch), the sounding voices fast-released first as for a Setting
+	// that kills voices. Answers as edit() does: every DX7 Setting the voice changed, so their old values undo it.
+	// Refused as a whole (ok false, error), changing nothing: no sound open, a Kit's drum that isn't a sound drum,
+	// oscillator 1 not DX7 (or hidden), a file the reader refuses, or an index outside it.
+	EditResult loadDx7Patch(const Dx7LoadRequest& request);
+	// A `.syx` file's voice names as the cartridge menu lists them (32 for a bank, 1 for a single voice), read by the
+	// firmware's DX7Cartridge. False with why when it refuses the file. Any thread: it reads only `bank`.
+	static bool dx7BankNames(std::string_view bank, std::vector<std::string>* names, std::string* error);
 	// What the Editor sound holds now, ramp targets for params that are ramping (as edit() reports them).
 	SoundState soundState() const;
 	// The overlay writer (E44, spec-v2 §5.7, §6.1 step 2 and the read of 3): finishes any running ramp (each param

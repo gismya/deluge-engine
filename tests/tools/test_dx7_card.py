@@ -28,6 +28,23 @@ class Dx7CardTests(unittest.TestCase):
             problems = dx7_card.check(card)
             self.assertEqual(len(problems), 2, problems)
 
+    def test_the_cc0_bank_is_a_32_voice_bulk_dump(self):
+        # E54: the DX7's bulk dump layout, as the firmware's DX7Cartridge::load checks it.
+        bank = dx7_card.bank_syx()
+        self.assertEqual(len(bank), 4104)
+        self.assertEqual(bank[:6], bytes([0xF0, 0x43, 0x00, 0x09, 0x20, 0x00]))
+        self.assertEqual(bank[-1], 0xF7)
+        self.assertEqual((sum(bank[6:4102]) + bank[4102]) & 0x7F, 0)  # sysexChecksum
+        self.assertTrue(all(b < 0x80 for b in bank[1:-1]))
+        names = [bank[6 + 128 * k + 118:6 + 128 * k + 128].decode().rstrip() for k in range(32)]
+        self.assertEqual(names[:2], ["STACK BASS", "TINE KEYS"])
+        self.assertEqual(names[31], "CC0 V32")
+        self.assertEqual(len(set(names)), 32)
+        tine = dx7_card.bulk_voice(dx7_card.PATCHES[1])
+        self.assertEqual(tine[110], 4)  # algorithm 5, stored from 0
+        self.assertEqual(tine[111] & 0x07, 4)  # feedback
+        self.assertEqual(tine[4 * 17 + 14], 62)  # operator 2's output level (operator 6 first)
+
     def test_each_preset_holds_a_156_byte_dx7_patch(self):
         for patch in dx7_card.PATCHES:
             text = dx7_card.xml(patch)
