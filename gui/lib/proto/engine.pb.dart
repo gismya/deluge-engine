@@ -6112,6 +6112,8 @@ class AddDrum extends $pb.GeneratedMessage {
   @$pb.TagNumber(2)
   void clearXml() => $_clearField(2);
 
+  /// Make it the Kit's selected drum, replacing any current selection. Meant only for the undo of a remove (pass back
+  /// removed_selected): never set it for a copy, a new drum or a redo of an add.
   @$pb.TagNumber(3)
   $core.bool get selected => $_getBF(2);
   @$pb.TagNumber(3)

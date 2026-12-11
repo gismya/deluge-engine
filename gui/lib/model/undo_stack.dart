@@ -10,6 +10,10 @@ const int kUndoSteps = 200;
 /// drag's replies, with the first old value and the last new value of each
 /// Setting and cable.
 class UndoStep {
+  /// A list change of a Kit's drums (spec-v2 §13.1), or null: then the step
+  /// is the Settings and cables below.
+  KitStep? kit;
+
   final Map<String, pb.Value> _old = {};
   final Map<String, pb.Value> _new = {};
   final Map<String, pb.CableChange> _cables = {};
@@ -44,6 +48,7 @@ class UndoStep {
   /// Whether going back or forth would change nothing: every value ended
   /// where it started.
   bool get isEmpty =>
+      kit == null &&
       _old.keys.every((n) => valueText(_old[n]!) == valueText(_new[n]!)) &&
       _cables.values.every(
         (c) => c.oldAmount == c.newAmount && c.oldPolarity == c.newPolarity,
@@ -93,6 +98,16 @@ class UndoStep {
   static String _cableKey(pb.CableChange c) =>
       '${c.cable.source}>${c.cable.destination}>'
       '${c.hasDepthOf() ? c.depthOf : ''}';
+}
+
+/// A list change as an undo step: [forward] does it (a redo), [back] takes
+/// it back (an undo). Each may change when its other way's reply comes: the
+/// redo of an add adds the element its undo removed.
+class KitStep {
+  KitStep({required this.forward, required this.back});
+
+  pb.EditKit forward;
+  pb.EditKit back;
 }
 
 /// The editor's undo and redo stacks (spec-v2 §11.7), [kUndoSteps] deep.
@@ -150,7 +165,11 @@ final Map<String, int> _catalogueIndex = {
     catalogueSettings[i].name: i,
 };
 
-int _rank(String name) {
+/// A drum's Settings (`soundSources.<i>.…`) rank as a Synth's.
+final RegExp _drumPrefix = RegExp(r'^soundSources\.\d+\.');
+
+int _rank(String full) {
+  final name = full.replaceFirst(_drumPrefix, '');
   if (name == 'mode') return 0;
   final s = settingNamed(name);
   if (s == null) return 2;
@@ -160,7 +179,6 @@ int _rank(String name) {
 int _settingOrder(String a, String b) {
   final r = _rank(a).compareTo(_rank(b));
   if (r != 0) return r;
-  return (_catalogueIndex[a] ?? 1 << 30).compareTo(
-    _catalogueIndex[b] ?? 1 << 30,
-  );
+  return (_catalogueIndex[a.replaceFirst(_drumPrefix, '')] ?? 1 << 30)
+      .compareTo(_catalogueIndex[b.replaceFirst(_drumPrefix, '')] ?? 1 << 30);
 }
