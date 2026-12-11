@@ -18,3 +18,12 @@ and saved by the Engine's writer (`python3 -m tools.parity roll-fixtures`). The 
 synth. The rolls are released under [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/). They are in the
 smoke tier with the edited synth (`store --saved`) and in the re-save gate. Rewrite them only with `roll-fixtures`,
 then store their References again.
+
+`KITS/SAVED/CC0 EVERY DRUM EDITED.XML` and `KITS/SAVED/CC0 SHAPED EDITED.XML` (E57, spec-v2 §13.8) are Kits that
+`tools/parity/kits.py` writes from scratch for this repo (never from a factory Kit), opened in the Engine's Editor,
+edited by its Kit session (`kits.SESSION`: the first drum's low-pass, decay, a velocity cable and name, and Kit FX) and
+saved by the Engine's writer (`python3 -m tools.parity kit-fixtures`). They play only `pack/`'s generated drum samples
+(CC0 1.0, "Generated files" in `pack/LICENSES.md`), which this card doesn't hold: the smoke tier takes them from
+`pack/`, and a card for the Engine is made with `tools/cc0_card.py --extra tests/fixtures/saved-card`. They are released
+under [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/). They are in the smoke tier's Kit tier
+(`store --saved`) and in the re-save gate. Rewrite them only with `kit-fixtures`, then store their References again.

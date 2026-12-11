@@ -106,7 +106,7 @@ class PaddingTest(unittest.TestCase):
         self.assertEqual(out.replace(b"\n" * 4000 + b"<sound", b"<sound", 1), SAVE)
         self.assertNotIn(b"<!--", out, "never a comment: the reader freezes on a long one (E365)")
         with self.assertRaises(ValueError):
-            saved.padded(b"<kit></kit>", 10)
+            saved.padded(b"<song></song>", 10)  # a Kit pads before its <kit> (E57, test_parity_kits)
 
     def test_at_least_three_loads_besides_the_first(self):
         self.assertGreaterEqual(len(saved.PADDINGS), 3)

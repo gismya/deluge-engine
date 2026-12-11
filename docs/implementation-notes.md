@@ -28,7 +28,7 @@ are listed after it.
 - [The card, the image and storage](implementation-notes/storage.md): `pack/` licences, the card image, FatFS and the
   sector device, the write overlay, spawning child processes. E1, E3, E12, E15, E33, E44, E45, G5, G12, G15.
 - [The firmware in the host](implementation-notes/firmware-in-host.md): boot and presets, Setup mode, Kits, the FX
-  song, the DX7 kernel. E4, E5, E6, E11, E13, E20, E36, E37, G12, spike #143.
+  song, the DX7 kernel. E4, E5, E6, E11, E13, E20, E36, E37, E57, G12, spike #143.
 - [Pieces, offline and live](implementation-notes/pieces.md): `render --piece`, test events, Perform's log, the
   worker's flags, genres and Palettes, the live Piece's entry and leave. E14, E15, E19, E27, E31, E34.
 - [The real-time pump and audio output](implementation-notes/realtime-audio.md): the mixer, the null and CoreAudio
@@ -40,7 +40,7 @@ are listed after it.
   G10.
 - [Parity: the Reference driver and the preset tiers](implementation-notes/parity.md): delugemu References, the
   sample clock, the metrics, baselines and the gate, why presets fail, saved files, Song FX presets. E1, E5, E6, E7,
-  E11, E13, E18, E20, E23, E35, E37, E46, E50, T1.
+  E11, E13, E18, E20, E23, E35, E37, E46, E50, E57, T1.
 - [Piece Parity](implementation-notes/piece-parity.md): Piece References, delugemu's lost dump frames, the checks, the
   pack Piece, Song FX Pieces. E17, E18, E26, E28, E29.
 - [Sending to a Deluge](implementation-notes/send.md): the guard against a real Deluge, smSysex quirks, retries and
