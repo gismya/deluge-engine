@@ -403,7 +403,7 @@ An **area roll** draws one area of the sound again and keeps the rest. The areas
 
 ### 10.1 Version and capabilities
 
-- `protocol_version` is **2** (E41). Later additions follow v1 §7.6: a new kind of message raises it again, and the implementer writes it into this section in the same PR. **The Kits-and-samples messages of §13** (`EditKit`, `KitChanged`, `ListFolder`, `FolderListing`, `GetWaveform`, `Waveform`, `ImportSample`, `SampleImported`, `ListDx7Bank`, `Dx7Bank`, `LoadDx7Patch`, `SliceSample`, and the new fields `OpenSound.kit_from_sample`, `SoundOpened.drums[]`, `Audition.start_frame` and `end_frame`) aren't in E41: E52, E53, E54 and E58 add them, each raising `protocol_version` (§13.0 says which ticket takes which).
+- `protocol_version` is **2** (E41). Later additions follow v1 §7.6: a new kind of message raises it again, and the implementer writes it into this section in the same PR. **The Kits-and-samples messages of §13** (`EditKit`, `KitChanged`, `ListFolder`, `FolderListing`, `GetWaveform`, `Waveform`, `ImportSample`, `SampleImported`, `ListDx7Bank`, `Dx7Bank`, `LoadDx7Patch`, `SliceSample`, and the new fields `OpenSound.kit_from_sample`, `SoundOpened.drums[]`, `Audition.start_frame` and `end_frame`) aren't in E41: E52, E53, E54 and E58 add them, each raising `protocol_version` (§13.0 says which ticket takes which). **E52 raised it to 3** (`EditKit`, `KitChanged`, `SoundOpened.drums[]`; §10.7).
 - New capabilities: `editor`, `save`, `send_to_deluge`, `roll`, `try_in_piece`, `try_unsaved` (§15), and `kits` (§13). The GUI hides what the Backend doesn't offer. E41 lands the schema of §10.3 to §10.6 and answers every new command with `ErrorReply` (unimplemented) until its ticket implements it.
 - A Deluge bridge (v1 §7.8) could take the edit messages too: they name Deluge things (Setting names and stored values), never Engine internals.
 
@@ -500,6 +500,26 @@ What the GUI can rely on (E49):
 `SoundPick` gains `xml{name, xml}` and `editor` beside `path`, as a `oneof` (§9). `RenderDone.recipe` returns an XML pick as `xml{name, xml}`. `PlayPiece` takes `xml` picks and refuses `editor` ones.
 
 An XML pick's XML comes back in `RenderDone.recipe` byte for byte as sent, so the GUI can key its working pick on it. A RenderPiece with an `editor` pick and no sound open answers `RenderFailed{id, "no sound is open"}`, not `ErrorReply` (which has no id), and a CancelRender reaches it while it waits behind earlier Edits. The worker gets an XML pick's XML on its command line (`--pick-xml part:P=XML`, at most 512 KiB in all); the name stays in serve (E47).
+
+### 10.7 Messages: Kits (E52)
+
+| Direction | Message | Fields |
+|---|---|---|
+| GUI → Engine | `EditKit` | `oneof change {add_drum{after, xml?}, remove_drum{index}, move_drum{from_index, to_index}}`; E58's `set_drums{xml[]}` takes field 4 |
+| Engine → GUI | `KitChanged` | `drums[]{name, kind, sample_path}, removed_xml[], values[], cables[], hidden[], options[]` |
+| Engine → GUI | `SoundOpened` | gains `drums[]` (a Kit's; empty for a Synth) |
+
+§13.1 holds the rules: one reply per `EditKit` in queue order with `Edit`s, the whole refusals, the whole Kit under the new names. What E52 added:
+
+- **`move_drum`'s fields are `from_index` and `to_index`** (§13.1's `from`, `to`): `from` is a Python keyword.
+- **A drum's cable is named under the drum's prefix:** its destination is `soundSources.<i>.<name>` (`{velocity, soundSources.1.defaultParams.volume}`); `depth_of` stays a source. Kit FX has no cables (the Kit's params are unpatched), and a Kit's cable named without a drum is refused.
+- **`add_drum` with no `xml` adds the firmware's own new drum**, as `InstrumentClipView::enterDrumCreator` makes one: a sample drum with no sample, named `U1`, `U2` … (unique in the Kit). An `xml` is exactly one drum element (`<sound>`, `<sample>`, `<synth>`, `<midiOutput>` or `<gateOutput>`), after an optional XML declaration; anything else is refused ("not a drum").
+- **How the Engine changes the list:** it writes the Kit with the firmware's writer, changes the elements of its `<soundSources>`, and loads the result as `OpenSound` does (the name and source path stay; held notes are released). A `removed_xml` is the drum's element as the writer wrote it, so `add_drum{after: index - 1, xml}` puts the Kit back byte for byte.
+- **A Kit keeps at least one drum:** removing the last one is refused.
+- **`SoundChanged.hidden` for a Kit is the whole Kit's list** (every drum's and Kit FX's), when any of it changed.
+- **A Kit offers none of §15's values** (no `song.*` or `clip.*` Setting in a drum or in Kit FX). The Kit arpeggiator's mode, sync, octaves, step repeat, note mode and randomizer lock aren't in a Kit file (`Kit::writeDataToFile` writes only its unpatched params; the clip holds the rest, as a song file does): the catalogue lists them as `clip.arpeggiator.*`, not in the preset, and the Engine doesn't offer them. Kit FX offers the Kit arpeggiator's stored params (rate, gate, rhythm, sequence length, the randomizer's).
+- **`SaveSound` of a Kit** takes `KITS/` only (§6.1), with the same path rules.
+- **`Note` on channel 0 with all 16 channels bound** plays nothing for a Kit (a Synth's pad audition has no Kit form here).
 
 ## 11. The GUI
 
@@ -891,6 +911,7 @@ The decisions (#143 to #157) left these open. This spec took a default for each,
 | §13 | Kit Setting names `soundSources.<i>.…`, i counting every drum of any kind; `EditKit` (with `set_drums`) and its undo; `KitChanged` (§13.1); the §13 messages |
 | §13.0 | (H1) the drum column, collapsible to a rail; the browser in the editing area; the send dock, minimizable to the top bar's send trigger; both states kept for the session; ⌘⇧D and ⌘⇧U; drum pads in a Kit's play strip; switching drums keeps the module. **The dock shows for every send, not only long ones** (the user chose the dock for a long send; one indicator for all is this spec's choice) |
 | §13.1 | MIDI and gate drums listed, played, moved, removed and saved, never edited; the Kit arpeggiator is part of Kit FX (E52); `EditKit` and `SliceSample` replies in queue order with `Edit`s; `KitChanged` carries the whole Kit's values, cables, hidden and options; `add_drum{after: -1}` adds first |
+| §10.7 | (E52) `add_drum` without XML is the firmware's new drum (`enterDrumCreator`'s); a list change rewrites and reloads the Kit; a Kit keeps one drum; a drum's cable is named under its prefix; `move_drum{from_index, to_index}`; the Kit arpeggiator's ArpeggiatorSettings, which a Kit file doesn't store, aren't offered |
 | §13.2 | the four markers, named after the file's `zone` attributes; `GetWaveform` takes a frame range and gives `cycle_frames`; multisample oscillators read-only |
 | §13.3 | New Kit from a sample as `OpenSound{kit_from_sample}`, named "<sample name> Kit", from the firmware's new-drum defaults |
 | §13.4 | DX7 banks listed from `DX7/` with `ListFolder`; DX7 Settings `osc1.dx7patch.<param>` and `osc1.dx7patch.op<k>.<param>`, the DX7's own parameter names in camelCase, the full list in E54's catalogue |
