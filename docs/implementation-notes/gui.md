@@ -164,3 +164,6 @@ test. The protocol's generated Dart names are in [protocol-serve.md](protocol-se
 - **"Failed to foreground app; open returned 1" in the integration test's log is harmless.** (G5, G15)
 - **The integration test pins its layout and its inputs:** a 1024 × 640 surface, `--no-midi` (a controller on the Mac
   would light pads), and a copy of the CC0 card to change cards (a symlink is the same card). (G7)
+- **A finder skips the detail pane's rows outside its viewport,** though the pane builds them all, and the module view
+  neither scrolls to a selected Setting (only the pad view does) nor back to the top on a module change. Scroll with
+  `ensureVisible(find.byKey(..., skipOffstage: false))` before tapping a row's control. (G29)
