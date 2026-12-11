@@ -29,19 +29,18 @@ class FakeBackend extends Backend {
     DateTime Function()? now,
     List<String> delugePorts = const ['Deluge Port 1'],
     pb.Genres? genres,
-  }) : delugePorts = List<String>.of(delugePorts),
-       _capabilities =
-           capabilities ??
-           const [
-             Capabilities.setups,
-             Capabilities.audition,
-             Capabilities.pieces,
-             Capabilities.render,
-           ],
-       _now = now ?? DateTime.now,
-       _restartPolicy = restartPolicy ?? RestartPolicy(now: now),
-       _catalog = buildFakeCatalog(),
-       _genres = genres ?? buildFakeGenres();
+  })  : delugePorts = List<String>.of(delugePorts),
+        _capabilities = capabilities ??
+            const [
+              Capabilities.setups,
+              Capabilities.audition,
+              Capabilities.pieces,
+              Capabilities.render,
+            ],
+        _now = now ?? DateTime.now,
+        _restartPolicy = restartPolicy ?? RestartPolicy(now: now),
+        _catalog = buildFakeCatalog(),
+        _genres = genres ?? buildFakeGenres();
 
   /// Override the `Hello.protocol_version` to simulate a version mismatch.
   final int? protocolVersionOverride;
@@ -80,8 +79,7 @@ class FakeBackend extends Backend {
   final Map<String, Completer<void>> _heldRenders = <String, Completer<void>>{};
 
   /// Ids of the renders [holdRenders] holds, oldest first.
-  List<String> get heldRenderIds =>
-      List<String>.unmodifiable(_heldRenders.keys);
+  List<String> get heldRenderIds => List<String>.unmodifiable(_heldRenders.keys);
 
   /// Lets held render [id] finish.
   void releaseRender(String id) => _heldRenders.remove(id)?.complete();
@@ -290,8 +288,7 @@ class FakeBackend extends Backend {
       planned: planned,
     );
 
-    final version =
-        protocolVersionOverride ??
+    final version = protocolVersionOverride ??
         pb.ProtocolVersion.PROTOCOL_VERSION_CURRENT.value;
     final expected = pb.ProtocolVersion.PROTOCOL_VERSION_CURRENT.value;
     if (version != expected) {
@@ -341,7 +338,10 @@ class FakeBackend extends Backend {
   void _emitHeartbeat() {
     _emit(
       pb.FromEngine(
-        heartbeat: pb.Heartbeat(voices: _voices, cpuLoad: _voices * 0.02),
+        heartbeat: pb.Heartbeat(
+          voices: _voices,
+          cpuLoad: _voices * 0.02,
+        ),
       ),
     );
   }
@@ -359,11 +359,7 @@ class FakeBackend extends Backend {
   /// Sends a `Position` of [wavPath], as the player does while it plays and
   /// once more at the end of a Render (spec §6.5).
   void emitPosition(String wavPath, double timeS) {
-    _emit(
-      pb.FromEngine(
-        position: pb.Position(wavPath: wavPath, timeS: timeS),
-      ),
-    );
+    _emit(pb.FromEngine(position: pb.Position(wavPath: wavPath, timeS: timeS)));
   }
 
   /// Emits any message, as the Engine would send it.
@@ -422,7 +418,9 @@ class FakeBackend extends Backend {
     _emit(pb.FromEngine(genres: _genres));
     if (hasCapability(Capabilities.roll)) {
       _emit(
-        pb.FromEngine(templates: pb.Templates(templates: FakeEditor.templates)),
+        pb.FromEngine(
+          templates: pb.Templates(templates: FakeEditor.templates),
+        ),
       );
     }
   }
@@ -531,8 +529,7 @@ class FakeBackend extends Backend {
             pb.FromEngine(
               error: pb.ErrorReply(
                 command: 'set_card',
-                message:
-                    'the live Engine plays the card it started on '
+                message: 'the live Engine plays the card it started on '
                     '($booted); it restarts to play $folder',
                 reason: pb.ErrorReply_Reason.REASON_CARD_RESTART,
               ),
@@ -546,7 +543,8 @@ class FakeBackend extends Backend {
       case pb.ToEngine_Kind.setSetup:
         _handleSetSetup(message.setSetup);
       case pb.ToEngine_Kind.audition:
-        final isSample = message.audition.path.toLowerCase().endsWith('.wav');
+        final isSample =
+            message.audition.path.toLowerCase().endsWith('.wav');
         if (!isSample && _activeSetup.length >= 16) {
           _emit(
             pb.FromEngine(
@@ -566,10 +564,7 @@ class FakeBackend extends Backend {
           // Channel 0 is the Editor sound (spec-v2 §10.3).
           _emit(
             pb.FromEngine(
-              error: pb.ErrorReply(
-                command: 'note',
-                message: 'no sound is open',
-              ),
+              error: pb.ErrorReply(command: 'note', message: 'no sound is open'),
             ),
           );
         } else if (n.on) {
@@ -704,8 +699,7 @@ class FakeBackend extends Backend {
         _emitUnimplemented('get_waveform');
       case pb.ToEngine_Kind.importSample:
         _emitUnimplemented('import_sample');
-      // DX7 banks (E54): the fake has none yet (G33), and doesn't offer
-      // `dx7_banks`.
+      // DX7 banks (E54): the fake has none yet (G33), and doesn't offer `dx7_banks`.
       case pb.ToEngine_Kind.listDx7Bank:
         _emitUnimplemented('list_dx7_bank');
       case pb.ToEngine_Kind.loadDx7Patch:

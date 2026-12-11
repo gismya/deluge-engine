@@ -321,10 +321,10 @@ void testHiddenRefusal(core::Engine& engine) {
 	CHECK_MSG(errorOf(r, "defaultParams.lpfResonance") != nullptr && changeOf(r, "lpfMode") != nullptr, describe(r));
 	r = engine.edit(settings({{"defaultParams.lpfResonance", res}}));
 	CHECK_MSG(r.errors.empty(), describe(r));
-	// Not in the preset and not one §15 lets the user try, read only (E54), and a wrong value type: refused per item.
-	r = engine.edit(settings({num("clip.sequenceDirection", 1), txt("osc1.dx7patch", "00"), num("lpfMode", 1),
+	// Not in the preset and not one §15 lets the user try, read only (a Sample oscillator's ranges), and a wrong value type: refused per item.
+	r = engine.edit(settings({num("clip.sequenceDirection", 1), txt("osc1.sampleRanges", "00"), num("lpfMode", 1),
 	                          txt("osc1.type", "noSuchType"), txt("lfo1.sync", "7"), txt("lfo1.sync", "10:0")}));
-	CHECK_MSG(errorOf(r, "clip.sequenceDirection") != nullptr && errorOf(r, "osc1.dx7patch") != nullptr
+	CHECK_MSG(errorOf(r, "clip.sequenceDirection") != nullptr && errorOf(r, "osc1.sampleRanges") != nullptr
 	              && errorOf(r, "lpfMode") != nullptr && errorOf(r, "osc1.type") != nullptr && r.errors.size() == 6,
 	          describe(r));
 	// Values the menu rounds or clamps come back as stored.

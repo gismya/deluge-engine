@@ -366,10 +366,10 @@ CLASSES: dict[str, dict] = {
                          per_name={"osc{n}.fileName": dict(pad=None),  # the File pad is the browser: an action
                                    "osc{n}.sampleRanges": dict(
                              value_type="number", display="int", range=[0, INT32_MAX], cuts_voices=False, pad=None,
-                             read_only="the number of sample ranges: a multisample (more than 1) is edited on the "
-                                       "Deluge, and its file and markers are read-only",
-                             note="a Sample oscillator's sample ranges (sampleRanges in the file when more than "
-                                  "1), 0 for another type")}),
+                             read_only="the number of sample ranges: a multisample or multi-wavetable (more than 1) "
+                                       "is edited on the Deluge, and its file and markers are read-only",
+                             note="a Sample oscillator's sample ranges or a Wavetable's (sampleRanges or "
+                                  "wavetableRanges in the file when more than 1), 0 for another type")}),
     "sample::Transpose": dict(kind="source", names=["osc{n}.transpose", "osc{n}.cents"], display="cents",
                               shown="always; a Sample or Wavetable needs a file loaded",
                               hidden="A Sample or Wavetable oscillator needs a file",
@@ -586,6 +586,9 @@ DX7_OP_NAMES = ["rate1", "rate2", "rate3", "rate4", "level1", "level2", "level3"
 DX7_VOICE_NAMES = ["pitchRate1", "pitchRate2", "pitchRate3", "pitchRate4", "pitchLevel1", "pitchLevel2",
                    "pitchLevel3", "pitchLevel4", "algorithm", "feedback", "oscKeySync", "lfoSpeed", "lfoDelay",
                    "lfoPitchModDepth", "lfoAmpModDepth", "lfoKeySync", "lfoWaveform", "pitchModSensitivity"]
+# The LFO wave field's largest value the Engine takes (dx7_route.cpp kLfoWaveMax): 4 bits, as unpackProgram reads
+# byte 116.
+DX7_LFO_WAVE_MAX = 15
 DX7_PARAM_CPP = "src/deluge/gui/menu_item/dx/param.cpp"
 # Classes whose constructor's last integer is a source / envelope / modulator index added to the param id.
 OFFSET_CLASSES = {
@@ -1799,12 +1802,15 @@ class Builder:
             if param == "oscMode":
                 return dict(display="enum", options=[dict(value=0, label="ratio"), dict(value=1, label="fixed")])
             if param == "lfoWaveform":
-                # The DX7 has six LFO waves; DxParam stops at five. A bank's sixth is kept, so an undo puts it back.
-                return dict(display="enum", range=[0, len(shapes) - 1],
+                # The DX7 has six LFO waves; DxParam stops at five. The Engine takes up to DX7_LFO_WAVE_MAX, what the
+                # firmware's bank reader can unpack, so an undo of a load puts the value back.
+                return dict(display="enum", range=[0, DX7_LFO_WAVE_MAX],
                             options=[dict(value=v, label=shapes[v]) for v in range(len(shapes))],
                             note=f"the Deluge's menu goes up to {shapes[limit]} ({limit}); a bank voice may hold "
-                                 f"{shapes[-1]} ({len(shapes) - 1}), or up to 15 as the firmware's bank reader "
-                                 "unpacks the field, which the Engine also takes, so an undo of a load puts it back")
+                                 f"{shapes[-1]} ({len(shapes) - 1}), or up to {DX7_LFO_WAVE_MAX} as the firmware's "
+                                 f"bank reader unpacks the field. {len(shapes)} to {DX7_LFO_WAVE_MAX} have no name: "
+                                 "show the number. The firmware's LFO plays 5 and over as a flat line (dx7note.cpp "
+                                 "lfoPhaseToValue's default)")
             if param in ("oscKeySync", "lfoKeySync"):
                 return dict(display="toggle", options=[dict(value=0, label="Off"), dict(value=1, label="On")])
             if param == "algorithm":
@@ -2362,8 +2368,18 @@ def render_inc(cat: dict) -> str:
         "//                                                   sound Setting of its name in a drum",
         "//     CATALOGUE_NOT_IN_KIT_DRUM(name)   a sound Setting a drum hides (only a Synth shows it)",
         "//   An includer that doesn't define one of these four gets it empty.",
+        "// - With CATALOGUE_DX7_NAMES defined: kDx7OpNames and kDx7VoiceNames, the last part of a DX7 Setting's name",
+        "//   (E54): index i of kDx7OpNames is byte i of an operator's 21, index i of kDx7VoiceNames byte 126 + i of",
+        "//   DxPatch::params. The includer includes <array> and <string_view>.",
         "",
-        "#ifdef CATALOGUE_DECLARATIONS",
+        "#if defined(CATALOGUE_DX7_NAMES)",
+        "// clang-format off",
+        f"inline constexpr std::array<std::string_view, {len(DX7_OP_NAMES)}> kDx7OpNames = {{"
+        + ", ".join(json.dumps(n) for n in DX7_OP_NAMES) + "};",
+        f"inline constexpr std::array<std::string_view, {len(DX7_VOICE_NAMES)}> kDx7VoiceNames = {{"
+        + ", ".join(json.dumps(n) for n in DX7_VOICE_NAMES) + "};",
+        "// clang-format on",
+        "#elif defined(CATALOGUE_DECLARATIONS)",
         "// clang-format off",
     ]
     # The firmware's headers compile only in the order menus.cpp includes them, so take its list, then add any class

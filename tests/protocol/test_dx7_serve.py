@@ -26,7 +26,7 @@ import cc0_card  # noqa: E402
 import dx7_card  # noqa: E402
 import engine_client  # noqa: E402
 from tests.protocol.test_editor_serve import EditorLive  # noqa: E402
-from tests.protocol.test_live import PACK, kind  # noqa: E402
+from tests.protocol.test_live import PACK, kind, pb  # noqa: E402
 
 TINE = "SYNTHS/DX7/DX7 Tine Keys.XML"
 BANK = "DX7/E54 CC0.SYX"
@@ -154,6 +154,22 @@ class Dx7ServeTests(unittest.TestCase):
             self.assertEqual(list(r.errors), [])
             self.assertEqual({c.name: c.new_value.text for c in r.changes if c.name.endswith(("type", "fileName"))},
                              {"osc1.type": "wavetable", "osc1.fileName": TABLE})
+
+    def test_bad_bank_straight_after_set_card(self):
+        """A refused bank read before the live firmware has booted names its error without the firmware's chosen
+        language (nullptr until the boot): serve stays up (#278 review)."""
+        with Dx7Live(self.tmp) as live:
+            live.send(pb.ToEngine(set_card=pb.SetCard(folder=str(self.card))))
+            for _ in range(4):
+                live.send(engine_client.list_dx7_bank_message("DX7/NOT A BANK.SYX"))
+            r = live.replies(4)
+            self.assertEqual([m.error.command for m in r], ["list_dx7_bank"] * 4)
+            for m in r:
+                self.assertIn("not a DX7 bank", m.error.message)
+                self.assertIn("error: no sysex start", m.error.message)  # the firmware's English text
+            live.send(engine_client.list_dx7_bank_message(BANK))
+            self.assertEqual(len(live.replies(1)[0].dx7_bank.names), 32)
+            self.assertIsNone(live.client.proc.poll())
 
 
 if __name__ == "__main__":

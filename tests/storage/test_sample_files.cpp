@@ -276,6 +276,24 @@ void testWavetablesAndAiff(const fs::path& card) {
 	CHECK_MSG(!w.ok && w.error.find("AIFF-C") != std::string::npos, w.error);
 	write(card / "SAMPLES/T/comm22.aif", aiff(1, 16, std::string(4, '\0'), 22)); // an AIFF-C's COMM in a FORM AIFF
 	CHECK(!sf::waveform(card.string(), "SAMPLES/T/comm22.aif", std::nullopt, std::nullopt).ok);
+
+	// Only 1 or 2 channels, as AudioFile::loadFile (#278 review): 16384 × 4 bytes and 21846 × 3 bytes wrapped a 16-bit
+	// frame size to 0 (a division by zero) and to 2 (a read past the buffer).
+	write(card / "SAMPLES/T/wide32.aif", aiff(16384, 32, std::string(64, '\x10')));
+	write(card / "SAMPLES/T/wide24.aif", aiff(21846, 24, std::string(64, '\x10')));
+	write(card / "SAMPLES/T/three.aif", aiff(3, 16, std::string(12, '\x10')));
+	for (const char* name : {"wide32.aif", "wide24.aif", "three.aif"}) {
+		w = sf::waveform(card.string(), std::string("SAMPLES/T/") + name, std::nullopt, std::nullopt);
+		CHECK_MSG(!w.ok && w.error.find("1 or 2 channels") != std::string::npos, std::string(name) + " " + w.error);
+	}
+	// An SSND whose offset lies past the file's end (its size claims more) has no frames to read.
+	std::string far = aiff(1, 16, std::string(4, '\0'));
+	const size_t ssnd = far.find("SSND");
+	far.replace(ssnd + 4, 4, be(0x7FFFFFF0u, 4));
+	far.replace(ssnd + 8, 4, be(100000u, 4));
+	write(card / "SAMPLES/T/far.aif", far);
+	w = sf::waveform(card.string(), "SAMPLES/T/far.aif", std::nullopt, std::nullopt);
+	CHECK_MSG(!w.ok && w.error.find("SSND") != std::string::npos, w.error);
 }
 
 // E54: a .syx file under DX7/, its first 8192 bytes; anything else refused.

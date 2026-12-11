@@ -218,7 +218,7 @@ void testWavetableAssign(core::Engine& engine) {
 	s = engine.soundState();
 	CHECK(textOf(s, "osc1.type") == "wavetable");
 	CHECK(textOf(s, "osc1.fileName") == kTable);
-	CHECK(numberOf(s, "osc1.sampleRanges") == 0); // a Sample's count only
+	CHECK(numberOf(s, "osc1.sampleRanges") == 1); // a Wavetable's one range
 	CHECK(!hidden(s, "defaultParams.oscAWavetablePosition"));
 	const std::string xml = written(engine);
 	CHECK_MSG(xml.find("fileName=\"SAMPLES/WAVETABLES/E54 Table.wav\"") != std::string::npos, xml.substr(0, 400));
@@ -306,6 +306,40 @@ void testWavetableRefusals(core::Engine& engine) {
 	const core::EditResult r = edit(engine, {txt("osc1.fileName", kTable)});
 	CHECK_MSG(r.errors.empty(), describe(r));
 	CHECK(textOf(engine.soundState(), "osc1.type") == "sample");
+
+	// A multi-wavetable (the firmware's wavetableRanges): sampleRanges counts its ranges, so the app can tell its
+	// file is read-only, and a new file is refused. Both ranges name a top note: reading type="wavetable" makes a
+	// first range (top note 32767, Source::setOscType), so a last range with none, as the firmware writes it, is a
+	// duplicate (FILE_CORRUPTED), and two named ones give three ranges.
+	open(engine, kSine, "GEN Sine Sub");
+	CHECK(edit(engine, {txt("osc1.type", "wavetable"), txt("osc1.fileName", kTable)}).errors.empty());
+	std::string xml = written(engine);
+	// The writer's one-file osc1 (`<osc1 ... fileName="..." />`), rebuilt with two ranges, as the firmware writes them.
+	const size_t osc = xml.find("<osc1");
+	const size_t end = xml.find("/>", osc);
+	const std::string one = std::string("fileName=\"") + kTable + "\"";
+	const size_t file = xml.find(one, osc);
+	CHECK(osc != std::string::npos && end != std::string::npos && file < end);
+	if (osc == std::string::npos || end == std::string::npos || file >= end) {
+		return;
+	}
+	std::string head = xml.substr(osc, end - osc);
+	head.erase(file - osc, one.size());
+	head.erase(head.find_last_not_of(" \t\n") + 1);
+	xml.replace(osc, end + 2 - osc,
+	            head + ">\n<wavetableRanges>\n<wavetableRange rangeTopNote=\"60\" fileName=\"" + kTable
+	                + "\"></wavetableRange>\n<wavetableRange rangeTopNote=\"72\" fileName=\"" + kPlain
+	                + "\"></wavetableRange>\n</wavetableRanges>\n</osc1>");
+	const core::SoundState multi = openXml(engine, xml);
+	CHECK_MSG(multi.ok, multi.error + "\n" + xml.substr(xml.find("<osc1"), 600));
+	CHECK_MSG(numberOf(multi, "osc1.sampleRanges") == 3, std::to_string(numberOf(multi, "osc1.sampleRanges")));
+	CHECK(textOf(multi, "osc1.fileName").empty());
+	const std::string kept = written(engine);
+	CHECK(kept.find("<wavetableRanges>") != std::string::npos);
+	const core::EditResult refused = edit(engine, {txt("osc1.fileName", kPlain)});
+	const core::EditError* e = errorOf(refused, "osc1.fileName");
+	CHECK_MSG(e != nullptr && e->message.find("Multi-wavetable, 3 zones") != std::string::npos, describe(refused));
+	CHECK(written(engine) == kept);
 }
 
 // ---- DX7

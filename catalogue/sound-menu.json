@@ -10207,7 +10207,7 @@
    "value_type": "number",
    "range": [
     0,
-    5
+    15
    ],
    "display": "enum",
    "options": [
@@ -10247,7 +10247,7 @@
    "cable_destination": false,
    "pad": null,
    "not_in_preset": false,
-   "note": "the Deluge's menu goes up to sin (4); a bank voice may hold s-hold (5), or up to 15 as the firmware's bank reader unpacks the field, which the Engine also takes, so an undo of a load puts it back"
+   "note": "the Deluge's menu goes up to sin (4); a bank voice may hold s-hold (5), or up to 15 as the firmware's bank reader unpacks the field. 6 to 15 have no name: show the number. The firmware's LFO plays 5 and over as a flat line (dx7note.cpp lfoPhaseToValue's default)"
   },
   {
    "name": "osc1.dx7patch.pitchModSensitivity",
@@ -10505,14 +10505,14 @@
    "hidden_reason": "FM loads no file (Ringmod only a Wavetable's)",
    "route": "sample_file",
    "read_only": true,
-   "read_only_reason": "the number of sample ranges: a multisample (more than 1) is edited on the Deluge, and its file and markers are read-only",
+   "read_only_reason": "the number of sample ranges: a multisample or multi-wavetable (more than 1) is edited on the Deluge, and its file and markers are read-only",
    "roll_area": "oscillators",
    "cuts_voices": false,
    "changes_shown": false,
    "cable_destination": false,
    "pad": null,
    "not_in_preset": false,
-   "note": "a Sample oscillator's sample ranges (sampleRanges in the file when more than 1), 0 for another type"
+   "note": "a Sample oscillator's sample ranges or a Wavetable's (sampleRanges or wavetableRanges in the file when more than 1), 0 for another type"
   },
   {
    "name": "osc1.transpose",
@@ -11264,14 +11264,14 @@
    "hidden_reason": "FM loads no file (Ringmod only a Wavetable's)",
    "route": "sample_file",
    "read_only": true,
-   "read_only_reason": "the number of sample ranges: a multisample (more than 1) is edited on the Deluge, and its file and markers are read-only",
+   "read_only_reason": "the number of sample ranges: a multisample or multi-wavetable (more than 1) is edited on the Deluge, and its file and markers are read-only",
    "roll_area": "oscillators",
    "cuts_voices": false,
    "changes_shown": false,
    "cable_destination": false,
    "pad": null,
    "not_in_preset": false,
-   "note": "a Sample oscillator's sample ranges (sampleRanges in the file when more than 1), 0 for another type"
+   "note": "a Sample oscillator's sample ranges or a Wavetable's (sampleRanges or wavetableRanges in the file when more than 1), 0 for another type"
   },
   {
    "name": "osc2.transpose",

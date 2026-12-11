@@ -24,8 +24,16 @@
 //                                                   sound Setting of its name in a drum
 //     CATALOGUE_NOT_IN_KIT_DRUM(name)   a sound Setting a drum hides (only a Synth shows it)
 //   An includer that doesn't define one of these four gets it empty.
+// - With CATALOGUE_DX7_NAMES defined: kDx7OpNames and kDx7VoiceNames, the last part of a DX7 Setting's name
+//   (E54): index i of kDx7OpNames is byte i of an operator's 21, index i of kDx7VoiceNames byte 126 + i of
+//   DxPatch::params. The includer includes <array> and <string_view>.
 
-#ifdef CATALOGUE_DECLARATIONS
+#if defined(CATALOGUE_DX7_NAMES)
+// clang-format off
+inline constexpr std::array<std::string_view, 21> kDx7OpNames = {"rate1", "rate2", "rate3", "rate4", "level1", "level2", "level3", "level4", "breakPoint", "leftDepth", "rightDepth", "leftCurve", "rightCurve", "rateScaling", "ampModSensitivity", "velocitySensitivity", "outputLevel", "oscMode", "freqCoarse", "freqFine", "detune"};
+inline constexpr std::array<std::string_view, 18> kDx7VoiceNames = {"pitchRate1", "pitchRate2", "pitchRate3", "pitchRate4", "pitchLevel1", "pitchLevel2", "pitchLevel3", "pitchLevel4", "algorithm", "feedback", "oscKeySync", "lfoSpeed", "lfoDelay", "lfoPitchModDepth", "lfoAmpModDepth", "lfoKeySync", "lfoWaveform", "pitchModSensitivity"};
+// clang-format on
+#elif defined(CATALOGUE_DECLARATIONS)
 // clang-format off
 #include "gui/menu_item/randomizer/midi_cv/note_probability.h"
 #include "gui/l10n/strings.h"

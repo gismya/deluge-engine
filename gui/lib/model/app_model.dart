@@ -48,10 +48,10 @@ class AppModel extends ChangeNotifier {
     RecoveryFiles? recoveryFiles,
     Random? random,
     DateTime Function()? now,
-  }) : renderFiles = renderFiles ?? MemoryRenderFiles(),
-       recoveryFiles = recoveryFiles ?? MemoryRecoveryFiles(),
-       _random = random ?? Random(),
-       _now = now ?? DateTime.now;
+  })  : renderFiles = renderFiles ?? MemoryRenderFiles(),
+        recoveryFiles = recoveryFiles ?? MemoryRecoveryFiles(),
+        _random = random ?? Random(),
+        _now = now ?? DateTime.now;
 
   final Backend backend;
   final StateStore store;
@@ -200,8 +200,7 @@ class AppModel extends ChangeNotifier {
   String? _slotAId;
   String? _slotBId;
   int _nextRenderNumber = 1;
-  final Map<String, _RenderRequest> _pendingRenders =
-      <String, _RenderRequest>{};
+  final Map<String, _RenderRequest> _pendingRenders = <String, _RenderRequest>{};
   pb.RenderFailed? _lastRenderFailure;
   String? _lastRenderFailureSlot;
 
@@ -220,7 +219,8 @@ class AppModel extends ChangeNotifier {
   /// firmware booted), not because it failed: no freeze to show (spec §7.7).
   bool get restartPlanned => _restartPlanned;
 
-  bool hasCapability(String cap) => _hello?.capabilities.contains(cap) ?? false;
+  bool hasCapability(String cap) =>
+      _hello?.capabilities.contains(cap) ?? false;
 
   String? get cardFolder => _cardFolder;
   CardState get cardState => _cardState;
@@ -318,7 +318,6 @@ class AppModel extends ChangeNotifier {
         : '$names peak at $peaks voices, over your threshold of $limit: '
               'they may cull voices on the Deluge.';
   }
-
   List<RenderRecord> get renders => List.unmodifiable(_renders);
   Map<String, pb.RenderDone> get renderDetails =>
       Map.unmodifiable(_renderDetails);
@@ -376,8 +375,8 @@ class AppModel extends ChangeNotifier {
 
   /// The rows whose working pick differs from A's.
   List<String> get differingSlotKeys => [
-    for (final s in differingSlots(slots, slotAPicks, _picks)) s.key,
-  ];
+        for (final s in differingSlots(slots, slotAPicks, _picks)) s.key,
+      ];
 
   /// Whether a render of the working Piece is under way.
   bool get rendering => _pendingRenders.isNotEmpty;
@@ -519,9 +518,8 @@ class AppModel extends ChangeNotifier {
         } else if (event.isRestart) {
           _statusMessage = 'Engine restarted. Restoring card and Setup…';
         } else {
-          _statusMessage = _cardFolder == null
-              ? 'Choose a card folder'
-              : 'Engine ready';
+          _statusMessage =
+              _cardFolder == null ? 'Choose a card folder' : 'Engine ready';
         }
         unawaited(_syncSessionToBackend());
       case BackendStatus.restarting:
@@ -648,9 +646,7 @@ class AppModel extends ChangeNotifier {
             // With the editor, always: SetupApplied says where it plays.
             // Then the editor's recovery copy, if it has one (spec-v2 §5.7).
             if (hasCapability(Capabilities.editor)) {
-              unawaited(
-                _sendCurrentSetup().then((_) => editor.reopenRecovery()),
-              );
+              unawaited(_sendCurrentSetup().then((_) => editor.reopenRecovery()));
             } else if (_setupBindings.isNotEmpty ||
                 _fxSong.isNotEmpty ||
                 _editorChannel != 0) {
@@ -693,7 +689,8 @@ class AppModel extends ChangeNotifier {
       case pb.FromEngine_Kind.midiActivity:
         _channelActivity[msg.midiActivity.channel] = DateTime.now();
       case pb.FromEngine_Kind.devices:
-        _audioOutputs = List<String>.unmodifiable(msg.devices.audioOutputs);
+        _audioOutputs =
+            List<String>.unmodifiable(msg.devices.audioOutputs);
         _midiInputs = List<String>.unmodifiable(msg.devices.midiInputs);
         _delugePorts = List<String>.unmodifiable(msg.devices.delugePorts);
       case pb.FromEngine_Kind.freeze_9:
@@ -732,8 +729,7 @@ class AppModel extends ChangeNotifier {
           // The player sends one last Position at the length and then stays
           // quiet (spec §6.5): play has ended.
           final length = _durationOf(_playingWavPath!);
-          if (length != null &&
-              msg.position.timeS >= length - _kEndToleranceS) {
+          if (length != null && msg.position.timeS >= length - _kEndToleranceS) {
             _playingWavPath = null;
             _statusMessage = 'Stopped at the end';
             unawaited(backend.stopPlayback().catchError((Object _) {}));
@@ -886,9 +882,8 @@ class AppModel extends ChangeNotifier {
     if (channel < 0 || channel > 16) return;
     if (channel != 0 && _setupBindings.containsKey(channel)) return;
     _editorChannel = channel;
-    _statusMessage = channel == 0
-        ? 'The editor plays on Auto'
-        : 'The editor plays on channel $channel';
+    _statusMessage =
+        channel == 0 ? 'The editor plays on Auto' : 'The editor plays on channel $channel';
     notifyListeners();
     await saveDocumentState();
     await _sendCurrentSetup();
@@ -1115,6 +1110,7 @@ class AppModel extends ChangeNotifier {
     _saveDocumentStateInBackground();
   }
 
+
   // ---- The Piece (spec §6.1, §8) ----
 
   /// Changes the genre: the working picks are cleared and the Piece renders
@@ -1283,10 +1279,7 @@ class AppModel extends ChangeNotifier {
       genre: genre.id,
       tryKey: tryKey,
     );
-    _activeRenders[id] = pb.RenderProgress(
-      id: id,
-      totalS: _lengthSeconds.toDouble(),
-    );
+    _activeRenders[id] = pb.RenderProgress(id: id, totalS: _lengthSeconds.toDouble());
     _lastRenderFailure = null;
     _lastRenderFailureSlot = null;
     if (tryKey != null) {
@@ -1525,7 +1518,8 @@ class AppModel extends ChangeNotifier {
     if (slotADone?.recipe.genre == b.recipe.genre) return;
     final bNumber = _renderNumber(b.id);
     final aStillToCome = _pendingRenders.entries.any(
-      (e) => e.value.genre == b.recipe.genre && _renderNumber(e.key) < bNumber,
+      (e) =>
+          e.value.genre == b.recipe.genre && _renderNumber(e.key) < bNumber,
     );
     if (aStillToCome) return;
     _slotAId = _slotBId;
@@ -1618,11 +1612,10 @@ class AppModel extends ChangeNotifier {
     }
 
     final warnings = done.warnings.length;
-    _statusMessage =
-        '${renderLabel(done.id)} done '
+    _statusMessage = '${renderLabel(done.id)} done '
         '(${done.durationS.toStringAsFixed(0)} s)'
         '${warnings == 0 ? '' : ' · $warnings warning${warnings == 1 ? '' : 's'}'
-                  ': ${done.warnings.first}'}';
+            ': ${done.warnings.first}'}';
     final t = _try;
     if (t != null && t.renderId == done.id) {
       if (t.waitsForPiece) {
@@ -1631,8 +1624,7 @@ class AppModel extends ChangeNotifier {
         _try = null;
         final genre = activeGenre;
         if (!_editorStillHas(t)) {
-          _statusMessage =
-              '$_statusMessage · Try in a Piece stopped: the '
+          _statusMessage = '$_statusMessage · Try in a Piece stopped: the '
               'editor no longer has that sound';
         } else if (genre != null && genre.id == done.recipe.genre) {
           unawaited(_startTry(genre, t.partKey));
@@ -1640,15 +1632,13 @@ class AppModel extends ChangeNotifier {
       } else if (filled == null) {
         // A newer render is in B already: this one lands late.
         _try = t._ended(late: true);
-        _statusMessage =
-            '${renderLabel(done.id)} done, but a newer render '
+        _statusMessage = '${renderLabel(done.id)} done, but a newer render '
             'is in B';
       } else {
         _try = t._ended();
         final played = _picks[tryKey];
         if (played != null && isXmlPick(played)) {
-          _statusMessage =
-              '${renderLabel(done.id)} done: '
+          _statusMessage = '${renderLabel(done.id)} done: '
               '${_slotName(tryKey!)} plays ${shortSoundName(played)}';
         }
       }
@@ -1720,9 +1710,8 @@ class AppModel extends ChangeNotifier {
     final i = _renders.indexWhere((r) => r.id == id);
     if (i < 0) return;
     _renders[i] = _renders[i].copyWith(kept: kept);
-    _statusMessage = kept
-        ? '${renderLabel(id)} is kept'
-        : '${renderLabel(id)} is no longer kept';
+    _statusMessage =
+        kept ? '${renderLabel(id)} is kept' : '${renderLabel(id)} is no longer kept';
     if (!kept) _applyKeepRule();
     notifyListeners();
     _saveDocumentStateInBackground();
@@ -1827,7 +1816,11 @@ class AppModel extends ChangeNotifier {
         _livePlaying = true;
         notifyListeners();
         await backend.playPiece(
-          pb.Recipe(genre: genre.id, seed: _seed, picks: _workingPicks(genre)),
+          pb.Recipe(
+            genre: genre.id,
+            seed: _seed,
+            picks: _workingPicks(genre),
+          ),
         );
       }
     } catch (e) {
@@ -1860,29 +1853,29 @@ class AppModel extends ChangeNotifier {
   }
 
   AppDocumentState toDocumentState() => AppDocumentState(
-    cardFolder: _cardFolder,
-    setupBindings: Map<int, String>.of(_setupBindings),
-    fxSong: fxSong,
-    editorChannel: _editorChannel,
-    genreId: _genreId,
-    seed: _seed,
-    lengthSeconds: _lengthSeconds,
-    picks: Map<String, String>.of(_picks),
-    xmlPicks: {
-      for (final v in _picks.values)
-        if (_xmlPicks[v] != null) v: _xmlPicks[v]!,
-    },
-    autoRender: _autoRender,
-    audioOutput: _selectedAudioOutput,
-    midiInputs: List<String>.of(_selectedMidiInputs),
-    delugePort: _selectedDelugePort,
-    voiceWarningThreshold: _voiceWarningThreshold,
-    renders: List<RenderRecord>.of(_renders),
-    slotAId: _slotAId,
-    slotBId: _slotBId,
-    ownFiles: saving.own,
-    editorRecovery: editor.recovery,
-  );
+        cardFolder: _cardFolder,
+        setupBindings: Map<int, String>.of(_setupBindings),
+        fxSong: fxSong,
+        editorChannel: _editorChannel,
+        genreId: _genreId,
+        seed: _seed,
+        lengthSeconds: _lengthSeconds,
+        picks: Map<String, String>.of(_picks),
+        xmlPicks: {
+          for (final v in _picks.values)
+            if (_xmlPicks[v] != null) v: _xmlPicks[v]!,
+        },
+        autoRender: _autoRender,
+        audioOutput: _selectedAudioOutput,
+        midiInputs: List<String>.of(_selectedMidiInputs),
+        delugePort: _selectedDelugePort,
+        voiceWarningThreshold: _voiceWarningThreshold,
+        renders: List<RenderRecord>.of(_renders),
+        slotAId: _slotAId,
+        slotBId: _slotBId,
+        ownFiles: saving.own,
+        editorRecovery: editor.recovery,
+      );
 
   Future<void> saveDocumentState() => store.save(toDocumentState());
 
@@ -1898,68 +1891,71 @@ class AppModel extends ChangeNotifier {
 
   /// Full state snapshot as pretty-printed JSON for the `{}` debug panel (spec §8).
   String toDebugJson() => const JsonEncoder.withIndent('  ').convert({
-    'backendStatus': _backendStatus.name,
-    'hello': _hello == null
-        ? null
-        : {
-            'protocolVersion': _hello!.protocolVersion,
-            'engineVersion': _hello!.engineVersion,
-            'firmwareCommit': _hello!.firmwareCommit,
-            'capabilities': _hello!.capabilities,
-          },
-    'voices': _voices,
-    'cpuLoad': _cpuLoad,
-    'underruns': _underruns,
-    'lastFreeze': _lastFreeze?.toJson(),
-    'lastError': _lastError,
-    'restartPlanned': _restartPlanned,
-    'statusMessage': _statusMessage,
-    'cardFolder': _cardFolder,
-    'cardState': _cardState.name,
-    'cardProgress': {'done': _cardProgressDone, 'total': _cardProgressTotal},
-    'catalogCounts': {
-      'synths': _catalog.synths.length,
-      'kits': _catalog.kits.length,
-      'songs': _catalog.songs.length,
-    },
-    'genres': [for (final g in _genres) g.id],
-    'mode': _mode.name,
-    'pieceTab': _pieceTab.name,
-    'pickerOpen': _pickerOpen,
-    'selectedChannel': _selectedChannel,
-    'channelErrors': {
-      for (final e in _channelErrors.entries) '${e.key}': e.value,
-    },
-    'fxSong': fxSong,
-    'fxSongError': _fxSongError,
-    'editorChannel': _editorChannel,
-    'editorChannelApplied': _editorChannelApplied,
-    'editorAllChannels': _editorAllChannels,
-    'editor': {
-      'open': editor.isOpen,
-      'name': editor.name,
-      'sourcePath': editor.sourcePath,
-      'edited': editor.edited,
-      'module': editor.module,
-      'showHidden': editor.showHidden,
-      'hidden': editor.hidden.length,
-    },
-    'auditioningPath': _auditioningPath,
-    'selectedSlotKey': _selectedSlotKey,
-    'ab': _ab,
-    'playheadPositionS': _playheadPositionS,
-    'playingWavPath': _playingWavPath,
-    'livePlaying': _livePlaying,
-    'pendingRenders': _pendingRenders.keys.toList(),
-    'lastRenderFailure': _lastRenderFailure == null
-        ? null
-        : {
-            'id': _lastRenderFailure!.id,
-            'error': _lastRenderFailure!.error,
-            'freezeCode': _lastRenderFailure!.freezeCode,
-          },
-    'document': toDocumentState().toJson(),
-  });
+        'backendStatus': _backendStatus.name,
+        'hello': _hello == null
+            ? null
+            : {
+                'protocolVersion': _hello!.protocolVersion,
+                'engineVersion': _hello!.engineVersion,
+                'firmwareCommit': _hello!.firmwareCommit,
+                'capabilities': _hello!.capabilities,
+              },
+        'voices': _voices,
+        'cpuLoad': _cpuLoad,
+        'underruns': _underruns,
+        'lastFreeze': _lastFreeze?.toJson(),
+        'lastError': _lastError,
+        'restartPlanned': _restartPlanned,
+        'statusMessage': _statusMessage,
+        'cardFolder': _cardFolder,
+        'cardState': _cardState.name,
+        'cardProgress': {
+          'done': _cardProgressDone,
+          'total': _cardProgressTotal,
+        },
+        'catalogCounts': {
+          'synths': _catalog.synths.length,
+          'kits': _catalog.kits.length,
+          'songs': _catalog.songs.length,
+        },
+        'genres': [for (final g in _genres) g.id],
+        'mode': _mode.name,
+        'pieceTab': _pieceTab.name,
+        'pickerOpen': _pickerOpen,
+        'selectedChannel': _selectedChannel,
+        'channelErrors': {
+          for (final e in _channelErrors.entries) '${e.key}': e.value,
+        },
+        'fxSong': fxSong,
+        'fxSongError': _fxSongError,
+        'editorChannel': _editorChannel,
+        'editorChannelApplied': _editorChannelApplied,
+        'editorAllChannels': _editorAllChannels,
+        'editor': {
+          'open': editor.isOpen,
+          'name': editor.name,
+          'sourcePath': editor.sourcePath,
+          'edited': editor.edited,
+          'module': editor.module,
+          'showHidden': editor.showHidden,
+          'hidden': editor.hidden.length,
+        },
+        'auditioningPath': _auditioningPath,
+        'selectedSlotKey': _selectedSlotKey,
+        'ab': _ab,
+        'playheadPositionS': _playheadPositionS,
+        'playingWavPath': _playingWavPath,
+        'livePlaying': _livePlaying,
+        'pendingRenders': _pendingRenders.keys.toList(),
+        'lastRenderFailure': _lastRenderFailure == null
+            ? null
+            : {
+                'id': _lastRenderFailure!.id,
+                'error': _lastRenderFailure!.error,
+                'freezeCode': _lastRenderFailure!.freezeCode,
+              },
+        'document': toDocumentState().toJson(),
+      });
 
   /// Cleanly shuts down subscriptions and the Backend.
   Future<void> disposeAsync() async {

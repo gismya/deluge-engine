@@ -97,7 +97,8 @@ uint32_t be32(const uint8_t* p) {
 	       | static_cast<uint32_t>(p[3]);
 }
 
-// An AIFF COMM chunk's 80-bit IEEE extended sample rate, as a whole number of hertz (0 when it isn't one).
+// An AIFF COMM chunk's 80-bit IEEE extended sample rate in whole hertz, a fraction dropped (0 for a negative rate or
+// one under 1 Hz or of 2^32 Hz and over).
 uint32_t extendedRate(const uint8_t* p) {
 	const int exponent = ((p[0] & 0x7F) << 8 | p[1]) - 16383;
 	uint64_t mantissa = 0;
@@ -153,11 +154,17 @@ bool readAiffFormat(FILE* f, WavFormat* out, std::string* error) {
 			out->bits = be16(comm + 6);
 			out->sampleRate = extendedRate(comm + 8);
 			out->bigEndian = true;
-			if (out->channels == 0 || !(out->bits == 8 || out->bits == 16 || out->bits == 24 || out->bits == 32)) {
+			// As AudioFile::loadFile: 1 or 2 channels, so the frame size (at most 8 bytes) fits blockAlign.
+			if (out->channels != 1 && out->channels != 2) {
+				*error = "an AIFF this doesn't read (the Deluge loads 1 or 2 channels)";
+				return false;
+			}
+			if (!(out->bits == 8 || out->bits == 16 || out->bits == 24 || out->bits == 32)) {
 				*error = "an AIFF format this doesn't read (PCM 8 to 32 bits)";
 				return false;
 			}
-			out->blockAlign = static_cast<uint16_t>(out->channels * (out->bits / 8));
+			const uint32_t frameBytes = uint32_t{out->channels} * (out->bits / 8u);
+			out->blockAlign = static_cast<uint16_t>(frameBytes);
 			haveComm = true;
 		}
 		else if (std::memcmp(chunk, "SSND", 4) == 0) {
@@ -173,7 +180,12 @@ bool readAiffFormat(FILE* f, WavFormat* out, std::string* error) {
 			}
 			out->dataOffset = static_cast<uint64_t>(std::ftell(f));
 			std::fseek(f, 0, SEEK_END);
-			const uint64_t available = static_cast<uint64_t>(std::ftell(f)) - out->dataOffset;
+			const uint64_t fileSize = static_cast<uint64_t>(std::ftell(f));
+			if (out->dataOffset > fileSize) { // fseek goes past the end without complaint
+				*error = "an AIFF file with a broken SSND chunk";
+				return false;
+			}
+			const uint64_t available = fileSize - out->dataOffset;
 			out->frames = std::min<uint64_t>(uint64_t{size} - 8 - offset, available) / out->blockAlign;
 			return true;
 		}
