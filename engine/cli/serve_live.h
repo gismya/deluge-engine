@@ -47,6 +47,7 @@ public:
 	void openSound(const core::OpenSoundRequest& request, std::function<void(core::SoundState)> done) override;
 	void closeSound(std::function<void(bool ok, std::string error)> done) override;
 	void edit(const core::EditRequest& request, std::function<void(core::EditResult)> done) override;
+	void soundState(std::function<void(core::SoundState)> done) override;
 	void writeSound(const std::string& overlayPath,
 	                std::function<void(bool ok, std::string xml, std::string error)> done) override;
 	std::vector<core::CardFile> bootedCardFiles() override;

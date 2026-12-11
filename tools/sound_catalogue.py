@@ -1224,9 +1224,9 @@ class Builder:
                 name = REVERB_SIDECHAIN[var]
                 e = dict(base, name=name, stored_in="song", value_type="number", display=spec["display"])
                 if name.endswith(".sync"):
-                    e.update(range=[0, self.sync_menu_size(cls) - 1],
-                             note="the menu's index into the sync options the Engine reports (the sidechain's "
-                                  "first 10); the song file stores only the syncLevel")
+                    e.update(note=f"one text value `<syncType>:<syncLevel>`, as every sync; the menu offers the "
+                                  f"first {self.sync_menu_size(cls)} options (syncType 0), and the song file stores "
+                                  f"only the syncLevel")
                 else:
                     e.update(range=[0, 50], note="the menu's 0..50; the song file stores the rate table's value")
                 e.update(shown="reverb sidechain volume is not Auto", shown_if=None,
@@ -1290,12 +1290,14 @@ class Builder:
                     e["note"] = note.replace("{A}", "AB"[idx - 1]) if "{A}" in note else note
                 e["not_in_preset"] = e["stored_in"] in ("song", "clip")
                 if e["not_in_preset"]:
-                    # Never saved, so the menu's own value: one rule for all of them.
-                    e["value_type"] = "number"
+                    # Never saved, so the menu's own value: one rule for all of them, but a sync is text as every
+                    # sync is (G30's GUI and E51's Engine).
+                    e["value_type"] = "text" if e["display"] == "sync" else "number"
                     e.pop("stores", None)
                     if e.get("options"):
                         e["range"] = [e["options"][0]["value"], e["options"][-1]["value"]]
-                    e["display_range"] = e["range"]
+                    if e["value_type"] == "number":
+                        e["display_range"] = e["range"]
                 e["cuts_voices"] = bool(spec.get("cuts_voices"))
                 e["pad"] = pads.get(var)
                 e["roll_area"] = self.roll_area(e)
@@ -1538,6 +1540,11 @@ class Builder:
         by_name = {e["name"]: e for e in settings}
         for e in settings:
             e["changes_shown"] = False
+        # The Song reverb's items (spec-v2 §15, not_in_preset, so no shown_if): HPF and LPF show for the Mutable and
+        # Digital models (reverb/hpf.h, lpf.h), the sidechain's other items when its volume isn't Auto.
+        for name in ("song.reverb.model", "song.reverb.compressor.volume"):
+            if name in by_name:
+                by_name[name]["changes_shown"] = True
         for e in settings:
             if e["not_in_preset"] or e.get("shown_if") is None:
                 continue

@@ -211,9 +211,13 @@ std::string fixed(double value, int decimals) {
 	return (n < 0 ? "-" : "") + std::to_string(whole) + (decimals > 0 ? "." + frac : "");
 }
 
+// The editor changed the AudioEngine's reverb, not the Song's (spec-v2 §15): the Song still holds its own.
+bool gReverbTried = false;
+
 // The song's reverb into the AudioEngine's live one (getReverbParamsFromSong(), but the model is set only when it
 // changes: Reverb::setModel() emplaces a fresh, empty reverb even for the same model, which would cut its tail).
 void pushReverb(Song* song) {
+	gReverbTried = false;
 	dsp::Reverb& reverb = AudioEngine::reverb;
 	if (reverb.getModel() != song->model) {
 		reverb.setModel(song->model);
@@ -431,6 +435,16 @@ bool applySongFx(const std::string& path, std::string* error) {
 } // namespace
 
 namespace detail {
+
+void markSongReverbTried() {
+	gReverbTried = true;
+}
+
+void restoreSongReverb() {
+	if (gReverbTried && currentSong != nullptr) {
+		pushReverb(currentSong);
+	}
+}
 
 void resetSongFx() {
 	std::string unused;

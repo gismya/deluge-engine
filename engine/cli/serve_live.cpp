@@ -222,6 +222,17 @@ void ServeLive::edit(const core::EditRequest& request, std::function<void(core::
 	pump->post([this, request, done = std::move(done)] { done(engine_.edit(request)); });
 }
 
+void ServeLive::soundState(std::function<void(core::SoundState)> done) {
+	pump::Pump* pump = running_.load(std::memory_order_acquire);
+	if (pump == nullptr) {
+		core::SoundState s;
+		s.error = "the live Engine isn't running";
+		done(std::move(s));
+		return;
+	}
+	pump->post([this, done = std::move(done)] { done(engine_.soundState()); });
+}
+
 void ServeLive::writeSound(const std::string& overlayPath, std::function<void(bool, std::string, std::string)> done) {
 	pump::Pump* pump = running_.load(std::memory_order_acquire);
 	if (pump == nullptr) {

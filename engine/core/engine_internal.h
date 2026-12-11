@@ -67,6 +67,11 @@ void resetSongFx();
 // The blank song's Song FX with `path`'s song-level part read on top. On failure (false, with why) the blank song's
 // apply. Yields to the scheduler (card reads, and freeing the scratch song), never with the Song FX half applied.
 bool readFxSong(const std::string& path, std::string* error);
+// The editor tried another Song reverb (spec-v2 §15, E51): the AudioEngine's reverb differs from the Song's own.
+void markSongReverbTried();
+// Puts the Song's own reverb back into the AudioEngine after markSongReverbTried(); nothing otherwise. Applying Song
+// FX (resetSongFx, readFxSong) puts it back too.
+void restoreSongReverb();
 // What the song's Song FX are now, as key=value lines (Engine::songFxSummary).
 std::string songFxSummary();
 

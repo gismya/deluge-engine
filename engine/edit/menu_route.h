@@ -29,16 +29,20 @@ struct MenuSettingInfo {
 	int32_t source;           // the oscillator or modulator the item belongs to (0 or 1): isRelevant()'s whichThing
 	bool changesShown;        // spec-v2 §5.4's first pass
 	bool cutsVoices;          // the menu kills the Sound's voices when it changes
-	bool notInPreset;         // the Song's and clip's items (E51)
+	bool notInPreset;         // the Song's and clip's items
 	const char* hiddenReason; // nullptr for a Setting that always shows
 	bool menuRoute;           // a CATALOGUE_MENU row the Engine has a codec for (settable and readable here)
+	// A not_in_preset item the user may try (spec-v2 §15, E51): the Song's reverb and the clip's two bend ranges. Its
+	// value is the menu's own; the preset never holds it.
+	bool tryUnsaved;
 };
 
 size_t menuSettingCount();
 const MenuSettingInfo& menuSetting(size_t i);
 
-// Setting i's stored value (spec-v2 §5.3) read from the firmware's fields, as the writer writes it. False for a
-// Setting this route doesn't read (params, cables, read-only and not-in-preset items).
+// Setting i's stored value (spec-v2 §5.3) read from the firmware's fields, as the writer writes it; for a tryUnsaved
+// item, the menu's value. False for a Setting this route doesn't read (params, cables, read-only items and the
+// not-in-preset items §15 doesn't bring back).
 bool menuRead(const MenuTarget& target, size_t i, core::EditValue* out);
 
 // Sets Setting i to `want` through its menu item: SoundEditor::setup on it, setValue, selectEncoderAction, so the
