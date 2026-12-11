@@ -3,7 +3,9 @@
 # Add an entry only with its reason here and in docs/implementation-notes/build.md ("Sanitizers").
 
 # freeverb.cpp:90 and on (Freeverb::update) convert INT32_MAX-scaled floats to int32: (float)INT32_MAX is 2^31, out
-# of range. ARMv7's vcvt and arm64's fcvtzs both saturate to INT32_MAX.
+# of range. It fires at reverb width 0, the menu's minimum (reverb/width.h): wet2 = 1.0f * (float)INT32_MAX = 2^31.
+# ARMv7's vcvt and arm64's fcvtzs both saturate to INT32_MAX. Not F11's bug (F11 fixed reads of unset members): the
+# entry stays until the firmware clamps wet2.
 [float-cast-overflow]
 src:*/src/deluge/dsp/reverb/freeverb/freeverb.cpp
 
