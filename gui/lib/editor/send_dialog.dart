@@ -76,8 +76,9 @@ class SendClashDialog extends StatelessWidget {
   }
 }
 
-/// The preset bar's Send to Deluge (spec-v2 §11.11): the button, then a
-/// short progress indicator while a send runs, then "Sent".
+/// The preset bar's Send to Deluge (spec-v2 §11.11): the button, and a
+/// short progress indicator in its place while a send runs. "Sent" is
+/// [SentTag], beside the file.
 class SendButton extends StatelessWidget {
   const SendButton({super.key, required this.model, required this.short});
 
@@ -90,10 +91,9 @@ class SendButton extends StatelessWidget {
   Widget build(BuildContext context) => ListenableBuilder(
     listenable: model.delugeSend,
     builder: (context, _) {
-      final t = AppTokens.of(context);
       final send = model.delugeSend;
       final e = model.editor;
-      if (send.busy) return _Sending(progress: send.progress);
+      if (send.busy) return _Sending(progress: send.progress, short: short);
       final String tooltip;
       if (e.sourcePath.isEmpty) {
         tooltip = 'Save the sound first: Send sends its file';
@@ -102,23 +102,40 @@ class SendButton extends StatelessWidget {
       } else {
         tooltip = 'Send ${e.sourcePath} to the Deluge over MIDI';
       }
-      return Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          AppButton(
-            short ? 'Send' : 'Send to Deluge',
-            key: const ValueKey('editor-send'),
-            icon: Icons.send_to_mobile_outlined,
-            tooltip: tooltip,
-            onTap: send.canSend
-                ? () => unawaited(sendToDeluge(context, model))
-                : null,
-          ),
-          if (send.sent) ...[
-            const SizedBox(width: 6),
-            Tag('Sent', key: const ValueKey('editor-sent'), color: t.ok),
-          ],
-        ],
+      return AppButton(
+        short ? 'Send' : 'Send to Deluge',
+        key: const ValueKey('editor-send'),
+        icon: Icons.send_to_mobile_outlined,
+        tooltip: tooltip,
+        onTap: send.canSend
+            ? () => unawaited(sendToDeluge(context, model))
+            : null,
+      );
+    },
+  );
+}
+
+/// "Sent" beside the sound's file once it reached the Deluge, until another
+/// sound opens. A status of the file, so not in the bar's button row, where
+/// it pushed Redo out of sight (G36).
+class SentTag extends StatelessWidget {
+  const SentTag({super.key, required this.model});
+
+  final AppModel model;
+
+  @override
+  Widget build(BuildContext context) => ListenableBuilder(
+    listenable: model.delugeSend,
+    builder: (context, _) {
+      if (!model.delugeSend.sent) return const SizedBox.shrink();
+      final t = AppTokens.of(context);
+      // No taller than the file's line, so the name doesn't move.
+      return Padding(
+        padding: const EdgeInsets.only(left: 6),
+        child: SizedBox(
+          height: t.cap.fontSize! * t.cap.height!,
+          child: Tag('Sent', key: const ValueKey('editor-sent'), color: t.ok),
+        ),
       );
     },
   );
@@ -126,9 +143,12 @@ class SendButton extends StatelessWidget {
 
 /// A send under way: a small ring that fills, and the share sent.
 class _Sending extends StatelessWidget {
-  const _Sending({required this.progress});
+  const _Sending({required this.progress, required this.short});
 
   final double progress;
+
+  /// Only the share, no wider than Send, for a narrow bar (G36).
+  final bool short;
 
   @override
   Widget build(BuildContext context) {
@@ -155,7 +175,12 @@ class _Sending extends StatelessWidget {
             ),
           ),
           const SizedBox(width: 8),
-          Text('Sending ${(progress * 100).round()}%', style: t.bodyM),
+          Text(
+            short
+                ? '${(progress * 100).round()}%'
+                : 'Sending ${(progress * 100).round()}%',
+            style: t.bodyM,
+          ),
         ],
       ),
     );
