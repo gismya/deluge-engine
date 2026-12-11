@@ -569,7 +569,7 @@ class FakeKit {
         if (set.xml.isEmpty) return refused('set_drums needs at least one drum');
         final drums = <_FakeDrum>[];
         for (final xml in set.xml) {
-          final parsed = _readDrum(xml);
+          final parsed = _readDrum(xml, samples);
           if (parsed == null) return refused('not a drum');
           drums.add(parsed);
         }
