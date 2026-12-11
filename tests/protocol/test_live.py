@@ -621,6 +621,24 @@ class LivePieceTests(unittest.TestCase):
             live.send(note(10, 36, True))
             live.heartbeats_until(lambda h: h.voices > 0, timeout=10)
             live.send(note(10, 36, False))
+            live.heartbeats_until(lambda h: h.voices == 0, timeout=30)
+            # #227: a Setup refused as a whole, before a Piece and while it plays, never comes back after it: the
+            # refusal answers StopPiece, and the Kit plays again.
+            twice = live.apply((1, SINE), (1, SINE))
+            self.assertTrue(all(not ok and "twice" in why for _, ok, why in twice), twice)
+            self.play_piece(live, seed=4)
+            live.heartbeats_until(lambda h: h.voices > 0, timeout=STEP_TIMEOUT_S)
+            live.send(setup((2, DUB), (2, SINE)))
+            live.send(pb.ToEngine(stop_piece=pb.StopPiece()))
+            applied = live.recv_until(lambda m: kind(m) == "setup_applied", timeout=STEP_TIMEOUT_S)
+            self.assertEqual([(r.channel, r.ok) for r in applied.setup_applied.results], [(2, False), (2, False)])
+            self.assertIn("twice", applied.setup_applied.results[0].error)
+            answered = len(live.seen)
+            live.heartbeats_until(lambda h: h.voices == 0, timeout=30)
+            live.send(note(10, 36, True))
+            live.heartbeats_until(lambda h: h.voices > 0, timeout=10)
+            live.send(note(10, 36, False))
+            self.assertFalse([m for m in live.seen[answered:] if kind(m) == "setup_applied"])  # the reload sends none
             self.assertFalse([m for m in live.seen if kind(m) == "freeze"])
             self.assertEqual(live.client.shutdown(timeout=20.0), 0)
 

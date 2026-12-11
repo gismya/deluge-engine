@@ -132,6 +132,7 @@ void ServeLive::setSetup(const server::LiveSetup& setup, std::function<void(serv
 	pump::Pump* pump = running_.load(std::memory_order_acquire);
 	if (pump == nullptr) {
 		server::LiveSetupResult results;
+		results.refused = true;
 		for (const server::LiveBinding& b : setup.bindings) {
 			results.bindings.push_back({b.channel, false, "the live Engine isn't running"});
 		}
@@ -149,7 +150,8 @@ void ServeLive::setSetup(const server::LiveSetup& setup, std::function<void(serv
 		    engine_.setSetup(request, setup.fxSong, static_cast<int32_t>(setup.editorChannel));
 		server::LiveSetupResult results;
 		if (!r.ok) {
-			// Nothing changed: the editor listens where it did.
+			// Nothing changed: the editor listens where it did, and the LiveHandler keeps the Setup it had (#227).
+			results.refused = true;
 			const core::SetupState now = engine_.setupState();
 			results.editorChannel = static_cast<uint32_t>(std::max<int32_t>(now.editorChannel, 0));
 			results.editorAllChannels = now.editorAllChannels;
