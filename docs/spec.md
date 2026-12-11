@@ -486,6 +486,7 @@ Piece Parity is local only. CI checks that a Piece on `pack/` content renders th
 
 - **Culling and direness.** On the Deluge, CPU load drops voices and switches oscillators, interpolation and the ladder filter to cheaper versions (`oscillator.cpp:74`, `sample_controls.cpp:37`, `lpladder.cpp:69`). The virtual clock keeps direness at 0 in the Engine. v1 has no culling and reports the voice count, live and as each Render's peak. A dense Piece may sound richer in the Engine than on the Deluge. The user accepted that. The GUI highlights a Render whose peak passes a threshold the user sets (§8).
 - **Card writes** are dropped (§3.6).
+- **MIDI routing is ignored.** On a Deluge, `GENERATIVE/MIDI OUT.XML` (firmware #588) turns a routed Part into a MIDI track that plays through DIN, and the host drops DIN output. So the Engine sends `midi_out clear` before Perform's entry (`engine/cli/piece_entry.txt`), and every Part plays as sound, in `render --piece` and in live Pieces. The card's file stays as it is. (pin-F10, #237)
 - **MIDI timing** jitters by up to one buffer (§3.8).
 - **Render window:** checked by the Parity tools (§9.1).
 - **FMA and denormals:** not audible. `-ffp-contract=off` and FZ (§3.3) keep the Engine close anyway.

@@ -43,6 +43,9 @@ is in [piece-parity.md](piece-parity.md); serve's worker handling in [protocol-s
   Setup's instruments, and `setup.cpp`'s bookkeeping would point at freed memory. (E19)
 - **The live entry starts in Song view,** where a second SHIFT+SONG lands in GENERATIVE's menu, so it sends
   `piece_entry.txt` from its `#@ song-view` marker on. (E19)
+- **Perform's entry reads the card's `GENERATIVE/MIDI OUT.XML` once and `reset settings` re-arms that read,** so a
+  routed Part turns into a silent MIDI track unless `midi_out clear` comes after any `reset settings` and before the
+  entry. A card's `GENERATIVE/` folder alone moves a Piece's start by a few samples. (pin-F10)
 - **`reset recipe` right after a leave can answer `refused why=busy`:** ask again (every 0.3 s, up to 10 s). (E19)
 - **A failed leave must let go of BACK.** Perform opens its leave menu from a BACK *hold*, so a held BACK makes the
   next leave's press no new press (`backHeld_`). (E27)

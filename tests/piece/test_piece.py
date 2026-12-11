@@ -17,6 +17,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT))
+from tools import cc0_card  # noqa: E402
 from tools.parity import piece, tempo_grid  # noqa: E402
 FIRMWARE = Path(os.environ.get("DELUGE_FIRMWARE_DIR", ROOT / "firmware"))  # tools/check.py --firmware-dir
 PACK = FIRMWARE / "pack"
@@ -60,8 +61,8 @@ def pick_args(picks):
     return args
 
 
-def render_piece(cache, out, *extra, seed=SEED, length=LENGTH_S, picks=PICKS, genre=GENRE):
-    cmd = [str(engine_binary()), "render", "--piece", "--card", str(PACK), "--card-cache", str(cache),
+def render_piece(cache, out, *extra, seed=SEED, length=LENGTH_S, picks=PICKS, genre=GENRE, card=PACK):
+    cmd = [str(engine_binary()), "render", "--piece", "--card", str(card), "--card-cache", str(cache),
            "--genre", genre, "--seed", str(seed), "--length", str(length), "--audio", "null",
            *pick_args(picks), "--out", str(out), *extra]
     return subprocess.run(cmd, capture_output=True, text=True, timeout=RENDER_TIMEOUT_S)
@@ -334,6 +335,44 @@ class PieceFailureTest(unittest.TestCase):
         self.assertEqual(r.returncode, 1, r.stderr[-1000:])
         self.assertIn("refused", r.stderr)
         self.assertFalse(out.exists())
+
+
+# A Deluge's MIDI routing file (firmware #588): drums, bass and chords to MIDI channels. On a Deluge those Parts become
+# MIDI tracks; the host drops DIN output (spec-v2 §7.1), so the Engine ignores the file and plays every Part as sound.
+MIDI_OUT_XML = """<?xml version="1.0" encoding="UTF-8"?>
+<midiOut>
+	<route
+		row="drums"
+		channel="10" />
+	<route
+		row="bass"
+		channel="2" />
+	<route
+		row="chords"
+		channel="3" />
+</midiOut>
+"""
+
+
+class MidiRoutingFileTest(unittest.TestCase):
+    def test_a_card_s_midi_routing_file_changes_no_sample(self):
+        if not engine_binary().exists():
+            self.skipTest(f"no {engine_binary()}")
+        with tempfile.TemporaryDirectory(prefix="deluge-midi-out-") as tmp:
+            outs = {}
+            for routed in (False, True):
+                card = Path(tmp, f"card-{routed}")
+                cc0_card.make_card(PACK, card)
+                # Both cards get the folder: its presence alone moves the Piece's start by a few samples.
+                (card / "GENERATIVE").mkdir(exist_ok=True)
+                if routed:
+                    (card / "GENERATIVE" / "MIDI OUT.XML").write_text(MIDI_OUT_XML)
+                out = Path(tmp, f"piece-{routed}.wav")
+                r = render_piece(Path(tmp, f"cache-{routed}"), out, length=10, card=card)
+                self.assertEqual(r.returncode, 0, r.stderr[-3000:])
+                outs[routed] = out.read_bytes()
+            self.assertTrue(outs[True] == outs[False], "a routed Part went silent: the Engine read MIDI OUT.XML")
+            self.assertEqual((card / "GENERATIVE" / "MIDI OUT.XML").read_text(), MIDI_OUT_XML, "the card's file stays")
 
 
 class ProbeRouteTest(unittest.TestCase):

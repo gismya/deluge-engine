@@ -19,6 +19,11 @@ button SHIFT up
 wait 1500
 
 #@ song-view: the live Engine's entry starts here (E19): Setup mode and a left Perform are in Song view already
+# The Engine ignores the card's GENERATIVE/MIDI OUT.XML and plays every Part as sound (spec-v2 §7.1): Perform's entry
+# reads the file once (firmware #588) and makes a routed Part a MIDI track, whose DIN output the host drops. `midi_out
+# clear` marks the routing loaded with every row OFF, in memory only. "reset settings" would re-arm the read, so it
+# must come before this line.
+midi_out clear
 # SHIFT+SONG in Song view opens GENERATIVE over it
 button SHIFT down
 wait 100

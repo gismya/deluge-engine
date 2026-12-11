@@ -63,13 +63,13 @@ songfx   song FX Parity (E18, E37, tools/parity/songfx.py). Presets with a rever
          and parity/songfx-report.md; the smoke tier gates both in CI). --fx-only runs or stores only the FX-song set.
 
 resave   the re-save gate (spec-v2 §12, E46, tools/parity/saved.py), Engine only: per synth, open, save, open the saved
-         file, save again, and compare the two saves' bytes; only the arp's notePattern value may differ (every load
-         draws a new one). By default (the check): every CC0 pack/ synth, the same with the scripted edit session
-         (saved.SESSION) before the first save, and the saved card's synths (tests/fixtures/saved-card). Exits 1 if
-         any differs or fails. --card FOLDER: every synth on that card folder instead (or --preset, card paths on
-         it), such as the factory card, locally; --save-card DIR also clones the card folder to DIR (outside the
-         repo) with each synth replaced by its first save, for `check --card DIR --all --synths-only` (the full tier
-         on saved files). The report (names, counts and line numbers only) in ~/.cache/deluge-engine/parity/NAME/.
+         file, save again, and compare the two saves' bytes: any byte that differs fails. By default (the check): every
+         CC0 pack/ synth, the same with the scripted edit session (saved.SESSION) before the first save, and the saved
+         card's synths (tests/fixtures/saved-card). Exits 1 if any differs or fails. --card FOLDER: every synth on that
+         card folder instead (or --preset, card paths on it), such as the factory card, locally; --save-card DIR also
+         clones the card folder to DIR (outside the repo) with each synth replaced by its first save, for `check --card
+         DIR --all --synths-only` (the full tier on saved files). The report (names, counts and line numbers only) in
+         ~/.cache/deluge-engine/parity/NAME/.
 saved-sound
          the edited sound against its saved file (spec-v2 §12), Engine against Engine: per synth (default: every CC0
          pack/ synth whose samples are on pack/), the live-edited Editor sound against the saved file reloaded, under
