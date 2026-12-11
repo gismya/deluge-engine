@@ -37,7 +37,8 @@ on the host, and building against a firmware other than the pin.
   on everywhere with `-fno-sanitize-recover`. Each entry is a place where the firmware relies on what both the
   Deluge's Cortex-A9 and arm64 do; add a new one with its reason here and in the ignorelist. (E1)
   - `freeverb.cpp`, `float-cast-overflow`: `Freeverb::update` converts `INT32_MAX`-scaled floats to `int32`; both CPUs
-    saturate.
+    saturate. It fires at reverb width 0 (the menu's minimum, `reverb/width.h`): `wet2 = 1.0f * (float)INT32_MAX`
+    is 2^31. F11 doesn't change that, so the entry stays until the firmware clamps `wet2`.
   - `fatfs/ff.c`, `alignment`: `ld_word` and siblings load `WORD`/`DWORD` at any byte offset.
   - `auto_param.cpp`, `alignment`: compares an XML value's first two chars with "0x" through a `uint16_t*`.
   - `sample_low_level_reader.cpp`, `alignment` and `pointer-overflow`: `readSamplesNative` loads 16/24-bit PCM
