@@ -125,7 +125,7 @@ class RollServeTests(unittest.TestCase):
 
             # No sound open: refused by its id.
             live.send(engine_client.roll_message("n", "pad", area="filter"))
-            self.assertEqual(live.rolled("n").roll_failed.error, "no sound is open in the editor")
+            self.assertEqual(live.rolled("n").roll_failed.error, "no sound is open")
 
             live.send(engine_client.roll_message("w", "pad", roll_number=2))
             whole = live.rolled("w").roll_done

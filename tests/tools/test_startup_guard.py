@@ -92,47 +92,54 @@ class StartupGuard(unittest.TestCase):
 
     def test_a_changed_body_fails_and_update_accepts_it(self):
         with tempfile.TemporaryDirectory() as d:
-            src, stored = Path(d) / "deluge.cpp", Path(d) / "hashes.json"
-            src.write_text(DELUGE_CPP)
-            self.assertEqual(startup_guard.main(["--source", str(src), "--hashes", str(stored), "--update"]), 0)
-            self.assertEqual(startup_guard.main(["--source", str(src), "--hashes", str(stored)]), 0)
-            src.write_text(DELUGE_CPP.replace("functionsInit();", "functionsInit();\n\tpicSetup();"))
-            self.assertEqual(startup_guard.main(["--source", str(src), "--hashes", str(stored)]), 1)
-            # The function that didn't change keeps its hash.
-            before = json.loads(stored.read_text())["registerTasks"]
-            startup_guard.main(["--source", str(src), "--hashes", str(stored), "--update"])
-            self.assertEqual(json.loads(stored.read_text())["registerTasks"], before)
-
-    def test_the_pinned_firmware_matches_the_stored_hashes(self):
-        firmware = Path(os.environ.get("DELUGE_FIRMWARE_DIR", ROOT / "firmware"))  # tools/check.py --firmware-dir
-        r = subprocess.run([sys.executable, str(ROOT / "tools/startup_guard.py"), "--source",
-                            str(firmware / "src/deluge/deluge.cpp")], capture_output=True, text=True)
-        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+            firmware, stored = Path(d) / "fw", Path(d) / "hashes.json"
+            (firmware / "src").mkdir(parents=True)
+            (firmware / "src/deluge.cpp").write_text(DELUGE_CPP)
+            copy = {"host": "my/startup.cpp", "hashes": str(stored),
+                    "follows": [("src/deluge.cpp", "deluge_main"), ("src/deluge.cpp", "registerTasks")]}
+            args = ["--copy", "test", "--firmware-dir", str(firmware)]
+            with unittest.mock.patch.dict(startup_guard.COPIES, {"test": copy}):
+                self.assertEqual(startup_guard.main(args + ["--update"]), 0)
+                self.assertEqual(startup_guard.main(args), 0)
+                (firmware / "src/deluge.cpp").write_text(DELUGE_CPP.replace("functionsInit();",
+                                                                            "functionsInit();\n\tpicSetup();"))
+                err = io.StringIO()
+                with contextlib.redirect_stderr(err):
+                    self.assertEqual(startup_guard.main(args), 1)
+                self.assertIn("deluge_main (src/deluge.cpp) changed", err.getvalue())
+                self.assertNotIn("registerTasks", err.getvalue())
+                # The function that didn't change keeps its hash.
+                before = json.loads(stored.read_text())["registerTasks"]
+                startup_guard.main(args + ["--update"])
+                self.assertEqual(json.loads(stored.read_text())["registerTasks"], before)
 
     def test_the_pinned_firmware_matches_every_copys_hashes(self):
-        """Each small host copy (spec-v2 §2) against the firmware text it follows, as check.py's guards step runs
-        it."""
-        firmware = Path(os.environ.get("DELUGE_FIRMWARE_DIR", ROOT / "firmware"))
-        self.assertIn("fx-song", startup_guard.COPIES)
+        """The startup list (spec §3.4) and each small host copy (spec-v2 §2) against the firmware text it follows, as
+        check.py's guards step runs it."""
+        firmware = Path(os.environ.get("DELUGE_FIRMWARE_DIR", ROOT / "firmware"))  # tools/check.py --firmware-dir
+        self.assertTrue({"startup", "fx-song"} <= set(startup_guard.COPIES))
         for name in startup_guard.COPIES:
             with self.subTest(copy=name):
                 r = subprocess.run([sys.executable, str(ROOT / "tools/startup_guard.py"), "--copy", name,
                                     "--firmware-dir", str(firmware)], capture_output=True, text=True, timeout=60)
                 self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
 
-    def test_a_copy_names_itself_and_its_update_command(self):
+    def test_with_no_copy_named_it_checks_every_one_and_update_needs_one(self):
         with tempfile.TemporaryDirectory() as d:
-            src, stored = Path(d) / "minder.cpp", Path(d) / "copy.json"
-            src.write_text(DELUGE_CPP)
-            args = ["--source", str(src), "--hashes", str(stored), "--function", "other", "--host", "my/copy.cpp"]
-            self.assertEqual(startup_guard.main(args + ["--update"]), 0)
-            self.assertEqual(set(json.loads(stored.read_text())), {"other", "checked_at_firmware"})
-            src.write_text(DELUGE_CPP.replace("void other() {}", "void other() { x(); }"))
-            r = subprocess.run([sys.executable, str(ROOT / "tools/startup_guard.py"), *args], capture_output=True,
-                               text=True, timeout=60)
-            self.assertEqual(r.returncode, 1)
-            self.assertIn("my/copy.cpp", r.stderr)
-            self.assertIn("--function other --host 'my/copy.cpp' --update", r.stderr)
+            firmware = Path(d) / "fw"
+            (firmware / "src").mkdir(parents=True)
+            (firmware / "src/deluge.cpp").write_text(DELUGE_CPP)
+            copies = {name: {"host": "my/copy.cpp", "hashes": str(Path(d) / f"{name}.json"),
+                             "follows": [("src/deluge.cpp", "other")]} for name in ("a", "b")}
+            with unittest.mock.patch.dict(startup_guard.COPIES, copies, clear=True):
+                self.assertEqual(startup_guard.main(["--copy", "a", "--firmware-dir", str(firmware), "--update"]), 0)
+                err = io.StringIO()
+                with contextlib.redirect_stderr(err):
+                    self.assertEqual(startup_guard.main(["--firmware-dir", str(firmware)]), 1)  # b has no hashes
+                    with self.assertRaises(SystemExit):
+                        startup_guard.main(["--firmware-dir", str(firmware), "--update"])
+                self.assertIn("--copy b --update", err.getvalue())
+                self.assertNotIn("--copy a ", err.getvalue())
 
     def test_a_qualified_name_and_an_overload(self):
         self.assertTrue(startup_guard.function_text(SONG_CPP, "Song::readFromFile")

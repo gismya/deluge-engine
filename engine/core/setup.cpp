@@ -519,7 +519,7 @@ bool takeEditorInstrument(Instrument* fresh, const std::string& path, std::strin
 
 // The Deluge's own new synth, not yet in the song. A small host copy (spec-v2 §2) of the synth steps of
 // InstrumentClipMinder::createNewInstrument (model/clip/instrument_clip_minder.cpp, firmware 775637caf; the text-hash
-// guard engine/roll/blank_synth_hashes.json covers it): createNewInstrument with a ParamManager, the SYNTHS folder,
+// guard engine/core/blank_synth_hashes.json covers it): createNewInstrument with a ParamManager, the SYNTHS folder,
 // setupAsBlankSynth (not DX), the ParamManager backed up in the song for the clip link() makes, and the flags it sets.
 // The UI's parts (an unused slot's name, the popup, the action log, the clip swap) aren't the sound's.
 Instrument* newBlankSynth(std::string* error) {

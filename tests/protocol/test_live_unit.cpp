@@ -1735,11 +1735,11 @@ void testTryInPiece() {
 
 	// Before the card, and with no sound open: RenderFailed with the GUI's wording, nothing passed on.
 	rig.send(editorRender("R0"));
-	CHECK(failed("R0", "no sound is open in the editor"));
+	CHECK(failed("R0", "no sound is open"));
 	rig.setCard("/cards/pack");
 	CHECK(rig.waitBooted());
 	rig.send(editorRender("R1"));
-	CHECK(failed("R1", "no sound is open in the editor"));
+	CHECK(failed("R1", "no sound is open"));
 	CHECK(rig.next.count(epb::ToEngine::kRenderPiece) == 0);
 
 	// The sound as it is at the request: Edit 1 is in it, Edit 2 (after it) isn't.
@@ -1822,7 +1822,7 @@ void testTryInPiece() {
 	close.mutable_close_sound();
 	rig.send(close);
 	rig.send(editorRender("R6"));
-	CHECK(failed("R6", "no sound is open in the editor"));
+	CHECK(failed("R6", "no sound is open"));
 }
 
 int main() {

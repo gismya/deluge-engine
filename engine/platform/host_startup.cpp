@@ -1,6 +1,7 @@
 // Headless firmware startup (spec §3.4): replaces deluge_main() without PIC/OLED-DMA/USB/startup-song waits,
 // then hands off to the firmware's own scheduler (registerTasks + startTaskManager).
-// Checked against firmware/src/deluge/deluge.cpp by tools/startup_guard.py (hashes in startup_hashes.json).
+// Checked against firmware/src/deluge/deluge.cpp by tools/startup_guard.py --copy startup (hashes in
+// startup_hashes.json).
 #include "OSLikeStuff/scheduler_api.h"
 #include "OSLikeStuff/task_scheduler/task_scheduler.h"
 #include "gui/ui_timer_manager.h"

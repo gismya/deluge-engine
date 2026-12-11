@@ -6,9 +6,11 @@
 // legacy `songCompressor` are read inline in Song::readFromFile, with no function of their own to call, so they are
 // read here tag by tag as it reads them. It stops at the first clip or instrument tag: nothing of those is read,
 // nothing loads.
-// readSongFxInto, readReverb, readLegacyCompressor, bpmOf and pushReverb are small host copies (spec-v2 §2): the
-// text-hash guard engine/core/fx_song_hashes.json (tools/startup_guard.py --copy fx-song) covers the firmware code each
-// follows, and its note says what of Song::readFromFile it doesn't.
+// readSongFxInto, readReverb, readLegacyCompressor, bpmOf and pushReverb are small host copies (spec-v2 §2) of
+// Song::readFromFile (model/song/song.cpp), Song::calculateBPM (model/song/song.h) and
+// AudioEngine::getReverbParamsFromSong (processing/engines/audio_engine.cpp), at firmware fc5aa8f67: the text-hash
+// guard engine/core/fx_song_hashes.json (tools/startup_guard.py --copy fx-song) covers the firmware code each follows,
+// and its note says what of Song::readFromFile it doesn't.
 //
 // The file is read into a scratch blank song, not the live one: reading yields on card reads, and the live song
 // mustn't play half a change, or the blank defaults in between. Then every Song FX setting and param is copied onto

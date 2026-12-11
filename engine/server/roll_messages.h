@@ -2,9 +2,10 @@
 // RollFailed. Portable: no firmware.
 #pragma once
 
-#include "proto/engine.pb.h"
 #include "core/engine.h"
+#include "proto/engine.pb.h"
 #include "roll/metrics.h"
+#include "server/render_messages.h"
 
 #include <cstdint>
 #include <string>
@@ -16,11 +17,10 @@ namespace deluge::engine::server {
 // its ranges draw in (spec-v2 §8.5).
 proto::FromEngine templatesMessage();
 
+// How `serve` starts a roll worker: as a render worker (its extraArgs are `serve --test-roll-arg`), plus the base.
 struct RollWorkerSetup {
-	std::string cardFolder;
-	std::string cardCacheDir;
-	std::vector<std::string> extraArgs; // `serve --test-roll-arg`
-	std::string basePath;               // an area roll's base: the Editor sound's XML in a file; empty: none
+	WorkerSetup worker;
+	std::string basePath; // an area roll's base: the Editor sound's XML in a file; empty: none
 };
 
 // The roll worker's arguments: `roll --card FOLDER --template ID --roll N --frames ID [--area A --base FILE]
@@ -30,8 +30,6 @@ bool rollWorkerArgs(const proto::Roll& msg, uint32_t rollNumber, const RollWorke
                     std::vector<std::string>* args, std::string* error);
 // Why a Roll can't run before any base is written (the template and area checks of rollWorkerArgs): empty when it can.
 std::string rollRequestProblem(const proto::Roll& msg);
-// The GUI's wording (G26, spec-v2 §10.5): an area roll with no Editor sound.
-inline constexpr const char* kNoEditorSound = "no sound is open in the editor";
 
 // `areaEdit`: an area roll's edit (RollDone.area_edit, spec-v2 §8.5), a non-drag Edit; null for a whole roll.
 proto::FromEngine rollDoneMessage(const std::string& id, const std::string& templateId, uint32_t rollNumber,
