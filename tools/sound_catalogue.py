@@ -79,7 +79,8 @@ catalogue/sound-menu.json, the schema (schema 1):
   - `changes_shown`: another Setting's `shown_if` reads it, so an edit applies it first (spec-v2 §5.4's first pass).
   - `route`: `patched`, `unpatched`, `cable`, `menu`, `loop_point` (E53: a sample marker, set on the oscillator's
     SampleHolder as the marker editor does), `sample_file` (E53: the oscillator's file, loaded as the sample browser
-    loads it; also its read-only range count) or `dx7` (E54); `read_only` and `read_only_reason` for a Setting no
+    loads it; also its read-only range count) or `dx7` (E54: a DX7 voice parameter, set as the DX7 parameter
+    editor sets it, or the engine mode as its menu sets it); `read_only` and `read_only_reason` for a Setting no
     route sets (yet). `per_name` in CLASSES: what differs for one of a class's names.
   - `roll_area`: `oscillators`, `filter`, `envelopes`, `modulation`, `fx` (§8.5), or null: no area roll draws it.
     The null ones are what §8.2 fixes (volume, synth mode, voice mode and polyphony, the arp), the rest of Master,
@@ -471,14 +472,15 @@ CLASSES: dict[str, dict] = {
     "menu_item::EditName": dict(kind="action", not_setting="an action: renames the track or clip"),
     "osc::AudioRecorder": dict(kind="action", not_setting="an action: records audio into the oscillator"),
     "DxBrowseMenu": dict(kind="dx7", not_setting="an action: loads a DX7 voice from a .syx file (E54)"),
-    "DxGlobalParams": dict(kind="dx7", names=["osc{n}.dx7patch"], route="dx7", value_type="text", display="text",
-                           read_only="the DX7 subtree comes with E54", shown="oscillator type DX7",
-                           hidden="Only a DX7 oscillator",
-                           note="the 156 bytes of the DX7 voice as one hex string; E54 splits it into Settings"),
+    # The DX7 voice (E54, spec-v2 §13.4): one Setting per DX7 parameter, which Builder.dx7_entries makes from the
+    # DX7 parameter editor (DxParam, gui/menu_item/dx/param.cpp), the item this one opens.
+    "DxGlobalParams": dict(kind="dx7", dx7_params=True, route="dx7", display="int", shown="oscillator type DX7",
+                           hidden="Only a DX7 oscillator"),
     "DxEngineSelect": dict(kind="dx7", names=["osc{n}.dx7enginemode"], route="dx7", display="enum",
                            labels=["auto", "modern", "vintage"],  # drawPixelsForOled's item names; no getOptions()
-                           read_only="the DX7 subtree comes with E54", shown="oscillator type DX7",
-                           hidden="Only a DX7 oscillator"),
+                           shown="oscillator type DX7", hidden="Only a DX7 oscillator",
+                           note="set as the menu sets it (DxPatch::setEngineMode); auto picks the engine from the "
+                                "algorithm and feedback only when the mode is set, as on the Deluge"),
 }
 
 # "Shown when" as a Python expression, per class whose `shown` isn't "always" (they show for every state). The test
@@ -571,8 +573,20 @@ EXTRA_DECLS = {
     "dxGlobalParams": ("DxGlobalParams", "src/deluge/gui/menu_item/dx/global_params.cpp", MENU_NS),
     "dxEngineSelect": ("DxEngineSelect", "src/deluge/gui/menu_item/dx/engine_select.cpp", MENU_NS),
 }
-# Navigation that isn't a child list: choosing DX7 as the oscillator type opens dxMenu (osc/type.h).
-EXTRA_CHILDREN = {"osc0TypeMenu": ["dxMenu"], "osc1TypeMenu": ["dxMenu"]}
+# Navigation that isn't a child list: choosing DX7 as the oscillator type opens dxMenu (osc/type.h). Only oscillator
+# 1's type offers DX7 (mayUseDx(): sourceId_ == 0), so only it reaches the DX7 menu (E54).
+EXTRA_CHILDREN = {"osc0TypeMenu": ["dxMenu"]}
+# The DX7 voice's Settings (E54, spec-v2 §13.4), named by the DX7's own parameter names in camelCase, never by byte:
+# `osc1.dx7patch.<name>` for the voice, `osc1.dx7patch.op<k>.<name>` for operator k. Index i of DX7_OP_NAMES is byte
+# i of an operator's 21 (DxPatch::params holds operator 6 first), index i of DX7_VOICE_NAMES byte 126 + i, as
+# DxParam's desc_op_long and desc_global_long label them; the run fails when those lists change length.
+DX7_OP_NAMES = ["rate1", "rate2", "rate3", "rate4", "level1", "level2", "level3", "level4", "breakPoint",
+                "leftDepth", "rightDepth", "leftCurve", "rightCurve", "rateScaling", "ampModSensitivity",
+                "velocitySensitivity", "outputLevel", "oscMode", "freqCoarse", "freqFine", "detune"]
+DX7_VOICE_NAMES = ["pitchRate1", "pitchRate2", "pitchRate3", "pitchRate4", "pitchLevel1", "pitchLevel2",
+                   "pitchLevel3", "pitchLevel4", "algorithm", "feedback", "oscKeySync", "lfoSpeed", "lfoDelay",
+                   "lfoPitchModDepth", "lfoAmpModDepth", "lfoKeySync", "lfoWaveform", "pitchModSensitivity"]
+DX7_PARAM_CPP = "src/deluge/gui/menu_item/dx/param.cpp"
 # Classes whose constructor's last integer is a source / envelope / modulator index added to the param id.
 OFFSET_CLASSES = {
     "osc::source::Volume", "osc::source::WaveIndex", "osc::source::Feedback", "osc::PulseWidth", "sample::Transpose",
@@ -1545,6 +1559,8 @@ class Builder:
                 e = dict(base, name=None, stored_in="cable", value_type="number", display="cable",
                          cable=dict(source=self.src_name[src[0]] if src else "compressor", param=param))
                 entries.append(e)
+            elif spec.get("dx7_params"):
+                entries.extend(self.dx7_entries(base, idx))
             else:
                 names = spec["names"]
                 for k, tmpl in enumerate(names):
@@ -1746,6 +1762,84 @@ class Builder:
             return int(m.group(2)) + 1
         m = re.match(r"(env|lfo)(\d)", var)
         return int(m.group(2)) if m else None
+
+    def dx7_entries(self, base: dict, osc: int) -> list[dict]:
+        """The DX7 voice's Settings (E54): every parameter DxParam edits (bytes 0 to 143 of DxPatch::params, and the
+        random detune it keeps beside them), with its limit and label from param.cpp, then the voice's transpose and
+        name (bytes 144 to 154), which a bank load sets and the menu doesn't. Byte 155 (the operators' on/off, the
+        keyboard's DX column) isn't a Setting."""
+        text = self.fw.code(DX7_PARAM_CPP)
+
+        def array(name: str) -> list[str]:
+            m = re.search(r"\b" + name + r"\s*\[[^\]]*\]\s*=?\s*\{([^}]*)\}", text)
+            if not m:
+                raise SystemExit(f"{DX7_PARAM_CPP}: no array {name}")
+            return [v.strip().strip('"') for v in m.group(1).split(",") if v.strip()]
+
+        op_limits = [int(v) for v in array("upper_limit_op_param")]
+        voice_limits = [int(v) for v in array("upper_limit_global_param")]
+        op_labels, voice_labels = array("desc_op_long"), array("desc_global_long")
+        curves, shapes = array("curves"), array("shapes_long")
+        if not (len(op_limits) == len(op_labels) == len(DX7_OP_NAMES) == 21
+                and len(voice_limits) == len(voice_labels) == len(DX7_VOICE_NAMES)):
+            raise SystemExit(f"{DX7_PARAM_CPP}: the DX7 parameter lists changed length: update DX7_OP_NAMES and "
+                             "DX7_VOICE_NAMES (E54)")
+        prefix = f"osc{osc}.dx7patch"
+        stores = [prefix]
+
+        def entry(name, label, path, limit, **extra):
+            e = dict(base, name=name, label=label, menu_path=base["menu_path"] + path, stored_in="dx7",
+                     value_type="number", display="int", range=[0, limit], stores=stores)
+            e.update(extra)  # (may replace the range)
+            return e
+
+        def shaped(param: str, limit: int) -> dict:
+            if param in ("leftCurve", "rightCurve"):
+                return dict(display="enum", options=[dict(value=v, label=curves[v]) for v in range(limit + 1)])
+            if param == "oscMode":
+                return dict(display="enum", options=[dict(value=0, label="ratio"), dict(value=1, label="fixed")])
+            if param == "lfoWaveform":
+                # The DX7 has six LFO waves; DxParam stops at five. A bank's sixth is kept, so an undo puts it back.
+                return dict(display="enum", range=[0, len(shapes) - 1],
+                            options=[dict(value=v, label=shapes[v]) for v in range(len(shapes))],
+                            note=f"the Deluge's menu goes up to {shapes[limit]} ({limit}); a bank voice may hold "
+                                 f"{shapes[-1]} ({len(shapes) - 1}), or up to 15 as the firmware's bank reader "
+                                 "unpacks the field, which the Engine also takes, so an undo of a load puts it back")
+            if param in ("oscKeySync", "lfoKeySync"):
+                return dict(display="toggle", options=[dict(value=0, label="Off"), dict(value=1, label="On")])
+            if param == "algorithm":
+                return dict(display_range=[1, limit + 1], display_map={str(v): v + 1 for v in range(limit + 1)},
+                            note="the DX7's algorithm 1 to 32, stored from 0")
+            if param == "detune":
+                return dict(display_range=[-7, 7], display_map={str(v): v - 7 for v in range(limit + 1)},
+                            note="shown as stored - 7 (-7 to 7), as the menu shows it")
+            return {}
+
+        def voice(i: int) -> dict:
+            group = "pitch envelope" if i < 8 else "lfo" if i >= 11 else None
+            param = DX7_VOICE_NAMES[i]
+            return entry(f"{prefix}.{param}", voice_labels[i], [group] if group else [], voice_limits[i],
+                         **shaped(param, voice_limits[i]))
+
+        # In DxGlobalParams' order: algorithm, feedback, sync, operators 1 to 6 (DxPatch::params holds operator 6
+        # first: DxParam::getTitle's '6' - op), the pitch envelope, the LFO.
+        out = [voice(i) for i in (8, 9, 10)]
+        for op in range(1, 7):
+            for i, param in enumerate(DX7_OP_NAMES):
+                out.append(entry(f"{prefix}.op{op}.{param}", op_labels[i], [f"operator {op}"], op_limits[i],
+                                 **shaped(param, op_limits[i])))
+        out += [voice(i) for i in [*range(8), *range(11, 18)]]
+        out.append(entry(f"osc{osc}.dx7randomdetune", "random detune", [], 99, stores=None,
+                         note="DxParam's random detune (its param -1), kept beside the 156 bytes and written as "
+                              "dx7randomdetune when it isn't 0"))
+        out.append(entry(f"{prefix}.transpose", "transpose", [], 48,
+                         note="the DX7 voice's transpose (24 is C3), which a bank load sets; the Deluge's menu "
+                              "doesn't edit it and its DX7 engine doesn't read it"))
+        out.append(entry(f"{prefix}.name", "voice name", [], 0, value_type="text", display="text", range=None,
+                         note="the DX7 voice's 10 characters as the patch holds them (a bank load sets them; the "
+                              "Deluge's menu doesn't edit them): ten characters, each byte as its Latin-1 "
+                              "character; a shorter name is padded with spaces"))
+        return out
 
     @staticmethod
     def fill_range(e: dict):

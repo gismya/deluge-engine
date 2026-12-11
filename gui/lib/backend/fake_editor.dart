@@ -371,6 +371,11 @@ class FakeEditor {
 
   String _text(String name) => _values[name]?.text ?? '';
 
+  /// Oscillator [n]'s DX7 Settings in the catalogue (only oscillator 1 has any).
+  static Iterable<String> _dx7Settings(int n) => catalogueSettings
+      .map((s) => s.name)
+      .where((name) => name.startsWith('osc$n.dx7'));
+
   /// Hidden Settings and why, a hand reading of each item's isRelevant().
   Map<String, String> _hidden() {
     final hide = <String>{};
@@ -383,21 +388,18 @@ class FakeEditor {
       final ab = n == 1 ? 'A' : 'B';
       final sample = type == 'sample';
       final input = type.startsWith('in');
+      // The DX7 voice's Settings (E54): osc1.dx7patch.*, dx7enginemode and dx7randomdetune.
+      final dx7 = _dx7Settings(n);
       if (fm) {
         hide.addAll([
           'osc$n.type',
           'defaultParams.osc${ab}WavetablePosition',
           'defaultParams.osc${ab}PulseWidth',
-          'osc$n.dx7patch',
-          'osc$n.dx7enginemode',
+          ...dx7,
         ]);
       } else {
         if (type != 'dx7') {
-          hide.addAll([
-            'defaultParams.carrier${n}Feedback',
-            'osc$n.dx7patch',
-            'osc$n.dx7enginemode',
-          ]);
+          hide.addAll(['defaultParams.carrier${n}Feedback', ...dx7]);
         }
         if (type != 'wavetable') {
           hide.add('defaultParams.osc${ab}WavetablePosition');

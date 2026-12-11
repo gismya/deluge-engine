@@ -25,10 +25,23 @@ void main() {
       ];
       expect(
         homes,
-        hasLength(s.notInPreset || isOnTheWaveform(s) ? 0 : 1),
+        hasLength(
+          s.notInPreset || isOnTheWaveform(s) || isInTheDx7View(s) ? 0 : 1,
+        ),
         reason: '${s.name} is in $homes',
       );
     }
+  });
+
+  test('the DX7 voice is no row, its engine version is (E54)', () {
+    final names = {
+      for (final m in editorModules)
+        for (final s in m.settings) s.name,
+    };
+    expect(names, isNot(contains('osc1.dx7patch.algorithm')));
+    expect(names, isNot(contains('osc1.dx7patch.op3.outputLevel')));
+    expect(names, isNot(contains('osc1.dx7randomdetune')));
+    expect(names, contains('osc1.dx7enginemode'));
   });
 
   test('the Song reverb, bend ranges and play direction are left out', () {
