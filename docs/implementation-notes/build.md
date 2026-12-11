@@ -43,6 +43,9 @@ on the host, and building against a firmware other than the pin.
   - `auto_param.cpp`, `alignment`: compares an XML value's first two chars with "0x" through a `uint16_t*`.
   - `sample_low_level_reader.cpp`, `alignment` and `pointer-overflow`: `readSamplesNative` loads 16/24-bit PCM
     through `*(int32_t*)`; `bufferZeroForInterpolation` uses a null `currentPlayPos` as a counter, never dereferenced.
+  - `Sample::determinePitch` alone (a `fun:` entry, by its mangled name: a signature change at a pin move drops the
+    exemption and the asan step fails again), `pointer-overflow`: the browser's pitch detection, run by a sample's
+    assignment, reads a cluster's first frame at `data[-2]`, into `Cluster::dummy`, kept before `data` for that. (E53)
   - `fm_core.cpp`, `EngineMkI.cpp`, `fm_op_kernel.cpp`, `signed-integer-overflow`: the DX7 phases wrap modulo 2^32 by
     design. They are also built with `-fwrapv`, but UBSan still checks under it, so the exemptions stay. (E20, E25)
   - Likely next, not exempt until one fires: the other `charsToIntegerConstant` compares through `uint16_t*` or

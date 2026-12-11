@@ -25,7 +25,7 @@ void main() {
       ];
       expect(
         homes,
-        hasLength(s.notInPreset ? 0 : 1),
+        hasLength(s.notInPreset || isOnTheWaveform(s) ? 0 : 1),
         reason: '${s.name} is in $homes',
       );
     }

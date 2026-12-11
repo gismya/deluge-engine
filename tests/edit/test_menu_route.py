@@ -120,7 +120,8 @@ class EverySettingThroughItsRoute(unittest.TestCase):
                 problems.append(f"{line}: not set back")
         self.assertEqual(problems, [], "\n".join(problems))
         # Every Setting a preset stores was set in some synth mode, except those no synth mode shows without a
-        # sample or wavetable file (E53 sets them with one).
+        # sample or wavetable file, and the file itself, a card path the walk has no value for: tests/edit/
+        # test_sample.py sets the file and the markers (E53).
         hidden_in = {}  # mode -> the Settings the walk found hidden in it
         mode = None
         for line in self.lines:
@@ -131,8 +132,10 @@ class EverySettingThroughItsRoute(unittest.TestCase):
                 hidden_in[mode].add(line.split(" ", 1)[1])
         missed = sorted(n for n in self.settings if n not in set_ok)
         needs_file = {n for n in missed if "file" in (self.settings[n].get("shown_if") or "")}
-        self.assertEqual([n for n in missed if n not in needs_file], [],
-                         "never set: " + ", ".join(n for n in missed if n not in needs_file))
+        files = {n for n in missed if self.settings[n]["route"] == "sample_file"}
+        self.assertEqual(sorted(files), ["osc1.fileName", "osc2.fileName"])
+        self.assertEqual([n for n in missed if n not in needs_file | files], [],
+                         "never set: " + ", ".join(n for n in missed if n not in needs_file | files))
         for mode, hidden in hidden_in.items():
             self.assertEqual(sorted(needs_file - hidden), [], f"shown in {mode} but never set")
 

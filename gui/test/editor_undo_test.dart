@@ -7,6 +7,7 @@ import 'package:deluge_engine_gui/catalogue/values.dart';
 import 'package:deluge_engine_gui/model/app_model.dart';
 import 'package:deluge_engine_gui/model/editor_model.dart';
 import 'package:deluge_engine_gui/model/state_store.dart';
+import 'package:deluge_engine_gui/model/undo_stack.dart';
 import 'package:deluge_engine_gui/proto/engine.pb.dart' as pb;
 import 'package:fake_async/fake_async.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -155,6 +156,52 @@ void main() {
       await env.openNightBass();
       await _set(env, _res, _shown(env, _res));
       expect(env.editor.canUndo, isFalse);
+    });
+
+    test('an undo of a sample replacement sets again the Settings the '
+        'Engine carried unchanged (spec-v2 §13.2)', () {
+      pb.SettingChange change(String name, pb.Value from, pb.Value to) =>
+          pb.SettingChange(name: name, oldValue: from, newValue: to);
+      final step = UndoStep()
+        ..add(
+          pb.SoundChanged(
+            changes: [
+              change(
+                'osc1.fileName',
+                pb.Value(text: 'SAMPLES/A.wav'),
+                pb.Value(text: 'SAMPLES/B.wav'),
+              ),
+              change('osc1.loopMode', numberValue(1), numberValue(1)),
+            ],
+          ),
+        );
+      final back = step.edit(back: true, seq: 7);
+      expect(back.settings.map((s) => s.name).toSet(), {
+        'osc1.fileName',
+        'osc1.loopMode',
+      });
+      expect(
+        back.settings.firstWhere((s) => s.name == 'osc1.fileName').value.text,
+        'SAMPLES/A.wav',
+      );
+      expect(
+        back.settings
+            .firstWhere((s) => s.name == 'osc1.loopMode')
+            .value
+            .number
+            .toInt(),
+        1,
+      );
+
+      // Carried values alone change nothing: no step, no Edit.
+      final carriedOnly = UndoStep()
+        ..add(
+          pb.SoundChanged(
+            changes: [change('osc1.loopMode', numberValue(1), numberValue(1))],
+          ),
+        );
+      expect(carriedOnly.isEmpty, isTrue);
+      expect(carriedOnly.edit(back: true, seq: 8).settings, isEmpty);
     });
 
     test('a new edit after an undo drops the redo', () async {

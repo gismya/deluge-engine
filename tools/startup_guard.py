@@ -64,6 +64,19 @@ COPIES = {
     "new-drum": {"host": "engine/edit/editor.cpp (newDrumXml)", "hashes": "engine/edit/new_drum_hashes.json",
                  "follows": [("src/deluge/gui/views/instrument_clip_view.cpp",
                               "InstrumentClipView::enterDrumCreator")]},
+    # An oscillator's file (E53): the sample browser's load into a Synth or drum, as a Sample.
+    "sample-file": {"host": "engine/edit/sample_route.cpp (loadAsSample, drumNameFor)",
+                    "hashes": "engine/edit/sample_file_hashes.json",
+                    "follows": [("src/deluge/gui/ui/browser/sample_browser.cpp", f"SampleBrowser::{fn}")
+                                for fn in ("claimCurrentFile", "claimAudioFileForInstrument", "audioFileIsNowSet",
+                                           "autoDetectSideChainSending")]
+                               + [("src/deluge/gui/ui/browser/browser.cpp",
+                                   "Browser::setEnteredTextFromCurrentFilename")]},
+    # A sample's markers (E53): the marker editor's write and its encoder's clamp.
+    "sample-markers": {"host": "engine/edit/sample_route.cpp (writeMarker, markersApply)",
+                       "hashes": "engine/edit/sample_markers_hashes.json",
+                       "follows": [("src/deluge/gui/ui/sample_marker_editor.cpp", f"SampleMarkerEditor::{fn}")
+                                   for fn in ("writeValue", "selectEncoderAction", "shouldAllowExtraScrollRight")]},
     # The Editor's save (E44's overlay writer, E45's naming).
     "save-preset": {"host": "engine/edit/editor.cpp (Engine::writeSound, Engine::nameSound)",
                     "hashes": "engine/edit/save_preset_hashes.json",

@@ -1042,10 +1042,10 @@ struct RouteRow {
 	bool (*options)(const Ctx&, std::vector<OptionChoice>*);
 };
 
-// The catalogue's routes for the rows that aren't params or cables. Only the menu route has codecs; a LoopPoint row
-// (E53) and the DX7 rows (E54) are read-only until their tickets add their own branch here. A drum's name (E52) is
-// the editor's own (editor.cpp), not a menu item's.
-enum class MenuRoute : uint8_t { Menu, LoopPoint, Dx7, DrumName };
+// The catalogue's routes for the rows that aren't params or cables. Only the menu route has codecs. A drum's name
+// (E52), a sample marker (LoopPoint) and an oscillator's file (SampleFile, E53) are the editor's own (editor.cpp),
+// not a menu item's codec; the DX7 rows (E54) are read-only until their ticket adds their own branch.
+enum class MenuRoute : uint8_t { Menu, LoopPoint, SampleFile, Dx7, DrumName };
 
 template <class C, C* Item>
 constexpr RouteRow menuRow(std::string_view name, MenuRoute route, bool readOnly) {
@@ -1075,6 +1075,7 @@ constexpr RouteRow menuRow(std::string_view name, MenuRoute route, bool readOnly
 
 #define CATALOGUE_ROUTE_MENU MenuRoute::Menu
 #define CATALOGUE_ROUTE_LOOP_POINT MenuRoute::LoopPoint
+#define CATALOGUE_ROUTE_SAMPLE_FILE MenuRoute::SampleFile
 #define CATALOGUE_ROUTE_DX7 MenuRoute::Dx7
 #define CATALOGUE_ROUTE_DRUM_NAME MenuRoute::DrumName
 #define CATALOGUE_SOURCE_BIT(s) 0u
@@ -1263,6 +1264,16 @@ std::vector<bool> menuRelevance(const MenuTarget& target) {
 		}
 	}
 	return shown;
+}
+
+bool withItemSession(const MenuTarget& target, size_t i, const std::function<void()>& fn) {
+	ClipRootUi root;
+	KitSelection selection(target);
+	if (!soundEditor.setup(target.clip, kRoutes[i].item, kInfo[i].source)) {
+		return false;
+	}
+	fn();
+	return true;
 }
 
 bool menuOptions(const MenuTarget& target, size_t i, std::vector<core::OptionChoice>* out) {

@@ -261,10 +261,10 @@ void main() {
     final env = await pumpEditor(tester, open: _nightBass);
     env.model.editor.selectModule('Oscillator 1');
     await env.settle();
-    await env.tap(_key('choice-osc1.type:sample'));
-    const start = 'osc1.zone.startSamplePos';
-    expect(_key('setting-$start'), findsOneWidget);
-    final note = tester.widget<Text>(_key('setting-note-$start'));
+    await env.tap(_key('choice-osc1.type:dx7'));
+    const patch = 'osc1.dx7patch'; // E54 sets it; E53 made the sample markers editable
+    expect(_key('setting-$patch'), findsOneWidget);
+    final note = tester.widget<Text>(_key('setting-note-$patch'));
     expect(note.data, 'Not editable in the app yet');
   });
 

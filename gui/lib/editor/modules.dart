@@ -193,10 +193,22 @@ List<EditorModule> _modulesOf(List<CatalogueSetting> settings) => [
       icon: r.icon,
       settings: _ownMenuFirst([
         for (final s in settings)
-          if (!s.notInPreset && r.test(s) && _firstRule(s) == r) s,
+          if (!s.notInPreset &&
+              !isOnTheWaveform(s) &&
+              r.test(s) &&
+              _firstRule(s) == r)
+            s,
       ]),
     ),
 ];
+
+/// E53's sample Settings that are no row: an oscillator's file, its range
+/// count and its loop markers. G32 shows them, with start and end, on the
+/// sample's waveform (spec-v2 §13.2).
+bool isOnTheWaveform(CatalogueSetting s) =>
+    s.route == 'sample_file' ||
+    s.name.endsWith('.zone.startLoopPos') ||
+    s.name.endsWith('.zone.endLoopPos');
 
 /// Kit FX's groups (spec-v2 §13.1, the prototype's kit-fx).
 const List<String> kitFxGroups = ['Kit', 'Filters', 'FX'];

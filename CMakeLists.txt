@@ -228,7 +228,8 @@ target_compile_options(engine_platform PRIVATE ${ENGINE_WARNINGS})
 # firmware compile flags or macros.
 add_library(engine_core_obj OBJECT engine/core/engine.cpp engine/core/perform_state.cpp
   engine/core/piece_notes.cpp engine/core/setup.cpp
-  engine/core/fx_song.cpp engine/edit/editor.cpp engine/edit/menu_route.cpp)
+  engine/core/fx_song.cpp engine/edit/editor.cpp engine/edit/menu_route.cpp
+  engine/edit/sample_route.cpp)
 set_target_properties(engine_core_obj PROPERTIES CXX_STANDARD 23 CXX_EXTENSIONS ON)
 target_include_directories(engine_core_obj PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/engine")
 target_link_libraries(engine_core_obj PRIVATE engine_platform firmware firmware_ranges)
@@ -415,6 +416,13 @@ set_target_properties(test_kit PROPERTIES CXX_STANDARD 23)
 target_compile_options(test_kit PRIVATE ${ENGINE_WARNINGS} ${SAN_FLAGS})
 target_link_libraries(test_kit PRIVATE engine_core)
 target_link_options(test_kit PRIVATE -Wl,-dead_strip ${SAN_FLAGS})
+
+# Samples in the editor (E53): an oscillator's file and its markers, in a Synth and a Kit drum.
+add_executable(test_sample tests/edit/test_sample.cpp)
+set_target_properties(test_sample PROPERTIES CXX_STANDARD 23)
+target_compile_options(test_sample PRIVATE ${ENGINE_WARNINGS} ${SAN_FLAGS})
+target_link_libraries(test_sample PRIVATE engine_core)
+target_link_options(test_sample PRIVATE -Wl,-dead_strip ${SAN_FLAGS})
 
 # The menu route (E43): Settings that aren't params, the first pass, hidden Settings and options from the firmware.
 add_executable(test_menu_route tests/edit/test_menu_route.cpp)

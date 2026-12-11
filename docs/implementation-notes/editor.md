@@ -54,6 +54,21 @@ Part of the [implementation notes](../implementation-notes.md): the settings cat
   the end as the first drum: a drum-list rewrite must move the index with its drum, or undo isn't byte-exact.
   (E52)
 
+- **`Source::setOscType` re-points `soundEditor.currentMultiRange` from `currentMultiRangeIndex`**, which only the
+  range menu sets, after its ranges' storage may have moved: code that changes the type in a session points
+  `currentMultiRange` at the range itself afterwards. (E53)
+- **A new sample drum has no sample range, and a loaded one has one:** the writer writes neither a file nor a `zone`
+  for none, so taking a sample out must delete the range (`Sound::deleteMultiRange`) for an undo to give the bytes
+  back. (E53)
+- **An undo of a sample's assignment sets the type back first (§5.4's first pass), which hides the sample Settings
+  it must also restore:** the editor applies an oscillator's shown Settings before a first pass that takes it out of
+  Sample. A test that undoes an edit must compare every value, not only the file. (E53)
+- **A sample load resets Settings the edit didn't change** (repeat mode, pitch, markers, a drum's name and sidechain
+  send), and the undo of a replacement, of an emptied file, or of a type or mode that took the sample away loads the
+  old file, which resets them again: a reply listing only what changed can't undo it. Any change of a `fileName`
+  reading carries them unchanged, and the GUI's `UndoStep` keeps a change whose old and new values match instead of
+  dropping it. (E53)
+
 ## Starting sounds (`engine/roll/`, `templates/`)
 
 - **A preset with no `<patchCables>` element reads with the firmware's default cables** (aftertouch → volume, y →
@@ -120,6 +135,10 @@ Part of the [implementation notes](../implementation-notes.md): the settings cat
   `Kit::renderGlobalEffectableForClip` zeroes on every render anyway. The "shown when" test walks a Synth, where every
   Kit term is false, so the generator reads each isRelevant()'s Kit terms itself and fails on a CLASSES row that
   disagrees. (E52)
+- **`g_menus.inc` declares its items fully qualified** (`FileSelector deluge::gui::menu_item::file0SelectorMenu{…}`):
+  take the declaration's namespace from the name, without repeating `deluge::gui::menu_item`. (E53)
+- **Match a class's folder exactly:** `sidechain::Shape` and `reverb::sidechain::Shape` both end in `sidechain/`.
+  (E53)
 - **A file can make a cable to an unpatched param** (`<patchCable destination="portamento">`), which the patcher then
   writes past the patched set ([#205](https://github.com/gismya/deluge-engine/issues/205)). It is in
   `cable_rules.unpatched_destinations` and has no protocol name. (E40)

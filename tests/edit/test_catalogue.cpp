@@ -36,6 +36,7 @@ struct CableDestinationEntry {
 
 #define CATALOGUE_ROUTE_MENU "menu"
 #define CATALOGUE_ROUTE_LOOP_POINT "loop_point"
+#define CATALOGUE_ROUTE_SAMPLE_FILE "sample_file"
 #define CATALOGUE_ROUTE_DX7 "dx7"
 #define CATALOGUE_SOURCE_BIT(s) (1u << static_cast<unsigned>(s))
 

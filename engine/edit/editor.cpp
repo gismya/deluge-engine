@@ -29,6 +29,7 @@
 #include "core/sound_diff.h"
 #include "edit/kit_xml.h"
 #include "edit/menu_route.h"
+#include "edit/sample_route.h"
 
 #include "definitions_cxx.hpp"
 #include "fatfs/ff.h"
@@ -55,10 +56,12 @@
 #include "util/functions.h"
 
 #include <algorithm>
+#include <array>
 #include <cctype>
 #include <charconv>
 #include <cstring>
 #include <iterator>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -76,7 +79,8 @@ namespace {
 
 // ---- The catalogue's names (engine/edit/catalogue.g.inc, E40).
 
-enum class Route : uint8_t { Patched, Unpatched, Cable, Menu, DrumName };
+// LoopPoint and SampleFile (E53): sample_route.h.
+enum class Route : uint8_t { Patched, Unpatched, Cable, Menu, DrumName, LoopPoint, SampleFile };
 using edit::MenuScope;
 
 struct SettingEntry {
@@ -97,10 +101,11 @@ struct DestinationEntry {
 	uint32_t sources; // the sources whose cable to `param` this name names (CATALOGUE_SOURCE_BIT)
 };
 
-#define CATALOGUE_ROUTE_MENU 0
-#define CATALOGUE_ROUTE_LOOP_POINT 0
-#define CATALOGUE_ROUTE_DX7 0
-#define CATALOGUE_ROUTE_DRUM_NAME 1
+#define CATALOGUE_ROUTE_MENU Route::Menu
+#define CATALOGUE_ROUTE_LOOP_POINT Route::LoopPoint
+#define CATALOGUE_ROUTE_SAMPLE_FILE Route::SampleFile
+#define CATALOGUE_ROUTE_DX7 Route::Menu // read-only until E54
+#define CATALOGUE_ROUTE_DRUM_NAME Route::DrumName
 #define CATALOGUE_SCOPE_KIT_ROW MenuScope::KitRow
 #define CATALOGUE_SCOPE_KIT_FX MenuScope::KitFx
 #define CATALOGUE_SOURCE_BIT(s) (1u << static_cast<unsigned>(s))
@@ -112,14 +117,14 @@ struct DestinationEntry {
 #define CATALOGUE_CABLE(name, source, destination, item, cls, lo, hi)                                                  \
 	{name, Route::Cable, -1, source, destination, false, lo, hi},
 #define CATALOGUE_MENU(name, route, item, cls, read_only)                                                              \
-	{name, Route::Menu, -1, PatchSource::NONE, nullptr, read_only, 0, 0},
+	{name, route, -1, PatchSource::NONE, nullptr, read_only, 0, 0},
 #define CATALOGUE_ITEM(name, item, cls, source, changes_shown, cuts_voices, not_in_preset, hidden_reason, via)
 #define CATALOGUE_CABLE_DESTINATION(name, param, patch_cable_name, sources)
 // The Kit's rows after the Sound's (E52): one index space, as menu_route.cpp's.
 #define CATALOGUE_KIT_UNPATCHED(scope, name, param, item, cls, lo, hi)                                                \
 	{name, Route::Unpatched, static_cast<int32_t>(param), PatchSource::NONE, nullptr, false, lo, hi, scope},
 #define CATALOGUE_KIT_MENU(scope, name, route, item, cls, read_only)                                                  \
-	{name, (route) != 0 ? Route::DrumName : Route::Menu, -1, PatchSource::NONE, nullptr, read_only, 0, 0, scope},
+	{name, route, -1, PatchSource::NONE, nullptr, read_only, 0, 0, scope},
 constexpr SettingEntry kSettings[] = {
 #include "edit/catalogue.g.inc"
 };
@@ -475,6 +480,9 @@ bool settingValue(const SettingEntry& e, EditValue* out) {
 	}
 	case Route::Menu:
 		return edit::menuRead(menuTarget(), indexOf(e), out);
+	case Route::LoopPoint:
+	case Route::SampleFile:
+		return edit::sampleRead(menuTarget(), indexOf(e), out);
 	case Route::DrumName:
 		if (gTarget < 0) {
 			return false;
@@ -770,6 +778,10 @@ std::string applySetting(const SettingEntry* e, const SettingValue& want, bool d
 		return "unknown Setting";
 	}
 	if (e->readOnly) {
+		EditValue now;
+		if (settingValue(*e, &now) && now == want.value) {
+			return {}; // no change: an undo may carry a read-only Setting an edit's side effect moved (E53)
+		}
 		return "read only: no route sets this Setting yet";
 	}
 	if (gTarget != kTargetSynth && !offeredHere(indexOf(*e))) {
@@ -803,6 +815,24 @@ std::string applySetting(const SettingEntry* e, const SettingValue& want, bool d
 		cable.cable.destination = e->destination;
 		cable.amount = want.value.number;
 		return applyCable(cable, drag);
+	}
+	case Route::SampleFile: {
+		if (!want.value.isText) {
+			return "wrong value type: a card path";
+		}
+		EditValue now;
+		if (settingValue(*e, &now) && now == want.value) {
+			return {}; // already there: nothing loads (it would kill the voices for nothing)
+		}
+		return edit::sampleFileApply(menuTarget(), indexOf(*e), want.value.text);
+	}
+	case Route::LoopPoint: {
+		if (want.value.isText) {
+			return "wrong value type: a number";
+		}
+		std::array<std::optional<int64_t>, 4> markers;
+		markers[static_cast<size_t>(edit::markerOf(e->name))] = want.value.number;
+		return edit::markersApply(menuTarget(), indexOf(*e), markers);
 	}
 	case Route::DrumName: {
 		// The drum's own name (Drum::drumName), which its row shows and the writer writes as <name>.
@@ -1122,6 +1152,136 @@ bool resolveCable(CableValue* cable, int32_t* target) {
 	return true;
 }
 
+using Item = std::pair<const SettingValue*, const SettingEntry*>;
+
+// Applies `items` in their order, against what the menu shows (`shown`): one the menu hides is refused unless it's
+// already at the value. An oscillator's markers (E53) apply together, at the first of them: they keep their order
+// only as a whole (an undo may move the start past the old end).
+void applyInOrder(const std::vector<Item>& items, const std::vector<bool>& shown, bool drag,
+                  std::vector<std::pair<const SettingValue*, std::string>>* errors) {
+	std::vector<const SettingValue*> markersDone;
+	for (const auto& [sv, e] : items) {
+		if (std::find(markersDone.begin(), markersDone.end(), sv) != markersDone.end()) {
+			continue;
+		}
+		std::string why;
+		EditValue now;
+		if (e != nullptr && !e->readOnly && !shown[indexOf(*e)] && offeredHere(indexOf(*e))) {
+			if (!settingValue(*e, &now) || now != sv->value) {
+				why = hiddenError(indexOf(*e));
+			}
+		}
+		else if (e != nullptr && e->route == Route::LoopPoint && !e->readOnly) {
+			const int32_t osc = edit::menuSetting(indexOf(*e)).source;
+			std::array<std::optional<int64_t>, 4> markers;
+			std::vector<const SettingValue*> group;
+			for (const auto& [sv2, e2] : items) {
+				if (e2 == nullptr || e2->route != Route::LoopPoint || e2->readOnly
+				    || edit::menuSetting(indexOf(*e2)).source != osc || !shown[indexOf(*e2)]) {
+					continue;
+				}
+				markersDone.push_back(sv2);
+				if (sv2->value.isText) {
+					errors->emplace_back(sv2, "wrong value type: a number");
+					continue;
+				}
+				markers[static_cast<size_t>(edit::markerOf(e2->name))] = sv2->value.number;
+				group.push_back(sv2);
+			}
+			const std::string groupWhy =
+			    group.empty() ? std::string() : edit::markersApply(menuTarget(), indexOf(*e), markers);
+			if (!groupWhy.empty()) {
+				for (const SettingValue* g : group) {
+					errors->emplace_back(g, groupWhy);
+				}
+			}
+			continue;
+		}
+		else {
+			why = applySetting(e, *sv, drag);
+		}
+		if (!why.empty()) {
+			errors->emplace_back(sv, std::move(why));
+		}
+	}
+}
+
+// The oscillators (as name prefixes, `osc1.`) the first pass takes out of Sample (E53): its type set to another, its
+// file emptied, or the synth mode set to FM.
+std::vector<std::string> oscillatorsLeavingSample(
+    const std::vector<std::pair<const SettingEntry*, const SettingValue*>>& first) {
+	std::vector<std::string> out;
+	auto now = [](const char* name) {
+		const SettingEntry* e = rowNamed(name, gTarget);
+		EditValue v;
+		return e != nullptr && settingValue(*e, &v) && v.isText ? v.text : std::string();
+	};
+	for (const auto& [e, sv] : first) {
+		const std::string_view name = e->name;
+		const std::string want = sv->value.isText ? sv->value.text : std::string();
+		for (const char* osc : {"osc1.", "osc2."}) {
+			const std::string type = std::string(osc) + "type";
+			const std::string file = std::string(osc) + "fileName";
+			const bool sample = now(type.c_str()) == "sample";
+			if ((name == type && sample && want != "sample")
+			    || (name == file && sample && want.empty() && !now(file.c_str()).empty())
+			    || (name == "mode" && sample && want == "fm" && now("mode") != "fm")) {
+				out.emplace_back(osc);
+			}
+		}
+	}
+	return out;
+}
+
+// E53 (spec-v2 §13.2): a file loaded into an oscillator resets what the sample browser sets (loadAsSample):
+// the oscillator's repeat mode, transpose and cents, markers and volume, and a drum's name and sidechain send. The
+// reply of an edit that changes the file, either way, carries each of those Settings, changed or not, so that the
+// undo built from it (every old value, the file in the first pass and the rest after) puts them back once it has
+// loaded the old file again; and so its redo, for an edit that loads one. `changes` comes back in the
+// reading's (catalogue) order.
+void addLoadResets(const Snapshot& before, const Snapshot& after, std::vector<SettingChange>* changes) {
+	const std::string pre = prefix();
+	std::vector<std::string> keep;
+	for (const SettingChange& c : *changes) {
+		for (const char* osc : {"osc1.", "osc2."}) {
+			// Either way: an edit that loads a file, or one whose undo does (an emptied file, a type or mode that
+			// takes the sample away, all of which change the file's reading).
+			if (c.name == pre + osc + "fileName") {
+				for (const char* tail : {"loopMode", "transpose", "cents", "zone.startSamplePos", "zone.startLoopPos",
+				                         "zone.endLoopPos", "zone.endSamplePos"}) {
+					keep.push_back(pre + osc + tail);
+				}
+				keep.push_back(pre + (osc[3] == '1' ? "defaultParams.oscAVolume" : "defaultParams.oscBVolume"));
+				if (gTarget >= 0) {
+					keep.push_back(pre + "name");
+					keep.push_back(pre + "sideChainSend");
+				}
+			}
+		}
+	}
+	if (keep.empty()) {
+		return;
+	}
+	std::vector<SettingChange> out;
+	for (const SettingValue& a : after.values) {
+		const auto changed =
+		    std::find_if(changes->begin(), changes->end(), [&](const SettingChange& c) { return c.name == a.name; });
+		if (changed != changes->end()) {
+			out.push_back(std::move(*changed));
+			continue;
+		}
+		if (std::find(keep.begin(), keep.end(), a.name) == keep.end()) {
+			continue;
+		}
+		const auto b = std::find_if(before.values.begin(), before.values.end(),
+		                            [&](const SettingValue& v) { return v.name == a.name; });
+		if (b != before.values.end()) {
+			out.push_back({a.name, b->value, a.value});
+		}
+	}
+	*changes = std::move(out);
+}
+
 // One target's part of an edit (spec-v2 §5.4), as an Edit of a Synth runs whole: the first pass, the rest in the
 // edit's order, then the cables; its changes and options join `result`. Its hidden list replaces the target's in
 // gEditor.kitHidden for a Kit.
@@ -1135,7 +1295,7 @@ void editTarget(const std::vector<std::pair<const SettingValue*, const SettingEn
 	std::vector<std::pair<const SettingEntry*, const SettingValue*>> first;
 	bool cuts = false;
 	for (const auto& [sv, e] : settings) {
-		if (e == nullptr || e->route != Route::Menu || e->readOnly) {
+		if (e == nullptr || (e->route != Route::Menu && e->route != Route::SampleFile) || e->readOnly) {
 			continue;
 		}
 		const edit::MenuSettingInfo& info = edit::menuSetting(indexOf(*e));
@@ -1150,28 +1310,39 @@ void editTarget(const std::vector<std::pair<const SettingValue*, const SettingEn
 	if (cuts && releaseVoicesFirst()) {
 		result->voicesReleased = true;
 	}
-	firstPass(first, errors);
+	auto isFirst = [&](const SettingValue* sv) {
+		return std::any_of(first.begin(), first.end(), [&](const auto& f) { return f.second == sv; });
+	};
 
-	// The other Settings in the order given: one the menu hides now is refused unless it's already at the value.
-	const std::vector<bool> shown = edit::menuRelevance(menuTarget());
+	// E53: an oscillator the first pass takes out of Sample (its type, its file emptied, FM) hides its sample
+	// Settings, which an undo of a sample's assignment also puts back: those of its Settings the menu shows now go
+	// first. One that fails here (a marker that only holds once the sample has gone) is tried again in its turn.
+	std::vector<Item> early;
+	const std::vector<bool> shownNow = edit::menuRelevance(menuTarget());
+	const std::vector<std::string> leaving = oscillatorsLeavingSample(first);
 	for (const auto& [sv, e] : settings) {
-		if (e != nullptr && std::any_of(first.begin(), first.end(), [&](const auto& f) { return f.second == sv; })) {
-			continue;
-		}
-		std::string why;
-		EditValue now;
-		if (e != nullptr && !e->readOnly && !shown[indexOf(*e)] && offeredHere(indexOf(*e))) {
-			if (!settingValue(*e, &now) || now != sv->value) {
-				why = hiddenError(indexOf(*e));
-			}
-		}
-		else {
-			why = applySetting(e, *sv, drag);
-		}
-		if (!why.empty()) {
-			errors->emplace_back(sv, std::move(why));
+		if (e != nullptr && !e->readOnly && !isFirst(sv) && shownNow[indexOf(*e)]
+		    && std::any_of(leaving.begin(), leaving.end(),
+		                   [&](const std::string& osc) { return std::string_view(e->name).starts_with(osc); })) {
+			early.emplace_back(sv, e);
 		}
 	}
+	std::vector<std::pair<const SettingValue*, std::string>> earlyErrors;
+	applyInOrder(early, shownNow, drag, &earlyErrors);
+
+	firstPass(first, errors);
+
+	// The other Settings in the order given (applyInOrder).
+	std::vector<Item> rest;
+	for (const auto& [sv, e] : settings) {
+		const bool doneBefore =
+		    std::any_of(early.begin(), early.end(), [&](const Item& b) { return b.first == sv; })
+		    && std::none_of(earlyErrors.begin(), earlyErrors.end(), [&](const auto& b) { return b.first == sv; });
+		if ((e == nullptr || !isFirst(sv)) && !doneBefore) {
+			rest.emplace_back(sv, e);
+		}
+	}
+	applyInOrder(rest, edit::menuRelevance(menuTarget()), drag, errors);
 	for (const auto& [cv, local] : cables) {
 		std::string why = applyCable(local, drag);
 		if (!why.empty()) {
@@ -1181,6 +1352,7 @@ void editTarget(const std::vector<std::pair<const SettingValue*, const SettingEn
 	const Snapshot after = snapshot();
 	EditResult part;
 	diff(before, after, &part);
+	addLoadResets(before, after, &part.changes);
 	std::move(part.changes.begin(), part.changes.end(), std::back_inserter(result->changes));
 	std::move(part.cableChanges.begin(), part.cableChanges.end(), std::back_inserter(result->cableChanges));
 	std::move(part.options.begin(), part.options.end(), std::back_inserter(result->options));

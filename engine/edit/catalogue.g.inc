@@ -7,7 +7,7 @@
 //     CATALOGUE_PATCHED(name, param, menu_item, class, min, max)       min, max: the stored value's range
 //     CATALOGUE_UNPATCHED(name, param, menu_item, class, min, max)
 //     CATALOGUE_CABLE(name, source, destination, menu_item, class, min, max)   a cable shown as a row
-//     CATALOGUE_MENU(name, route, menu_item, class, read_only)         route: CATALOGUE_ROUTE_MENU, _LOOP_POINT, _DX7
+//     CATALOGUE_MENU(name, route, menu_item, class, read_only)         route: CATALOGUE_ROUTE_MENU, _LOOP_POINT, _SAMPLE_FILE, _DX7
 //     CATALOGUE_ITEM(name, menu_item, class, source, changes_shown, cuts_voices, not_in_preset, hidden_reason,
 //                    entered_through)
 //         every Setting again (E43): source is isRelevant()'s whichThing and SoundEditor::setup()'s source
@@ -298,6 +298,8 @@ extern deluge::gui::menu_item::patched_param::Integer delayRateMenu;
 extern deluge::gui::menu_item::delay::Sync delaySyncMenu;
 namespace deluge::gui::menu_item { extern deluge::gui::menu_item::DxEngineSelect dxEngineSelect; }
 namespace deluge::gui::menu_item { extern deluge::gui::menu_item::DxGlobalParams dxGlobalParams; }
+namespace deluge::gui::menu_item { extern deluge::gui::menu_item::FileSelector file0SelectorMenu; }
+namespace deluge::gui::menu_item { extern deluge::gui::menu_item::FileSelector file1SelectorMenu; }
 namespace deluge::gui::menu_item::unison { extern deluge::gui::menu_item::unison::StereoSpread stereoSpreadMenu; }
 namespace deluge::gui::menu_item::voice { extern deluge::gui::menu_item::voice::VoiceCount polyphonicVoiceCountMenu; }
 extern deluge::gui::menu_item::EditName drumNameEditMenu;
@@ -423,7 +425,7 @@ extern deluge::gui::menu_item::sequence::Direction sequenceDirectionMenu;
 extern deluge::gui::menu_item::sidechain::Attack sidechainAttackMenu;
 extern deluge::gui::menu_item::sidechain::Release sidechainReleaseMenu;
 extern deluge::gui::menu_item::sidechain::Send sidechainSendMenu;
-extern deluge::gui::menu_item::reverb::sidechain::Shape sidechainShapeMenu;
+extern deluge::gui::menu_item::sidechain::Shape sidechainShapeMenu;
 extern deluge::gui::menu_item::sidechain::Sync sidechainSyncMenu;
 extern deluge::gui::menu_item::sidechain::VolumeShortcut sidechainVolumeShortcutMenu;
 extern deluge::gui::menu_item::osc::source::Feedback source0FeedbackMenu;
@@ -534,12 +536,14 @@ CATALOGUE_PATCHED("defaultParams.waveFold", deluge::modulation::params::LOCAL_FO
 CATALOGUE_PATCHED("defaultParams.noiseVolume", deluge::modulation::params::LOCAL_NOISE_VOLUME, noiseMenu, deluge::gui::menu_item::patched_param::IntegerNonFM, -2147483648, 2147483647)
 CATALOGUE_CABLE("compressor->defaultParams.volume", PatchSource::SIDECHAIN, "defaultParams.volume", sidechainVolumeShortcutMenu, deluge::gui::menu_item::sidechain::VolumeShortcut, -1073741823, 1073741823)
 CATALOGUE_MENU("sidechain.sync", CATALOGUE_ROUTE_MENU, sidechainSyncMenu, deluge::gui::menu_item::sidechain::Sync, false)
-CATALOGUE_UNPATCHED("defaultParams.compressorShape", deluge::modulation::params::UNPATCHED_SIDECHAIN_SHAPE, sidechainShapeMenu, deluge::gui::menu_item::reverb::sidechain::Shape, -2147483648, 2147483647)
+CATALOGUE_UNPATCHED("defaultParams.compressorShape", deluge::modulation::params::UNPATCHED_SIDECHAIN_SHAPE, sidechainShapeMenu, deluge::gui::menu_item::sidechain::Shape, -2147483648, 2147483647)
 CATALOGUE_MENU("sidechain.attack", CATALOGUE_ROUTE_MENU, sidechainAttackMenu, deluge::gui::menu_item::sidechain::Attack, false)
 CATALOGUE_MENU("sidechain.release", CATALOGUE_ROUTE_MENU, sidechainReleaseMenu, deluge::gui::menu_item::sidechain::Release, false)
 CATALOGUE_MENU("osc1.type", CATALOGUE_ROUTE_MENU, osc0TypeMenu, deluge::gui::menu_item::osc::Type, false)
 CATALOGUE_MENU("osc1.dx7patch", CATALOGUE_ROUTE_DX7, deluge::gui::menu_item::dxGlobalParams, deluge::gui::menu_item::DxGlobalParams, true)
 CATALOGUE_MENU("osc1.dx7enginemode", CATALOGUE_ROUTE_DX7, deluge::gui::menu_item::dxEngineSelect, deluge::gui::menu_item::DxEngineSelect, true)
+CATALOGUE_MENU("osc1.fileName", CATALOGUE_ROUTE_SAMPLE_FILE, deluge::gui::menu_item::file0SelectorMenu, deluge::gui::menu_item::FileSelector, false)
+CATALOGUE_MENU("osc1.sampleRanges", CATALOGUE_ROUTE_SAMPLE_FILE, deluge::gui::menu_item::file0SelectorMenu, deluge::gui::menu_item::FileSelector, true)
 CATALOGUE_MENU("osc1.transpose", CATALOGUE_ROUTE_MENU, source0TransposeMenu, deluge::gui::menu_item::sample::Transpose, false)
 CATALOGUE_MENU("osc1.cents", CATALOGUE_ROUTE_MENU, source0TransposeMenu, deluge::gui::menu_item::sample::Transpose, false)
 CATALOGUE_PATCHED("defaultParams.oscAWavetablePosition", deluge::modulation::params::LOCAL_OSC_A_WAVE_INDEX, source0WaveIndexMenu, deluge::gui::menu_item::osc::source::WaveIndex, -2147483648, 2147483647)
@@ -551,11 +555,15 @@ CATALOGUE_MENU("osc1.loopMode", CATALOGUE_ROUTE_MENU, sample0RepeatMenu, deluge:
 CATALOGUE_MENU("osc1.timeStretchAmount", CATALOGUE_ROUTE_MENU, sample0TimeStretchMenu, deluge::gui::menu_item::sample::TimeStretch, false)
 CATALOGUE_MENU("osc1.timeStretchEnable", CATALOGUE_ROUTE_MENU, sample0PitchSpeedMenu, deluge::gui::menu_item::sample::PitchSpeed, false)
 CATALOGUE_MENU("osc1.linearInterpolation", CATALOGUE_ROUTE_MENU, sample0InterpolationMenu, deluge::gui::menu_item::sample::Interpolation, false)
-CATALOGUE_MENU("osc1.zone.startSamplePos", CATALOGUE_ROUTE_LOOP_POINT, sample0StartMenu, deluge::gui::menu_item::sample::Start, true)
-CATALOGUE_MENU("osc1.zone.endSamplePos", CATALOGUE_ROUTE_LOOP_POINT, sample0EndMenu, deluge::gui::menu_item::sample::End, true)
+CATALOGUE_MENU("osc1.zone.startSamplePos", CATALOGUE_ROUTE_LOOP_POINT, sample0StartMenu, deluge::gui::menu_item::sample::Start, false)
+CATALOGUE_MENU("osc1.zone.startLoopPos", CATALOGUE_ROUTE_LOOP_POINT, sample0StartMenu, deluge::gui::menu_item::sample::Start, false)
+CATALOGUE_MENU("osc1.zone.endSamplePos", CATALOGUE_ROUTE_LOOP_POINT, sample0EndMenu, deluge::gui::menu_item::sample::End, false)
+CATALOGUE_MENU("osc1.zone.endLoopPos", CATALOGUE_ROUTE_LOOP_POINT, sample0EndMenu, deluge::gui::menu_item::sample::End, false)
 CATALOGUE_MENU("osc2.type", CATALOGUE_ROUTE_MENU, osc1TypeMenu, deluge::gui::menu_item::osc::Type, false)
 CATALOGUE_MENU("osc2.dx7patch", CATALOGUE_ROUTE_DX7, deluge::gui::menu_item::dxGlobalParams, deluge::gui::menu_item::DxGlobalParams, true)
 CATALOGUE_MENU("osc2.dx7enginemode", CATALOGUE_ROUTE_DX7, deluge::gui::menu_item::dxEngineSelect, deluge::gui::menu_item::DxEngineSelect, true)
+CATALOGUE_MENU("osc2.fileName", CATALOGUE_ROUTE_SAMPLE_FILE, deluge::gui::menu_item::file1SelectorMenu, deluge::gui::menu_item::FileSelector, false)
+CATALOGUE_MENU("osc2.sampleRanges", CATALOGUE_ROUTE_SAMPLE_FILE, deluge::gui::menu_item::file1SelectorMenu, deluge::gui::menu_item::FileSelector, true)
 CATALOGUE_MENU("osc2.transpose", CATALOGUE_ROUTE_MENU, source1TransposeMenu, deluge::gui::menu_item::sample::Transpose, false)
 CATALOGUE_MENU("osc2.cents", CATALOGUE_ROUTE_MENU, source1TransposeMenu, deluge::gui::menu_item::sample::Transpose, false)
 CATALOGUE_PATCHED("defaultParams.oscBWavetablePosition", deluge::modulation::params::LOCAL_OSC_B_WAVE_INDEX, source1WaveIndexMenu, deluge::gui::menu_item::osc::source::WaveIndex, -2147483648, 2147483647)
@@ -567,8 +575,10 @@ CATALOGUE_MENU("osc2.loopMode", CATALOGUE_ROUTE_MENU, sample1RepeatMenu, deluge:
 CATALOGUE_MENU("osc2.timeStretchAmount", CATALOGUE_ROUTE_MENU, sample1TimeStretchMenu, deluge::gui::menu_item::sample::TimeStretch, false)
 CATALOGUE_MENU("osc2.timeStretchEnable", CATALOGUE_ROUTE_MENU, sample1PitchSpeedMenu, deluge::gui::menu_item::sample::PitchSpeed, false)
 CATALOGUE_MENU("osc2.linearInterpolation", CATALOGUE_ROUTE_MENU, sample1InterpolationMenu, deluge::gui::menu_item::sample::Interpolation, false)
-CATALOGUE_MENU("osc2.zone.startSamplePos", CATALOGUE_ROUTE_LOOP_POINT, sample1StartMenu, deluge::gui::menu_item::sample::Start, true)
-CATALOGUE_MENU("osc2.zone.endSamplePos", CATALOGUE_ROUTE_LOOP_POINT, sample1EndMenu, deluge::gui::menu_item::sample::End, true)
+CATALOGUE_MENU("osc2.zone.startSamplePos", CATALOGUE_ROUTE_LOOP_POINT, sample1StartMenu, deluge::gui::menu_item::sample::Start, false)
+CATALOGUE_MENU("osc2.zone.startLoopPos", CATALOGUE_ROUTE_LOOP_POINT, sample1StartMenu, deluge::gui::menu_item::sample::Start, false)
+CATALOGUE_MENU("osc2.zone.endSamplePos", CATALOGUE_ROUTE_LOOP_POINT, sample1EndMenu, deluge::gui::menu_item::sample::End, false)
+CATALOGUE_MENU("osc2.zone.endLoopPos", CATALOGUE_ROUTE_LOOP_POINT, sample1EndMenu, deluge::gui::menu_item::sample::End, false)
 CATALOGUE_MENU("modulator1.transpose", CATALOGUE_ROUTE_MENU, modulator0TransposeMenu, deluge::gui::menu_item::modulator::Transpose, false)
 CATALOGUE_MENU("modulator1.cents", CATALOGUE_ROUTE_MENU, modulator0TransposeMenu, deluge::gui::menu_item::modulator::Transpose, false)
 CATALOGUE_PATCHED("defaultParams.modulator1Feedback", deluge::modulation::params::LOCAL_MODULATOR_0_FEEDBACK, modulator0FeedbackMenu, deluge::gui::menu_item::source::patched_param::ModulatorFeedback, -2147483648, 2147483647)
@@ -704,12 +714,14 @@ CATALOGUE_ITEM("defaultParams.waveFold", foldMenu, deluge::gui::menu_item::patch
 CATALOGUE_ITEM("defaultParams.noiseVolume", noiseMenu, deluge::gui::menu_item::patched_param::IntegerNonFM, 0, false, false, false, "FM doesn't use noise", nullptr)
 CATALOGUE_ITEM("compressor->defaultParams.volume", sidechainVolumeShortcutMenu, deluge::gui::menu_item::sidechain::VolumeShortcut, 0, false, false, false, nullptr, nullptr)
 CATALOGUE_ITEM("sidechain.sync", sidechainSyncMenu, deluge::gui::menu_item::sidechain::Sync, 0, false, false, false, nullptr, nullptr)
-CATALOGUE_ITEM("defaultParams.compressorShape", sidechainShapeMenu, deluge::gui::menu_item::reverb::sidechain::Shape, 0, false, false, false, nullptr, nullptr)
+CATALOGUE_ITEM("defaultParams.compressorShape", sidechainShapeMenu, deluge::gui::menu_item::sidechain::Shape, 0, false, false, false, nullptr, nullptr)
 CATALOGUE_ITEM("sidechain.attack", sidechainAttackMenu, deluge::gui::menu_item::sidechain::Attack, 0, false, false, false, nullptr, nullptr)
 CATALOGUE_ITEM("sidechain.release", sidechainReleaseMenu, deluge::gui::menu_item::sidechain::Release, 0, false, false, false, nullptr, nullptr)
 CATALOGUE_ITEM("osc1.type", osc0TypeMenu, deluge::gui::menu_item::osc::Type, 0, true, true, false, "FM doesn't use the oscillator type", nullptr)
 CATALOGUE_ITEM("osc1.dx7patch", deluge::gui::menu_item::dxGlobalParams, deluge::gui::menu_item::DxGlobalParams, 0, false, false, false, "Only a DX7 oscillator", &osc0TypeMenu)
 CATALOGUE_ITEM("osc1.dx7enginemode", deluge::gui::menu_item::dxEngineSelect, deluge::gui::menu_item::DxEngineSelect, 0, false, false, false, "Only a DX7 oscillator", &osc0TypeMenu)
+CATALOGUE_ITEM("osc1.fileName", deluge::gui::menu_item::file0SelectorMenu, deluge::gui::menu_item::FileSelector, 0, true, true, false, "FM loads no file (Ringmod only a Wavetable's)", nullptr)
+CATALOGUE_ITEM("osc1.sampleRanges", deluge::gui::menu_item::file0SelectorMenu, deluge::gui::menu_item::FileSelector, 0, false, false, false, "FM loads no file (Ringmod only a Wavetable's)", nullptr)
 CATALOGUE_ITEM("osc1.transpose", source0TransposeMenu, deluge::gui::menu_item::sample::Transpose, 0, false, false, false, "A Sample or Wavetable oscillator needs a file", nullptr)
 CATALOGUE_ITEM("osc1.cents", source0TransposeMenu, deluge::gui::menu_item::sample::Transpose, 0, false, false, false, "A Sample or Wavetable oscillator needs a file", nullptr)
 CATALOGUE_ITEM("defaultParams.oscAWavetablePosition", source0WaveIndexMenu, deluge::gui::menu_item::osc::source::WaveIndex, 0, false, false, false, "Only a Wavetable oscillator with a file", nullptr)
@@ -722,10 +734,14 @@ CATALOGUE_ITEM("osc1.timeStretchAmount", sample0TimeStretchMenu, deluge::gui::me
 CATALOGUE_ITEM("osc1.timeStretchEnable", sample0PitchSpeedMenu, deluge::gui::menu_item::sample::PitchSpeed, 0, false, false, false, "Only a Sample oscillator", nullptr)
 CATALOGUE_ITEM("osc1.linearInterpolation", sample0InterpolationMenu, deluge::gui::menu_item::sample::Interpolation, 0, false, false, false, "Only a Sample or Input oscillator", nullptr)
 CATALOGUE_ITEM("osc1.zone.startSamplePos", sample0StartMenu, deluge::gui::menu_item::sample::Start, 0, false, false, false, "Only a Sample oscillator", nullptr)
+CATALOGUE_ITEM("osc1.zone.startLoopPos", sample0StartMenu, deluge::gui::menu_item::sample::Start, 0, false, false, false, "Only a Sample oscillator", nullptr)
 CATALOGUE_ITEM("osc1.zone.endSamplePos", sample0EndMenu, deluge::gui::menu_item::sample::End, 0, false, false, false, "Only a Sample oscillator", nullptr)
+CATALOGUE_ITEM("osc1.zone.endLoopPos", sample0EndMenu, deluge::gui::menu_item::sample::End, 0, false, false, false, "Only a Sample oscillator", nullptr)
 CATALOGUE_ITEM("osc2.type", osc1TypeMenu, deluge::gui::menu_item::osc::Type, 1, true, true, false, "FM doesn't use the oscillator type", nullptr)
 CATALOGUE_ITEM("osc2.dx7patch", deluge::gui::menu_item::dxGlobalParams, deluge::gui::menu_item::DxGlobalParams, 1, false, false, false, "Only a DX7 oscillator", &osc1TypeMenu)
 CATALOGUE_ITEM("osc2.dx7enginemode", deluge::gui::menu_item::dxEngineSelect, deluge::gui::menu_item::DxEngineSelect, 1, false, false, false, "Only a DX7 oscillator", &osc1TypeMenu)
+CATALOGUE_ITEM("osc2.fileName", deluge::gui::menu_item::file1SelectorMenu, deluge::gui::menu_item::FileSelector, 1, true, true, false, "FM loads no file (Ringmod only a Wavetable's)", nullptr)
+CATALOGUE_ITEM("osc2.sampleRanges", deluge::gui::menu_item::file1SelectorMenu, deluge::gui::menu_item::FileSelector, 1, false, false, false, "FM loads no file (Ringmod only a Wavetable's)", nullptr)
 CATALOGUE_ITEM("osc2.transpose", source1TransposeMenu, deluge::gui::menu_item::sample::Transpose, 1, false, false, false, "A Sample or Wavetable oscillator needs a file", nullptr)
 CATALOGUE_ITEM("osc2.cents", source1TransposeMenu, deluge::gui::menu_item::sample::Transpose, 1, false, false, false, "A Sample or Wavetable oscillator needs a file", nullptr)
 CATALOGUE_ITEM("defaultParams.oscBWavetablePosition", source1WaveIndexMenu, deluge::gui::menu_item::osc::source::WaveIndex, 1, false, false, false, "Only a Wavetable oscillator with a file", nullptr)
@@ -738,7 +754,9 @@ CATALOGUE_ITEM("osc2.timeStretchAmount", sample1TimeStretchMenu, deluge::gui::me
 CATALOGUE_ITEM("osc2.timeStretchEnable", sample1PitchSpeedMenu, deluge::gui::menu_item::sample::PitchSpeed, 1, false, false, false, "Only a Sample oscillator", nullptr)
 CATALOGUE_ITEM("osc2.linearInterpolation", sample1InterpolationMenu, deluge::gui::menu_item::sample::Interpolation, 1, false, false, false, "Only a Sample or Input oscillator", nullptr)
 CATALOGUE_ITEM("osc2.zone.startSamplePos", sample1StartMenu, deluge::gui::menu_item::sample::Start, 1, false, false, false, "Only a Sample oscillator", nullptr)
+CATALOGUE_ITEM("osc2.zone.startLoopPos", sample1StartMenu, deluge::gui::menu_item::sample::Start, 1, false, false, false, "Only a Sample oscillator", nullptr)
 CATALOGUE_ITEM("osc2.zone.endSamplePos", sample1EndMenu, deluge::gui::menu_item::sample::End, 1, false, false, false, "Only a Sample oscillator", nullptr)
+CATALOGUE_ITEM("osc2.zone.endLoopPos", sample1EndMenu, deluge::gui::menu_item::sample::End, 1, false, false, false, "Only a Sample oscillator", nullptr)
 CATALOGUE_ITEM("modulator1.transpose", modulator0TransposeMenu, deluge::gui::menu_item::modulator::Transpose, 0, false, false, false, "Only FM uses the modulators", nullptr)
 CATALOGUE_ITEM("modulator1.cents", modulator0TransposeMenu, deluge::gui::menu_item::modulator::Transpose, 0, false, false, false, "Only FM uses the modulators", nullptr)
 CATALOGUE_ITEM("defaultParams.modulator1Feedback", modulator0FeedbackMenu, deluge::gui::menu_item::source::patched_param::ModulatorFeedback, 0, false, false, false, "Only FM uses the modulators", nullptr)
@@ -884,7 +902,7 @@ CATALOGUE_KIT_UNPATCHED(CATALOGUE_SCOPE_KIT_FX, "defaultParams.sampleRateReducti
 CATALOGUE_KIT_UNPATCHED(CATALOGUE_SCOPE_KIT_FX, "defaultParams.bitCrush", deluge::modulation::params::UNPATCHED_BITCRUSHING, bitcrushMenu, deluge::gui::menu_item::UnpatchedParam, -2147483648, 2147483647)
 CATALOGUE_KIT_UNPATCHED(CATALOGUE_SCOPE_KIT_FX, "defaultParams.sidechainCompressorVolume", deluge::modulation::params::UNPATCHED_SIDECHAIN_VOLUME, globalSidechainVolumeMenu, deluge::gui::menu_item::sidechain::GlobalVolume, -2147483648, 2147483647)
 CATALOGUE_KIT_MENU(CATALOGUE_SCOPE_KIT_FX, "sidechain.sync", CATALOGUE_ROUTE_MENU, sidechainSyncMenu, deluge::gui::menu_item::sidechain::Sync, false)
-CATALOGUE_KIT_UNPATCHED(CATALOGUE_SCOPE_KIT_FX, "defaultParams.sidechainCompressorShape", deluge::modulation::params::UNPATCHED_SIDECHAIN_SHAPE, sidechainShapeMenu, deluge::gui::menu_item::reverb::sidechain::Shape, -2147483648, 2147483647)
+CATALOGUE_KIT_UNPATCHED(CATALOGUE_SCOPE_KIT_FX, "defaultParams.sidechainCompressorShape", deluge::modulation::params::UNPATCHED_SIDECHAIN_SHAPE, sidechainShapeMenu, deluge::gui::menu_item::sidechain::Shape, -2147483648, 2147483647)
 CATALOGUE_KIT_MENU(CATALOGUE_SCOPE_KIT_FX, "sidechain.attack", CATALOGUE_ROUTE_MENU, sidechainAttackMenu, deluge::gui::menu_item::sidechain::Attack, false)
 CATALOGUE_KIT_MENU(CATALOGUE_SCOPE_KIT_FX, "sidechain.release", CATALOGUE_ROUTE_MENU, sidechainReleaseMenu, deluge::gui::menu_item::sidechain::Release, false)
 CATALOGUE_KIT_ITEM(CATALOGUE_SCOPE_KIT_ROW, "name", drumNameEditMenu, deluge::gui::menu_item::EditName, 0, false, false, false, false, nullptr)
@@ -963,7 +981,7 @@ CATALOGUE_KIT_ITEM(CATALOGUE_SCOPE_KIT_FX, "defaultParams.sampleRateReduction", 
 CATALOGUE_KIT_ITEM(CATALOGUE_SCOPE_KIT_FX, "defaultParams.bitCrush", bitcrushMenu, deluge::gui::menu_item::UnpatchedParam, 0, false, false, false, false, nullptr)
 CATALOGUE_KIT_ITEM(CATALOGUE_SCOPE_KIT_FX, "defaultParams.sidechainCompressorVolume", globalSidechainVolumeMenu, deluge::gui::menu_item::sidechain::GlobalVolume, 0, false, false, false, false, nullptr)
 CATALOGUE_KIT_ITEM(CATALOGUE_SCOPE_KIT_FX, "sidechain.sync", sidechainSyncMenu, deluge::gui::menu_item::sidechain::Sync, 0, false, false, false, false, nullptr)
-CATALOGUE_KIT_ITEM(CATALOGUE_SCOPE_KIT_FX, "defaultParams.sidechainCompressorShape", sidechainShapeMenu, deluge::gui::menu_item::reverb::sidechain::Shape, 0, false, false, false, false, nullptr)
+CATALOGUE_KIT_ITEM(CATALOGUE_SCOPE_KIT_FX, "defaultParams.sidechainCompressorShape", sidechainShapeMenu, deluge::gui::menu_item::sidechain::Shape, 0, false, false, false, false, nullptr)
 CATALOGUE_KIT_ITEM(CATALOGUE_SCOPE_KIT_FX, "sidechain.attack", sidechainAttackMenu, deluge::gui::menu_item::sidechain::Attack, 0, false, false, false, false, nullptr)
 CATALOGUE_KIT_ITEM(CATALOGUE_SCOPE_KIT_FX, "sidechain.release", sidechainReleaseMenu, deluge::gui::menu_item::sidechain::Release, 0, false, false, false, false, nullptr)
 CATALOGUE_NOT_IN_KIT_DRUM("arpeggiator.noteMode")

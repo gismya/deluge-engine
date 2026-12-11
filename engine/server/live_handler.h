@@ -36,7 +36,8 @@
 //   Note on channel 0 plays the Editor sound (LiveFirmware::editorNote). PlayPiece takes XML picks and refuses an
 //   editor pick (ErrorReply{play_piece}): the Editor sound leaves while a Piece plays.
 // - Late files (E45, spec-v2 §6.3): before a command that names a card path reads it (OpenSound by path, SetSetup's
-//   bindings and FX song, a preset Audition, PlayPiece's picks), a file the card folder has that the image the
+//   bindings and FX song, a preset Audition, PlayPiece's picks, an Edit's
+//   `osc<n>.fileName` (E53; a sample up to 128 MiB, the rest 16 MiB)), a file the card folder has that the image the
 //   firmware booted on lacks, or holds with another size or mtime, is copied into the overlay through FatFS. The
 //   Engine's own saves count as in the image.
 //
