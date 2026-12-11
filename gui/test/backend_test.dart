@@ -1256,8 +1256,8 @@ os._exit(0)
   });
 
   group('Protocol v2 schema and FakeBackend unimplemented commands (E41)', () {
-    test('PROTOCOL_VERSION_CURRENT is 3 and v2 messages round-trip', () {
-      expect(pb.ProtocolVersion.PROTOCOL_VERSION_CURRENT.value, 3); // E52
+    test('PROTOCOL_VERSION_CURRENT is 4 and v2 messages round-trip', () {
+      expect(pb.ProtocolVersion.PROTOCOL_VERSION_CURRENT.value, 4); // E53
 
       // Value oneof: number vs text
       final numVal = pb.Value.fromBuffer(

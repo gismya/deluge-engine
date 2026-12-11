@@ -692,6 +692,13 @@ class FakeBackend extends Backend {
       // offer `kits`.
       case pb.ToEngine_Kind.editKit:
         _emitUnimplemented('edit_kit');
+      // Samples (E53): nor samples (G32), and it doesn't offer `samples`.
+      case pb.ToEngine_Kind.listFolder:
+        _emitUnimplemented('list_folder');
+      case pb.ToEngine_Kind.getWaveform:
+        _emitUnimplemented('get_waveform');
+      case pb.ToEngine_Kind.importSample:
+        _emitUnimplemented('import_sample');
       case pb.ToEngine_Kind.notSet:
         _emit(
           pb.FromEngine(
