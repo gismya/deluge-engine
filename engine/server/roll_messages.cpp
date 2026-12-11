@@ -41,8 +41,8 @@ bool rollWorkerArgs(const proto::Roll& msg, uint32_t rollNumber, const RollWorke
 		*error = core::kNoSoundOpen;
 		return false;
 	}
-	*args = {"roll", "--card", setup.worker.cardFolder, "--template", msg.template_id(), "--roll", std::to_string(rollNumber),
-	         "--frames", msg.id()};
+	*args = {"roll", "--card", setup.worker.cardFolder, "--template", msg.template_id(),
+	         "--roll", std::to_string(rollNumber), "--frames", msg.id()};
 	if (msg.has_area()) {
 		args->insert(args->end(), {"--area", msg.area(), "--base", setup.basePath});
 	}

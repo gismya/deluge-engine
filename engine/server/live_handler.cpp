@@ -929,8 +929,10 @@ void LiveHandler::runAreaRoll(proto::Roll request, uint64_t ticket) {
 		return; // shutting down
 	}
 	const std::string xml = now->ok ? now->xml : std::string();
-	const std::string error = now->ok || now->error.empty() ? std::string()
-	                                                        : "the Editor sound couldn't be written: " + now->error;
+	std::string error;
+	if (!now->ok && !now->error.empty()) {
+		error = "the Editor sound couldn't be written: " + now->error;
+	}
 	MessageSender* sender = sender_.load();
 	std::lock_guard<std::mutex> lock(areaRollMutex_);
 	if (!ours()) {

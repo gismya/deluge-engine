@@ -58,7 +58,8 @@ bool insideFolder(const std::string& folder, const std::string& path, std::strin
 		if (fi->empty() && std::next(fi) == f.end()) {
 			break; // a trailing separator
 		}
-		if (pi == p.end() || server::card_folder::foldCase(fi->string()) != server::card_folder::foldCase(pi->string())) {
+		if (pi == p.end()
+		    || server::card_folder::foldCase(fi->string()) != server::card_folder::foldCase(pi->string())) {
 			return false;
 		}
 	}
