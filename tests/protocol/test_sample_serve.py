@@ -123,6 +123,7 @@ class SampleServeTests(unittest.TestCase):
             self.assertEqual((w.path, w.frames, w.start_frame, w.end_frame, w.cycle_frames),
                              (RIDE, len(whole), 0, len(whole), 0))
             self.assertEqual(w.sample_rate, 44100)
+            self.assertEqual(w.channels, len(whole[0]))
             self.assertEqual(len(w.peaks), 2000)
             self.assertAlmostEqual(min(p.min for p in w.peaks), min(min(f) for f in whole), places=4)
             self.assertAlmostEqual(max(p.max for p in w.peaks), max(max(f) for f in whole), places=4)

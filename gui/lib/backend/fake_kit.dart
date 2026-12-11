@@ -1,4 +1,5 @@
 import 'package:deluge_engine_gui/backend/fake_editor.dart';
+import 'package:deluge_engine_gui/backend/fake_samples.dart';
 import 'package:deluge_engine_gui/catalogue/catalogue.g.dart';
 import 'package:deluge_engine_gui/catalogue/values.dart';
 import 'package:deluge_engine_gui/proto/engine.pb.dart' as pb;
@@ -24,18 +25,16 @@ const List<(String, String?)> fakeKitDrums = [
 /// Synth rules) and its Kit-row values; a MIDI or gate drum keeps its
 /// element as it came.
 class _FakeDrum {
-  _FakeDrum.midi(this.name, this.element, {this.kind = 'midi'})
-    : editor = null,
-      samplePath = '';
+  _FakeDrum.midi(this.name, this.element, {this.kind = 'midi'}) : editor = null;
 
-  _FakeDrum.sound(this.name, this.samplePath, this.editor)
-    : kind = 'sound',
-      element = '';
+  _FakeDrum.sound(this.name, this.editor) : kind = 'sound', element = '';
 
   final String kind;
   String name;
-  final String samplePath;
   final FakeEditor? editor;
+
+  /// Oscillator 1's file, empty for none (`Drum.sample_path`).
+  String get samplePath => editor?.valueOf('osc1.fileName')?.text ?? '';
   final String element;
 
   /// The Kit-row Settings (spec-v2 §13.1) but the name.
@@ -54,18 +53,28 @@ class _FakeDrum {
 /// the new names. Its XML is the fake's own form, not the firmware's: a
 /// `<kit>` of Kit FX attributes around a `<soundSources>` of drum elements.
 class FakeKit {
-  FakeKit._(this.name, this.sourcePath);
+  FakeKit._(this.name, this.sourcePath, this.samples);
 
-  /// Opens [req], a Kit: from its XML, or for a card path the fake's drums
-  /// ([fakeKitDrums]).
-  factory FakeKit.open(pb.OpenSound req) {
+  /// Opens [req], a Kit: from its XML, for a card path the fake's drums
+  /// ([fakeKitDrums]), or New Kit from a sample (spec-v2 §13.3): one drum
+  /// playing it, named after it, selected.
+  factory FakeKit.open(pb.OpenSound req, FakeSamples samples) {
     final path = req.hasPath() ? req.path : '';
+    final fromSample = req.hasKitFromSample() ? req.kitFromSample : null;
     final kit = FakeKit._(
-      req.name.isNotEmpty ? req.name : _nameOf(path),
-      req.sourcePath,
+      fromSample != null
+          ? '${_nameOf(fromSample)} Kit'
+          : req.name.isNotEmpty
+          ? req.name
+          : _nameOf(path),
+      fromSample != null ? '' : req.sourcePath,
+      samples,
     );
     kit._fx.addAll(_fxDefaults());
-    if (req.hasXml()) {
+    if (fromSample != null) {
+      kit._drums.add(kit._newSound(_nameOf(fromSample), fromSample));
+      kit.selectedDrum = 0;
+    } else if (req.hasXml()) {
       kit._readXml(req.xml);
     } else {
       for (final (name, sample) in fakeKitDrums) {
@@ -75,12 +84,15 @@ class FakeKit {
                   name,
                   '<midiOutput name="${_esc(name)}" channel="9" note="56"/>',
                 )
-              : _newSound(name, sample),
+              : kit._newSound(name, sample),
         );
       }
     }
     return kit;
   }
+
+  /// The card's samples a drum's file loads.
+  final FakeSamples samples;
 
   String name;
   String sourcePath;
@@ -107,8 +119,10 @@ class FakeKit {
     return dot > 0 ? file.substring(0, dot) : file;
   }
 
-  static _FakeDrum _newSound(String name, String sample) {
-    final editor = FakeEditor()
+  /// A new sample drum (the firmware's new drum), playing [sample] when
+  /// it isn't empty.
+  _FakeDrum _newSound(String name, String sample) {
+    final editor = FakeEditor(samples: samples)
       ..handle(
         pb.ToEngine(
           openSound: pb.OpenSound(
@@ -117,7 +131,8 @@ class FakeKit {
           ),
         ),
       );
-    return _FakeDrum.sound(name, sample, editor);
+    if (sample.isNotEmpty) editor.loadFile(1, sample);
+    return _FakeDrum.sound(name, editor);
   }
 
   // ---- Kit FX ----
@@ -354,6 +369,18 @@ class FakeKit {
           .handle(pb.ToEngine(edit: e.value))
           .single
           .soundChanged;
+      // A drum takes a loaded file's name, made unique (E53).
+      final loaded = reply.changes.where(
+        (c) => c.name == 'osc1.fileName' && c.newValue.text.isNotEmpty,
+      );
+      if (loaded.isNotEmpty &&
+          valueText(loaded.first.oldValue) !=
+              valueText(loaded.first.newValue)) {
+        _drums[e.key].name = _uniqueName(
+          e.key,
+          _nameOf(loaded.first.newValue.text),
+        );
+      }
       released = released || reply.voicesReleased;
       for (final err in reply.errors) {
         errors.add(pb.EditError(name: '$p${err.name}', message: err.message));
@@ -419,6 +446,19 @@ class FakeKit {
     return null;
   }
 
+  /// [name], or `<name> 2`, `3` … when another drum has it in any case
+  /// (`Kit::makeDrumNameUnique`).
+  String _uniqueName(int drum, String name) {
+    bool taken(String n) => [
+      for (var i = 0; i < _drums.length; i++)
+        if (i != drum) _drums[i].name.toUpperCase(),
+    ].contains(n.toUpperCase());
+    if (!taken(name)) return name;
+    for (var n = 2; ; n++) {
+      if (!taken('$name $n')) return '$name $n';
+    }
+  }
+
   /// A drum's name refuses another drum's in any case, as the firmware's
   /// rename does (E52).
   String? _rename(int drum, String next) {
@@ -467,7 +507,7 @@ class FakeKit {
         }
         final _FakeDrum drum;
         if (a.hasXml()) {
-          final parsed = _readDrum(a.xml);
+          final parsed = _readDrum(a.xml, samples);
           if (parsed == null) return refused('not a drum');
           drum = parsed;
         } else {
@@ -572,7 +612,6 @@ class FakeKit {
     );
     final row = [
       'name="${_esc(d.name)}"',
-      'fileName="${_esc(d.samplePath)}"',
       for (final e in d.row.entries) '${e.key}="${_esc(valueText(e.value))}"',
     ];
     return body.trimRight().replaceFirst('<sound ', '<sound ${row.join(' ')} ');
@@ -600,14 +639,14 @@ class FakeKit {
 
   /// One drum from [xml], one drum element after an optional declaration,
   /// or null.
-  static _FakeDrum? _readDrum(String xml) {
+  static _FakeDrum? _readDrum(String xml, FakeSamples samples) {
     final body = xml.replaceFirst(RegExp(r'^\s*<\?xml[^>]*\?>'), '').trim();
     final m = _drumElement.matchAsPrefix(body);
     if (m == null || m.end != body.length) return null;
-    return _drumOf(m);
+    return _drumOf(m, samples);
   }
 
-  static _FakeDrum _drumOf(Match m) {
+  static _FakeDrum _drumOf(Match m, FakeSamples samples) {
     final element = m.group(0)!;
     final open = RegExp(r'<\w+\b[^>]*>').firstMatch(element)!.group(0)!;
     final a = _attrs(open);
@@ -619,13 +658,13 @@ class FakeKit {
         kind: m.group(1) == 'gateOutput' ? 'gate' : 'midi',
       );
     }
-    final editor = FakeEditor()
+    final editor = FakeEditor(samples: samples)
       ..handle(
         pb.ToEngine(
           openSound: pb.OpenSound(name: name, xml: element),
         ),
       );
-    final drum = _FakeDrum.sound(name, a['fileName'] ?? '', editor);
+    final drum = _FakeDrum.sound(name, editor);
     for (final key in drum.row.keys.toList()) {
       final v = a[key];
       final s = _rowByName[key];
@@ -650,7 +689,7 @@ class FakeKit {
     final end = xml.indexOf('</soundSources>');
     if (start >= 0 && end > start) {
       for (final m in _drumElement.allMatches(xml.substring(start, end))) {
-        _drums.add(_drumOf(m));
+        _drums.add(_drumOf(m, samples));
       }
     }
     final sel = RegExp(r'<selectedDrumIndex>(\d+)<').firstMatch(xml);
