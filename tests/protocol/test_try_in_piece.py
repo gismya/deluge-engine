@@ -32,7 +32,7 @@ from tests.helpers import files_under  # noqa: E402
 
 PART = 1  # techno-dub's SUB, a Synth Part (test_pieces.PICKS picks GEN Dub Sub for it)
 LENGTH_S = 8.0
-NO_SOUND = "no sound is open in the editor"
+NO_SOUND = "no sound is open"
 
 
 def recipe(sound_pick, seed=5):

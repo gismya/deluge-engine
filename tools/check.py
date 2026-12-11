@@ -19,8 +19,9 @@ piece-parity for asan, release and pointer-keys (AFTER). After a failure nothing
   guards         the factory-content guard, the protobuf codegen check, the settings catalogue's --check (spec-v2 §4.1:
                  the firmware inputs and menu-item classes unchanged, the three generated tables current), the
                  Starting-sound templates' --check (spec-v2 §8.2: every table against the catalogue, every base file
-                 parses, engine/roll/templates.g.inc current), the tool tests (tests/tools), the startup text-hash guard
-                 and one for each small host copy (spec-v2 §2: startup_guard.py's COPIES, a <copy>-guard.log each)
+                 parses, engine/roll/templates.g.inc current), the tool tests (tests/tools), the text-hash guards of
+                 startup_guard.py's COPIES (the startup list, spec §3.4, and each small host copy, spec-v2 §2), a
+                 <copy>-guard.log each
   gui            Flutter (it must be gui/.flutter-version's: the goldens follow it) pub get, analyze, widget/golden
                  tests, and the macOS app build with no Engine inside (an empty DELUGE_ENGINE_BUILD)
   asan           configure and build build/asan (ASan + UBSan, -O1; the compiler's version in asan-compiler.log),
@@ -695,9 +696,7 @@ class Checker:
             "catalogue-check.log", 120, env=self.env)
         run([sys.executable, "tools/templates.py", "--check"], "templates-check.log", 60, env=self.env)
         self.run_test_folders("guards", [f for f in test_folders() if f.step == "guards"], self.env, verbose=False)
-        run([sys.executable, "tools/startup_guard.py", "--source", self.firmware_dir / "src/deluge/deluge.cpp"],
-            "startup-guard.log", 60)
-        for copy in startup_guard.COPIES:  # the small host copies (spec-v2 §2)
+        for copy in startup_guard.COPIES:  # the startup list (spec §3.4) and the small host copies (spec-v2 §2)
             run([sys.executable, "tools/startup_guard.py", "--copy", copy, "--firmware-dir", self.firmware_dir],
                 f"{copy}-guard.log", 60)
 

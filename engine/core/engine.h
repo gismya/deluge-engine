@@ -19,6 +19,10 @@ namespace deluge::engine::core {
 constexpr uint32_t kSampleRate = 44100;
 constexpr uint32_t kChannels = 2;
 
+// Every refusal for want of an Editor sound says this, the Engine's and serve's alike (ErrorReply, RenderFailed,
+// RollFailed, spec-v2 §10.5).
+inline constexpr const char* kNoSoundOpen = "no sound is open";
+
 enum class PresetKind {
 	Auto, // inferred from path ("KITS/..." case-insensitively -> Kit, else Synth)
 	Synth,

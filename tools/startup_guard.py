@@ -1,22 +1,19 @@
 #!/usr/bin/env python3
-"""The startup guard (spec §3.4): fails when the firmware's deluge_main or registerTasks text changes.
+"""The startup guard (spec §3.4) and the small host copies' guards (spec-v2 §2): each fails when the firmware text a
+host copy follows changes.
 
 The Engine doesn't call deluge_main(); it runs its own init list, a copy of the engine half of deluge_main, then the
 firmware's registerTasks() and scheduler. A pin move that changes either function must get the host list checked
-against the new text. This stores a hash of each function's text and fails on any change.
+against the new text. The host init list lives in engine/platform/host_startup.cpp (bootFirmware); seam S5 (splitting
+deluge_main) removes it and its row. The small host copies (spec-v2 §2) follow the same pattern.
 
-    tools/startup_guard.py            check the firmware against engine/platform/startup_hashes.json
-    tools/startup_guard.py --update   after checking the host init list against the new text, store the new hashes
+COPIES below lists them all: each names its host code, the firmware code it follows and a hashes file beside the host
+code, which stores a hash of each followed function's text. check.py's guards step runs each, a <name>-guard.log each.
 
-The host init list lives in engine/platform/host_startup.cpp (bootFirmware).
-Seam S5 (splitting deluge_main) removes the list and this guard.
-
-The same guard covers the small host copies (spec-v2 §2), listed in COPIES below: each names the firmware code it
-follows and keeps its own hashes file beside the host code. check.py's guards step runs each.
-
-    tools/startup_guard.py --copy fx-song [--firmware-dir PATH]            check one copy (default: the pinned firmware)
-    tools/startup_guard.py --copy fx-song --update                         after checking the copy against the new text
-    tools/startup_guard.py --source FILE --hashes JSON --function NAME ... --host PATH   the same for one ad-hoc file
+    tools/startup_guard.py [--firmware-dir PATH]                  check every copy (default: the pinned firmware)
+    tools/startup_guard.py --copy fx-song [--firmware-dir PATH]   check one
+    tools/startup_guard.py --copy fx-song --update                after checking the copy against the new text, store
+                                                                  the new hashes
 
 A function is NAME, Class::NAME, NAME(params) for one overload (the parameter list as written), NAME:TAG for one
 branch of a tag reader (the `if (!strcmp(tagName, "TAG")) {...}` in NAME, from its line to its closing brace), or
@@ -32,17 +29,17 @@ import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-SOURCE = ROOT / "firmware/src/deluge/deluge.cpp"
-HASHES = ROOT / "engine/platform/startup_hashes.json"
-FUNCTIONS = ("deluge_main", "registerTasks")
-HOST_INIT = "engine/platform/host_startup.cpp"
 FIRMWARE = ROOT / "firmware"
 SONG_CPP = "src/deluge/model/song/song.cpp"
-# The small host copies (spec-v2 §2): the host code, its hashes file, a note the hashes file keeps (what is hashed, when
-# not a whole function), and the firmware code it follows as (source under the firmware, function).
+# The host copies: the host code, its hashes file, a note the hashes file keeps (what is hashed, when not a whole
+# function), and the firmware code it follows as (source under the firmware, function).
 COPIES = {
+    # The host init list (spec §3.4).
+    "startup": {"host": "engine/platform/host_startup.cpp (bootFirmware)",
+                "hashes": "engine/platform/startup_hashes.json",
+                "follows": [("src/deluge/deluge.cpp", "deluge_main"), ("src/deluge/deluge.cpp", "registerTasks")]},
     # Blank's new synth (E50).
-    "blank-synth": {"host": "engine/core/setup.cpp (newBlankSynth)", "hashes": "engine/roll/blank_synth_hashes.json",
+    "blank-synth": {"host": "engine/core/setup.cpp (newBlankSynth)", "hashes": "engine/core/blank_synth_hashes.json",
                     "follows": [("src/deluge/model/clip/instrument_clip_minder.cpp", "createNewInstrument")]},
     # The FX song reader (E36, #224). Song::readFromFile is long and changes often: only the parts the copies follow are
     # hashed (the note says what isn't).
@@ -183,39 +180,14 @@ def check_copy(name, firmware, update):
 
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("--source", type=Path, default=SOURCE)
-    ap.add_argument("--hashes", type=Path, default=HASHES)
-    ap.add_argument("--update", action="store_true")
-    ap.add_argument("--function", action="append", help="a function the copy follows (default: the startup ones)")
-    ap.add_argument("--host", default=HOST_INIT, help="the host copy, for the message")
-    ap.add_argument("--copy", choices=sorted(COPIES), help="check one of the small host copies (COPIES)")
-    ap.add_argument("--firmware-dir", type=Path, default=FIRMWARE, help="the firmware checkout, for --copy")
+    ap.add_argument("--copy", choices=sorted(COPIES), help="the copy to check (default: every one)")
+    ap.add_argument("--update", action="store_true", help="store the copy's new hashes (needs --copy)")
+    ap.add_argument("--firmware-dir", type=Path, default=FIRMWARE, help="the firmware checkout")
     a = ap.parse_args(argv)
-    if a.copy:
-        return check_copy(a.copy, a.firmware_dir, a.update)
-    functions = a.function or FUNCTIONS
-    try:
-        text = a.source.read_text()
-        now = {name: digest(function_text(text, name)) for name in functions}
-    except (OSError, GuardError) as e:
-        print(f"startup_guard: {e}", file=sys.stderr)
-        return 1
-    if a.update:
-        a.hashes.write_text(json.dumps({**now, "checked_at_firmware": firmware_commit(a.source.parent)}, indent=2)
-                            + "\n")
-        print(f"startup_guard: stored hashes in {a.hashes}")
-        return 0
-    stored = json.loads(a.hashes.read_text()) if a.hashes.exists() else {}
-    changed = [name for name in functions if stored.get(name) != now[name]]
-    if changed:
-        update = "tools/startup_guard.py --update" if a.function is None else \
-            f"tools/startup_guard.py --source {a.source} --hashes {a.hashes} " + \
-            " ".join(f"--function {f}" for f in functions) + f" --host '{a.host}' --update"
-        print(f"startup_guard: {', '.join(changed)} changed in {a.source} since the host copy was checked "
-              f"(at firmware {stored.get('checked_at_firmware', '?')}). Compare the host copy ({a.host}) "
-              f"with the new text, fix it, then run {update}.", file=sys.stderr)
-        return 1
-    return 0
+    if a.update and not a.copy:
+        ap.error("--update needs --copy: check each copy against the new text before storing its hashes")
+    names = [a.copy] if a.copy else list(COPIES)
+    return max(check_copy(name, a.firmware_dir, a.update) for name in names)
 
 
 if __name__ == "__main__":

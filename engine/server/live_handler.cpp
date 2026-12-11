@@ -584,6 +584,13 @@ bool LiveHandler::applySetup(const LiveSetup& setup, bool reloadOnRefusal) {
 		if (!again) {
 			return false;
 		}
+		// The reply is the refusal's: what failed in the reload has no SetupApplied to say it, so the log does.
+		for (const LiveBindingResult& r : again->bindings) {
+			if (!r.ok) {
+				std::fprintf(stderr, "serve: live Setup: reloaded, channel %u failed: %s\n", r.channel,
+				             r.error.c_str());
+			}
+		}
 		result->editorChannel = again->editorChannel;
 		result->editorAllChannels = again->editorAllChannels;
 	}
@@ -823,32 +830,35 @@ std::optional<LiveHandler::Written> LiveHandler::writeEditorXml() {
 	return std::move(*outcome->value);
 }
 
+std::optional<LiveHandler::Written> LiveHandler::currentSoundXml() {
+	if (piece_) {
+		// Unloaded for the Piece: the bytes it left with.
+		return keptSound_ ? Written{true, keptSound_->xml, ""} : Written{};
+	}
+	if (!booted_.load(std::memory_order_acquire) || !sound_.open) {
+		return Written{};
+	}
+	return writeEditorXml();
+}
+
 void LiveHandler::runGetSoundXml() {
 	if (!booted_.load(std::memory_order_acquire)) {
 		send(makeErrorReply("get_sound_xml", kNotRunning));
 		return;
 	}
-	if (piece_) {
-		// Unloaded for the Piece: the bytes it left with.
-		if (keptSound_) {
-			send(soundXmlFrom(keptSound_->xml, sound_.lastSeq));
-		}
-		else {
-			send(makeErrorReply("get_sound_xml", "no sound is open"));
-		}
+	const std::optional<Written> now = currentSoundXml();
+	if (!now) {
 		return;
 	}
-	const std::optional<Written> w = writeEditorXml();
-	if (!w) {
+	if (!now->ok) {
+		send(makeErrorReply("get_sound_xml", now->error.empty() ? core::kNoSoundOpen : now->error));
 		return;
 	}
-	if (!w->ok) {
-		send(makeErrorReply("get_sound_xml", w->error));
-		return;
+	if (!piece_) { // the GUI has what the overlay holds: nothing is due for recovery
+		sound_.dirty = false;
+		recoveryDue_.reset();
 	}
-	sound_.dirty = false;
-	recoveryDue_.reset();
-	send(soundXmlFrom(w->xml, sound_.lastSeq));
+	send(soundXmlFrom(now->xml, sound_.lastSeq));
 }
 
 void LiveHandler::runEditorRender(proto::RenderPiece request, uint64_t ticket) {
@@ -875,30 +885,15 @@ void LiveHandler::runEditorRender(proto::RenderPiece request, uint64_t ticket) {
 			return; // cancelled while it waited: already answered
 		}
 	}
-	// The sound as it is now: while a Piece plays, the bytes it left with (spec-v2 §5.8).
-	std::string xml;
-	if (piece_) {
-		if (!keptSound_) {
-			finish(kNoEditorSound);
-			return;
-		}
-		xml = keptSound_->xml;
+	const std::optional<Written> now = currentSoundXml();
+	if (!now) {
+		return; // shutting down
 	}
-	else {
-		if (!booted_.load(std::memory_order_acquire) || !sound_.open) {
-			finish(kNoEditorSound);
-			return;
-		}
-		const std::optional<Written> w = writeEditorXml();
-		if (!w) {
-			return; // shutting down
-		}
-		if (!w->ok) {
-			finish("the Editor sound couldn't be written: " + w->error);
-			return;
-		}
-		xml = w->xml;
+	if (!now->ok) {
+		finish(now->error.empty() ? core::kNoSoundOpen : "the Editor sound couldn't be written: " + now->error);
+		return;
 	}
+	const std::string& xml = now->xml;
 	for (proto::SoundPick& pick : *request.mutable_recipe()->mutable_picks()) {
 		if (pick.has_editor()) {
 			pick.mutable_xml()->set_name(sound_.name);
@@ -928,25 +923,15 @@ void LiveHandler::runAreaRoll(proto::Roll request, uint64_t ticket) {
 			return; // a newer Roll answered it
 		}
 	}
-	// The sound as it is now: while a Piece plays, the bytes it left with (spec-v2 §5.8). None: no sound is open.
-	std::string xml;
-	std::string error;
-	if (piece_) {
-		if (keptSound_) {
-			xml = keptSound_->xml;
-		}
+	// No sound open: no base, and the PiecesHandler refuses an area roll without one.
+	const std::optional<Written> now = currentSoundXml();
+	if (!now) {
+		return; // shutting down
 	}
-	else if (booted_.load(std::memory_order_acquire) && sound_.open) {
-		const std::optional<Written> w = writeEditorXml();
-		if (!w) {
-			return; // shutting down
-		}
-		if (w->ok) {
-			xml = w->xml;
-		}
-		else {
-			error = "the Editor sound couldn't be written: " + w->error;
-		}
+	const std::string xml = now->ok ? now->xml : std::string();
+	std::string error;
+	if (!now->ok && !now->error.empty()) {
+		error = "the Editor sound couldn't be written: " + now->error;
 	}
 	MessageSender* sender = sender_.load();
 	std::lock_guard<std::mutex> lock(areaRollMutex_);
@@ -1033,7 +1018,7 @@ void LiveHandler::runSaveSound(const std::string& path, bool overwrite) {
 		return;
 	}
 	if (!sound_.open) {
-		send(makeErrorReply("save_sound", "no sound is open"));
+		send(makeErrorReply("save_sound", core::kNoSoundOpen));
 		return;
 	}
 	auto fail = [&](const std::string& why) {

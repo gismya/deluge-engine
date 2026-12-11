@@ -77,7 +77,7 @@ void main() {
       'to the rolled cables (deleted at 0)', () async {
     await start();
     var r = await roll(pb.Roll(id: 'x', templateId: 'pad', area: 'filter'));
-    expect(r.single.rollFailed.error, 'no sound is open in the editor');
+    expect(r.single.rollFailed.error, 'no sound is open');
 
     await backend.openSound(
       pb.OpenSound(path: 'SYNTHS/Night Bass 2.XML', name: 'Night Bass 2'),
