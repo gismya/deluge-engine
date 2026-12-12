@@ -118,7 +118,8 @@ class FakeBackend extends Backend {
     if (_heldSoundXml.isNotEmpty) _emit(_heldSoundXml.removeAt(0));
   }
 
-  /// When `true`, `Edit`s and the `GetSoundXml`s after them wait, in order,
+  /// When `true`, `Edit`s, `SliceSample`s and the `GetSoundXml`s after them
+  /// wait, in order,
   /// until [releaseEdits], as behind a slow job in serve's queue.
   bool holdEdits = false;
   final List<pb.ToEngine> _heldEditorQueue = [];
@@ -528,7 +529,9 @@ class FakeBackend extends Backend {
   @override
   Future<void> send(pb.ToEngine message) async {
     if (holdEdits &&
-        (message.hasEdit() || message.hasGetSoundXml()) &&
+        (message.hasEdit() ||
+            message.hasGetSoundXml() ||
+            message.hasSliceSample()) &&
         status == BackendStatus.running) {
       sentMessages.add(message);
       _heldEditorQueue.add(message);
@@ -732,9 +735,13 @@ class FakeBackend extends Backend {
         } else {
           _emit(samples.import(message.importSample));
         }
-      // The slicer (E58): the fake has none yet (G35).
+      // The slicer (E58, spec-v2 §13.6): offered with `kits` and `samples`.
       case pb.ToEngine_Kind.sliceSample:
-        _emitUnimplemented('slice_sample');
+        if (!hasCapability(Capabilities.samples)) {
+          _emitUnimplemented('slice_sample');
+        } else {
+          _editorCommand(message, 'slice_sample', Capabilities.kits);
+        }
       // DX7 banks (spec-v2 §13.4): offered with `dx7_banks`.
       case pb.ToEngine_Kind.listDx7Bank:
         if (!hasCapability(Capabilities.dx7Banks)) {

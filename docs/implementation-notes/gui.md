@@ -70,6 +70,10 @@ test. The protocol's generated Dart names are in [protocol-serve.md](protocol-se
   once). (G32)
 - **The editor's module list is lazy too,** so select a module below the fold through the model or scroll first;
   `SectionLabel` upper-cases its text, so a finder needs `'3 CABLES'`. (G22)
+- **The slice view is a lazy `ListView` too:** after scrolling down to a point's row the header (Slice into N) is
+  unbuilt, so `ensureVisible` on it throws "No element"; drag the list back first. A playhead's
+  `TweenAnimationBuilder` doesn't move under `EditorEnv.settle()` (zero-length pumps): pump a real `Duration` before
+  a golden that should show it. (G35)
 
 ## The fake Backend
 
@@ -189,6 +193,9 @@ test. The protocol's generated Dart names are in [protocol-serve.md](protocol-se
   `inModule`), and draw no shape for them. (G31)
 - **Drum notes are named as the Deluge names them (note 36 is C1, `delugeNoteName`),** the keyboard's as 60 is C4
   (`noteName`): in a Kit the play strip's last note follows the drums. (G31)
+- **A slice's undo step has a placeholder forward way** (`EditKit()` with no change): its redo comes from the undo's
+  `KitChanged.removed_xml` (`_updateKitStep`), since a fresh `SliceSample` would draw new arpeggiator patterns. An
+  `ErrorReply{slice_sample}` matches the oldest list change waiting, as `edit_kit`'s does. (G35)
 - **The fake's rolls draw inside its own small ranges,** so a test that edits a rolled Setting to make the sound Edited
   must pick a value outside them (the filter's 12–40, `FakeEditor._rollDraws`). (G25)
 

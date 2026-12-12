@@ -333,4 +333,24 @@ void main() {
     expect(env.sent(pb.ToEngine_Kind.listFolder), isEmpty);
     expect(_key('editor-new-kit'), findsNothing);
   });
+
+  testWidgets('a file whose own markers are out of order says so under '
+      'its waveform', (tester) async {
+    final env = await pumpEditor(tester, capabilities: _capabilities);
+    final e = env.model.editor;
+    await e.open(
+      xml:
+          '<sound osc1.type="sample" osc1.fileName="$_loose" '
+          'osc1.sampleRanges="1" osc1.zone.startSamplePos="9000" '
+          'osc1.zone.endSamplePos="100" osc2.type="square"></sound>',
+      name: 'Odd',
+      sourcePath: 'SYNTHS/Odd.XML',
+    );
+    e.selectModule('Oscillator 1');
+    await env.settle();
+    expect(
+      tester.widget<Text>(_key('sample-caption-1')).data,
+      "The file's markers are out of order: start, loop start, loop end, end",
+    );
+  });
 }
