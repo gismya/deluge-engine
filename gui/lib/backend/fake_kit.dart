@@ -621,10 +621,11 @@ class FakeKit {
   }
 
   /// Answers `SliceSample` as E58's slicer does (spec-v2 §13.6), in the
-  /// fake's terms: the one drum becomes a drum per slice, each a copy of it
-  /// playing its range of [req]'s file, the first keeping its name and the
-  /// others named 2 … N. The repeat mode is Once under 2002 ms per slice
-  /// (the equal division's, in manual mode too), else Cut. `KitChanged`
+  /// fake's terms: the one drum becomes a drum per slice, each playing its
+  /// range of [req]'s file: the first keeps its settings and name (not
+  /// reversed), the others are new sample drums named 2 … N. The repeat
+  /// mode is Once under 2002 ms per slice (the equal division's frames, in
+  /// manual mode too), else Cut. `KitChanged`
   /// with the drum it replaced, or `ErrorReply{slice_sample}`, which
   /// changes nothing.
   pb.FromEngine slice(pb.SliceSample req) {
@@ -671,12 +672,13 @@ class FakeKit {
     } else {
       return refused('give a count or points');
     }
-    final once = file.ms ~/ cuts.length < 2002;
+    final once = (frames ~/ cuts.length) * 1000 ~/ file.rate < 2002;
     final element = _element(0);
     final drums = <_FakeDrum>[];
     for (var i = 0; i < cuts.length; i++) {
-      final drum = _readDrum(element, samples)!;
-      drum.name = i == 0 ? first.name : '${i + 1}';
+      final drum = i == 0
+          ? (_readDrum(element, samples)!..name = first.name)
+          : _newSound('${i + 1}', req.path);
       final editor = drum.editor!;
       void edit(Map<String, pb.Value> values) => editor.handle(
         pb.ToEngine(
@@ -701,6 +703,7 @@ class FakeKit {
         'osc1.zone.startLoopPos': numberValue(0),
         'osc1.zone.endLoopPos': numberValue(0),
         'osc1.loopMode': numberValue(once ? 1 : 0),
+        'osc1.reversed': numberValue(0),
         'osc1.transpose': numberValue(transpose),
       });
       drums.add(drum);

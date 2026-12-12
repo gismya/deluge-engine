@@ -71,6 +71,14 @@ void main() {
     expect(_text(tester, 'slice-count'), '2');
     await env.tap(find.text('8'));
     expect(find.text('Slice into 8'), findsOneWidget);
+    // Past 92 drums the notes run out at G8 (MIDI 127).
+    env.model.editor.slicer.setCount(100);
+    await env.settle();
+    expect(
+      _text(tester, 'slice-sub'),
+      "4.00 s  ·  becomes 100 drums, C1 to G8, 8 past MIDI's last note",
+    );
+    await env.tap(find.text('8'));
 
     await env.tap(_key('slice-go'));
     final slice = env.sent(pb.ToEngine_Kind.sliceSample).single.sliceSample;
@@ -80,8 +88,23 @@ void main() {
     expect(e.drumCount, 8);
     expect(_key('slice-view'), findsNothing);
     // The pads read Slice 2 … and each plays its drum.
-    expect(_text(tester, 'drum-pad-name-0'), 'Break Loop 01');
+    expect(_text(tester, 'drum-pad-name-0'), 'Slice 1');
     expect(_text(tester, 'drum-pad-name-4'), 'Slice 5');
+    // A drum renamed off the slicer's number keeps its own name, and so
+    // does the first once the second is renamed.
+    e.selectDrum(1);
+    await e.renameDrum('808');
+    await env.settle();
+    expect(_text(tester, 'drum-pad-name-1'), '808');
+    expect(_text(tester, 'drum-pad-name-0'), 'Break Loop 01');
+    expect(_text(tester, 'drum-pad-name-2'), 'Slice 3');
+    e.selectDrum(4);
+    await e.renameDrum('1');
+    await env.settle();
+    expect(_text(tester, 'drum-pad-name-4'), '1');
+    await e.undo();
+    await e.undo();
+    await env.settle();
     // One undo puts the drum back.
     await e.undo();
     await env.settle();

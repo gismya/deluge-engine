@@ -771,6 +771,7 @@ class AppModel extends ChangeNotifier {
         switch (answers) {
           case pb.ToEngine_Kind.audition:
             _endAudition();
+            editor.slicer.auditionFailed();
           case pb.ToEngine_Kind.saveSound:
             saving.failed(msg.error.message);
           case pb.ToEngine_Kind.sendToDeluge:

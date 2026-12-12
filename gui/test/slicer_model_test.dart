@@ -15,10 +15,10 @@ const _break = 'SAMPLES/Breaks/Break Loop 01.wav'; // 4 s, 176400 frames
 const _frames = 176400;
 
 class _Env {
-  _Env()
+  _Env({bool audition = true})
     : backend = FakeBackend(
-        capabilities: const [
-          Capabilities.audition,
+        capabilities: [
+          if (audition) Capabilities.audition,
           Capabilities.editor,
           Capabilities.save,
           Capabilities.kits,
@@ -233,4 +233,51 @@ void main() {
     env.e.selectDrum(kKitFx);
     expect(env.s.isOpen, isFalse);
   });
+
+  test('an undo pressed while the slice waits for its reply takes the '
+      'slice back once it comes', () async {
+    final env = _Env();
+    await env.openSlicer();
+    final e = env.e;
+    env.backend.holdEdits = true;
+    env.s.setCount(4);
+    final slicing = env.s.slice();
+    await pumpEventQueue();
+    expect(e.kitPending, isTrue);
+    final undo = e.undo();
+    await pumpEventQueue();
+    // The undo waits for the slice's reply: nothing more went out.
+    expect(env.sent.where((m) => m.hasEditKit()), isEmpty);
+    await env.backend.releaseEdits();
+    await slicing;
+    await undo;
+    await pumpEventQueue();
+    // (The fake doesn't list what goes out while it releases: the Kit
+    // itself says the undo went.)
+    expect(env.backend.editor.kit!.drums, hasLength(1));
+    expect(e.drumCount, 1);
+    expect(e.canRedo, isTrue);
+  });
+
+  test(
+    'Manual waits for the waveform; without audition nothing is lit',
+    () async {
+      final env = _Env(audition: false);
+      await env.model.init();
+      await pumpEventQueue();
+      await env.e.openKitFromSample(_break);
+      await pumpEventQueue();
+      env.s.open(_break);
+      // The waveform hasn't come yet.
+      env.s.setManual(true);
+      expect(env.s.manual, isFalse);
+      env.s.frames;
+      await pumpEventQueue();
+      env.s.setManual(true);
+      expect(env.s.points, hasLength(kDefaultSlices));
+      env.s.audition(2);
+      expect(env.s.playing, isNull);
+      expect(env.sent.where((m) => m.hasAudition()), isEmpty);
+    },
+  );
 }

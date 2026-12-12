@@ -809,10 +809,17 @@ class OutputDrumPanel extends StatelessWidget {
 /// A Kit's play strip pads (spec-v2 §13.0): drum i on MIDI note 36 + i, a
 /// page of pads at a time, each at least 48 dp. A pad plays its drum and
 /// shows it.
-/// A drum pad's name: the slicer names drums 2 … N (spec-v2 §13.6), and
-/// their pads read Slice 2 … Slice N.
-String padName(String drumName) =>
-    RegExp(r'^\d+$').hasMatch(drumName) ? 'Slice $drumName' : drumName;
+/// Drum [i]'s pad name. After a slice the pads read Slice 1 … Slice N
+/// (spec-v2 §13.6): the slicer names drum i (from the second) `i + 1`, and
+/// the first keeps its name, so a drum reads Slice i + 1 when it has the
+/// slicer's number (the first: when the second is named 2). A drum named
+/// 1 or 808 in any other Kit keeps its name.
+String padName(EditorModel e, int i) {
+  bool numbered(int j) => j < e.drumCount && e.drumName(j) == '${j + 1}';
+  return (i == 0 ? numbered(1) : numbered(i))
+      ? 'Slice ${i + 1}'
+      : e.drumName(i);
+}
 
 class DrumPads extends StatefulWidget {
   const DrumPads({
@@ -959,7 +966,7 @@ class _DrumPadsState extends State<DrumPads> {
               ),
               const Spacer(),
               Text(
-                padName(e.drumName(i)),
+                padName(e, i),
                 key: ValueKey('drum-pad-name-$i'),
                 maxLines: 2,
                 overflow: TextOverflow.ellipsis,

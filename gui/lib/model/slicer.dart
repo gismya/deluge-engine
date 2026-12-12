@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:deluge_engine_gui/backend/backend.dart';
 import 'package:deluge_engine_gui/model/editor_model.dart';
 import 'package:flutter/foundation.dart';
 
@@ -63,7 +64,10 @@ class SlicerModel extends ChangeNotifier {
   bool get manual => _manual;
 
   /// Equal slices' count.
-  int get count => _count;
+  int get count {
+    final m = maxCount;
+    return _count > m ? (m < kMinSlices ? kMinSlices : m) : _count;
+  }
 
   /// The manual points, in order.
   List<SlicePoint> get points => _points;
@@ -93,13 +97,13 @@ class SlicerModel extends ChangeNotifier {
   }
 
   /// How many slices Slice into N makes.
-  int get sliceCount => _manual ? _points.length : _count;
+  int get sliceCount => _manual ? _points.length : count;
 
   /// The slices' starts in the file's frames: equal slices as `doSlice`
   /// divides ([frames] × i / count, rounded down), or the points.
   List<int> startsOf(int frames) => _manual
       ? [for (final p in _points) p.start]
-      : [for (var i = 0; i < _count; i++) frames * i ~/ _count];
+      : [for (var i = 0; i < count; i++) frames * i ~/ count];
 
   /// Slice [i]'s frames, its end exclusive: to the next start, the last to
   /// the file's end (as `doSlice` and the manual block end them).
@@ -143,13 +147,15 @@ class SlicerModel extends ChangeNotifier {
   /// Equal slices or manual points. Manual points start from the equal
   /// slices shown, when there are no more than 64 of them.
   void setManual(bool manual) {
-    if (manual == _manual) return;
+    // Manual points start from the file's frames: not before its waveform.
+    if (manual == _manual || frames == null) return;
     _manual = manual;
     _stopPlaying();
     final n = frames;
     if (manual && _points.isEmpty && n != null) {
-      final starts = _count <= kMaxSlicePoints
-          ? [for (var i = 0; i < _count; i++) n * i ~/ _count]
+      final c = count;
+      final starts = c <= kMaxSlicePoints
+          ? [for (var i = 0; i < c; i++) n * i ~/ c]
           : const [0];
       _points = [for (final s in starts) SlicePoint(s)];
       _selectedPoint = 0;
@@ -169,7 +175,7 @@ class SlicerModel extends ChangeNotifier {
       kMinSlices,
       maxCount < kMinSlices ? kMinSlices : maxCount,
     );
-    if (next == _count) return;
+    if (next == count) return;
     _count = next;
     _stopPlaying();
     notifyListeners();
@@ -238,6 +244,8 @@ class SlicerModel extends ChangeNotifier {
     final p = _path;
     final n = frames;
     if (p == null || n == null || i < 0 || i >= sliceCount) return;
+    // Nothing would play: nothing is lit.
+    if (!editor.backend.capabilities.contains(Capabilities.audition)) return;
     final (start, end) = rangeOf(i, n);
     final ms = ((end - start) * 1000 / sampleRate).ceil();
     _playTimer?.cancel();
@@ -251,6 +259,13 @@ class SlicerModel extends ChangeNotifier {
       if (!_disposed) notifyListeners();
     });
     onAudition?.call(p, (ms + 20).clamp(50, 30000), start, end);
+    notifyListeners();
+  }
+
+  /// `ErrorReply{audition}`: nothing plays, so nothing is lit.
+  void auditionFailed() {
+    if (_playing == null) return;
+    _stopPlaying(forget: false);
     notifyListeners();
   }
 
@@ -281,7 +296,7 @@ class SlicerModel extends ChangeNotifier {
     _stopPlaying();
     await editor.sliceSample(
       p,
-      count: _manual ? 0 : _count,
+      count: _manual ? 0 : count,
       points: _manual
           ? [for (final pt in _points) (pt.start, pt.transpose)]
           : const [],

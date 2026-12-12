@@ -118,7 +118,8 @@ class FakeBackend extends Backend {
     if (_heldSoundXml.isNotEmpty) _emit(_heldSoundXml.removeAt(0));
   }
 
-  /// When `true`, `Edit`s and the `GetSoundXml`s after them wait, in order,
+  /// When `true`, `Edit`s, `SliceSample`s and the `GetSoundXml`s after them
+  /// wait, in order,
   /// until [releaseEdits], as behind a slow job in serve's queue.
   bool holdEdits = false;
   final List<pb.ToEngine> _heldEditorQueue = [];
@@ -528,7 +529,9 @@ class FakeBackend extends Backend {
   @override
   Future<void> send(pb.ToEngine message) async {
     if (holdEdits &&
-        (message.hasEdit() || message.hasGetSoundXml()) &&
+        (message.hasEdit() ||
+            message.hasGetSoundXml() ||
+            message.hasSliceSample()) &&
         status == BackendStatus.running) {
       sentMessages.add(message);
       _heldEditorQueue.add(message);

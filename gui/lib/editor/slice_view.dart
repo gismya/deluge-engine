@@ -35,9 +35,7 @@ class SliceView extends StatelessWidget {
       title: 'Slice ${sampleFileName(path)}',
       sub: frames == null
           ? (e.samples.waveformError(path) ?? 'Reading the file…')
-          : '${sampleLength(frames, rate)}  ·  becomes $n '
-                '${n == 1 ? 'drum' : 'drums'}, ${drumNoteName(0)}'
-                '${n == 1 ? '' : ' to ${drumNoteName(n - 1)}'}',
+          : '${sampleLength(frames, rate)}  ·  becomes ${_becomes(n)}',
       actions: [
         AppButton(
           'Cancel',
@@ -112,6 +110,17 @@ class SliceView extends StatelessWidget {
       ],
     );
   }
+}
+
+/// What Slice into [n] makes: "16 drums, C1 to D#2". Drums past MIDI's
+/// last note (127, G8 as the Deluge names it; the 92nd drum) can't be
+/// played from MIDI: it says how many.
+String _becomes(int n) {
+  if (n == 1) return '1 drum, ${drumNoteName(0)}';
+  const playable = 128 - kFirstDrumNote;
+  final last = n > playable ? playable - 1 : n - 1;
+  return '$n drums, ${drumNoteName(0)} to ${drumNoteName(last)}'
+      '${n > playable ? ', ${n - playable} past MIDI\'s last note' : ''}';
 }
 
 BoxDecoration _waveBox(AppTokens t, {required bool manual}) => BoxDecoration(
