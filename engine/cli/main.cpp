@@ -13,7 +13,9 @@
 //   render --piece --card FOLDER --genre NAME --seed N [--pick ...] --out WAV   a Piece offline (E14)
 //   probe  --card FOLDER --din-udp LISTEN:SEND [--pace F]   DIN MIDI over UDP for the firmware's probe (E14)
 //   list   --card FOLDER [--card-cache DIR]   the Catalog and Genres as protocol frames (E15, spec §6.3)
+//   templates, get, set, save-as, roll --name, render --metrics   the agent verbs (E59, spec-v2 §14; agent_cmd.h)
 
+#include "cli/agent_cmd.h"
 #include "cli/audio_cmd.h"
 #include "core/engine.h"
 #include "cli/serve_live.h"
@@ -101,6 +103,7 @@ void printUsage() {
 	deluge::engine::cli::printProbeUsage();
 	deluge::engine::cli::printSendUsage();
 	deluge::engine::cli::printAudioUsage();
+	deluge::engine::cli::printAgentUsage();
 }
 
 int cmdServe(int argc, char** argv) {
@@ -383,6 +386,18 @@ int dispatch(int argc, char** argv) {
 	}
 	if (std::strcmp(cmd, "roll") == 0) {
 		return deluge::engine::cli::cmdRoll(argc - 2, argv + 2);
+	}
+	if (std::strcmp(cmd, "templates") == 0) {
+		return deluge::engine::cli::cmdTemplates(argc - 2, argv + 2);
+	}
+	if (std::strcmp(cmd, "get") == 0) {
+		return deluge::engine::cli::cmdGet(argc - 2, argv + 2);
+	}
+	if (std::strcmp(cmd, "set") == 0) {
+		return deluge::engine::cli::cmdSet(argc - 2, argv + 2);
+	}
+	if (std::strcmp(cmd, "save-as") == 0) {
+		return deluge::engine::cli::cmdSaveAs(argc - 2, argv + 2);
 	}
 	if (std::strcmp(cmd, "play") == 0) {
 		return deluge::engine::cli::cmdPlay(argc - 2, argv + 2);

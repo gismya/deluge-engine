@@ -62,6 +62,46 @@ struct Metrics {
 // script.frames).
 Metrics measure(const PlayScript& script, const int32_t* audio, size_t frames);
 
+// `render --metrics` (E59, spec-v2 §14.1): what an agent reads instead of listening, per held step of the script.
+// Level and spectrum follow tools/parity/metrics.py's definitions (spec §9.1), so the numbers mean what Parity's do.
+
+inline constexpr size_t kBandCount = 30;          // third octaves, 1000 Hz * 2^(k/3) for k = -16 .. 13 (25 Hz .. 20 kHz)
+inline constexpr size_t kSpectrumFft = 16384;     // Hann frames of this, half overlapping
+inline constexpr size_t kEnvelopeWindow = 441;    // 10 ms
+inline constexpr double kAttackWithinDb = 3.0;    // the attack ends at the first window this close to the loudest
+inline constexpr double kReleaseDropDb = 20.0;    // the release ends this far below the level before the note-off
+inline constexpr size_t kReleaseLevelFrames = 2205; // the level at the note-off: the 50 ms before it
+inline constexpr double kDecayedBelowDb = 40.0;   // a note this far under its loudest by its note-off has no release
+
+// One third-octave band: its centre, and its level in dB of full scale (summed power of both channels), or not
+// judged (`judged` false) where the band is narrower than two of the frame's frequency steps (parity's band_levels).
+struct Band {
+	double hz = 0.0;
+	bool judged = false;
+	double db = 0.0;
+};
+
+struct NoteMetrics {
+	std::vector<uint8_t> pitches; // the step's notes (a chord is one step)
+	size_t on = 0;                // the note-on's frame
+	size_t off = 0;               // the note-off's
+	size_t end = 0;               // the segment's end: the next step's note-on, or the render's end
+	double levelDbfs = kFloorDbfs;         // RMS over the segment [on, end), both channels
+	double peakDbfs = kFloorDbfs;          // the segment's peak, either channel
+	std::vector<double> envelopeDbfs;      // RMS of each whole 10 ms window from the note-on to the segment's end
+	double attackS = 0.0;  // from the note-on to the end of the first window within kAttackWithinDb of the loudest
+	                       // window of the held part
+	bool hasRelease = false; // false: already decayed by the note-off, or not kReleaseDropDb down by the segment's end
+	double releaseS = 0.0;   // from the note-off to the end of the first window kReleaseDropDb below the level of the
+	                         // 50 ms before the note-off
+	std::vector<Band> bands; // the held part [on, off)'s third-octave spectrum
+};
+
+// Every held step's metrics, in script order.
+std::vector<NoteMetrics> measureNotes(const PlayScript& script, const int32_t* audio, size_t frames);
+// The third-octave spectrum of frames [from, to) (parity's spectrum + band_levels).
+std::vector<Band> thirdOctaveBands(const int32_t* audio, size_t frames, size_t from, size_t to);
+
 // The rules a render fails, by name: "peak", "rms", "sound", "silence".
 std::vector<std::string> failedRules(const Metrics& m, const Template& t);
 // The caps a sound's values break, as "cap NAME" (checked on the values, not the render).

@@ -13,29 +13,16 @@ constexpr size_t kChunkFrames = core::kSampleRate / 10; // render 0.1 s at a tim
 constexpr double kQuietLimitS = 30.0;                   // longest a closed sound's tail may ring before the next draw
 constexpr double kQuietAfterS = 1.0;                    // then this much more, for the song's reverb
 
-void renderFrames(core::Engine& engine, int32_t* out, size_t frames, const RollOptions& options) {
+void renderFrames(core::Engine& engine, int32_t* out, size_t frames, const std::function<void()>& onProgress) {
 	size_t done = 0;
 	while (done < frames) {
 		const size_t n = std::min(kChunkFrames, frames - done);
 		engine.render(out != nullptr ? out + done * core::kChannels : nullptr, n);
 		done += n;
-		if (options.onProgress) {
-			options.onProgress();
+		if (onProgress) {
+			onProgress();
 		}
 	}
-}
-
-// Plays the script into the open Editor sound and returns what it rendered.
-std::vector<int32_t> play(core::Engine& engine, const PlayScript& script, const RollOptions& options) {
-	std::vector<int32_t> audio(script.frames * core::kChannels);
-	size_t at = 0;
-	for (const NoteEvent& e : script.events) {
-		renderFrames(engine, audio.data() + at * core::kChannels, e.frame - at, options);
-		at = e.frame;
-		engine.editorNote(e.on, e.note, e.on ? kScriptVelocity : 64);
-	}
-	renderFrames(engine, audio.data() + at * core::kChannels, script.frames - at, options);
-	return audio;
 }
 
 // Closes the Editor sound and renders until its tail is silent, so the next draw starts from quiet.
@@ -44,9 +31,9 @@ void closeQuietly(core::Engine& engine, const RollOptions& options) {
 	engine.closeSound(&ignored);
 	const size_t limit = static_cast<size_t>(kQuietLimitS * 10);
 	for (size_t i = 0; i < limit && engine.voiceCount() > 0; ++i) {
-		renderFrames(engine, nullptr, kChunkFrames, options);
+		renderFrames(engine, nullptr, kChunkFrames, options.onProgress);
 	}
-	renderFrames(engine, nullptr, static_cast<size_t>(kQuietAfterS * core::kSampleRate), options);
+	renderFrames(engine, nullptr, static_cast<size_t>(kQuietAfterS * core::kSampleRate), options.onProgress);
 }
 
 std::string describe(const core::EditError& e) {
@@ -54,6 +41,18 @@ std::string describe(const core::EditError& e) {
 }
 
 } // namespace
+
+std::vector<int32_t> playScript(core::Engine& engine, const PlayScript& script, const std::function<void()>& onProgress) {
+	std::vector<int32_t> audio(script.frames * core::kChannels);
+	size_t at = 0;
+	for (const NoteEvent& e : script.events) {
+		renderFrames(engine, audio.data() + at * core::kChannels, e.frame - at, onProgress);
+		at = e.frame;
+		engine.editorNote(e.on, e.note, e.on ? kScriptVelocity : 64);
+	}
+	renderFrames(engine, audio.data() + at * core::kChannels, script.frames - at, onProgress);
+	return audio;
+}
 
 RollResult rollSound(core::Engine& engine, const RollOptions& options) {
 	RollResult result;
@@ -204,7 +203,7 @@ RollResult rollSound(core::Engine& engine, const RollOptions& options) {
 			kitScript = kitPlayabilityScript(reopened.drums.size(), t.releaseS);
 		}
 		const PlayScript& played = t.isKit() ? kitScript : script;
-		const std::vector<int32_t> audio = play(engine, played, options);
+		const std::vector<int32_t> audio = playScript(engine, played, options.onProgress);
 		result.metrics = measure(played, audio.data(), played.frames);
 		for (std::string& rule : failedRules(result.metrics, t)) {
 			failed.push_back(std::move(rule));

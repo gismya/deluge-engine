@@ -26,6 +26,9 @@ Engine's child processes.
   pass as two names. (E45)
 - **`RENAME_EXCL` fails with ENOTSUP on an MS-DOS or exFAT volume** (a card mounted as the card folder), which has no
   hard links either: `renameExclusive` claims the name with an O_EXCL placeholder there. (E45)
+- **A process with the firmware booted can't refresh its own card image:** `buildOrRefreshCardImage` uses the same
+  linked FatFS the firmware has mounted, so a CLI verb that writes to the card folder leaves the refresh to the next
+  Engine's boot (or a child process, as serve's list helper). (E59)
 
 ## FatFS and the sector device
 

@@ -1,6 +1,8 @@
 // `deluge-engine roll`, the worker form (E49, spec-v2 §8.3): a Starting sound from a built-in template.
 #include "cli/roll_cmd.h"
 
+#include "cli/agent_cmd.h"
+#include "cli/cli_util.h"
 #include "cli/piece_cmd.h"
 #include "cli/worker_frames.h"
 #include "core/engine.h"
@@ -33,72 +35,23 @@ namespace {
 // Worker mode (`--frames ID`): RollDone or RollFailed as a protocol frame on stdout, and a Heartbeat now and then so
 // serve doesn't take a long roll for a hang.
 WorkerFrames gFrames("roll", server::rollFailedMessage);
+int gJsonFd = -1; // --json without --frames: the real stdout, for a freeze's JSON (the freeze handler then exits 70)
 
 void alive() {
 	gFrames.throttled(server::rollAliveMessage);
-}
-
-// Whether `path` is `folder` or inside it, symlinks resolved as far as the path exists. False with `error` set when
-// either can't be resolved: the caller refuses then too.
-bool insideFolder(const std::string& folder, const std::string& path, std::string* error) {
-	std::error_code ec;
-	const fs::path f = fs::weakly_canonical(fs::absolute(folder, ec), ec);
-	if (ec) {
-		*error = "can't resolve the card folder " + folder + ": " + ec.message();
-		return false;
-	}
-	const fs::path p = fs::weakly_canonical(fs::absolute(path, ec), ec);
-	if (ec) {
-		*error = "can't resolve --out " + path + ": " + ec.message();
-		return false;
-	}
-	auto fi = f.begin();
-	auto pi = p.begin();
-	for (; fi != f.end(); ++fi, ++pi) {
-		if (fi->empty() && std::next(fi) == f.end()) {
-			break; // a trailing separator
-		}
-		if (pi == p.end()
-		    || server::card_folder::foldCase(fi->string()) != server::card_folder::foldCase(pi->string())) {
-			return false;
-		}
-	}
-	return true;
-}
-
-std::string jsonString(const std::string& s) {
-	std::string out = "\"";
-	for (const unsigned char c : s) {
-		if (c == '"' || c == '\\') {
-			out += '\\';
-			out += static_cast<char>(c);
-		}
-		else if (c < 0x20) {
-			char buf[8];
-			std::snprintf(buf, sizeof buf, "\\u%04x", c);
-			out += buf;
-		}
-		else {
-			out += static_cast<char>(c);
-		}
-	}
-	return out + "\"";
 }
 
 std::string jsonValue(const core::EditValue& v) {
 	return v.isText ? jsonString(v.text) : std::to_string(v.number);
 }
 
-std::string jsonNumber(double d) {
-	char buf[32];
-	std::snprintf(buf, sizeof buf, "%.2f", d);
-	return buf;
-}
-
 // --json (spec-v2 §8.3 step 5): the template, the Roll number, the draws it took, the drawn values and the metrics;
 // for an area roll the area and its edit (`area_edit`, as RollDone's: Settings by name, cables with amount 0 deleted).
-std::string resultJson(const roll::Template& t, uint32_t rollNumber, const std::string& area, const roll::RollResult& r) {
-	std::string out = "{\"template\": " + jsonString(t.id) + ", \"roll_number\": " + std::to_string(rollNumber)
+// The agent form (E59) adds `path`, the card path it wrote.
+std::string resultJson(const roll::Template& t, uint32_t rollNumber, const std::string& area, const roll::RollResult& r,
+                       const std::string& path) {
+	std::string out = "{" + (path.empty() ? std::string() : "\"path\": " + jsonString(path) + ", ")
+	                  + "\"template\": " + jsonString(t.id) + ", \"roll_number\": " + std::to_string(rollNumber)
 	                  + ", \"ok\": " + (r.ok ? "true" : "false") + ", \"draws\": " + std::to_string(r.draws);
 	if (!r.ok) {
 		out += ", \"error\": " + jsonString(r.error);
@@ -219,6 +172,11 @@ void printRollUsage() {
 	std::fprintf(stderr,
 	             "  deluge-engine roll --card FOLDER --template ID [--roll N] [--area A --base FILE] --out FILE.XML\n"
 	             "                     [--json] [--card-cache DIR] [--frames ID] [--audio null]\n"
+	             "  deluge-engine roll --card FOLDER --template ID [--roll N] [--area A --from CARDPATH] --name NAME\n"
+	             "                     [--json] [--card-cache DIR] [--audio null]\n"
+	             "      the agent form (E59, spec-v2 14): writes only the new file SYNTHS/AGENT/NAME.XML (KITS/AGENT/\n"
+	             "      for a Kit template; a name that exists in any case fails); --from: the area roll's base, a\n"
+	             "      preset on the card. A call uses one form.\n"
 	             "      a Starting sound from a built-in template (spec-v2 8.3): its ranges drawn through the editor,\n"
 	             "      the playability rules checked on a render, drawn again on a failure (at most 20 draws).\n"
 	             "      --roll N: the Roll number (0..4294967295; without it a random one, reported). --out: a host\n"
@@ -246,6 +204,8 @@ int cmdRoll(int argc, char** argv) {
 	std::string frameId;
 	std::string area;
 	std::string basePath;
+	std::string agentName;
+	std::string fromPath;
 	bool json = false;
 	bool haveRoll = false;
 	uint32_t rollNumber = 0;
@@ -253,12 +213,26 @@ int cmdRoll(int argc, char** argv) {
 	double stallAt = -1.0;
 	std::string failRule;
 	std::string audioDevice = "null";
+	// --json known before anything can fail (as agent_cmd's start()), so an agent's usage error is a JSON object too.
+	bool wantsJson = false;
+	bool wantsFrames = false;
+	for (int i = 0; i < argc; ++i) {
+		wantsJson = wantsJson || std::strcmp(argv[i], "--json") == 0;
+		wantsFrames = wantsFrames || std::strcmp(argv[i], "--frames") == 0;
+	}
+	auto early = [&](const std::string& error) {
+		std::fprintf(stderr, "roll: %s\n", error.c_str());
+		if (wantsJson && !wantsFrames) {
+			std::printf("{\"ok\": false, \"error\": %s}\n", jsonString(error).c_str());
+			std::fflush(stdout);
+		}
+		return 2;
+	};
 
 	for (int i = 0; i < argc; ++i) {
 		const std::string arg = argv[i];
 		auto value = [&]() -> const char* {
 			if (i + 1 >= argc) {
-				std::fprintf(stderr, "roll: %s requires a value\n", arg.c_str());
 				return nullptr;
 			}
 			return argv[++i];
@@ -266,10 +240,10 @@ int cmdRoll(int argc, char** argv) {
 		const bool valued = arg == "--card" || arg == "--card-cache" || arg == "--template" || arg == "--out"
 		                    || arg == "--frames" || arg == "--roll" || arg == "--test-freeze-at"
 		                    || arg == "--test-stall-at" || arg == "--test-fail-rule" || arg == "--audio"
-		                    || arg == "--area" || arg == "--base";
+		                    || arg == "--area" || arg == "--base" || arg == "--name" || arg == "--from";
 		const char* v = valued ? value() : nullptr;
 		if (valued && v == nullptr) {
-			return 2;
+			return early(arg + " requires a value");
 		}
 		if (arg == "--card") {
 			cardFolder = v;
@@ -292,10 +266,15 @@ int cmdRoll(int argc, char** argv) {
 		else if (arg == "--base") {
 			basePath = v;
 		}
+		else if (arg == "--name") {
+			agentName = v;
+		}
+		else if (arg == "--from") {
+			fromPath = v;
+		}
 		else if (arg == "--roll") {
 			if (!parseRollNumber(v, &rollNumber)) {
-				std::fprintf(stderr, "roll: --roll takes a whole number 0..4294967295\n");
-				return 2;
+				return early("--roll takes a whole number 0..4294967295");
 			}
 			haveRoll = true;
 		}
@@ -304,15 +283,13 @@ int cmdRoll(int argc, char** argv) {
 			double& at = arg == "--test-freeze-at" ? freezeAt : stallAt;
 			at = std::strtod(v, &end);
 			if (end == v || *end != '\0' || !std::isfinite(at) || at < 0.0) {
-				std::fprintf(stderr, "roll: invalid %s value\n", arg.c_str());
-				return 2;
+				return early("invalid " + arg + " value");
 			}
 		}
 		else if (arg == "--test-fail-rule") {
 			failRule = v;
 			if (failRule != "peak" && failRule != "rms" && failRule != "sound" && failRule != "silence") {
-				std::fprintf(stderr, "roll: --test-fail-rule takes peak, rms, sound or silence\n");
-				return 2;
+				return early("--test-fail-rule takes peak, rms, sound or silence");
 			}
 		}
 		else if (arg == "--audio") {
@@ -326,14 +303,12 @@ int cmdRoll(int argc, char** argv) {
 			return 0;
 		}
 		else {
-			std::fprintf(stderr, "roll: unknown option: %s\n", arg.c_str());
-			return 2;
+			return early("unknown option: " + arg);
 		}
 	}
 
 	if (audioDevice != "null") {
-		std::fprintf(stderr, "roll: a roll renders offline: only --audio null (got '%s')\n", audioDevice.c_str());
-		return 2;
+		return early("a roll renders offline: only --audio null (got '" + audioDevice + "')");
 	}
 	const bool frames = !frameId.empty();
 	// In worker mode every way out is a frame; open them before anything can fail.
@@ -341,11 +316,21 @@ int cmdRoll(int argc, char** argv) {
 		std::fprintf(stderr, "roll: cannot set up the frames on stdout\n");
 		return 1;
 	}
-	auto usage = [&](const std::string& error) {
+	auto failWith = [&](int status, const std::string& error) {
 		std::fprintf(stderr, "roll: %s\n", error.c_str());
 		gFrames.failed(error);
-		return 2;
+		if (json && !frames) {
+			std::printf("{\"ok\": false, \"error\": %s}\n", jsonString(error).c_str());
+			std::fflush(stdout);
+		}
+		return status;
 	};
+	auto usage = [&](const std::string& error) { return failWith(2, error); };
+	const bool agentForm = !agentName.empty() || !fromPath.empty();
+	if (agentForm && (!outPath.empty() || !basePath.empty() || frames)) {
+		return usage("a call uses one form: --name [--area A --from CARDPATH] (the agent form) or --out [--area A "
+		             "--base FILE] (the worker form)");
+	}
 	if (cardFolder.empty()) {
 		return usage("--card FOLDER is required");
 	}
@@ -353,14 +338,39 @@ int cmdRoll(int argc, char** argv) {
 	if (tmpl == nullptr) {
 		return usage("unknown --template '" + templateId + "' (deluge-engine roll --help lists them)");
 	}
-	if (outPath.empty() && !frames) {
-		return usage("--out FILE.XML is required");
+	if (outPath.empty() && !frames && !agentForm) {
+		return usage("--out FILE.XML (the worker form) or --name NAME (the agent form) is required");
 	}
-	if (area.empty() != basePath.empty()) {
+	if (!agentForm && area.empty() != basePath.empty()) {
 		return usage("--area and --base go together: an area roll draws area A again on the preset FILE");
 	}
+	if (agentForm && area.empty() != fromPath.empty()) {
+		return usage("--area and --from go together: an area roll draws area A again on the card's preset CARDPATH");
+	}
+	std::string agentPath;
+	if (agentForm) {
+		std::string error;
+		agentPath = agent::savePath(cardFolder, agentName, tmpl->isKit(), &error);
+		if (agentPath.empty()) {
+			return failWith(error.starts_with("exists:") ? 1 : 2, error);
+		}
+	}
 	std::string baseXml;
-	if (!area.empty()) {
+	if (!area.empty() && agentForm) {
+		const std::string problem = roll::areaProblem(*tmpl, area);
+		if (!problem.empty()) {
+			return usage(problem);
+		}
+		const server::card_folder::Resolved from = server::card_folder::resolve(cardFolder, fromPath);
+		if (!from.ok || !from.isFile) {
+			return usage("--from " + fromPath + " isn't a preset on the card" + (from.ok ? "" : ": " + from.error));
+		}
+		std::string readError;
+		if (!server::card_folder::readFile(cardFolder, from.path, 16u << 20, &baseXml, &readError) || baseXml.empty()) {
+			return usage("can't read --from " + fromPath + (readError.empty() ? ": empty" : ": " + readError));
+		}
+	}
+	else if (!area.empty()) {
 		const std::string problem = roll::areaProblem(*tmpl, area);
 		if (!problem.empty()) {
 			return usage(problem);
@@ -402,9 +412,16 @@ int cmdRoll(int argc, char** argv) {
 	core::Config cfg;
 	cfg.cardFolder = cardFolder;
 	cfg.cardCacheDir = cardCacheDir;
+	gJsonFd = jsonFd;
 	cfg.callbacks.onFreeze = [](std::string_view code, std::string_view loaded, std::string_view) {
-		gFrames.failed("firmware freeze " + std::string(code) + " (loaded: " + std::string(loaded) + ")",
-		               std::string(code));
+		const std::string error = "firmware freeze " + std::string(code) + " (loaded: " + std::string(loaded) + ")";
+		gFrames.failed(error, std::string(code));
+		if (gJsonFd >= 0) {
+			const std::string text = "{\"ok\": false, \"error\": " + jsonString(error) + "}\n";
+			if (::write(gJsonFd, text.data(), text.size()) < 0) {
+				std::fprintf(stderr, "roll: writing the JSON failed\n");
+			}
+		}
 	};
 	cfg.callbacks.onError = [](std::string_view msg) {
 		std::fprintf(stderr, "roll: %.*s\n", static_cast<int>(msg.size()), msg.data());
@@ -461,8 +478,19 @@ int cmdRoll(int argc, char** argv) {
 	             "roll: %s after %u draw(s): peak %.2f dBFS, rms %.2f dBFS, quietest note %.2f dBFS, tail %.2f dBFS\n",
 	             result.ok ? "passed" : "failed", result.draws, result.metrics.peakDbfs, result.metrics.rmsDbfs,
 	             result.metrics.minNoteRmsDbfs, result.metrics.tailRmsDbfs);
+	std::string saveError;
+	if (result.ok && agentForm) {
+		if (agent::saveNew(cardFolder, agentPath, result.xml, &saveError)) {
+			std::fprintf(stderr, "roll: wrote %s (%zu bytes)\n", agentPath.c_str(), result.xml.size());
+		}
+	}
 	if (jsonFd >= 0) {
-		const std::string text = resultJson(*tmpl, rollNumber, area, result);
+		roll::RollResult shown = result;
+		if (!saveError.empty()) {
+			shown.ok = false;
+			shown.error = saveError;
+		}
+		const std::string text = resultJson(*tmpl, rollNumber, area, shown, result.ok && saveError.empty() ? agentPath : "");
 		if (::write(jsonFd, text.data(), text.size()) != static_cast<ssize_t>(text.size())) {
 			std::fprintf(stderr, "roll: writing the JSON failed\n");
 		}
@@ -470,6 +498,10 @@ int cmdRoll(int argc, char** argv) {
 	if (!result.ok) {
 		std::fprintf(stderr, "roll: %s\n", result.error.c_str());
 		gFrames.failed(result.error);
+		return 1;
+	}
+	if (!saveError.empty()) {
+		std::fprintf(stderr, "roll: %s\n", saveError.c_str());
 		return 1;
 	}
 	if (!outPath.empty()) {

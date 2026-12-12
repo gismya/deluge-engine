@@ -70,4 +70,9 @@ inline constexpr const char* kFileRule = "file";
 // whole sound, and `areaEdit` is the edit that makes it from the base.
 RollResult rollSound(core::Engine& engine, const RollOptions& options);
 
+// Plays `script` into the open Editor sound (editorNote, velocity 100, note-off 64) and returns what it rendered,
+// `script.frames` interleaved stereo frames. `onProgress` is called about every 0.1 s of virtual time (may be empty).
+// The roll's renders and `render --metrics` (E59) use it.
+std::vector<int32_t> playScript(core::Engine& engine, const PlayScript& script, const std::function<void()>& onProgress);
+
 } // namespace deluge::engine::roll
