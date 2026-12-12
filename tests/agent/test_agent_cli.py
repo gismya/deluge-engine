@@ -45,7 +45,14 @@ WAVETABLE = "SAMPLES/WAVETABLES/E59 Table.wav"
 SOURCE = "SYNTHS/GENERATIVE/GEN Sine Sub.XML"
 CATALOGUE = templates.load_catalogue()
 SETTINGS = {s["name"]: s for s in CATALOGUE["settings"]}
-NUMBER_KINDS = {"std50", "half50", "pan25", "knob128", "int", "semitones", "cents"}
+NUMBER_KINDS = {"std50", "half50", "pan25", "knob128", "int", "semitones", "cents", "cable"}
+VIBRATO = "lfo1->cable.pitch"  # a cable shown as a Setting: display kind `cable`
+
+
+def cable_shown(amount):
+    """A cable amount as the Deluge shows it (values.dart's formatCableAmount)."""
+    h = (amount * 5000 + (1 << 29)) >> 30
+    return ("+" if h > 0 else "-" if h < 0 else "") + f"{abs(h) // 100}.{abs(h) % 100:02d}"
 
 
 def engine():
@@ -101,9 +108,20 @@ class AgentVerbs(unittest.TestCase):
         cls.get = cls.verb("get", "--preset", "SYNTHS/AGENT/Agent Pad.XML")
         cls.set = cls.verb("set", "--preset", "SYNTHS/AGENT/Agent Pad.XML", "--name", "Agent Pad 2",
                           "defaultParams.lpfFrequency=20", "osc1.type=Square", "defaultParams.lpfResonance=raw:0",
-                          "--cable", "lfo1:defaultParams.pan=12.5")
+                          f"{VIBRATO}=1.25", "--cable", "lfo1:defaultParams.pan=12.5")
         cls.get_after = cls.verb("get", "--preset", "SYNTHS/AGENT/Agent Pad 2.XML", "defaultParams.lpfFrequency",
-                                "osc1.type", "defaultParams.lpfResonance")
+                                "osc1.type", "defaultParams.lpfResonance", VIBRATO)
+        # get -> set with get's own text for every Setting and cable changes nothing (the stored values stay).
+        everything = [f"{x['name']}={x['display']}" for x in cls.get.json["settings"]] if cls.get.json else []
+        for c in (cls.get.json or {}).get("cables", []):
+            everything += ["--cable", f"{c['source']}:{c['destination']}" + (f":{c['depth_of']}" if "depth_of" in c else "")
+                           + f"={c['display']}"]
+        cls.round_trip = cls.verb("set", "--preset", "SYNTHS/AGENT/Agent Pad.XML", "--name", "Agent Pad Same",
+                                  *everything)
+        cls.set_twice = cls.verb("set", "--preset", "SYNTHS/AGENT/Agent Pad.XML", "--name", "Twice",
+                                 "defaultParams.pan=+3", "defaultParams.pan=-3")
+        cls.roll_frozen = cls.verb("roll", "--template", "pad", "--roll", "1", "--name", "Frozen",
+                                   "--test-freeze-at", "0.5")
         cls.set_again = cls.verb("set", "--preset", "SYNTHS/AGENT/Agent Pad.XML", "--name", "Agent Pad 2",
                                 "defaultParams.lpfFrequency=30")
         cls.set_again_case = cls.verb("set", "--preset", "SYNTHS/AGENT/Agent Pad.XML", "--name", "agent pad 2",
@@ -124,6 +142,8 @@ class AgentVerbs(unittest.TestCase):
         cls.kit_get = cls.verb("get", "--preset", "KITS/AGENT/Agent Kit 2.XML")
         cls.kit_save_as = cls.verb("save-as", "--preset", "KITS/AGENT/Agent Kit 2.XML", "--name", "Agent Kit 3")
         cls.kit_render = cls.verb("render", "--preset", "KITS/AGENT/Agent Kit 3.XML", "--metrics")
+        cls.area_from_kit = cls.verb("roll", "--template", "pad", "--roll", "1", "--area", "filter",
+                                     "--from", "KITS/AGENT/Agent Kit.XML", "--name", "Pad From Kit")
         cls.after = snapshot(cls.card)
 
     @classmethod
@@ -204,8 +224,11 @@ class AgentVerbs(unittest.TestCase):
             self.assertIn("raw", s)
             self.assertIn("display", s)
             if meta and meta["display"] in NUMBER_KINDS and not meta.get("not_in_preset") and isinstance(s["raw"], int):
-                shown = templates.shown_number(meta, s["raw"])
-                self.assertEqual(s["display"].lstrip("+"), str(shown), s)
+                if meta["display"] == "cable":
+                    self.assertEqual(s["display"], cable_shown(s["raw"]), s)
+                else:
+                    shown = templates.shown_number(meta, s["raw"])
+                    self.assertEqual(s["display"].lstrip("+"), str(shown), s)
                 checked += 1
         self.assertGreater(checked, 50)
         osc = next(s for s in out["settings"] if s["name"] == "osc1.type")
@@ -219,7 +242,9 @@ class AgentVerbs(unittest.TestCase):
         out = self.ok(self.set)
         self.assertEqual(out["path"], "SYNTHS/AGENT/Agent Pad 2.XML")
         got = {s["name"]: s for s in self.ok(self.get_after)["settings"]}
-        self.assertEqual(sorted(got), ["defaultParams.lpfFrequency", "defaultParams.lpfResonance", "osc1.type"])
+        self.assertEqual(sorted(got), ["defaultParams.lpfFrequency", "defaultParams.lpfResonance", VIBRATO, "osc1.type"])
+        self.assertEqual(got[VIBRATO]["display"], "+1.25")
+        self.assertEqual(got[VIBRATO]["raw"], (templates.CABLE_MAGIC * 125) >> 32)
         self.assertEqual(got["defaultParams.lpfFrequency"]["display"], "20")
         self.assertEqual(got["defaultParams.lpfFrequency"]["raw"],
                          templates.stored_number(SETTINGS["defaultParams.lpfFrequency"], 20))
@@ -240,6 +265,28 @@ class AgentVerbs(unittest.TestCase):
         self.assertEqual(got["defaultParams.lpfFrequency"]["display"], "20")  # still the first set's
         self.assertEqual([p.name for p in (self.card / "SYNTHS/AGENT").iterdir() if p.name.lower() == "agent pad 2.xml"],
                          ["Agent Pad 2.XML"])
+
+    def test_get_then_set_with_gets_own_text_is_byte_identical(self):
+        self.ok(self.round_trip)
+        self.assertGreater(len(self.round_trip.args), 200)
+        self.assertEqual(self.card_file("SYNTHS/AGENT/Agent Pad Same.XML").read_bytes(),
+                         self.card_file("SYNTHS/AGENT/Agent Pad.XML").read_bytes())
+        self.assertEqual(self.round_trip.json["changes"], [])
+
+    def test_a_setting_named_twice_is_refused(self):
+        self.failed(self.set_twice, 2, "named twice")
+        self.assertFalse(self.card_file("SYNTHS/AGENT/Twice.XML").exists())
+
+    def test_a_freeze_exits_70_with_json_and_writes_nothing(self):
+        self.failed(self.roll_frozen, 70, "freeze")
+        self.assertNotIn("path", self.roll_frozen.json)
+        self.assertFalse(self.card_file("SYNTHS/AGENT/Frozen.XML").exists())
+
+    def test_a_failed_roll_has_no_path(self):
+        self.assertNotEqual(self.area_from_kit.code, 0, self.area_from_kit.why())
+        self.assertFalse(self.area_from_kit.json["ok"], self.area_from_kit.why())
+        self.assertNotIn("path", self.area_from_kit.json)
+        self.assertFalse(self.card_file("SYNTHS/AGENT/Pad From Kit.XML").exists())
 
     def test_a_refused_edit_writes_nothing(self):
         self.failed(self.set_refused, 1, "no.such.setting")
@@ -310,7 +357,7 @@ class AgentVerbs(unittest.TestCase):
         written = sorted(p.relative_to(self.card).as_posix() for p in self.card.rglob("*.XML")
                          if p.parent.name == "AGENT")
         self.assertEqual(written, ["KITS/AGENT/Agent Kit 2.XML", "KITS/AGENT/Agent Kit 3.XML", "KITS/AGENT/Agent Kit.XML",
-                                   "SYNTHS/AGENT/Agent Pad 2.XML", "SYNTHS/AGENT/Agent Pad Filter.XML",
+                                   "SYNTHS/AGENT/Agent Pad 2.XML", "SYNTHS/AGENT/Agent Pad Filter.XML", "SYNTHS/AGENT/Agent Pad Same.XML",
                                    "SYNTHS/AGENT/Agent Pad.XML", "SYNTHS/AGENT/Sine Copy.XML"])
 
 
@@ -335,6 +382,14 @@ class Usage(unittest.TestCase):
     def test_refusals(self):
         card = str(self.card)
         cases = [
+            (("set", "--card", card, "--preset", "SYNTHS/A.XML", "--name", "   ", "--json"), "--name"),
+            (("set", "--card", card, "--preset", "SYNTHS/A.XML", "--name", "foo.", "--json"), "--name"),
+            (("roll", "--card", card, "--template", "pad", "--roll", "abc", "--name", "N", "--json"), "--roll"),
+            (("roll", "--card", card, "--template", "pad", "--bogus", "--name", "N", "--json"), "--bogus"),
+            (("roll", "--card", card, "--template", "pad", "--audio", "coreaudio", "--name", "N", "--json"),
+             "--audio null"),
+            (("roll", "--card", card, "--template", "pad", "--name", "N", "--audio", "null", "--json", "--roll"),
+             "requires a value"),
             (("set", "--card", card, "--preset", "SYNTHS/A.XML", "--name", "a/b", "--json"), "--name"),
             (("set", "--card", card, "--preset", "SYNTHS/A.XML", "--name", "a:b", "--json"), "--name"),
             (("set", "--card", card, "--preset", "SYNTHS/A.XML", "--json"), "--name"),
@@ -350,6 +405,8 @@ class Usage(unittest.TestCase):
             (("roll", "--card", card, "--template", "pad", "--area", "filter", "--name", "N", "--json"), "--from"),
         ]
         for args, text in cases:
+            if "--audio" not in args:
+                args = (*args, "--audio", "null")
             with self.subTest(args=args):
                 r = self.run_verb(*args)
                 self.assertEqual(r.code, 2, r.why())

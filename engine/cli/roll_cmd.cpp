@@ -35,6 +35,7 @@ namespace {
 // Worker mode (`--frames ID`): RollDone or RollFailed as a protocol frame on stdout, and a Heartbeat now and then so
 // serve doesn't take a long roll for a hang.
 WorkerFrames gFrames("roll", server::rollFailedMessage);
+int gJsonFd = -1; // --json without --frames: the real stdout, for a freeze's JSON (the freeze handler then exits 70)
 
 void alive() {
 	gFrames.throttled(server::rollAliveMessage);
@@ -212,12 +213,26 @@ int cmdRoll(int argc, char** argv) {
 	double stallAt = -1.0;
 	std::string failRule;
 	std::string audioDevice = "null";
+	// --json known before anything can fail (as agent_cmd's start()), so an agent's usage error is a JSON object too.
+	bool wantsJson = false;
+	bool wantsFrames = false;
+	for (int i = 0; i < argc; ++i) {
+		wantsJson = wantsJson || std::strcmp(argv[i], "--json") == 0;
+		wantsFrames = wantsFrames || std::strcmp(argv[i], "--frames") == 0;
+	}
+	auto early = [&](const std::string& error) {
+		std::fprintf(stderr, "roll: %s\n", error.c_str());
+		if (wantsJson && !wantsFrames) {
+			std::printf("{\"ok\": false, \"error\": %s}\n", jsonString(error).c_str());
+			std::fflush(stdout);
+		}
+		return 2;
+	};
 
 	for (int i = 0; i < argc; ++i) {
 		const std::string arg = argv[i];
 		auto value = [&]() -> const char* {
 			if (i + 1 >= argc) {
-				std::fprintf(stderr, "roll: %s requires a value\n", arg.c_str());
 				return nullptr;
 			}
 			return argv[++i];
@@ -228,7 +243,7 @@ int cmdRoll(int argc, char** argv) {
 		                    || arg == "--area" || arg == "--base" || arg == "--name" || arg == "--from";
 		const char* v = valued ? value() : nullptr;
 		if (valued && v == nullptr) {
-			return 2;
+			return early(arg + " requires a value");
 		}
 		if (arg == "--card") {
 			cardFolder = v;
@@ -259,8 +274,7 @@ int cmdRoll(int argc, char** argv) {
 		}
 		else if (arg == "--roll") {
 			if (!parseRollNumber(v, &rollNumber)) {
-				std::fprintf(stderr, "roll: --roll takes a whole number 0..4294967295\n");
-				return 2;
+				return early("--roll takes a whole number 0..4294967295");
 			}
 			haveRoll = true;
 		}
@@ -269,15 +283,13 @@ int cmdRoll(int argc, char** argv) {
 			double& at = arg == "--test-freeze-at" ? freezeAt : stallAt;
 			at = std::strtod(v, &end);
 			if (end == v || *end != '\0' || !std::isfinite(at) || at < 0.0) {
-				std::fprintf(stderr, "roll: invalid %s value\n", arg.c_str());
-				return 2;
+				return early("invalid " + arg + " value");
 			}
 		}
 		else if (arg == "--test-fail-rule") {
 			failRule = v;
 			if (failRule != "peak" && failRule != "rms" && failRule != "sound" && failRule != "silence") {
-				std::fprintf(stderr, "roll: --test-fail-rule takes peak, rms, sound or silence\n");
-				return 2;
+				return early("--test-fail-rule takes peak, rms, sound or silence");
 			}
 		}
 		else if (arg == "--audio") {
@@ -291,14 +303,12 @@ int cmdRoll(int argc, char** argv) {
 			return 0;
 		}
 		else {
-			std::fprintf(stderr, "roll: unknown option: %s\n", arg.c_str());
-			return 2;
+			return early("unknown option: " + arg);
 		}
 	}
 
 	if (audioDevice != "null") {
-		std::fprintf(stderr, "roll: a roll renders offline: only --audio null (got '%s')\n", audioDevice.c_str());
-		return 2;
+		return early("a roll renders offline: only --audio null (got '" + audioDevice + "')");
 	}
 	const bool frames = !frameId.empty();
 	// In worker mode every way out is a frame; open them before anything can fail.
@@ -402,9 +412,16 @@ int cmdRoll(int argc, char** argv) {
 	core::Config cfg;
 	cfg.cardFolder = cardFolder;
 	cfg.cardCacheDir = cardCacheDir;
+	gJsonFd = jsonFd;
 	cfg.callbacks.onFreeze = [](std::string_view code, std::string_view loaded, std::string_view) {
-		gFrames.failed("firmware freeze " + std::string(code) + " (loaded: " + std::string(loaded) + ")",
-		               std::string(code));
+		const std::string error = "firmware freeze " + std::string(code) + " (loaded: " + std::string(loaded) + ")";
+		gFrames.failed(error, std::string(code));
+		if (gJsonFd >= 0) {
+			const std::string text = "{\"ok\": false, \"error\": " + jsonString(error) + "}\n";
+			if (::write(gJsonFd, text.data(), text.size()) < 0) {
+				std::fprintf(stderr, "roll: writing the JSON failed\n");
+			}
+		}
 	};
 	cfg.callbacks.onError = [](std::string_view msg) {
 		std::fprintf(stderr, "roll: %.*s\n", static_cast<int>(msg.size()), msg.data());
@@ -473,7 +490,7 @@ int cmdRoll(int argc, char** argv) {
 			shown.ok = false;
 			shown.error = saveError;
 		}
-		const std::string text = resultJson(*tmpl, rollNumber, area, shown, saveError.empty() ? agentPath : "");
+		const std::string text = resultJson(*tmpl, rollNumber, area, shown, result.ok && saveError.empty() ? agentPath : "");
 		if (::write(jsonFd, text.data(), text.size()) != static_cast<ssize_t>(text.size())) {
 			std::fprintf(stderr, "roll: writing the JSON failed\n");
 		}

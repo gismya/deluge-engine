@@ -255,6 +255,10 @@ std::string namePath(std::string_view name, bool kit, std::string* error) {
 		*error = "--name takes a name, not a path ('/' isn't allowed)";
 		return "";
 	}
+	if (n.find_first_not_of(' ') == std::string::npos || n.back() == '.' || n.back() == ' ') {
+		*error = "--name can't be blank or end in a dot or a space";
+		return "";
+	}
 	const std::string path = std::string(kit ? agent::kKitFolder : agent::kSynthFolder) + n + ".XML";
 	const std::string problem = card_folder::checkSavePath(path, kit);
 	if (!problem.empty()) {
@@ -355,7 +359,8 @@ void printAgentUsage() {
 	             "  Agent verbs (spec-v2 14): each boots on the card image, plays to no device (--audio null only),\n"
 	             "  and writes only new files under SYNTHS/AGENT/ and KITS/AGENT/ (never an overwrite: a name that\n"
 	             "  exists, in any case, fails). --json: one JSON object on stdout, \"ok\" true, or false with \"error\".\n"
-	             "  Exit 0 done, 1 failed, 2 usage. Each also takes --card-cache DIR.\n"
+	             "  Exit 0 done, 1 failed, 2 usage, 70 a firmware freeze (with --json, its JSON first). Each also\n"
+	             "  takes --card-cache DIR.\n"
 	             "  deluge-engine templates --card FOLDER [--json]\n"
 	             "      the roll templates: id, name, kind, areas, ranges (display values), cables, caps, sample picks\n"
 	             "  deluge-engine roll --card FOLDER --template ID [--roll N] [--area A --from CARDPATH] --name NAME\n"
@@ -545,7 +550,11 @@ int cmdSet(int argc, char** argv) {
 		if (eq == std::string::npos || eq == 0) {
 			return fail(2, "Setting edits are NAME=VALUE, not '" + item + "'");
 		}
-		items.emplace_back(item.substr(0, eq), item.substr(eq + 1));
+		const std::string name = item.substr(0, eq);
+		if (std::any_of(items.begin(), items.end(), [&](const auto& i) { return i.first == name; })) {
+			return fail(2, name + " is named twice: give each Setting once");
+		}
+		items.emplace_back(name, item.substr(eq + 1));
 	}
 	core::EditRequest request;
 	request.drag = true; // at once: the writer would finish a ramp anyway
@@ -555,6 +564,10 @@ int cmdSet(int argc, char** argv) {
 		std::string amount;
 		if (!parseCable(text, &cable, &amount, &error)) {
 			return fail(2, error);
+		}
+		if (std::any_of(request.cables.begin(), request.cables.end(),
+		                [&](const core::CableValue& c) { return c.cable == cable.cable; })) {
+			return fail(2, "the cable " + cableName(cable.cable) + " is named twice: give each cable once");
 		}
 		request.cables.push_back(cable);
 		amounts.push_back(amount);
@@ -575,19 +588,42 @@ int cmdSet(int argc, char** argv) {
 			return fail(1, error);
 		}
 	}
+	// A display value that shows as the current one keeps the stored value (the menu's steps don't hold every stored
+	// value), so get's own text sets nothing: get -> set round trips byte-identically. raw:N is always taken as given.
 	std::vector<std::string> problems;
 	for (const auto& [name, value] : items) {
 		core::SettingValue s;
 		s.name = name;
-		if (!agent::parseShown(name, kit, value, choicesOf(before, name), &s.value, &error)) {
+		const auto* choices = choicesOf(before, name);
+		auto current = std::find_if(before.values.begin(), before.values.end(),
+		                            [&](const core::SettingValue& v) { return v.name == name; });
+		const bool raw = value.starts_with("raw:");
+		const std::string currentShown =
+		    current != before.values.end() ? agent::shownText(name, kit, current->value, choices) : "";
+		if (!raw && current != before.values.end() && value == currentShown && agent::knownSetting(name, kit)
+		    && !core::isTryUnsavedSetting(name)) {
+			s.value = current->value;
+		}
+		else if (!agent::parseShown(name, kit, value, choices, &s.value, &error)) {
 			problems.push_back(error);
 			continue;
+		}
+		else if (!raw && current != before.values.end() && agent::shownText(name, kit, s.value, choices) == currentShown) {
+			s.value = current->value;
 		}
 		request.settings.push_back(std::move(s));
 	}
 	for (size_t i = 0; i < request.cables.size(); ++i) {
-		if (!agent::parseCableAmount(amounts[i], &request.cables[i].amount, &error)) {
-			problems.push_back(cableName(request.cables[i].cable) + ": " + error);
+		core::CableValue& c = request.cables[i];
+		if (!agent::parseCableAmount(amounts[i], &c.amount, &error)) {
+			problems.push_back(cableName(c.cable) + ": " + error);
+			continue;
+		}
+		auto current = std::find_if(before.cables.begin(), before.cables.end(),
+		                            [&](const core::CableValue& v) { return v.cable == c.cable; });
+		if (!amounts[i].starts_with("raw:") && current != before.cables.end()
+		    && agent::cableShown(c.amount) == agent::cableShown(current->amount)) {
+			c.amount = current->amount;
 		}
 	}
 	if (!problems.empty()) {

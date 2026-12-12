@@ -168,6 +168,10 @@ int64_t storedNumber(const DisplaySetting& s, int64_t v) {
 	else if (k == "pan25") {
 		stored = v >= 25 ? kInt32Max : (v <= -25 ? kInt32Min : v * kPan25Step);
 	}
+	else if (k == "cable") {
+		// values.dart's (v * cableFull / cableMenu).round(); parseShown reads a cable row through parseCableAmount.
+		stored = (v * (int64_t{1} << 30) + (v < 0 ? -kCableMenu / 2 : kCableMenu / 2)) / kCableMenu;
+	}
 	else if (k == "knob128") {
 		stored = v << 24;
 	}
@@ -330,6 +334,16 @@ bool parseShown(std::string_view name, bool kit, std::string_view text, const st
 		return true;
 	}
 	const std::string_view display = s->display;
+	if (display == "cable") {
+		// A cable shown as a Setting (Vibrato's lfo1->cable.pitch): its amount as --cable reads one, -50.00 to 50.00.
+		int64_t amount = 0;
+		if (!parseCableAmount(text, &amount, error)) {
+			*error = label + ": " + *error;
+			return false;
+		}
+		*out = core::EditValue::ofNumber(amount);
+		return true;
+	}
 	int64_t v = 0;
 	bool parsed = false;
 	if ((display == "phase" || display == "midi_channel") && sameText(text, "off")) {
