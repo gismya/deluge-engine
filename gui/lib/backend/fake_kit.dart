@@ -620,6 +620,113 @@ class FakeKit {
     );
   }
 
+  /// Answers `SliceSample` as E58's slicer does (spec-v2 §13.6), in the
+  /// fake's terms: the one drum becomes a drum per slice, each playing its
+  /// range of [req]'s file: the first keeps its settings and name (not
+  /// reversed), the others are new sample drums named 2 … N. The repeat
+  /// mode is Once under 2002 ms per slice (the equal division's frames, in
+  /// manual mode too), else Cut. `KitChanged`
+  /// with the drum it replaced, or `ErrorReply{slice_sample}`, which
+  /// changes nothing.
+  pb.FromEngine slice(pb.SliceSample req) {
+    pb.FromEngine refused(String message) => pb.FromEngine(
+      error: pb.ErrorReply(command: 'slice_sample', message: message),
+    );
+    if (_drums.length != 1) {
+      return refused('the Kit has ${_drums.length} drums; slicing needs one');
+    }
+    final first = _drums.first;
+    if (first.editor == null) {
+      return refused("a ${first.kind} drum can't be sliced");
+    }
+    final file = samples.file(req.path);
+    if (file == null || file.cycles > 0) {
+      return refused("${req.path} doesn't load as a sample");
+    }
+    final frames = file.frames;
+    final cuts = <(int, int, int)>[];
+    if (req.count > 0 && req.points.isEmpty) {
+      final n = req.count;
+      if (n < 2 || n > 256 || n > frames) {
+        return refused('count $n is outside 2 to 256 or the file\'s frames');
+      }
+      for (var i = 0; i < n; i++) {
+        cuts.add((frames * i ~/ n, frames * (i + 1) ~/ n, 0));
+      }
+    } else if (req.count == 0 && req.points.isNotEmpty) {
+      final p = req.points;
+      if (p.length > 64) return refused('more than 64 points');
+      for (var i = 0; i < p.length; i++) {
+        if (p[i].start >= frames) {
+          return refused('point ${p[i].start} is past the file\'s end');
+        }
+        if (i > 0 && p[i].start <= p[i - 1].start) {
+          return refused('points must rise strictly');
+        }
+        cuts.add((
+          p[i].start,
+          i + 1 < p.length ? p[i + 1].start : frames,
+          p[i].transpose.clamp(-24, 24),
+        ));
+      }
+    } else {
+      return refused('give a count or points');
+    }
+    final once = (frames ~/ cuts.length) * 1000 ~/ file.rate < 2002;
+    final element = _element(0);
+    final drums = <_FakeDrum>[];
+    for (var i = 0; i < cuts.length; i++) {
+      final drum = i == 0
+          ? (_readDrum(element, samples)!..name = first.name)
+          : _newSound('${i + 1}', req.path);
+      final editor = drum.editor!;
+      void edit(Map<String, pb.Value> values) => editor.handle(
+        pb.ToEngine(
+          edit: pb.Edit(
+            settings: [
+              for (final e in values.entries)
+                pb.SettingValue(name: e.key, value: e.value),
+            ],
+          ),
+        ),
+      );
+      if (editor.valueOf('osc1.type')?.text != 'sample') {
+        edit({'osc1.type': pb.Value(text: 'sample')});
+      }
+      if (editor.valueOf('osc1.fileName')?.text != req.path) {
+        edit({'osc1.fileName': pb.Value(text: req.path)});
+      }
+      final (start, end, transpose) = cuts[i];
+      edit({
+        'osc1.zone.startSamplePos': numberValue(start),
+        'osc1.zone.endSamplePos': numberValue(end),
+        'osc1.zone.startLoopPos': numberValue(0),
+        'osc1.zone.endLoopPos': numberValue(0),
+        'osc1.loopMode': numberValue(once ? 1 : 0),
+        'osc1.reversed': numberValue(0),
+        'osc1.transpose': numberValue(transpose),
+      });
+      drums.add(drum);
+    }
+    final removed = [element];
+    final removedSelected = [selectedDrum == 0];
+    _drums
+      ..clear()
+      ..addAll(drums);
+    final opened = this.opened();
+    return pb.FromEngine(
+      kitChanged: pb.KitChanged(
+        drums: opened.drums,
+        removedXml: removed,
+        removedSelected: removedSelected,
+        values: opened.values,
+        cables: opened.cables,
+        hidden: opened.hidden,
+        options: opened.options,
+      ),
+    );
+  }
+
   /// `U1`, `U2` …: the first name no drum has, as the firmware's new drum.
   String _freeNewName() {
     final taken = {for (final d in _drums) d.name.toUpperCase()};

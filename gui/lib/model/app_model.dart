@@ -55,6 +55,9 @@ class AppModel extends ChangeNotifier {
     // The sample browser plays a file with v1's Audition (spec-v2 §13.2).
     editor.samples.onAudition =
         (path, ms) => unawaited(auditionSound(path, ms: ms));
+    editor.slicer.onAudition = (path, ms, start, end) => unawaited(
+      auditionSound(path, ms: ms, startFrame: start, endFrame: end),
+    );
   }
 
   final Backend backend;
@@ -768,6 +771,7 @@ class AppModel extends ChangeNotifier {
         switch (answers) {
           case pb.ToEngine_Kind.audition:
             _endAudition();
+            editor.slicer.auditionFailed();
           case pb.ToEngine_Kind.saveSound:
             saving.failed(msg.error.message);
           case pb.ToEngine_Kind.sendToDeluge:
@@ -962,12 +966,15 @@ class AppModel extends ChangeNotifier {
 
   /// Plays [path] briefly through the Backend's audition instrument (spec §5,
   /// §7.4). [auditioningPath] names it until [ms] have passed. Does nothing
-  /// when the Backend doesn't offer `audition`.
+  /// when the Backend doesn't offer `audition`. [startFrame] and [endFrame]
+  /// pick a `.wav`'s range (spec-v2 §13.6: hearing a slice).
   Future<void> auditionSound(
     String path, {
     int? note,
     int velocity = 100,
     int ms = kAuditionMs,
+    int startFrame = 0,
+    int endFrame = 0,
   }) async {
     if (_disposed ||
         _backendStatus != BackendStatus.running ||
@@ -991,6 +998,8 @@ class AppModel extends ChangeNotifier {
         note: note ?? defaultAuditionNote(path),
         velocity: velocity,
         ms: ms,
+        startFrame: startFrame,
+        endFrame: endFrame,
       );
     } catch (e) {
       if (_disposed) return;

@@ -35,10 +35,19 @@ String drumDetail(EditorModel e, int i) {
 /// The drum column (spec-v2 §13.0): Kit FX, then each drum on its note with
 /// its sample; Add and its three choices; « makes it a rail.
 class DrumColumn extends StatelessWidget {
-  const DrumColumn({super.key, required this.editor, required this.width});
+  const DrumColumn({
+    super.key,
+    required this.editor,
+    required this.width,
+    this.waves = true,
+  });
 
   final EditorModel editor;
   final double width;
+
+  /// Whether rows show their sample's small waveform: not at 800 wide,
+  /// where it would cut the sample names (the prototype drops it there).
+  final bool waves;
 
   @override
   Widget build(BuildContext context) {
@@ -108,7 +117,7 @@ class DrumColumn extends StatelessWidget {
                   child: Container(height: 1, color: t.line),
                 ),
                 for (var i = 0; i < count; i++) ...[
-                  _DrumRow(editor: e, index: i),
+                  _DrumRow(editor: e, index: i, wave: waves),
                   if (open && i == addAfter) AddDrumChoices(editor: e),
                 ],
               ],
@@ -157,10 +166,15 @@ class _KitFxRow extends StatelessWidget {
 }
 
 class _DrumRow extends StatelessWidget {
-  const _DrumRow({required this.editor, required this.index});
+  const _DrumRow({
+    required this.editor,
+    required this.index,
+    required this.wave,
+  });
 
   final EditorModel editor;
   final int index;
+  final bool wave;
 
   @override
   Widget build(BuildContext context) {
@@ -196,7 +210,7 @@ class _DrumRow extends StatelessWidget {
             const SizedBox(width: 6),
             Icon(Icons.settings_input_svideo_rounded, size: 16, color: t.text3),
           ] else if (e.drumAt(index).samplePath case final path
-              when path.isNotEmpty) ...[
+              when wave && path.isNotEmpty) ...[
             const SizedBox(width: 6),
             MiniWaveform(
               key: ValueKey('drum-wave-$index'),
@@ -795,6 +809,18 @@ class OutputDrumPanel extends StatelessWidget {
 /// A Kit's play strip pads (spec-v2 §13.0): drum i on MIDI note 36 + i, a
 /// page of pads at a time, each at least 48 dp. A pad plays its drum and
 /// shows it.
+/// Drum [i]'s pad name. After a slice the pads read Slice 1 … Slice N
+/// (spec-v2 §13.6): the slicer names drum i (from the second) `i + 1`, and
+/// the first keeps its name, so a drum reads Slice i + 1 when it has the
+/// slicer's number (the first: when the second is named 2). A drum named
+/// 1 or 808 in any other Kit keeps its name.
+String padName(EditorModel e, int i) {
+  bool numbered(int j) => j < e.drumCount && e.drumName(j) == '${j + 1}';
+  return (i == 0 ? numbered(1) : numbered(i))
+      ? 'Slice ${i + 1}'
+      : e.drumName(i);
+}
+
 class DrumPads extends StatefulWidget {
   const DrumPads({
     super.key,
@@ -940,7 +966,8 @@ class _DrumPadsState extends State<DrumPads> {
               ),
               const Spacer(),
               Text(
-                e.drumName(i),
+                padName(e, i),
+                key: ValueKey('drum-pad-name-$i'),
                 maxLines: 2,
                 overflow: TextOverflow.ellipsis,
                 style: t.small.copyWith(

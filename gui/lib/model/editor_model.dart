@@ -9,6 +9,7 @@ import 'package:deluge_engine_gui/model/kit_xml.dart';
 import 'package:deluge_engine_gui/model/recovery_copy.dart';
 import 'package:deluge_engine_gui/model/dx7.dart';
 import 'package:deluge_engine_gui/model/samples.dart';
+import 'package:deluge_engine_gui/model/slicer.dart';
 import 'package:deluge_engine_gui/model/sound_paths.dart';
 import 'package:deluge_engine_gui/model/undo_stack.dart';
 import 'package:deluge_engine_gui/proto/engine.pb.dart' as pb;
@@ -73,11 +74,15 @@ class EditorModel extends ChangeNotifier {
   /// (spec-v2 §13.4).
   late final Dx7Model dx7 = Dx7Model(this);
 
+  /// The slice view (spec-v2 §13.6).
+  late final SlicerModel slicer = SlicerModel(this);
+
   /// Closes what chooses for the shown sound: the sample browser (not New
   /// Kit's) and the DX7 bank picker.
   void _closeChoosers() {
     samples.closeAssigning();
     dx7.closePicker();
+    slicer.close();
   }
 
   // ---- The sound ----
@@ -1310,6 +1315,39 @@ class EditorModel extends ChangeNotifier {
             k.drums[i].name)
       : '';
 
+  /// Slices card WAV [path] into the one-drum Kit's drums (spec-v2 §13.6):
+  /// [count] equal slices, or the manual [points] (start frame,
+  /// transpose). One undo step, as a list change: `KitChanged` (then
+  /// [then] runs) or `ErrorReply{slice_sample}`, which changes nothing.
+  Future<void> sliceSample(
+    String path, {
+    int count = 0,
+    List<(int, int)> points = const [],
+    void Function(pb.KitChanged changed)? then,
+  }) async {
+    if (!canEditKit || drumCount != 1) return;
+    final n = count > 0 ? count : points.length;
+    await _sendKit(
+      // A placeholder: the step's redo comes with its undo's reply.
+      pb.EditKit(),
+      slice: pb.SliceSample(
+        path: path,
+        count: count,
+        points: [
+          for (final (start, transpose) in points)
+            pb.SlicePoint(start: start, transpose: transpose),
+        ],
+      ),
+      then: (k) {
+        onStatus?.call(
+          'Sliced into $n drums, ${drumNoteName(0)} to '
+          '${drumNoteName(k.drums.length - 1)}. One undo puts the drum back.',
+        );
+        then?.call(k);
+      },
+    );
+  }
+
   /// Sends list change [k]: one at a time, while no sound opens; the
   /// `Edit`s wait until its reply (spec-v2 §13.1). [replay] is set for an
   /// undo or a redo; [then] runs on its `KitChanged`.
@@ -1317,6 +1355,7 @@ class EditorModel extends ChangeNotifier {
     pb.EditKit k, {
     _Replay? replay,
     void Function(pb.KitChanged changed)? then,
+    pb.SliceSample? slice,
   }) async {
     if (_disposed ||
         !isKit ||
@@ -1327,16 +1366,31 @@ class EditorModel extends ChangeNotifier {
       return;
     }
     _flushDrag();
-    final sent = _Sent(++_seq, replay, kit: k, then: then);
+    final sent = _Sent(
+      ++_seq,
+      replay,
+      kit: k,
+      then: then,
+      slice: slice != null,
+    );
     if (replay != null) _replaySeqs.add(sent.seq);
     _inFlight.add(sent);
     _notify();
     try {
-      await backend.send(pb.ToEngine(editKit: k));
+      await backend.send(
+        slice != null
+            ? pb.ToEngine(sliceSample: slice)
+            : pb.ToEngine(editKit: k),
+      );
     } catch (e) {
       if (_disposed) return;
       if (_inFlight.remove(sent)) _replayFailed(sent);
-      onStatus?.call('Failed to change the drums: $e', error: true);
+      onStatus?.call(
+        slice != null
+            ? 'Failed to slice: $e'
+            : 'Failed to change the drums: $e',
+        error: true,
+      );
       _notify();
       _pumpReplays();
     }
@@ -1422,8 +1476,15 @@ class EditorModel extends ChangeNotifier {
         _replaySeqs.remove(sent.seq);
         _updateKitStep(replay, change, k);
       } else {
+        // A slice's undo is set_drums of the drum it replaced; its redo
+        // comes with that undo's reply (spec-v2 §13.6: never a fresh
+        // SliceSample), so the forward way is a placeholder till then.
         _undo.push(
-          UndoStep()..kit = KitStep(forward: change, back: _inverse(change, k)),
+          UndoStep()
+            ..kit = KitStep(
+              forward: change,
+              back: sent.slice ? _setBack(k) : _inverse(change, k),
+            ),
         );
       }
     }
@@ -1579,9 +1640,17 @@ class EditorModel extends ChangeNotifier {
             }
             _pumpReplays();
           case pb.ToEngine_Kind.editKit:
-            // The oldest list change waiting: refused, it changed nothing.
+          case pb.ToEngine_Kind.sliceSample:
+            // The oldest list change (or slice) waiting: refused, it
+            // changed nothing.
             final i = _inFlight.indexWhere((x) => x.kit != null);
             if (i >= 0) _replayFailed(_inFlight.removeAt(i));
+            if (msg.error.answers == pb.ToEngine_Kind.sliceSample) {
+              onStatus?.call(
+                "Couldn't slice: ${msg.error.message}",
+                error: true,
+              );
+            }
             _pumpReplays();
           case pb.ToEngine_Kind.getSoundXml:
             _xmlRefused(msg.error.message);
@@ -1942,6 +2011,7 @@ class EditorModel extends ChangeNotifier {
     _dragTimer?.cancel();
     samples.dispose();
     dx7.dispose();
+    slicer.dispose();
     super.dispose();
   }
 }
@@ -2036,7 +2106,7 @@ class _Replay {
 
 /// An edit (or a list change) sent and not answered yet.
 class _Sent {
-  const _Sent(this.seq, this.replay, {this.kit, this.then});
+  const _Sent(this.seq, this.replay, {this.kit, this.then, this.slice = false});
   final int seq;
 
   /// Set for an undo or a redo.
@@ -2047,6 +2117,9 @@ class _Sent {
 
   /// Runs when the list change's `KitChanged` comes.
   final void Function(pb.KitChanged changed)? then;
+
+  /// A `SliceSample` (spec-v2 §13.6), [kit] its placeholder.
+  final bool slice;
 }
 
 /// A [EditorModel.currentXml] waiting for a `SoundXml` that comes once

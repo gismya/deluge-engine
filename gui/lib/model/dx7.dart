@@ -151,6 +151,7 @@ class Dx7Model extends ChangeNotifier {
   void openPicker() {
     final from = loaded;
     editor.samples.closeBrowser();
+    editor.slicer.close();
     _picker = Dx7Picker(
       folder: from == null ? kDx7Folder : folderOf(from.path),
       bank: from?.path,

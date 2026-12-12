@@ -169,6 +169,57 @@ Future<EditorEnv> pumpKit(
   return env;
 }
 
+/// The prototype's slice state: Break Chop, a saved Kit whose one drum
+/// plays Break Loop 01 (4 s), Oscillator 1 shown, A1 played; with [slice],
+/// Slice… open on equal slices.
+Future<EditorEnv> pumpBreakChop(
+  WidgetTester tester,
+  Size size, {
+  bool slice = true,
+}) async {
+  final env = await pumpEditor(
+    tester,
+    size: size,
+    capabilities: kitCapabilities,
+  );
+  final e = env.model.editor;
+  await e.open(
+    xml:
+        '<kit><soundSources><sound name="Break Loop 01" osc1.type="sample" '
+        'osc1.fileName="$_breakLoop" osc1.sampleRanges="1" '
+        'osc1.zone.endSamplePos="176400" osc1.loopMode="0" '
+        'osc2.type="square"></sound></soundSources></kit>',
+    name: 'Break Chop',
+    sourcePath: 'KITS/Break Chop.XML',
+  );
+  await env.settle();
+  e.selectDrum(0);
+  e.selectModule('Oscillator 1');
+  await e.playNote(kFirstDrumNote, on: true, velocity: 92);
+  env.backend.setVoices(2);
+  await env.settle();
+  if (slice) {
+    e.slicer.open(_breakLoop);
+    await env.settle();
+  }
+  return env;
+}
+
+const _breakLoop = 'SAMPLES/Breaks/Break Loop 01.wav';
+
+/// Manual points as the prototype's: 0, 0.75, 1, 2, 2.75, 3 and 3.5 s,
+/// the third selected.
+Future<void> _prototypePoints(EditorEnv env) async {
+  final s = env.model.editor.slicer
+    ..setCount(4)
+    ..setManual(true);
+  for (final ms in [750, 2750, 3500]) {
+    s.addPointAt(ms * 441 ~/ 10);
+  }
+  s.selectPoint(2);
+  await env.settle();
+}
+
 const _sizes = [
   Size(1440, 900),
   Size(1280, 800),
@@ -295,6 +346,58 @@ void main() {
       await _golden('dx7-edit-${_tag(size)}');
     });
   }
+
+  for (final size in _sizes) {
+    testWidgets('slice-${_tag(size)}', (tester) async {
+      await pumpBreakChop(tester, size);
+      await _golden('slice-${_tag(size)}');
+    });
+
+    testWidgets('slice-manual-${_tag(size)}', (tester) async {
+      final env = await pumpBreakChop(tester, size);
+      await _prototypePoints(env);
+      await _golden('slice-manual-${_tag(size)}');
+    });
+
+    testWidgets('slice-audition-${_tag(size)}', (tester) async {
+      final env = await pumpBreakChop(tester, size);
+      env.model.editor.slicer.audition(5);
+      await env.settle();
+      // The playhead 40% through the slice, as the prototype's.
+      await tester.pump(const Duration(milliseconds: 100));
+      await _golden('slice-audition-${_tag(size)}');
+    });
+
+    testWidgets('sliced-${_tag(size)}', (tester) async {
+      final env = await pumpBreakChop(tester, size);
+      final e = env.model.editor;
+      await e.slicer.slice();
+      await env.settle();
+      e
+        ..selectDrum(4)
+        ..selectModule('Oscillator 1');
+      await e.playNote(kFirstDrumNote + 4, on: true, velocity: 100);
+      await env.settle();
+      await _golden('sliced-${_tag(size)}');
+    });
+  }
+
+  testWidgets('slice-audition-manual-1440x900', (tester) async {
+    final env = await pumpBreakChop(tester, const Size(1440, 900));
+    await _prototypePoints(env);
+    env.model.editor.slicer.audition(2);
+    await env.settle();
+    await tester.pump(const Duration(milliseconds: 100));
+    await _golden('slice-audition-manual-1440x900');
+  });
+
+  testWidgets('slice-refused-1440x900', (tester) async {
+    final env = await pumpKit(tester, const Size(1440, 900));
+    final e = env.model.editor;
+    e.slicer.open(e.drumAt(0).samplePath);
+    await env.settle();
+    await _golden('slice-refused-1440x900');
+  });
 
   testWidgets('wavetable-browse-1440x900', (tester) async {
     final env = await pumpWavetable(tester, const Size(1440, 900));
